@@ -1,4 +1,4 @@
-# Magic Trainer
+# What's the Play?
 
 ## Code conventions
 
@@ -15,7 +15,7 @@ These come from the terms of the services and projects this site depends on. Nev
 **Wizards of the Coast, Fan Content Policy**
 - The site is free. Never require payment, a subscription, a download, a survey, or email registration to use any puzzle. Accounts may only add optional extras such as saved progress. Ads or donations are allowed only if they never gate access. No paid tiers.
 - Never sell or license the site's content or data to anyone.
-- Every public page shows: "Magic Trainer is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC." (Update the name if the site is renamed.)
+- Every public page shows: "What's the Play? is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC." (Update the name if the site is renamed.)
 - Never use Wizards logos or trademarks as the site's own branding. Leave any logos that appear inside card images intact.
 - Never produce printable or proxy cards, or use Wizards IP in a game other than Magic.
 

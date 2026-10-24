@@ -17,7 +17,7 @@
 - **Set-agnostic:** no set code (e.g. `HOB`, `FRA`) appears as a literal anywhere under `pipeline/src/`. The set is always a parameter. Tests use the fake set code `TST`.
 - **Expert filter (exact):** rank in `{"diamond", "mythic"}` **and** `user_game_win_rate_bucket >= 0.60` **and** `user_n_games_bucket >= 100`.
 - **Opponent tapped out must be proven, not estimated** (spec, Puzzle selection 2). When in doubt, reject with a reason code.
-- **Scryfall:** card data comes from the `oracle_cards` bulk file only. Every Scryfall request sends `User-Agent: MagicTrainer/0.1` and `Accept: application/json` (CLAUDE.md).
+- **Scryfall:** card data comes from the `oracle_cards` bulk file only. Every Scryfall request sends `User-Agent: WhatsThePlay/0.1` and `Accept: application/json` (CLAUDE.md).
 - **17Lands data is CC BY 4.0.** Raw downloads live in `data/raw/` and derived files in `data/candidates/`; `data/` is gitignored and must never be committed.
 - **No dependency** on the throwaway spike scripts or on any Arena bot code.
 - Runtime code uses only the standard library. Dev dependencies: `pytest`, `ruff`, `pyright[nodejs]`.
@@ -618,7 +618,7 @@ git commit -m "feat(pipeline): extract candidate turns with a filter funnel"
 - Consumes: `paths` (Task 1), `CardDb`/`AbilityDb` (Task 1), `OracleDb` (Task 2), `Lookups` (Task 5), `find_candidates`/`write_candidates`/`Funnel` (Task 6).
 - Produces:
   - `Opener = Callable[[str, dict[str, str]], IO[bytes]]` (URL and headers in, readable byte stream out). The default uses `urllib.request.urlopen(Request(url, headers=headers))`.
-  - `SCRYFALL_HEADERS = {"User-Agent": "MagicTrainer/0.1", "Accept": "application/json"}`
+  - `SCRYFALL_HEADERS = {"User-Agent": "WhatsThePlay/0.1", "Accept": "application/json"}`
   - `REPLAY_URL = "https://17lands-public.s3.amazonaws.com/analysis_data/replay_data/replay_data_public.{set_code}.PremierDraft.csv.gz"`, `CARDS_URL = "https://17lands-public.s3.amazonaws.com/analysis_data/cards/cards.csv"`, `ABILITIES_URL = "https://17lands-public.s3.amazonaws.com/analysis_data/cards/abilities.csv"`, `SCRYFALL_BULK_INDEX = "https://api.scryfall.com/bulk-data"`
   - `class NotPublished(Exception)`
   - `fetch_17lands(set_code: str, data_dir: Path | None = None, *, force: bool = False, opener: Opener = default_opener) -> list[Path]`: downloads the replay, cards, and abilities files and skips any that already exist unless `force`. HTTP 403/404 on the replay file raises `NotPublished(f"17Lands hasn't published replay data for {set_code} yet")`.
@@ -690,7 +690,7 @@ Expected: FAIL with import errors
 
 - [ ] **Step 3: Implement `fetch.py`, `cli.py`, and `__main__.py`**
 
-The default opener for the 17Lands requests sends `User-Agent: MagicTrainer/0.1`. Copy in 64 KB chunks.
+The default opener for the 17Lands requests sends `User-Agent: WhatsThePlay/0.1`. Copy in 64 KB chunks.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
