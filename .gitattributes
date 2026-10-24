@@ -1,0 +1,2 @@
+# LF everywhere: the pre-commit hook is a shell script and breaks with CRLF line endings.
+* text=auto eol=lf

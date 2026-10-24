@@ -1,0 +1,20 @@
+#!/bin/sh
+# Blocks any commit that fails lint, formatting, types, or tests, so style lives in tools rather than
+# in CLAUDE.md. Enabled per clone with `git config core.hooksPath .githooks`; a clone without that
+# setting silently skips these checks.
+set -e
+
+# Nothing to check until the Python pipeline exists (plan 1, task 1).
+[ -d pipeline ] || exit 0
+
+PY=.venv/Scripts/python           # Windows venv layout
+[ -x "$PY" ] || PY=.venv/bin/python
+if [ ! -x "$PY" ]; then
+  echo "pre-commit: no .venv found; create it as in plan 1, task 1" >&2
+  exit 1
+fi
+
+"$PY" -m ruff check .
+"$PY" -m ruff format --check .
+"$PY" -m pyright
+"$PY" -m pytest pipeline/tests -q

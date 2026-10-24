@@ -1,0 +1,7 @@
+# Repo-wide so every Python package (pipeline now, more later) follows one style without per-package config.
+target-version = "py312"
+line-length = 100
+
+[lint]
+# E/F: errors and pyflakes; I: import order; UP: modern syntax; B: likely bugs; SIM: simpler equivalents.
+select = ["E", "F", "I", "UP", "B", "SIM"]

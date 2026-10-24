@@ -20,7 +20,9 @@
 - **Scryfall:** card data comes from the `oracle_cards` bulk file only. Every Scryfall request sends `User-Agent: MagicTrainer/0.1` and `Accept: application/json` (CLAUDE.md).
 - **17Lands data is CC BY 4.0.** Raw downloads live in `data/raw/` and derived files in `data/candidates/`; `data/` is gitignored and must never be committed.
 - **No dependency** on the throwaway spike scripts or on any Arena bot code.
-- Runtime code uses only the standard library; `pytest` is the only dev dependency.
+- Runtime code uses only the standard library. Dev dependencies: `pytest`, `ruff`, `pyright[nodejs]`.
+- Every commit passes the pre-commit hook: `ruff check .`, `ruff format --check .`, `pyright` (standard mode), and the tests. Never bypass it with `--no-verify`; fix the code instead. Run `.venv/Scripts/python -m ruff format .` before committing.
+- Follow the "Code conventions" section of CLAUDE.md: comments explain architecture and implications, code stays short, and tests come first.
 
 ## Review Focus
 
@@ -78,11 +80,13 @@ Commands used throughout (from the repo root, Git Bash):
 
 - [ ] **Step 1: Create `pipeline/pyproject.toml`**
 
-Project `wtp`, `requires-python = ">=3.12"`, src layout (`[tool.setuptools.packages.find] where = ["src"]`), optional dependency group `dev = ["pytest>=8"]`, `[tool.pytest.ini_options] testpaths = ["tests"]`.
+Project `wtp`, `requires-python = ">=3.12"`, src layout (`[tool.setuptools.packages.find] where = ["src"]`), optional dependency group `dev = ["pytest>=8", "ruff", "pyright[nodejs]"]`, `[tool.pytest.ini_options] testpaths = ["tests"]`. Style and type settings already live at the repo root (`ruff.toml`, `pyrightconfig.json`); don't duplicate them in this file.
 
-- [ ] **Step 2: Create the virtual environment and install**
+- [ ] **Step 2: Install into the existing virtual environment**
 
-Run: `py -3.12 -m venv .venv && .venv/Scripts/python -m pip install -e "pipeline[dev]"`
+`.venv/` already exists with ruff, pyright, and pytest installed. The repo's pre-commit hook (`.githooks/pre-commit`, enabled with `git config core.hooksPath .githooks`) runs `ruff check`, `ruff format --check`, `pyright`, and `pytest` on every commit once `pipeline/` exists.
+
+Run: `.venv/Scripts/python -m pip install -e "pipeline[dev]"`
 Expected: ends with `Successfully installed ... wtp-...`
 
 - [ ] **Step 3: Write the failing tests**
