@@ -25,3 +25,6 @@ CLAUDE.local.md
 .idea/
 .DS_Store
 Thumbs.db
+
+# Brainstorming mockups
+.superpowers/
