@@ -1,0 +1,233 @@
+# What's the Play? — design
+
+Date: 2026-10-23. Status: approved by the user 2026-10-23.
+
+## Intent
+
+A free public website that trains Magic: The Gathering **Limited** players on in-turn decisions. Each day there is one puzzle: a real board state from a strong player's game, at the start of their turn. The user plays out the turn the way they would, then sees what the expert actually did, replayed on the same board, with every difference laid out.
+
+**Training first, game second.** Success is the user understanding why the expert's turn differed from theirs, not a score. Phase 1 reveals *what* differed, factually; an AI-written "why" comes in a later phase.
+
+## Goals (phase 1)
+
+1. One puzzle per day, generated offline from 17Lands replay data. **The Hobbit (HOB)** is the launch set because its replay data is public. The pipeline must be **set-agnostic**: adding a set means pointing it at that set's replay file and card data, plus a Forge coverage check. **Reality Fracture (FRA)** is the next priority, as soon as 17Lands publishes its replay data (not yet public as of 2026-10-23). Newer sets matter more to users than HOB.
+2. A board that looks and feels like MTG Arena (smooth motion, drag to cast, click to attack) but shows the information Magic Online does (full card images with rules text).
+3. The user's turn is played under real rules: colored mana, targets, timing, keywords, card text. Only legal actions are possible.
+4. The user's line is compared with the expert's **decision by decision** (see Comparison).
+5. The reveal replays the expert's turn on the same board and lets the user switch between their turn and the expert's.
+6. Running cost stays near zero regardless of traffic.
+
+## Non-goals (phase 1)
+
+- Opponent spells, abilities, and combat tricks. Puzzles use turns where the opponent is provably tapped out, so their only decisions are blocks and choices on their own triggered abilities (see Opponent decisions).
+- AI explanations of the expert's reasoning.
+- Accounts, streaks, leaderboards, or any server.
+- Phones and touch screens. Desktop web browsers only; hover and drag interactions are assumed.
+- Standard or constructed formats. Sets other than HOB at launch (but nothing HOB-specific may be hard-coded; see goal 1).
+- Importing a user's own Arena games.
+
+## Anti-goals (would make this a failure even if it works)
+
+- Breaking any rule in [CLAUDE.md](../../../CLAUDE.md) / [docs/compliance.md](../../compliance.md) (Wizards Fan Content Policy, Scryfall, 17Lands CC BY 4.0, Forge GPL-3.0, Arena). In particular: the site is always free with no gated access, shows the Wizards disclaimer on every page, and never alters artist/copyright lines on card images.
+- Allowing an action the real rules wouldn't, or blocking one they would. A trainer that teaches illegal plays teaches wrong habits.
+- Presenting simulated information (sampled library cards, AI replies) as if it were what really happened.
+- Grading luck instead of decisions.
+- Costs that grow with the number of users.
+
+## Constraints
+
+- **Data:** 17Lands public replay data, HOB Premier Draft, licensed CC BY 4.0 (`replay_data_public.HOB.PremierDraft.csv.gz`, 179 MB compressed, 323,114 games). Replay data isn't available for the newest set, which is why HOB is the starting set. Checked on the real file 2026-10-23 (see Replay data below): it is a **per-turn summary**, not an ordered action log.
+- **Rules engine:** Forge (GPL-3.0), offline only. Verified 2026-10-23: all 188 unique non-basic HOB cards have Forge scripts (Forge also has an FRA edition file; card coverage to be checked when FRA data arrives); Forge's puzzle-file / dev-mode state format can load an exact position including library order; `GameCopier` / `GameSimulator` exist for copying and simulating games; all randomness goes through `forge.util.MyRandom`, which accepts a seeded generator via `setRandom()`.
+- **Card data and images:** Scryfall. Bulk data files for card data; full card images (not art crops) on the board.
+- **Languages:** Python for the pipeline; a small Java helper for Forge (approved); TypeScript for the front end.
+- **Budget:** one puzzle per day; hosting about $1/month.
+
+## Replay data (what it does and doesn't record)
+
+One row per game, about 2,400 columns. Cards are Arena IDs (`|`-separated), mapped to names with 17Lands' `cards.csv`; ability IDs map to rules text with 17Lands' `abilities.csv`.
+
+**Recorded:** per game: rank, win-rate bucket, games-played bucket, on the play or draw, mulligans, opening hand, full deck list and sideboard, result. Per turn and side: cards drawn, lands played, creatures cast, other permanents cast, instants/sorceries cast, **abilities (activated and triggered, by ability ID)**, attackers, blockers, unblocked attackers, combat damage, creatures killed in and out of combat, mana spent; at end of turn: the user's full hand, the opponent's hand **count only**, both battlefields (lands, creatures, other permanents), both life totals.
+
+**Not recorded:** the order of actions across categories (land before or after a spell; spells before or after combat), targets, resolution choices, mana payment, counters, attachments, tapped state, and anything that leaves the battlefield without being "killed" (exile, tokens disappearing).
+
+**What can still be recovered:**
+- **Removal targets** from board changes: compare each zone before and after the turn. Use the board diff, not the "killed" columns, which miss exile and tokens (spike example: Pinecone Strike exiled Front Porch Sentries, recorded as no kill).
+- **Resolution choices that move cards to hand** from the user's end-of-turn hand (spike example: the card taken by Boughside Wanderers).
+- **Counters, tokens, Saga chapters, Treasures, Adventure cards in exile** by replaying the game's history from turn 1: the ability column logs triggers such as Ferocious (+1/+1 counter) and amass, so counts can be accumulated turn by turn.
+- **Everything else** by the Forge consistency check in the pipeline: only lines whose results match the recorded summary count as the expert's.
+
+Spike results (2026-10-23, throwaway code, outputs in `data/spike/`): 15,676 games meet the expert filter below; they contain **12,978 candidate turns** (opponent tapped out by estimate, simple board, at least two decisions). A hand review of 15 loosely filtered candidates found about 6 both pinned down and interesting; the user judged several others too obvious.
+
+## Approaches considered
+
+| | Approach | Trade-off | Decision |
+|---|---|---|---|
+| **A** | **Precompute every line of the turn offline; serve a static site** that walks a precomputed graph of positions | No server, no per-user cost, exact legality, instant reveal. Hard part is the enumeration helper; turns whose graph would explode can't be used. | **Chosen** for phase 1. Puzzles are hand-selected so choices stay bounded. |
+| B | A, plus an on-demand Forge service for positions off the graph | Never rejects a turn; but a Java service (1–2 GB RAM, slow cold start), two code paths, ~$10–25/month and rising with users | Not now. The graph format should not rule it out later. |
+| — | Run Forge per user, no precompute | Simplest generator; cost and latency scale with users | Dropped: the user ruled out per-user compute cost. |
+| — | Rules engine in the browser | No viable way to reimplement Magic's rules faithfully | Dropped. |
+
+## How it works
+
+### Offline pipeline (developer's machine, once per puzzle)
+
+1. **Filter** (Python, streaming the gzipped CSV): keep expert games and candidate turns (see Puzzle selection). Exclude games the rebuilder can't handle.
+2. **Rebuild history** (Python + Forge): replay each candidate game from turn 1 using the per-turn summaries, the ability/trigger log, and board diffs, so the puzzle's starting position includes counters, tokens, Saga chapters, Treasures, and cards in exile. At each turn, check the rebuilt board against the recorded end-of-turn board; drop the game at the first mismatch. **Use a game only if it is very clear what happened:** every reconstruction consistent with the data must produce the same starting position (same counters on the same creatures, same attachments, same tokens). If two consistent histories differ, drop the game rather than guess.
+3. **Sample hidden information** (Python): build each library from the player's known deck list minus every card already seen (hand, battlefield, graveyard, exile). Positions the replay reveals (for example, the card drawn next turn was on top) are fixed; all other positions are shuffled with a seed stored in the puzzle. **Look-at-the-top effects the expert used:** the revealed cards include the card the expert actually took (seen joining their hand) plus sampled cards for the rest. The opponent's hand is sampled the same way for phase 2. Same seed means the same cards on every replay, Undo, retry, and for every user.
+4. **Enumerate** (Java helper inside Forge): load the position; from the start of the turn, explore every legal decision the player can make through the **whole turn** (main phase, attacks, combat, second main phase, end of turn). Wherever the opponent must decide (blocks, choices on their own triggers), the graph has **one** reply per position (see Opponent decisions), so opponent decisions add depth, not branching. Output a graph of positions and decisions.
+5. **Find the expert's line** (Python + Forge): keep the lines in the graph whose results match the recorded turn summary (cards played, attackers, blockers, deaths and other zone changes, damage, life totals, end-of-turn hand and battlefield, mana spent). This includes **reconstructing the opponent's real blocks**: try every block assignment consistent with the recorded blockers, blocked and unblocked attackers, deaths, damage, and life totals. If exactly one fits, or all that fit lead to the same position, those are the real blocks; if genuinely different assignments fit, reject the turn. If all matching lines agree on every judged decision, that is the expert's line. If they disagree on a judged decision, reject the turn (or, at the developer's discretion, mark that one decision "not recorded: not compared").
+6. **Select** (Python + manual review): rank surviving turns by difficulty (see Puzzle selection); the developer picks the day's puzzle.
+7. **Annotate** (Python): precompute, for every node, how the path to it differs from the expert's (see Comparison); attach factual difference notes.
+8. **Publish**: write the puzzle file(s) into the static site and deploy.
+
+The Python pipeline talks to the Java helper as a subprocess over stdin/stdout, one JSON object per line in each direction (the pattern used by an existing Forge "advisor"; reference only, see CLAUDE.md on Arena bot code). Process isolation keeps Forge crashes and memory out of Python.
+
+### Front end (static)
+
+- TypeScript; DOM + CSS animation; a light framework (builder's choice, see below). No game rules in the browser: each position in the puzzle file lists its legal decisions, and each drag or click moves to the next position.
+- Hosted as static files (Cloudflare Pages or equivalent). Card images loaded from Scryfall's image servers.
+
+### Board and interaction
+
+Validated through clickable mockups (`.superpowers/brainstorm/`, latest `board-v5.html`):
+
+- **Layout like Arena:** each side has lands in the back row (same-name lands piled with a count, e.g. "x3"; tapped lands rotated) and creatures in the front row facing the center line; avatar and life total at center; library and graveyard piles; the user's hand fanned along the bottom edge; the opponent's hand face down.
+- **Cards are the full Scryfall card images** everywhere (MTGO-level information). A badge shows modified power/toughness only when it differs from the printed card. Hover shows a large preview.
+- **Casting:** drag a card from hand onto the battlefield. As soon as the drag starts, the lands that will pay are highlighted (or the card is flagged red if it can't be paid for). Payment is automatic and color-aware.
+- **Manual mana:** clicking a land taps it into a mana pool shown under the life total; clicking again untaps unspent mana. Spells spend pool mana first, then auto-tap the rest. The pool empties between steps.
+- **Stack:** spells sit on a visible stack on the right as large cards, newest overlapping older ones (Arena style), until they resolve.
+- **Targeting:** after casting a targeted spell, legal targets glow; clicking a target draws an animated arrow from the spell to it. Esc cancels and refunds mana.
+- **Choices:** modes, "look at the top N and choose" effects (e.g. Boughside Wanderers), and other in-resolution choices get a choice dialog with the actual cards.
+- **Combat:** a phase button advances (To Combat, Attack/No attacks, End turn); clicking creatures toggles them as attackers.
+- **Phase bar:** always visible, highlighting the current step.
+- **Opponent's blocks:** after attackers are declared, the opponent's blockers move into place with the same smooth animation, then combat damage resolves visibly.
+- **Motion:** every card moves between zones with smooth animation (FLIP technique in the mockup); nothing jumps.
+- **Lock in:** a prominent "Lock in my play" control, which pulses once the turn is complete; also available earlier.
+- **Undo / Reset** during play.
+
+### Reveal
+
+- **Replay on the same board:** after Lock in, the board resets to the starting position and plays the expert's turn step by step with the same animations (stack, arrows, attacks). Controls replay either the expert's turn or the user's.
+- **Comparison panel** below the board: one row per phase, the user's decisions beside the expert's as card chips, each row marked same / different / expert didn't do this, with a one-line **factual** note on each difference (e.g. "Expert attacked with Attercop only"). No reasoning text in phase 1.
+- **Honesty labels:** anything sampled (library cards revealed by an effect) is labeled "simulated: unknown in the real game".
+
+## Puzzle selection
+
+A turn qualifies for phase 1 when:
+
+1. It is the expert's turn, taken from the start of their first main phase. (Builder may decide whether untap/upkeep/draw are shown already resolved; they are not decision points in phase 1 unless a card makes them one, in which case skip the turn.)
+2. **The opponent is provably tapped out.** Not an estimate: the opponent has no non-land mana sources (no Treasures, mana creatures, or similar), their mana spent on their previous turn equals their usable land count (accounting for lands that entered tapped), they spent no mana during the expert's turn, and they have no castable free spells or abilities. Their only decisions during the turn are blocks and choices on their own triggered abilities. The puzzle covers the whole turn.
+3. **Bounded choices:** about 10 or fewer meaningfully different decisions available at the start of the turn (after merging equivalent ones, such as which of two identical Forests to tap), and the full graph stays under a size cap set by the builder. **The graph must be complete:** every meaningful legal line is in it. Identical positions are merged, and empty choices (such as passing priority with nothing cast in each combat step) are collapsed, but no meaningful action is cut. A turn that can't be enumerated completely under the cap is rejected. The "outside this puzzle" message is only a safety net and should never appear in a selected puzzle.
+4. **A real decision:** the turn has more than one reasonable line. Turns where only one sensible play exists ("nothing to do but cast Gollum") are rejected. Suggested signals: Forge's own AI chooses differently from the expert; the expert's line contains at least two non-forced decisions; several end positions are close in value.
+5. **Varied difficulty:** puzzles get a difficulty tag, and the daily mix varies, with occasional easier puzzles (for example, choosing the right two-drop) between hard ones. Builder's choice of how difficulty is estimated and scheduled.
+6. **Expert quality:** **diamond or mythic rank, and** a win-rate bucket of **0.60 or higher** over **100 or more games** (17Lands' average is about 56%).
+7. The game's history rebuilds cleanly (step 2 of the pipeline) and the expert's line is pinned down (step 5).
+8. No card in the position behaves incorrectly in Forge (checked during manual review).
+
+## Comparison: "judge every decision"
+
+Project principle: **every decision the user makes within the turn is compared with the expert's.** That includes:
+
+- which cards are played or cast, and in what order where order changes the outcome
+- land drop choice
+- targets
+- modes on modal spells
+- choices during resolution (e.g. which card is taken from Boughside Wanderers' top four)
+- which creatures attack
+- mana payment, only when it changes the resulting position (e.g. which colors are left open)
+
+Decisions are judged, not outcomes: sampled hidden cards never count for or against the user. The site shows per-phase same/different results; it does not lead with a numeric score. (A small "matched X of Y decisions" summary is acceptable, but understanding is the goal.)
+
+**Matching rule.** Decisions are compared within each phase, matched by kind: land drop, each spell cast (then its targets, modes, and resolution choices), each ability activated, attackers. Anything one side did and the other didn't is shown as "only you" or "only the expert"; decisions are **never forced into a pairing**. Order counts only where it changed the outcome. Once positions differ, the notes say so, so a match after divergence is read in context.
+
+**Timing.** Whether a spell was cast at all this turn is always compared. **When** it was cast (before or after combat, or in which order) is compared only when the data proves it: for example, a creature that attacked was cast before combat; a removal spell that cleared a blocker was cast before blocks. Otherwise timing is shown but labeled "timing not recorded: not compared".
+
+**Whole turn.** The user plays the whole turn, sees the opponent's blocks and the combat result, and can then act in the second main phase. The reveal shows and compares the expert's whole turn.
+
+## Opponent decisions (blocks)
+
+The opponent is tapped out, so their only decisions are which creatures block (and how) and choices on their own triggered abilities (for example, choosing the target of Front Porch Sentries' death trigger).
+
+- **Real when possible.** If the user's position matches the position the real game reached (same board, same attackers), the opponent does what they really did: blocks are reconstructed from the data (pipeline step 5), and trigger choices are inferred the same way.
+- **Simulated otherwise.** Forge's AI decides, seeded so the same position always gets the same reply. The reveal labels these "simulated: the real game went differently".
+- **One reply per position.** The graph stores a single opponent decision at each point, so blocks add steps, not branches.
+- This is the first slice of phase 2's opponent machinery and should be built so phase 2 can extend it to spells and tricks.
+
+## Phase 2 and beyond (shapes phase 1's data format, not built now)
+
+- **Opponent spells and tricks.** Extend the block machinery (see Opponent decisions) to an opponent with open mana: real replies where the position matches the real game, seeded Forge AI elsewhere, always one reply per position. Needs a model of the opponent's unseen hand. The opponent's deck list isn't recorded, only cards they played, so the source of sampled opponent cards (cards seen so far plus set-wide play rates, an archetype model, or similar) is an open phase 2 question. In phase 1 the opponent's hand and library can be placeholders; turns where the user's line would reveal or mill opponent cards are skipped.
+- **Playing around what the opponent "might be representing"**, the hardest and most skill-testing part of Magic, and **the goal of phase 2**. Example: the opponent has UU open, so the user should consider playing around a counterspell or something similar. This means puzzles where the opponent has open mana, and comparing whether the user's line respected the threats that mana represents (in the set's card pool), not just what the opponent actually held. Phase 1 deliberately avoids it.
+- **AI "why" explanations**, labeled as AI reasoning; measured against human-graded examples before shipping.
+- Later sets as 17Lands releases replay data; importing a user's own Arena logs.
+- Optional on-demand Forge service (approach B) if the size cap rejects too many good turns.
+
+## Costs
+
+| Item | Cost |
+|---|---|
+| Static hosting (Cloudflare Pages free tier, unmetered static bandwidth) | $0 |
+| Card images from Scryfall's servers | $0 |
+| Puzzle generation (developer's PC, minutes to about an hour per puzzle) | about $0; can batch a week at a time |
+| Domain (optional) | about $10–15/year |
+| **Total** | **about $1/month** |
+
+## Risks
+
+- **Replay data is a summary** (confirmed). Mitigation: history rebuild plus the Forge consistency check; reject turns where the expert's line isn't pinned down. Risk that remains: interesting turns often hinge on unrecorded details (casting before or after combat, which creature got a pump spell), so the "real decision" and "pinned down" filters pull against each other. The spike suggests enough survive; the first build milestone should measure the real yield.
+- **History rebuild errors** (a missed counter or token makes the starting position wrong). Mitigation: check the rebuilt board against the recorded board every turn; drop games at the first mismatch.
+- **Forge card bugs.** A script existing doesn't mean it is correct. Mitigation: manual review per puzzle; prefer turns with well-tested card types.
+- **Graph explosion.** Mitigation: selection criteria, merging equivalent positions, a hard size cap, and an "outside this puzzle" message if a user reaches an unmapped position.
+- **Forge nondeterminism** beyond `MyRandom` (thread timing, unordered collections). Mitigation: generate twice and compare outputs.
+- **Legal gray areas** (playable Magic under the Fan Content Policy; The Hobbit is licensed Tolkien IP). See [docs/compliance.md](../../compliance.md).
+
+## Decided by the user
+
+- Limited (not Standard); HOB first; more sets as replay data appears, Reality Fracture (FRA) next.
+- Training first, game second; understanding over score.
+- Front end, not a command-line tool; Arena feel with MTGO information; full card images.
+- Real rules (rules engine), Forge or XMage; Forge chosen after verification.
+- Phase 1 uses turns where the opponent can't respond with spells; responding to the opponent's possible cards is a later, necessary phase.
+- The user plays the whole turn including post-combat; the opponent's blocks are handled in phase 1 (real when the position matches, otherwise Forge AI).
+- Reconstruct the opponent's real blocks from what died, to keep more candidates.
+- Use a game only if it is very clear what happened (every consistent history gives the same start).
+- The opponent must be provably tapped out, not estimated.
+- Hidden information: random order constrained by known positions; seeded.
+- Judge every decision in the turn, including resolution choices.
+- Use the opponent's real reply when the position matches the real game.
+- Public website; precompute offline, one puzzle per day; no per-user compute.
+- Free for now, as long as running costs stay reasonable.
+- Small Java helper is acceptable.
+- Approach A; only select turns where choices stay bounded: challenging, but no more than about 10 initial decisions.
+- Comparison never forces decisions into a pairing.
+- The reveal shows the expert's whole turn.
+- Desktop web only.
+- No Arena logs and no expert lines from video coverage as sources.
+- Expert filter: diamond or mythic, and a 60%+ win rate over 100+ games.
+- Look-at-the-top effects show the card the expert actually took plus sampled cards.
+- Counters (e.g. Nasty Little Rabbit) and Goblin Armies must be handled, not excluded.
+- Reject turns where the play is obvious; vary difficulty, with occasional easier puzzles.
+
+## Claude's calls (check these)
+
+- Factual difference notes only in phase 1; reasoning text deferred.
+- Python talks to the Java helper over a stdin/stdout JSON-lines subprocess rather than JPype.
+- Merging equivalent positions (including mana payment that leaves the same lands untapped) is how the graph stays small; mana payment is only judged when it changes the position.
+- The "challenging" heuristic suggestion (Forge AI disagrees with the expert; at least two non-forced decisions).
+- A small "matched X of Y" summary is allowed but not emphasized.
+- Static hosting on Cloudflare Pages.
+- The graph must be complete for meaningful actions; turns that can't be fully enumerated are rejected rather than pruned.
+- The expert's line is found by matching graph lines against the recorded summary; ambiguous judged decisions reject the turn by default.
+- The history rebuild replays from turn 1 and drops a game at the first board mismatch.
+- Spell timing (before or after combat) is compared only when the data proves it.
+- Block reconstruction: several consistent assignments that lead to the same position count as clear; genuinely different ones reject the turn.
+- Opponent hand and library are placeholders in phase 1; turns where the user's line would reveal or mill opponent cards are skipped.
+
+## Left to the builder
+
+- Front-end framework (Svelte or React) and build tooling.
+- Exact puzzle file schema, chunking, and compression.
+- Canonicalization rules for merging positions, and the graph size cap.
+- Java helper internals and its JSON message protocol.
+- How difficulty is estimated and how the daily mix is scheduled.
+- Puzzle archive and navigation (e.g. browsing past days).
+- Visual polish of life totals, phase markers, and choice dialogs.
