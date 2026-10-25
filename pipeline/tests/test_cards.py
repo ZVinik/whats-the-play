@@ -32,6 +32,17 @@ def test_ability_db_lookup(tmp_path):
     assert db.text(1) is None
 
 
+def test_ability_symbols_normalized(tmp_path):
+    # 17Lands writes {T} as {oT} and {2}{B} as {o2oB}; predicates expect Scryfall's notation.
+    p = write_abilities_csv(
+        tmp_path / "abilities.csv",
+        [(1, "{oT}: Add {oRoR}."), (2, "{o1o(W/B)}, Sacrifice CARDNAME: Draw a card. {Cost}")],
+    )
+    db = AbilityDb.from_csv(p)
+    assert db.text(1) == "{T}: Add {R}{R}."
+    assert db.text(2) == "{1}{W/B}, Sacrifice CARDNAME: Draw a card. {Cost}"
+
+
 def test_paths_layout(tmp_path):
     assert (
         paths.replay_file("TST", data_dir=tmp_path)
