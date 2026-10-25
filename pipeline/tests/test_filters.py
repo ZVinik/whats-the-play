@@ -125,6 +125,16 @@ def test_tapped_state_unknown_after_tap_effects(lk, tmp_path, overrides):
     assert opponent_creature_tapped(g, 3, lk) is None
 
 
+def test_tapped_state_known_after_adventure_half(lk, tmp_path):
+    g = tapped_out_game(
+        tmp_path,
+        oppo_turn_3_creatures_attacked="10",
+        user_turn_2_eot_user_life="20.0",
+        user_turn_2_non_creatures_cast="18",  # Quest, the adventure half of Hero // Quest
+    )
+    assert opponent_creature_tapped(g, 3, lk) == ((10, True),)
+
+
 def test_decision_count():
     t = TurnSummary(
         lands_played=(1,),

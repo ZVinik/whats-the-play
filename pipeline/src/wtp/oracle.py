@@ -37,10 +37,12 @@ def _card(entry: dict) -> OracleCard:
 
 class OracleDb:
     def __init__(self, cards: list[OracleCard]):
-        # Full names win over front-face aliases: 17Lands names adventures and DFCs by front face.
+        # Full names win over face aliases. 17Lands names a permanent by its front face but a cast
+        # Adventure by its adventure half, so every face must resolve to the whole card.
         self._by_name = {c.name: c for c in cards}
         for c in cards:
-            self._by_name.setdefault(c.name.split(" // ")[0], c)
+            for face in c.name.split(" // "):
+                self._by_name.setdefault(face, c)
 
     @classmethod
     def from_jsonl_gz(cls, path: Path) -> "OracleDb":

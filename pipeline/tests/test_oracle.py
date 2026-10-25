@@ -28,6 +28,11 @@ def test_lookup_full_and_front_face(tmp_path):
     assert d.db.get("Nope") is None
 
 
+def test_lookup_by_back_face(tmp_path):
+    # 17Lands names an Adventure cast by its adventure half.
+    assert Db(tmp_path)("Quest").name == "Hero // Quest"
+
+
 def test_nonland_mana_source(tmp_path):
     d = Db(tmp_path)
     assert is_nonland_mana_source(d("Mana Elf"))

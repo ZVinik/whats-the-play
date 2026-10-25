@@ -160,6 +160,7 @@ LOOKUP_CARDS = [
     (15, "TST", "Tapper", "common", "Instant", 1),
     (16, "TST", "Frost Lock", "common", "Sorcery", 2),
     (17, "TST", "Ice Aura", "common", "Enchantment - Aura", 2),
+    (18, "TST", "Quest", "common", "Sorcery - Adventure", 1),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
