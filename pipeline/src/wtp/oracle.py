@@ -123,9 +123,7 @@ _UNBOUNDED = re.compile(r"\bx\b|for each|equal to|that much|an amount", re.IGNOR
 
 def mana_produced(text: str) -> int | None:
     """Mana made by the "add" clauses in `text`; None when the amount isn't a fixed number.
-
-    Overcounts alternatives ("add {G} or {U}" counts 2): the callers use this as an upper bound
-    on mana that didn't come from lands, where too high only rejects more turns."""
+    Of alternatives ("add {W}, {U}, or {B}") the largest counts."""
     total = 0
     for m in re.finditer(r"\badd\b([^.]*)", text, re.IGNORECASE):
         clause = m.group(1).strip()
@@ -136,7 +134,8 @@ def mana_produced(text: str) -> int | None:
         if _UNBOUNDED.search(clause):
             return None
         if symbols:
-            total += len(symbols)
+            options = re.split(r",?\s+or\s+|,\s*", clause)
+            total += max(len(_SYMBOL.findall(o)) for o in options)
         elif word and (k := _NUMBERS.get(word.group(1).lower())) is not None:
             total += k
         else:

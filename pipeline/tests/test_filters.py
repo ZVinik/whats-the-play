@@ -9,6 +9,7 @@ from wtp.filters import (
     opponent_creature_tapped,
     opponent_provably_tapped_out,
     rebuild_notes,
+    user_creature_tapped,
 )
 from wtp.replay import GameMeta, TurnSummary
 
@@ -108,6 +109,18 @@ def test_mana_from_other_sources(lk, tmp_path, overrides, expected):
     assert opponent_provably_tapped_out(tapped_out_game(tmp_path, **overrides), 3, lk) == expected
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"oppo_turn_3_oppo_abilities": "1003|1003|1003"},  # the lands' own logged mana
+        {"oppo_turn_3_eot_oppo_lands_in_play": "2|2|5"},  # a dual land still makes one mana
+    ],
+)
+def test_land_mana_is_not_other_mana(lk, tmp_path, overrides):
+    g = tapped_out_game(tmp_path, **overrides)
+    assert opponent_provably_tapped_out(g, 3, lk) == Check(True, "ok")
+
+
 def test_summoning_sick_mana_creature_is_not_a_source(lk, tmp_path):
     g = tapped_out_game(
         tmp_path, oppo_turn_3_creatures_cast="13", oppo_turn_3_eot_oppo_creatures_in_play="10|13"
@@ -182,18 +195,71 @@ def test_tapped_state_unknown_after_tap_ability(lk, tmp_path):
     assert opponent_creature_tapped(g, 3, lk) is None
 
 
+TWO_OPP_CREATURES = {
+    "user_turn_2_eot_oppo_creatures_in_play": "10|11",
+    "oppo_turn_3_eot_oppo_creatures_in_play": "10|11",
+}
+
+
 @pytest.mark.parametrize(
-    "overrides",
+    "overrides,expected",
     [
-        {"oppo_turn_3_oppo_abilities": "301"},  # crew taps creatures without a {T} symbol
-        {"oppo_turn_3_user_instants_sorceries_cast": "15"},  # user tapped one on their turn
-        {"user_turn_2_eot_user_life": "20.0", "user_turn_2_non_creatures_cast": "16"},
-        {"oppo_turn_3_eot_user_non_creatures_in_play": "17"},  # aura: doesn't untap
+        ({"oppo_turn_3_oppo_abilities": "301"}, None),  # crew taps creatures without a {T}
+        # The user's tap effects are assumed to hit the opponent's creatures: with one creature
+        # that one is tapped, with two it's unknown which.
+        ({"oppo_turn_3_user_instants_sorceries_cast": "15"}, ((10, True),)),
+        ({**TWO_OPP_CREATURES, "oppo_turn_3_user_instants_sorceries_cast": "15"}, None),
+        ({"user_turn_2_non_creatures_cast": "16"}, ((10, True),)),  # tap, no untap next step
+        ({**TWO_OPP_CREATURES, "user_turn_2_non_creatures_cast": "16"}, None),
+        ({"oppo_turn_3_eot_user_non_creatures_in_play": "24"}, ((10, True),)),  # tapping lock
+        ({"oppo_turn_3_eot_user_non_creatures_in_play": "17"}, None),  # lock that doesn't tap
+        # The opponent's own tap effects are assumed to hit the user's creatures.
+        ({"oppo_turn_3_oppo_abilities": "305"}, ((10, False),)),
+        (  # their lock Aura is on the user's creature...
+            {
+                "oppo_turn_3_eot_oppo_non_creatures_in_play": "24",
+                "oppo_turn_3_eot_user_creatures_in_play": "11",
+            },
+            ((10, False),),
+        ),
+        # ...unless the user has none, so it must be on their own
+        ({"oppo_turn_3_eot_oppo_non_creatures_in_play": "24"}, ((10, True),)),
+        # A card that only keeps itself tapped doesn't touch anyone else's creatures.
+        ({"oppo_turn_3_eot_user_creatures_in_play": "23"}, ((10, False),)),
     ],
 )
-def test_tapped_state_unknown_after_tap_effects(lk, tmp_path, overrides):
-    g = tapped_out_game(tmp_path, **overrides)
-    assert opponent_creature_tapped(g, 3, lk) is None
+def test_opponent_tapped_state_after_tap_effects(lk, tmp_path, overrides, expected):
+    assert opponent_creature_tapped(tapped_out_game(tmp_path, **overrides), 3, lk) == expected
+
+
+ONE_USER_CREATURE = {"oppo_turn_3_eot_user_creatures_in_play": "11"}
+
+
+@pytest.mark.parametrize(
+    "overrides,expected",
+    [
+        ({}, ()),
+        (ONE_USER_CREATURE, ((11, False),)),
+        ({**ONE_USER_CREATURE, "oppo_turn_3_eot_oppo_non_creatures_in_play": "24"}, ((11, True),)),
+        (
+            {
+                "oppo_turn_3_eot_user_creatures_in_play": "11|10",
+                "oppo_turn_3_eot_oppo_non_creatures_in_play": "24",
+            },
+            None,
+        ),
+        ({"oppo_turn_3_eot_user_creatures_in_play": "23"}, ((23, False),)),  # never attacked
+        (
+            {
+                "oppo_turn_3_eot_user_creatures_in_play": "23",
+                "user_turn_2_creatures_attacked": "23",
+            },
+            None,  # attacked, so it may still be tapped
+        ),
+    ],
+)
+def test_user_tapped_state(lk, tmp_path, overrides, expected):
+    assert user_creature_tapped(tapped_out_game(tmp_path, **overrides), 3, lk) == expected
 
 
 def test_tapped_state_known_after_adventure_half(lk, tmp_path):

@@ -29,6 +29,18 @@ def test_few_decisions_rejected(lk, tmp_path):
     assert funnel.as_dict()["reject:few_decisions"] == 1
 
 
+def test_user_tapped_state_recorded_and_unknown_rejected(lk, tmp_path):
+    locked = {"oppo_turn_3_eot_oppo_non_creatures_in_play": "24"}  # the opponent's Grip Aura
+    rows = [
+        qualifying_row(oppo_turn_3_eot_user_creatures_in_play="11", **locked),
+        qualifying_row(draft_id="d2", oppo_turn_3_eot_user_creatures_in_play="11|13", **locked),
+    ]
+    funnel = Funnel(Counter())
+    out = list(find_candidates(write_replay(tmp_path / "r.csv.gz", rows), "TST", lk, funnel))
+    assert [c.user_creature_tapped for c in out] == [((11, True),)]
+    assert funnel.as_dict()["reject:user_tapped_state_unknown"] == 1
+
+
 def test_json_round_trip(lk, tmp_path):
     path = write_replay(tmp_path / "r.csv.gz", [qualifying_row()])
     (c,) = find_candidates(path, "TST", lk, Funnel(Counter()))

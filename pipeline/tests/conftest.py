@@ -30,6 +30,8 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Painland", "mana_cost": "", "type_line": "Land",
      "oracle_text": "As this land enters, you may pay 2 life. If you don't, it enters tapped.",
      "keywords": []},
+    {"name": "Dual", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "{T}: Add {W} or {B}.", "keywords": []},
     {"name": "Bear", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
      "oracle_text": "", "keywords": []},
     {"name": "Mana Elf", "mana_cost": "{G}", "type_line": "Creature — Elf",
@@ -73,6 +75,12 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Echo Bolt", "mana_cost": "{R}", "type_line": "Instant",
      "oracle_text": "Echo Bolt deals 1 damage to any target.\nFlashback {2}{R}",
      "keywords": ["Flashback"]},
+    {"name": "Sleepy Dwarf", "mana_cost": "{2}{R}", "type_line": "Legendary Creature — Dwarf",
+     "oracle_text": "Sleepy Dwarf doesn't untap during your untap step.", "keywords": []},
+    {"name": "Grip Aura", "mana_cost": "{2}{U}", "type_line": "Enchantment — Aura",
+     "oracle_text": "Enchant creature\nWhen this Aura enters, tap enchanted creature.\n"
+                    "Enchanted creature doesn't untap during its controller's untap step.",
+     "keywords": []},
     {"name": "Hero // Quest", "type_line": "Creature — Human // Sorcery — Adventure",
      "keywords": [],
      "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},
@@ -165,6 +173,7 @@ LOOKUP_CARDS = [
     (2, "TST", "Swamp", "basic", "Land - Swamp", 0),
     (3, "TST", "Tapland", "common", "Land", 0),
     (4, "TST", "Checkland", "uncommon", "Land", 0),
+    (5, "TST", "Dual", "common", "Land", 0),
     (10, "TST", "Bear", "common", "Creature - Bear", 2),
     (11, "TST", "Hawk", "common", "Creature - Bird", 2),
     (12, "TST", "Sac Imp", "common", "Creature - Imp", 2),
@@ -177,6 +186,8 @@ LOOKUP_CARDS = [
     (19, "TST", "Treasure Maker", "common", "Creature - Dwarf", 3),
     (21, "TST", "Pump Bear", "common", "Creature - Bear", 2),
     (22, "TST", "Echo Bolt", "common", "Instant", 1),
+    (23, "TST", "Sleepy Dwarf", "rare", "Legendary Creature - Dwarf", 3),
+    (24, "TST", "Grip Aura", "common", "Enchantment - Aura", 3),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -186,7 +197,9 @@ LOOKUP_ABILITIES = [
     (301, "Crew 1 (Tap any number of untapped creatures you control with total power 1 or more.)"),
     (302, "When CARDNAME enters, create a Treasure token."),
     (303, "At the beginning of your first main phase, add {oRoR}."),  # 17Lands' notation
-    (304, "{oT}: Add X mana of any one color."),
+    (304, "When CARDNAME enters, add X mana of any one color."),
+    (305, "When CARDNAME enters, tap target creature."),
+    (1003, "{oT}: Add {oB}."),  # Swamp's own mana ability, which 17Lands also logs
 ]
 
 

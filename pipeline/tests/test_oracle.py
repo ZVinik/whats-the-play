@@ -84,6 +84,9 @@ def test_granted_abilities_count(tmp_path):
     [
         ("{T}: Add {G}.", 1),
         ("At the beginning of your first main phase, add {R}{R}.", 2),
+        ("{T}: Add {W} or {U}.", 1),
+        ("{T}: Add {W}, {U}, or {B}.", 1),
+        ("{T}: Add {R}{G} or {C}.", 2),
         ("{T}, Sacrifice this artifact: Add one mana of any color.", 1),
         ("{T}: Add X mana of any one color, where X is this creature's power.", None),
         ("{T}: Add {C} for each Halfling you control.", None),

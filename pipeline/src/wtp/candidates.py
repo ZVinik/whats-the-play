@@ -17,6 +17,7 @@ from wtp.filters import (
     opponent_creature_tapped,
     opponent_provably_tapped_out,
     rebuild_notes,
+    user_creature_tapped,
 )
 from wtp.replay import GameMeta, ReadStats, TurnSummary, iter_games
 
@@ -35,6 +36,7 @@ class Candidate:
     won: bool
     start: Board
     opp_creature_tapped: tuple[tuple[int, bool], ...]
+    user_creature_tapped: tuple[tuple[int, bool], ...]
     recorded: TurnSummary
     diff: TurnDiff
     decisions: int
@@ -77,6 +79,10 @@ def find_candidates(path: Path, set_code: str, lk: Lookups, funnel: Funnel) -> G
                 if tapped is None:
                     counts["reject:tapped_state_unknown"] += 1
                     continue
+                user_tapped = user_creature_tapped(game, n, lk)
+                if user_tapped is None:
+                    counts["reject:user_tapped_state_unknown"] += 1
+                    continue
                 recorded = game.turns[("user", n)]
                 decisions = decision_count(recorded)
                 if decisions < MIN_DECISIONS:
@@ -96,6 +102,7 @@ def find_candidates(path: Path, set_code: str, lk: Lookups, funnel: Funnel) -> G
                     won=meta.won,
                     start=start,
                     opp_creature_tapped=tapped,
+                    user_creature_tapped=user_tapped,
                     recorded=recorded,
                     diff=turn_diff(start, board_at_end(recorded)),
                     decisions=decisions,
