@@ -2,7 +2,53 @@
 real 17Lands and Scryfall downloads have, so the parsers are exercised on the formats they meet."""
 
 import csv
+import gzip
+import json
 from pathlib import Path
+
+# Scryfall-shaped oracle entries covering each card-text predicate. Shared by the oracle tests and
+# by the filter fixtures, whose synthetic games put these cards on the battlefield.
+ORACLE_CARDS: list[dict] = [
+    {"name": "Forest", "mana_cost": "", "type_line": "Basic Land — Forest",
+     "oracle_text": "({T}: Add {G}.)", "keywords": []},
+    {"name": "Swamp", "mana_cost": "", "type_line": "Basic Land — Swamp",
+     "oracle_text": "({T}: Add {B}.)", "keywords": []},
+    {"name": "Tapland", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "This land enters tapped.\n{T}: Add {B}.", "keywords": []},
+    {"name": "Checkland", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "This land enters tapped unless you control a Swamp.\n{T}: Add {B}.",
+     "keywords": []},
+    {"name": "Painland", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "As this land enters, you may pay 2 life. If you don't, it enters tapped.",
+     "keywords": []},
+    {"name": "Bear", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
+     "oracle_text": "", "keywords": []},
+    {"name": "Mana Elf", "mana_cost": "{G}", "type_line": "Creature — Elf",
+     "oracle_text": "{T}: Add {G}.", "keywords": []},
+    {"name": "Treasure", "mana_cost": "", "type_line": "Token Artifact — Treasure",
+     "oracle_text": "{T}, Sacrifice this artifact: Add one mana of any color.", "keywords": []},
+    {"name": "Sac Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
+     "oracle_text": "Sacrifice this creature: Target creature gets -1/-1 until end of turn.",
+     "keywords": []},
+    {"name": "Pinger", "mana_cost": "{2}{R}", "type_line": "Creature — Goblin",
+     "oracle_text": "{T}: This creature deals 1 damage to any target.", "keywords": []},
+    {"name": "Pump Bear", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
+     "oracle_text": "{2}{G}: This creature gets +1/+1 until end of turn.", "keywords": []},
+    {"name": "Hawk", "mana_cost": "{1}{W}", "type_line": "Creature — Bird",
+     "oracle_text": "Flying, vigilance", "keywords": ["Flying", "Vigilance"]},
+    {"name": "Free Bolt", "mana_cost": "{0}", "type_line": "Instant",
+     "oracle_text": "Free Bolt deals 1 damage to any target.", "keywords": []},
+    {"name": "Hero // Quest", "type_line": "Creature — Human // Sorcery — Adventure",
+     "keywords": [],
+     "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},
+                    {"name": "Quest", "mana_cost": "{W}", "oracle_text": "Draw a card."}]},
+]  # fmt: skip
+
+
+def write_oracle_jsonl(path: Path, cards: list[dict]) -> Path:
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        f.writelines(json.dumps(c) + "\n" for c in cards)
+    return path
 
 
 def write_cards_csv(path: Path, rows: list[tuple[int, str, str, str, str, int]]) -> Path:

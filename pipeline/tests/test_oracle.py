@@ -1,0 +1,60 @@
+from conftest import ORACLE_CARDS, write_oracle_jsonl
+from wtp.oracle import (
+    OracleCard,
+    OracleDb,
+    enters_tapped,
+    has_free_activated_ability,
+    has_vigilance,
+    is_free_instant_speed,
+    is_nonland_mana_source,
+)
+
+
+class Db:
+    def __init__(self, tmp_path):
+        self.db = OracleDb.from_jsonl_gz(write_oracle_jsonl(tmp_path / "o.jsonl.gz", ORACLE_CARDS))
+
+    def __call__(self, name: str) -> OracleCard:
+        card = self.db.get(name)
+        assert card is not None, name
+        return card
+
+
+def test_lookup_full_and_front_face(tmp_path):
+    d = Db(tmp_path)
+    assert d("Hero").name == "Hero // Quest"
+    assert d("Hero // Quest").mana_cost == "{1}{W}"
+    assert "Draw a card." in d("Hero").oracle_text
+    assert d.db.get("Nope") is None
+
+
+def test_nonland_mana_source(tmp_path):
+    d = Db(tmp_path)
+    assert is_nonland_mana_source(d("Mana Elf"))
+    assert is_nonland_mana_source(d("Treasure"))
+    assert not is_nonland_mana_source(d("Forest"))
+    assert not is_nonland_mana_source(d("Pump Bear"))
+
+
+def test_enters_tapped(tmp_path):
+    d = Db(tmp_path)
+    assert enters_tapped(d("Tapland")) == "always"
+    assert enters_tapped(d("Checkland")) == "conditional"
+    assert enters_tapped(d("Painland")) == "conditional"
+    assert enters_tapped(d("Forest")) == "never"
+
+
+def test_free_activated_ability(tmp_path):
+    d = Db(tmp_path)
+    assert has_free_activated_ability(d("Sac Imp"), ignore_tap_abilities=False)
+    assert has_free_activated_ability(d("Pinger"), ignore_tap_abilities=False)
+    assert not has_free_activated_ability(d("Pinger"), ignore_tap_abilities=True)
+    assert not has_free_activated_ability(d("Mana Elf"), ignore_tap_abilities=False)  # mana ability
+    assert not has_free_activated_ability(d("Pump Bear"), ignore_tap_abilities=False)  # costs mana
+
+
+def test_vigilance_and_free_spells(tmp_path):
+    d = Db(tmp_path)
+    assert has_vigilance(d("Hawk"))
+    assert is_free_instant_speed(d("Free Bolt"))
+    assert not is_free_instant_speed(d("Pump Bear"))
