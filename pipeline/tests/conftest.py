@@ -210,6 +210,13 @@ def qualifying_row(**overrides: str) -> dict[str, str]:
     )
 
 
+def build_data_dir(tmp_path: Path, rows: list[dict[str, str]]) -> Path:
+    """A data directory laid out like data/, with a TST replay file and the lookup files."""
+    data = write_lookup_files(tmp_path / "data")
+    write_replay(paths.replay_file("TST", data_dir=data), rows)
+    return data
+
+
 def tapped_out_game(tmp_path: Path, **overrides: str) -> Game:
     rows = [game_row(**{**TAPPED_OUT_COLUMNS, **overrides})]
     (g,) = iter_games(write_replay(tmp_path / "tapped_out.csv.gz", rows))

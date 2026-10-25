@@ -5,7 +5,7 @@ carries 17Lands game keys so plan 3 can find the game again; published puzzles n
 
 import json
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -49,7 +49,7 @@ class Funnel:
         return dict(self.counts)
 
 
-def find_candidates(path: Path, set_code: str, lk: Lookups, funnel: Funnel) -> Iterator[Candidate]:
+def find_candidates(path: Path, set_code: str, lk: Lookups, funnel: Funnel) -> Generator[Candidate]:
     counts, stats = funnel.counts, ReadStats()
 
     def keep(meta: GameMeta) -> bool:
