@@ -34,6 +34,21 @@ def test_turn_absent_when_no_life(tmp_path):
     assert ("user", 2) not in g.turns
 
 
+def test_placeholder_turns_absent(tmp_path):
+    # Real files fill turns that never happened with zeros, not empty cells.
+    blank = {"eot_user_life": "0.0", "eot_oppo_life": "0.0"}
+    row = game_row(
+        num_turns="4",
+        **{f"user_turn_5_{k}": v for k, v in blank.items()},  # beyond num_turns
+        **{f"user_turn_4_{k}": v for k, v in blank.items()},  # game ended before it
+        oppo_turn_4_eot_user_life="0.0",  # the user died this turn: real, despite 0 life
+        oppo_turn_4_eot_oppo_life="7.0",
+        oppo_turn_4_eot_oppo_lands_in_play="2",
+    )
+    (g,) = list(iter_games(write_replay(tmp_path / "r.csv.gz", [row])))
+    assert set(g.turns) == {("oppo", 4)}
+
+
 def test_malformed_rows_skipped_and_counted(tmp_path):
     stats = ReadStats()
     p = write_replay(

@@ -167,14 +167,28 @@ def _parse(row, col, deck_cols, turn_cols, keep) -> Game | None:
         return None
     turns = {}
     for key, cols in turn_cols.items():
-        if not row[col[f"{key[0]}_turn_{key[1]}_eot_user_life"]]:
+        if key[1] > meta.num_turns or not row[col[f"{key[0]}_turn_{key[1]}_eot_user_life"]]:
             continue  # the turn didn't happen
         values = {}
         for name, is_num, i in cols:
             cell = row[i] if i is not None else ""
             values[name] = (float(cell) if cell else 0.0) if is_num else _ids(cell)
-        turns[key] = TurnSummary(**values)
+        turn = TurnSummary(**values)
+        if not _is_placeholder(turn):
+            turns[key] = turn
     return Game(meta, _ids(get("opening_hand")), turns)
+
+
+_EOT_ZONES = [name for name, is_num in _TURN_FIELDS if name.startswith("eot_") and not is_num]
+
+
+def _is_placeholder(t: TurnSummary) -> bool:
+    """17Lands fills turns that never happened (past the end of the game, or the second player's
+    last turn when the game ended first) with zero lives and empty zones rather than empty cells.
+    A real turn always leaves a card somewhere or a player alive, so this can't drop one."""
+    return (
+        t.eot_user_life == 0 and t.eot_oppo_life == 0 and not any(getattr(t, z) for z in _EOT_ZONES)
+    )
 
 
 def turn_order(meta: GameMeta, side: Side, n: int) -> int:
