@@ -8,6 +8,13 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import pytest
+from wtp import paths
+from wtp.cards import AbilityDb, CardDb
+from wtp.filters import Lookups
+from wtp.oracle import OracleDb
+from wtp.replay import Game, iter_games
+
 # Scryfall-shaped oracle entries covering each card-text predicate. Shared by the oracle tests and
 # by the filter fixtures, whose synthetic games put these cards on the battlefield.
 ORACLE_CARDS: list[dict] = [
@@ -125,3 +132,65 @@ def write_abilities_csv(path: Path, rows: list[tuple[int, str]]) -> Path:
         w.writerow(["id", "text"])
         w.writerows(rows)
     return path
+
+
+LOOKUP_CARDS = [
+    (1, "TST", "Forest", "basic", "Land - Forest", 0),
+    (2, "TST", "Swamp", "basic", "Land - Swamp", 0),
+    (3, "TST", "Tapland", "common", "Land", 0),
+    (4, "TST", "Checkland", "uncommon", "Land", 0),
+    (10, "TST", "Bear", "common", "Creature - Bear", 2),
+    (11, "TST", "Hawk", "common", "Creature - Bird", 2),
+    (12, "TST", "Sac Imp", "common", "Creature - Imp", 2),
+    (13, "TST", "Mana Elf", "common", "Creature - Elf", 1),
+    (14, "TST", "Pinger", "uncommon", "Creature - Goblin", 3),
+    (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
+]
+LOOKUP_ABILITIES = [
+    (205208, "Ferocious — At the beginning of combat, put a +1/+1 counter on CARDNAME."),
+    (205157, "Whenever you cast a noncreature spell, amass Goblins 1."),
+    (300, "{T}: CARDNAME deals 1 damage to any target."),
+]
+
+
+def write_lookup_files(data_dir: Path) -> Path:
+    paths.raw_dir(data_dir).mkdir(parents=True, exist_ok=True)
+    write_cards_csv(paths.cards_csv(data_dir), LOOKUP_CARDS)
+    write_abilities_csv(paths.abilities_csv(data_dir), LOOKUP_ABILITIES)
+    write_oracle_jsonl(paths.oracle_file(data_dir), ORACLE_CARDS)
+    return data_dir
+
+
+@pytest.fixture
+def lk(tmp_path) -> Lookups:
+    d = write_lookup_files(tmp_path / "lookups")
+    return Lookups.load(
+        "TST",
+        CardDb.from_csv(paths.cards_csv(d)),
+        AbilityDb.from_csv(paths.abilities_csv(d)),
+        OracleDb.from_jsonl_gz(paths.oracle_file(d)),
+    )
+
+
+# On the draw: opponent turn 3 ends with three Swamps all spent and a Bear; user turn 3 follows
+# with no opponent spending, so the opponent is provably tapped out at user turn 3.
+TAPPED_OUT_COLUMNS = {
+    "on_play": "False",
+    "oppo_turn_3_eot_user_life": "20.0",
+    "oppo_turn_3_eot_oppo_life": "20.0",
+    "oppo_turn_3_eot_user_cards_in_hand": "1|10",
+    "oppo_turn_3_eot_user_lands_in_play": "1|1",
+    "oppo_turn_3_eot_oppo_lands_in_play": "2|2|2",
+    "oppo_turn_3_oppo_mana_spent": "3.0",
+    "oppo_turn_3_eot_oppo_creatures_in_play": "10",
+    "oppo_turn_3_eot_oppo_cards_in_hand": "4.0",
+    "user_turn_3_eot_user_life": "20.0",
+    "user_turn_3_eot_oppo_life": "20.0",
+    "user_turn_3_oppo_mana_spent": "0.0",
+}
+
+
+def tapped_out_game(tmp_path: Path, **overrides: str) -> Game:
+    rows = [game_row(**{**TAPPED_OUT_COLUMNS, **overrides})]
+    (g,) = iter_games(write_replay(tmp_path / "tapped_out.csv.gz", rows))
+    return g
