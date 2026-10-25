@@ -4,7 +4,9 @@ real 17Lands and Scryfall downloads have, so the parsers are exercised on the fo
 import csv
 import gzip
 import json
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 # Scryfall-shaped oracle entries covering each card-text predicate. Shared by the oracle tests and
 # by the filter fixtures, whose synthetic games put these cards on the battlefield.
@@ -43,6 +45,52 @@ ORACLE_CARDS: list[dict] = [
      "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},
                     {"name": "Quest", "mana_cost": "{W}", "oracle_text": "Draw a card."}]},
 ]  # fmt: skip
+
+
+META_DEFAULTS: dict[str, Any] = {
+    "expansion": "TST",
+    "event_type": "PremierDraft",
+    "draft_id": "d1",
+    "match_number": 1,
+    "game_number": 1,
+    "rank": "mythic",
+    "win_rate_bucket": 0.62,
+    "n_games_bucket": 100,
+    "num_turns": 4,
+    "won": True,
+    "deck": {},
+}
+
+
+def game_row(**overrides: str) -> dict[str, str]:
+    """One replay row with the game-level columns only; turn columns come in via overrides."""
+    row = {
+        "expansion": "TST",
+        "event_type": "PremierDraft",
+        "draft_id": "d1",
+        "match_number": "1",
+        "game_number": "1",
+        "rank": "mythic",
+        "user_game_win_rate_bucket": "0.62",
+        "user_n_games_bucket": "100",
+        "on_play": "True",
+        "num_turns": "4",
+        "won": "True",
+        "opening_hand": "1|10",
+    }
+    return row | overrides
+
+
+def write_replay(
+    path: Path, rows: list[dict[str, str]], extra_raw_lines: Sequence[str] = ()
+) -> Path:
+    header = list(dict.fromkeys(k for r in rows for k in r))
+    with gzip.open(path, "wt", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows([r.get(k, "") for k in header] for r in rows)
+        f.writelines(line + "\r\n" for line in extra_raw_lines)
+    return path
 
 
 def write_oracle_jsonl(path: Path, cards: list[dict]) -> Path:
