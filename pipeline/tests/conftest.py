@@ -60,6 +60,14 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Ice Aura", "mana_cost": "{1}{U}", "type_line": "Enchantment — Aura",
      "oracle_text": "Enchant creature\nEnchanted creature doesn't untap during its controller's "
                     "untap step.", "keywords": []},
+    {"name": "Boulder", "mana_cost": "{1}", "type_line": "Artifact",
+     "oracle_text": "{1}, {T}: Add one mana of any color.", "keywords": []},
+    {"name": "Turn Hunter", "mana_cost": "{2}{R}", "type_line": "Creature — Goblin",
+     "oracle_text": "Sacrifice another creature: Draw a card. Activate only during your turn and "
+                    "only once each turn.", "keywords": []},
+    {"name": "Sorcery Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
+     "oracle_text": "Sacrifice this creature: Draw a card. Activate only as a sorcery.",
+     "keywords": []},
     {"name": "Hero // Quest", "type_line": "Creature — Human // Sorcery — Adventure",
      "keywords": [],
      "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},

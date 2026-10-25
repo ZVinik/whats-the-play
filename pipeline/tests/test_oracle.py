@@ -58,6 +58,17 @@ def test_free_activated_ability(tmp_path):
     assert not has_free_activated_ability(d("Pump Bear"), ignore_tap_abilities=False)  # costs mana
 
 
+def test_mana_filter_is_not_a_source(tmp_path):
+    # Paying {1} to make one mana adds nothing when every land is tapped.
+    assert not is_nonland_mana_source(Db(tmp_path)("Boulder"))
+
+
+def test_own_turn_abilities_are_not_responses(tmp_path):
+    d = Db(tmp_path)
+    assert not has_free_activated_ability(d("Turn Hunter"), ignore_tap_abilities=False)
+    assert not has_free_activated_ability(d("Sorcery Imp"), ignore_tap_abilities=False)
+
+
 def test_granted_abilities_count(tmp_path):
     # Abilities granted in quotes are abilities the opponent can use, so they must not be missed.
     d = Db(tmp_path)

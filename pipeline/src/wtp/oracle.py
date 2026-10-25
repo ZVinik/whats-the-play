@@ -78,8 +78,20 @@ def _is_mana_ability(effect: str) -> bool:
     return effect.startswith("Add")
 
 
+def _free(cost: str) -> bool:
+    return set(_SYMBOL.findall(cost)) <= {"T", "Q"}
+
+
+def _on_opponents_turn(effect: str) -> bool:
+    return not re.search(r"activate only (during your turn|as a sorcery)", effect, re.IGNORECASE)
+
+
 def is_nonland_mana_source(card: OracleCard) -> bool:
-    return "Land" not in card.type_line and any(_is_mana_ability(e) for _, e in _activated(card))
+    # A mana ability that costs mana (Giant's Boulder: "{1}, {T}: Add one mana") only converts
+    # mana, so with every land tapped it has nothing to convert.
+    return "Land" not in card.type_line and any(
+        _is_mana_ability(e) and _free(c) for c, e in _activated(card)
+    )
 
 
 def enters_tapped(card: OracleCard) -> Literal["always", "never", "conditional"]:
@@ -97,10 +109,9 @@ def enters_tapped(card: OracleCard) -> Literal["always", "never", "conditional"]
 
 def has_free_activated_ability(card: OracleCard, *, ignore_tap_abilities: bool) -> bool:
     for cost, effect in _activated(card):
-        symbols = set(_SYMBOL.findall(cost))
-        if _is_mana_ability(effect) or not symbols <= {"T", "Q"}:
+        if _is_mana_ability(effect) or not _free(cost) or not _on_opponents_turn(effect):
             continue
-        if ignore_tap_abilities and "T" in symbols:
+        if ignore_tap_abilities and "{T}" in cost:
             continue
         return True
     return False
