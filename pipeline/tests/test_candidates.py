@@ -1,0 +1,37 @@
+import json
+from collections import Counter
+
+from conftest import qualifying_row, write_replay
+from wtp.candidates import Funnel, find_candidates, write_candidates
+
+
+def test_one_qualifying_turn(lk, tmp_path):
+    rows = [
+        qualifying_row(),  # mythic, on the draw, user turn 3 qualifies
+        qualifying_row(draft_id="d2", rank="gold"),
+        qualifying_row(draft_id="d3", expansion="OLD"),
+    ]
+    funnel = Funnel(Counter())
+    out = list(find_candidates(write_replay(tmp_path / "r.csv.gz", rows), "TST", lk, funnel))
+    assert [(c.game_key, c.turn) for c in out] == [("d1:1:1", 3)]
+    assert out[0].opp_creature_tapped == ((10, True),)
+    assert out[0].diff.oppo_creatures.left == (10,)
+    f = funnel.as_dict()
+    assert f["games"] == 2 and f["other_set"] == 1 and f["expert_games"] == 1
+    assert f["candidates"] == 1 and f["rows"] == 3
+
+
+def test_few_decisions_rejected(lk, tmp_path):
+    row = qualifying_row(user_turn_3_creatures_cast="", user_turn_3_creatures_attacked="")
+    funnel = Funnel(Counter())
+    path = write_replay(tmp_path / "r.csv.gz", [row])
+    assert list(find_candidates(path, "TST", lk, funnel)) == []
+    assert funnel.as_dict()["reject:few_decisions"] == 1
+
+
+def test_json_round_trip(lk, tmp_path):
+    path = write_replay(tmp_path / "r.csv.gz", [qualifying_row()])
+    (c,) = find_candidates(path, "TST", lk, Funnel(Counter()))
+    n = write_candidates([c], tmp_path / "out.jsonl")
+    d = json.loads((tmp_path / "out.jsonl").read_text().splitlines()[0])
+    assert n == 1 and d["game_key"] == "d1:1:1" and d["start"]["oppo_creatures"] == [10]

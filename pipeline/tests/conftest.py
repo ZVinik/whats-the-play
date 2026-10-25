@@ -190,6 +190,26 @@ TAPPED_OUT_COLUMNS = {
 }
 
 
+def qualifying_row(**overrides: str) -> dict[str, str]:
+    """A mythic game whose user turn 3 passes every candidate filter: the opponent's Bear attacked
+    last turn (so it is tapped), and the user plays a Forest, casts a Bear, attacks, and the
+    opponent's Bear is gone by end of turn."""
+    return game_row(
+        **{
+            **TAPPED_OUT_COLUMNS,
+            "oppo_turn_3_creatures_attacked": "10",
+            "user_turn_3_lands_played": "1",
+            "user_turn_3_creatures_cast": "10",
+            "user_turn_3_creatures_attacked": "10",
+            "user_turn_3_eot_user_lands_in_play": "1|1|1",
+            "user_turn_3_eot_user_creatures_in_play": "10",
+            "user_turn_3_eot_oppo_lands_in_play": "2|2|2",
+            "user_turn_3_eot_oppo_cards_in_hand": "4.0",
+            **overrides,
+        }
+    )
+
+
 def tapped_out_game(tmp_path: Path, **overrides: str) -> Game:
     rows = [game_row(**{**TAPPED_OUT_COLUMNS, **overrides})]
     (g,) = iter_games(write_replay(tmp_path / "tapped_out.csv.gz", rows))
