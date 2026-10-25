@@ -5,3 +5,8 @@ line-length = 100
 [lint]
 # E/F: errors and pyflakes; I: import order; UP: modern syntax; B: likely bugs; SIM: simpler equivalents.
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[format]
+# Ruff also formats Python blocks inside Markdown. Plans and specs quote code as written for the
+# reader, so formatting them would rewrite documents, and the pre-commit check would block commits.
+exclude = ["*.md"]
