@@ -117,6 +117,80 @@ def has_free_activated_ability(card: OracleCard, *, ignore_tap_abilities: bool) 
     return False
 
 
+_NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+_UNBOUNDED = re.compile(r"\bx\b|for each|equal to|that much|an amount", re.IGNORECASE)
+
+
+def mana_produced(text: str) -> int | None:
+    """Mana made by the "add" clauses in `text`; None when the amount isn't a fixed number.
+
+    Overcounts alternatives ("add {G} or {U}" counts 2): the callers use this as an upper bound
+    on mana that didn't come from lands, where too high only rejects more turns."""
+    total = 0
+    for m in re.finditer(r"\badd\b([^.]*)", text, re.IGNORECASE):
+        clause = m.group(1).strip()
+        symbols = _SYMBOL.findall(clause)
+        word = re.match(r"(\w+) mana\b", clause)
+        if not symbols and not word:
+            continue  # "add" in some other sense
+        if _UNBOUNDED.search(clause):
+            return None
+        if symbols:
+            total += len(symbols)
+        elif word and (k := _NUMBERS.get(word.group(1).lower())) is not None:
+            total += k
+        else:
+            return None
+    return total
+
+
+def treasures_created(text: str) -> int | None:
+    total = 0
+    for m in re.finditer(r"create (\w+)(?: tapped)? treasure tokens?([^.]*)", text, re.IGNORECASE):
+        k = _NUMBERS.get(m.group(1).lower())
+        if k is None or _UNBOUNDED.search(m.group(2)):
+            return None
+        total += k
+    return total
+
+
+def mana_output(card: OracleCard) -> int | None:
+    """Upper bound on mana one copy of a permanent can make in a turn; None if unbounded, as
+    when a mana ability has no {T} or {Q} in its cost and so can be activated repeatedly."""
+    total = 0
+    for cost, effect in _activated(card):
+        if not _is_mana_ability(effect):
+            continue
+        made = mana_produced("Add " + effect.removeprefix("Add"))
+        if made is None or not re.search(r"\{[TQ]\}", cost):
+            return None
+        total += made
+    return total
+
+
+def land_mana(card: OracleCard) -> int | None:
+    """Mana one tap of a land makes. Basic lands' abilities are reminder text, which `_activated`
+    drops, so a land with no parsed mana ability makes one."""
+    outputs = [
+        mana_produced("Add " + e.removeprefix("Add"))
+        for _, e in _activated(card)
+        if _is_mana_ability(e)
+    ]
+    if any(o is None for o in outputs):
+        return None
+    return max([1, *[o for o in outputs if o is not None]])
+
+
+def has_haste(card: OracleCard) -> bool:
+    # Any mention counts ("has haste as long as you control another Goblin"): conservative.
+    return "Haste" in card.keywords or "haste" in card.oracle_text.lower()
+
+
+def has_response_ability(card: OracleCard) -> bool:
+    """A non-mana activated ability usable on the opponent's turn, at any cost."""
+    return any(not _is_mana_ability(e) and _on_opponents_turn(e) for _, e in _activated(card))
+
+
 def has_vigilance(card: OracleCard) -> bool:
     return "Vigilance" in card.keywords
 

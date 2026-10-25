@@ -68,6 +68,11 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Sorcery Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
      "oracle_text": "Sacrifice this creature: Draw a card. Activate only as a sorcery.",
      "keywords": []},
+    {"name": "Treasure Maker", "mana_cost": "{2}{R}", "type_line": "Creature — Dwarf",
+     "oracle_text": "When this creature enters, create a Treasure token.", "keywords": []},
+    {"name": "Echo Bolt", "mana_cost": "{R}", "type_line": "Instant",
+     "oracle_text": "Echo Bolt deals 1 damage to any target.\nFlashback {2}{R}",
+     "keywords": ["Flashback"]},
     {"name": "Hero // Quest", "type_line": "Creature — Human // Sorcery — Adventure",
      "keywords": [],
      "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},
@@ -169,6 +174,9 @@ LOOKUP_CARDS = [
     (16, "TST", "Frost Lock", "common", "Sorcery", 2),
     (17, "TST", "Ice Aura", "common", "Enchantment - Aura", 2),
     (18, "TST", "Quest", "common", "Sorcery - Adventure", 1),
+    (19, "TST", "Treasure Maker", "common", "Creature - Dwarf", 3),
+    (21, "TST", "Pump Bear", "common", "Creature - Bear", 2),
+    (22, "TST", "Echo Bolt", "common", "Instant", 1),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -176,6 +184,9 @@ LOOKUP_ABILITIES = [
     (205157, "Whenever you cast a noncreature spell, amass Goblins 1."),
     (300, "{T}: CARDNAME deals 1 damage to any target."),
     (301, "Crew 1 (Tap any number of untapped creatures you control with total power 1 or more.)"),
+    (302, "When CARDNAME enters, create a Treasure token."),
+    (303, "At the beginning of your first main phase, add {oRoR}."),  # 17Lands' notation
+    (304, "{oT}: Add X mana of any one color."),
 ]
 
 
@@ -198,10 +209,17 @@ def lk(tmp_path) -> Lookups:
     )
 
 
-# On the draw: opponent turn 3 ends with three Swamps all spent and a Bear; user turn 3 follows
-# with no opponent spending, so the opponent is provably tapped out at user turn 3.
+# On the draw: the opponent starts turn 3 with two Swamps and a Bear (user turn 2's end), plays
+# a third Swamp and spends all three; user turn 3 follows with no opponent spending, so the
+# opponent is provably tapped out at user turn 3.
 TAPPED_OUT_COLUMNS = {
     "on_play": "False",
+    "user_turn_2_eot_user_life": "20.0",
+    "user_turn_2_eot_oppo_life": "20.0",
+    "user_turn_2_eot_oppo_lands_in_play": "2|2",
+    "user_turn_2_eot_oppo_creatures_in_play": "10",
+    "user_turn_2_eot_oppo_cards_in_hand": "5.0",
+    "oppo_turn_3_lands_played": "2",
     "oppo_turn_3_eot_user_life": "20.0",
     "oppo_turn_3_eot_oppo_life": "20.0",
     "oppo_turn_3_eot_user_cards_in_hand": "1|10",

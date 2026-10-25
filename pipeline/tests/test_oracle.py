@@ -1,3 +1,4 @@
+import pytest
 from conftest import ORACLE_CARDS, write_oracle_jsonl
 from wtp.oracle import (
     OracleCard,
@@ -7,6 +8,8 @@ from wtp.oracle import (
     has_vigilance,
     is_free_instant_speed,
     is_nonland_mana_source,
+    mana_produced,
+    treasures_created,
 )
 
 
@@ -74,6 +77,34 @@ def test_granted_abilities_count(tmp_path):
     d = Db(tmp_path)
     assert is_nonland_mana_source(d("Elf Lord"))
     assert has_free_activated_ability(d("Sac Lord"), ignore_tap_abilities=False)
+
+
+@pytest.mark.parametrize(
+    "text,mana",
+    [
+        ("{T}: Add {G}.", 1),
+        ("At the beginning of your first main phase, add {R}{R}.", 2),
+        ("{T}, Sacrifice this artifact: Add one mana of any color.", 1),
+        ("{T}: Add X mana of any one color, where X is this creature's power.", None),
+        ("{T}: Add {C} for each Halfling you control.", None),
+        ("Draw a card.", 0),
+    ],
+)
+def test_mana_produced(text, mana):
+    assert mana_produced(text) == mana
+
+
+@pytest.mark.parametrize(
+    "text,count",
+    [
+        ("When CARDNAME enters, create a Treasure token.", 1),
+        ("Create two Treasure tokens.", 2),
+        ("Create a Treasure token for each opponent you attacked.", None),
+        ("Draw a card.", 0),
+    ],
+)
+def test_treasures_created(text, count):
+    assert treasures_created(text) == count
 
 
 def test_vigilance_and_free_spells(tmp_path):

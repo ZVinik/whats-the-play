@@ -46,7 +46,13 @@ def test_tapped_out_ok(lk, tmp_path):
     [
         ({"oppo_turn_3_oppo_mana_spent": "2.0"}, "mana_unspent"),
         ({"oppo_turn_3_eot_oppo_non_creatures_in_play": "20"}, "nonland_mana_source"),
-        ({"oppo_turn_3_eot_oppo_creatures_in_play": "13"}, "nonland_mana_source"),
+        (
+            {  # an Elf that was already there, so not summoning sick
+                "user_turn_2_eot_oppo_creatures_in_play": "13",
+                "oppo_turn_3_eot_oppo_creatures_in_play": "13",
+            },
+            "nonland_mana_source",
+        ),
         (
             {"oppo_turn_3_lands_played": "4", "oppo_turn_3_eot_oppo_lands_in_play": "2|2|4"},
             "conditional_tapped_land",
@@ -73,6 +79,71 @@ def test_entered_tapped_land_not_counted(lk, tmp_path):
         oppo_turn_3_oppo_mana_spent="2.0",
     )
     assert opponent_provably_tapped_out(g, 3, lk).ok
+
+
+TREASURE_MAKER = {  # cast on opponent turn 3; its Treasure was made and spent the same turn
+    "oppo_turn_3_creatures_cast": "19",
+    "oppo_turn_3_oppo_abilities": "302",
+    "oppo_turn_3_eot_oppo_creatures_in_play": "10|19",
+}
+
+
+@pytest.mark.parametrize(
+    "overrides,expected",
+    [
+        # 3 spent, but up to 2 came from the Treasure (the trigger and the card text each count
+        # once), so as little as 1 came from the 3 lands.
+        ({**TREASURE_MAKER}, Check(False, "mana_unspent")),
+        ({**TREASURE_MAKER, "oppo_turn_3_oppo_mana_spent": "5.0"}, Check(True, "ok")),
+        ({"oppo_turn_3_oppo_abilities": "303"}, Check(False, "mana_unspent")),  # add {R}{R}
+        (
+            {"oppo_turn_3_oppo_abilities": "303", "oppo_turn_3_oppo_mana_spent": "5.0"},
+            Check(True, "ok"),
+        ),
+        ({"oppo_turn_3_oppo_abilities": "304"}, Check(False, "other_mana_unbounded")),
+        ({"oppo_turn_3_oppo_abilities": "99999"}, Check(False, "other_mana_unbounded")),
+    ],
+)
+def test_mana_from_other_sources(lk, tmp_path, overrides, expected):
+    assert opponent_provably_tapped_out(tapped_out_game(tmp_path, **overrides), 3, lk) == expected
+
+
+def test_summoning_sick_mana_creature_is_not_a_source(lk, tmp_path):
+    g = tapped_out_game(
+        tmp_path, oppo_turn_3_creatures_cast="13", oppo_turn_3_eot_oppo_creatures_in_play="10|13"
+    )
+    assert opponent_provably_tapped_out(g, 3, lk) == Check(True, "ok")
+
+
+EMPTY_HAND_ONE_OPEN = {
+    "oppo_turn_3_eot_oppo_cards_in_hand": "0.0",
+    "oppo_turn_3_oppo_mana_spent": "2.0",
+}
+
+
+@pytest.mark.parametrize(
+    "overrides,expected",
+    [
+        ({}, Check(True, "ok")),  # one land open, but nothing to spend it on
+        (
+            {  # Pump Bear's {2}{G} ability could use open mana
+                "user_turn_2_eot_oppo_creatures_in_play": "21",
+                "oppo_turn_3_eot_oppo_creatures_in_play": "21",
+            },
+            Check(False, "mana_unspent"),
+        ),
+        (
+            {  # Echo Bolt went to the graveyard and can be flashed back
+                "oppo_turn_2_eot_user_life": "20.0",
+                "oppo_turn_2_oppo_instants_sorceries_cast": "22",
+            },
+            Check(False, "mana_unspent"),
+        ),
+    ],
+)
+def test_open_mana_with_empty_hand(lk, tmp_path, overrides, expected):
+    g = tapped_out_game(tmp_path, **{**EMPTY_HAND_ONE_OPEN, **overrides})
+    assert opponent_provably_tapped_out(g, 3, lk) == expected
 
 
 def test_free_spell_possible(lk, tmp_path):

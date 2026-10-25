@@ -9,18 +9,24 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from wtp.board import Board, start_board
+from wtp.board import Board, board_at_end, start_board
 from wtp.cards import AbilityDb, CardDb
 from wtp.oracle import (
     OracleCard,
     OracleDb,
     enters_tapped,
     has_free_activated_ability,
+    has_haste,
+    has_response_ability,
     has_vigilance,
     is_free_instant_speed,
     is_nonland_mana_source,
+    land_mana,
+    mana_output,
+    mana_produced,
+    treasures_created,
 )
-from wtp.replay import Game, GameMeta, TurnSummary, previous_turn, turn_order
+from wtp.replay import Game, GameMeta, Side, TurnSummary, previous_turn, turn_order
 
 EXPERT_RANKS = frozenset({"diamond", "mythic"})
 MIN_WIN_RATE = 0.60
@@ -91,10 +97,26 @@ def opponent_provably_tapped_out(game: Game, n: int, lk: Lookups) -> Check:
     played = [enters_tapped(known[i]) for i in prev.lands_played]
     if "conditional" in played:
         return _reject("conditional_tapped_land")
-    if any(is_nonland_mana_source(known[i]) for i in permanents):
-        return _reject("nonland_mana_source")
-    if prev.oppo_mana_spent < len(board.oppo_lands) - played.count("always"):
-        return _reject("mana_unspent")
+
+    # Lands are proven tapped when the lands must have made at least what they can make:
+    # mana spent minus the most that other sources could have made. Mana made but not spent
+    # leaves a land tapped yet uncounted, which only makes the proof fail, never wrongly pass.
+    entered_tapped = [i for i, e in zip(prev.lands_played, played, strict=True) if e == "always"]
+    capacity = [land_mana(known[i]) for i in _minus(board.oppo_lands, entered_tapped)]
+    other = _other_mana(game, prev_key, lk)
+    if other is None or any(c is None for c in capacity):
+        open_lands: str | None = "other_mana_unbounded"
+    elif prev.oppo_mana_spent - other < sum(c for c in capacity if c is not None):
+        open_lands = "mana_unspent"
+    else:
+        open_lands = None
+    sources = _usable_sources(game, prev_key, board, lk)
+    reason = "nonland_mana_source" if sources is None or sources else open_lands
+    # With an empty hand and nothing on or off the battlefield to spend it on, open mana is
+    # harmless (spec, Puzzle selection 2).
+    if reason is not None and (board.oppo_hand_count > 0 or _could_use_mana(game, n, board, lk)):
+        return _reject(reason)
+
     if turn.oppo_mana_spent > 0:
         return _reject("spent_during_turn")
     if turn.oppo_instants_sorceries_cast:
@@ -108,6 +130,133 @@ def opponent_provably_tapped_out(game: Game, n: int, lk: Lookups) -> Check:
     if lk.set_has_free_spells and board.oppo_hand_count > 0:
         return _reject("free_spell_possible")
     return Check(True, "ok")
+
+
+_EMPTY_BOARD = Board((), (), (), (), (), (), (), 0, 20, 20)
+# An effect that untaps a land or permanent lets it make mana twice in a turn.
+_UNTAPS = re.compile(r"(?<!doesn't )(?<!don't )\buntap\b[^.]*\b(?:lands?|permanents?)\b", re.I)
+_REMINDER = re.compile(r"\([^)]*\)")
+# Ways a card outside the hand can be cast; reminder text is stripped first, since every
+# Adventure's reminder mentions casting from exile and only Flash ones matter (checked apart).
+_OUTSIDE_HAND = re.compile(
+    r"from your graveyard|from exile|you may play|you may cast (?:it|that card|those cards|them)",
+    re.I,
+)
+_GRAVEYARD_KEYWORDS = frozenset(
+    {"Flashback", "Escape", "Unearth", "Disturb", "Embalm", "Eternalize", "Jump-start",
+     "Retrace", "Aftermath", "Foretell", "Plot", "Encore", "Scavenge"}
+)  # fmt: skip
+_GIVES_CARDS = re.compile(r"(?:each player|target player|opponent|that player)s? draws?", re.I)
+
+
+def _minus(xs: tuple[int, ...], ys: list[int]) -> tuple[int, ...]:
+    return tuple((Counter(xs) - Counter(ys)).elements())
+
+
+def _board_before(game: Game, key: tuple[Side, int]) -> Board | None:
+    """The board as turn `key` began: the end of the turn before it, or empty at game start."""
+    before = previous_turn(game.meta, *key)
+    if before is None:
+        return _EMPTY_BOARD
+    t = game.turns.get(before)
+    return board_at_end(t) if t is not None else None
+
+
+def _is_treasure(lk: Lookups, arena_id: int) -> bool:
+    return lk.cards.name(arena_id) == "Treasure"
+
+
+def _other_mana(game: Game, prev_key: tuple[Side, int], lk: Lookups) -> int | None:
+    """Upper bound on mana the opponent made on their turn from anything but lands."""
+    prev, before = game.turns[prev_key], _board_before(game, prev_key)
+    texts = [lk.abilities.text(i) for i in prev.oppo_abilities]
+    cast = [lk.oracle_of(i) for i in prev.creatures_cast + prev.non_creatures_cast]
+    spells = [lk.oracle_of(i) for i in prev.oppo_instants_sorceries_cast]
+    if before is None or None in texts or None in cast or None in spells:
+        return None  # an unknown ability or card could have made mana
+    logged = [t for t in texts if t is not None]
+    cards = [o.oracle_text for o in cast + spells if o is not None]
+    made = [mana_produced(t) for t in logged] + [
+        mana_produced(o.oracle_text) for o in spells if o is not None
+    ]
+    # Each Treasure is counted from both its creating card's text and the logged trigger:
+    # double counting only tightens the bound.
+    created = [treasures_created(t) for t in logged + cards]
+    if None in made or None in created or any(_UNTAPS.search(t) for t in logged + cards):
+        return None
+    end = board_at_end(prev)
+    treasures_used = max(
+        0,
+        sum(_is_treasure(lk, i) for i in before.oppo_other)
+        + sum(c for c in created if c is not None)
+        - sum(_is_treasure(lk, i) for i in end.oppo_other),
+    )
+    total = sum(m for m in made if m is not None) + treasures_used
+    start = Counter(before.oppo_creatures + before.oppo_other)
+    ended = Counter(end.oppo_creatures + end.oppo_other)
+    entered = Counter(prev.creatures_cast + prev.non_creatures_cast)
+    for i in start | ended | entered:
+        o = lk.oracle_of(i)
+        if o is None:
+            return None
+        out = mana_output(o)
+        if out is None:
+            return None
+        if out == 0 or _is_treasure(lk, i):
+            continue
+        sick = "Creature" in o.type_line and not has_haste(o)
+        total += out * (start[i] if sick else max(ended[i], start[i] + entered[i]))
+    return total
+
+
+def _usable_sources(
+    game: Game, prev_key: tuple[Side, int], board: Board, lk: Lookups
+) -> list[int] | None:
+    """Opponent mana sources that can tap on the user's turn. A creature that entered on the
+    opponent's last turn is still summoning sick, since that turn began before it arrived."""
+    before = _board_before(game, prev_key)
+    if before is None:
+        return None
+    start = Counter(before.oppo_creatures + before.oppo_other)
+    out = []
+    for i, k in Counter(board.oppo_creatures + board.oppo_other).items():
+        o = lk.oracle_of(i)
+        if o is None or not is_nonland_mana_source(o):
+            continue
+        sick = "Creature" in o.type_line and not has_haste(o)
+        out += [i] * (min(k, start[i]) if sick else k)
+    return out
+
+
+def _could_use_mana(game: Game, n: int, board: Board, lk: Lookups) -> bool:
+    """Whether an opponent with an empty hand could spend open mana on the user's turn."""
+    for i in board.oppo_lands + board.oppo_creatures + board.oppo_other:
+        o = lk.oracle_of(i)
+        if o is None or has_response_ability(o):
+            return True
+        if re.search(r"you may pay|\bdraws?\b", o.oracle_text, re.I):
+            return True  # a payment, or a card drawn mid-turn, is something to spend mana on
+    before = turn_order(game.meta, "user", n)
+    seen: list[int] = []
+    for (side, k), t in game.turns.items():
+        if turn_order(game.meta, side, k) < before:
+            seen += t.oppo_instants_sorceries_cast
+            seen += t.eot_oppo_creatures_in_play + t.eot_oppo_non_creatures_in_play
+            if side == "oppo":
+                seen += t.creatures_cast + t.non_creatures_cast
+    for i in set(seen):
+        o = lk.oracle_of(i)
+        if o is None or _GRAVEYARD_KEYWORDS & set(o.keywords):
+            return True
+        if _OUTSIDE_HAND.search(_REMINDER.sub("", o.oracle_text)):
+            return True
+        if "Adventure" in o.type_line and "Flash" in o.keywords:
+            return True
+    for i in board.user_hand + board.user_creatures + board.user_other:
+        o = lk.oracle_of(i)
+        if o is None or _GIVES_CARDS.search(o.oracle_text):
+            return True
+    return False
 
 
 _TAPS = re.compile(r"\{T\}|\btap\b", re.IGNORECASE)
