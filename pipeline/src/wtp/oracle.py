@@ -56,10 +56,15 @@ _SYMBOL = re.compile(r"\{([^}]*)\}")
 _LOYALTY = re.compile(r"[+−-]?\d+")
 
 
+_QUOTED = re.compile(r'"([^"]*)"')
+
+
 def _activated(card: OracleCard) -> list[tuple[str, str]]:
-    """(cost, effect) for each activated ability line."""
+    """(cost, effect) for each activated ability, including ones the card grants in quotes
+    ('Elves you control have "{T}: Add {G}."'): the opponent can use those too."""
     out = []
-    for line in _REMINDER.sub("", card.oracle_text).splitlines():
+    text = _REMINDER.sub("", card.oracle_text)
+    for line in text.splitlines() + _QUOTED.findall(text):
         cost, colon, effect = line.partition(":")
         cost = cost.strip()
         if colon and cost and '"' not in cost and not _LOYALTY.fullmatch(cost):

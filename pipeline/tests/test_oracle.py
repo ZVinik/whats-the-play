@@ -53,6 +53,13 @@ def test_free_activated_ability(tmp_path):
     assert not has_free_activated_ability(d("Pump Bear"), ignore_tap_abilities=False)  # costs mana
 
 
+def test_granted_abilities_count(tmp_path):
+    # Abilities granted in quotes are abilities the opponent can use, so they must not be missed.
+    d = Db(tmp_path)
+    assert is_nonland_mana_source(d("Elf Lord"))
+    assert has_free_activated_ability(d("Sac Lord"), ignore_tap_abilities=False)
+
+
 def test_vigilance_and_free_spells(tmp_path):
     d = Db(tmp_path)
     assert has_vigilance(d("Hawk"))

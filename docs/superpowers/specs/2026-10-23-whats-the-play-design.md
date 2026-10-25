@@ -58,7 +58,7 @@ One row per game, about 2,400 columns. Cards are Arena IDs (`|`-separated), mapp
 
 Spike results (2026-10-23, throwaway code, outputs in `data/spike/`): 15,676 games meet the expert filter below; they contain **12,978 candidate turns** (opponent tapped out by estimate, simple board, at least two decisions). A hand review of 15 loosely filtered candidates found about 6 both pinned down and interesting; the user judged several others too obvious.
 
-Importer funnel (2026-10-25, plan 1 pipeline, same file): **15,676** expert games; **44,219** candidate turns with the opponent *provably* tapped out and at least two decisions; **10,781** of them simple (no tokens, noncreature permanents, counters, or amass to rebuild), the figure comparable to the spike's, which also required a simple board.
+Importer funnel (2026-10-25, plan 1 pipeline, same file): **15,676** expert games; **37,410** candidate turns with the opponent *provably* tapped out, every opponent creature's tapped state proven, and at least two decisions; **10,046** of them simple (no tokens, noncreature permanents, counters, or amass to rebuild), the figure comparable to the spike's, which also required a simple board.
 
 ## Approaches considered
 

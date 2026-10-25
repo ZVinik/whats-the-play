@@ -47,6 +47,19 @@ ORACLE_CARDS: list[dict] = [
      "oracle_text": "Flying, vigilance", "keywords": ["Flying", "Vigilance"]},
     {"name": "Free Bolt", "mana_cost": "{0}", "type_line": "Instant",
      "oracle_text": "Free Bolt deals 1 damage to any target.", "keywords": []},
+    {"name": "Elf Lord", "mana_cost": "{2}{G}", "type_line": "Creature — Elf",
+     "oracle_text": "Other Elves you control have \"{T}: Add {G}.\"", "keywords": []},
+    {"name": "Sac Lord", "mana_cost": "{2}{B}", "type_line": "Creature — Zombie",
+     "oracle_text": "Other creatures you control have \"Sacrifice this creature: Draw a card.\"",
+     "keywords": []},
+    {"name": "Tapper", "mana_cost": "{U}", "type_line": "Instant",
+     "oracle_text": "Tap target creature.", "keywords": []},
+    {"name": "Frost Lock", "mana_cost": "{1}{U}", "type_line": "Sorcery",
+     "oracle_text": "Tap target creature. It doesn't untap during its controller's next "
+                    "untap step.", "keywords": []},
+    {"name": "Ice Aura", "mana_cost": "{1}{U}", "type_line": "Enchantment — Aura",
+     "oracle_text": "Enchant creature\nEnchanted creature doesn't untap during its controller's "
+                    "untap step.", "keywords": []},
     {"name": "Hero // Quest", "type_line": "Creature — Human // Sorcery — Adventure",
      "keywords": [],
      "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},
@@ -144,12 +157,16 @@ LOOKUP_CARDS = [
     (12, "TST", "Sac Imp", "common", "Creature - Imp", 2),
     (13, "TST", "Mana Elf", "common", "Creature - Elf", 1),
     (14, "TST", "Pinger", "uncommon", "Creature - Goblin", 3),
+    (15, "TST", "Tapper", "common", "Instant", 1),
+    (16, "TST", "Frost Lock", "common", "Sorcery", 2),
+    (17, "TST", "Ice Aura", "common", "Enchantment - Aura", 2),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
     (205208, "Ferocious — At the beginning of combat, put a +1/+1 counter on CARDNAME."),
     (205157, "Whenever you cast a noncreature spell, amass Goblins 1."),
     (300, "{T}: CARDNAME deals 1 damage to any target."),
+    (301, "Crew 1 (Tap any number of untapped creatures you control with total power 1 or more.)"),
 ]
 
 

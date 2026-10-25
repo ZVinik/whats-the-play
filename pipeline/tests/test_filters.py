@@ -111,6 +111,20 @@ def test_tapped_state_unknown_after_tap_ability(lk, tmp_path):
     assert opponent_creature_tapped(g, 3, lk) is None
 
 
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"oppo_turn_3_oppo_abilities": "301"},  # crew taps creatures without a {T} symbol
+        {"oppo_turn_3_user_instants_sorceries_cast": "15"},  # user tapped one on their turn
+        {"user_turn_2_eot_user_life": "20.0", "user_turn_2_non_creatures_cast": "16"},
+        {"oppo_turn_3_eot_user_non_creatures_in_play": "17"},  # aura: doesn't untap
+    ],
+)
+def test_tapped_state_unknown_after_tap_effects(lk, tmp_path, overrides):
+    g = tapped_out_game(tmp_path, **overrides)
+    assert opponent_creature_tapped(g, 3, lk) is None
+
+
 def test_decision_count():
     t = TurnSummary(
         lands_played=(1,),

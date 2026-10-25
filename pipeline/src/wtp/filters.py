@@ -5,6 +5,7 @@ shows the opponent can't act or rejects the turn with a reason code. The reason 
 funnel report, so their order is part of the contract — the first failing check names the reject.
 """
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 
@@ -109,19 +110,44 @@ def opponent_provably_tapped_out(game: Game, n: int, lk: Lookups) -> Check:
     return Check(True, "ok")
 
 
+_TAPS = re.compile(r"\{T\}|\btap\b", re.IGNORECASE)
+_LOCKS = re.compile(r"\b(doesn't|don't) untap\b", re.IGNORECASE)
+
+
+def _texts(lk: Lookups, cards: tuple[int, ...], abilities: tuple[int, ...]) -> list[str] | None:
+    """Oracle text of the cards plus logged ability text; None if a card's text is unknown."""
+    oracle = [lk.oracle_of(c) for c in cards]
+    if any(o is None for o in oracle):
+        return None
+    return [o.oracle_text for o in oracle if o is not None] + lk.ability_texts(abilities)
+
+
 def opponent_creature_tapped(
     game: Game, n: int, lk: Lookups
 ) -> tuple[tuple[int, bool], ...] | None:
     """Which opponent creatures are still tapped from attacking on their previous turn.
 
-    A logged {T} ability makes the state unknowable: the data doesn't say which permanent paid
-    it."""
+    The data records attacks but not other tapping, nor which permanent a tap or untap effect hit.
+    So any effect that could have tapped an opponent creature, or kept one from untapping, makes
+    the state unknowable: the opponent's tap costs and the user's tap effects on the opponent's
+    turn, "doesn't untap" effects from the user's last turn, and any on the battlefield."""
     prev_key = previous_turn(game.meta, "user", n)
     board = start_board(game, n)
     if prev_key is None or board is None:
         return None
     prev = game.turns[prev_key]
-    if any("{T}" in t for t in lk.ability_texts(prev.oppo_abilities)):
+    last_key = previous_turn(game.meta, *prev_key)
+    last = game.turns.get(last_key, TurnSummary()) if last_key else TurnSummary()
+    taps = _texts(lk, prev.user_instants_sorceries_cast, prev.oppo_abilities + prev.user_abilities)
+    locks = _texts(
+        lk,
+        last.creatures_cast + last.non_creatures_cast + last.user_instants_sorceries_cast
+        + _battlefield(board),
+        last.user_abilities,
+    )  # fmt: skip
+    if taps is None or locks is None:
+        return None
+    if any(_TAPS.search(t) for t in taps) or any(_LOCKS.search(t) for t in locks):
         return None
     attacked = Counter(prev.creatures_attacked)
     out = []
