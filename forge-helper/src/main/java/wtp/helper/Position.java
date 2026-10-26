@@ -67,15 +67,15 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
         return GSON.fromJson(json, Position.class);
     }
 
-    /** Every card name the position needs, for the unknown-card check that runs before Forge is touched. */
-    List<String> cardNames() {
-        List<String> names = new ArrayList<>(List.of(PLACEHOLDER));
+    /** Every listed card, for the unknown-card check that runs before Forge is touched. */
+    List<CardPos> allCards() {
+        List<CardPos> cards = new ArrayList<>();
         for (PlayerPos p : List.of(expert, opponent)) {
             for (List<CardPos> zone : List.of(p.hand, p.battlefield, p.graveyard, p.exile, p.library)) {
-                zone.forEach(c -> names.add(c.name()));
+                cards.addAll(zone);
             }
         }
-        return names;
+        return cards;
     }
 
     /** Forge GameState text; the expert is p0 and acts, so the game starts in the expert's first main phase. */
@@ -103,7 +103,9 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
     }
 
     private static String text(CardPos c) {
-        StringBuilder sb = new StringBuilder(c.name()).append("|Id:").append(c.id());
+        // A token's name is a Forge token script (file name under res/tokenscripts), not a card name;
+        // GameState's "T:" prefix resolves it through the token database.
+        StringBuilder sb = new StringBuilder(c.token ? "T:" : "").append(c.name()).append("|Id:").append(c.id());
         if (c.tapped) sb.append("|Tapped");
         if (c.sick) sb.append("|SummonSick");
         if (!c.counters.isEmpty()) {
@@ -114,7 +116,6 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
         }
         if (c.attachedTo != null) sb.append("|AttachedTo:").append(c.attachedTo);
         if (c.damage > 0) sb.append("|Damage:").append(c.damage);
-        if (c.token) sb.append("|IsToken");
         return sb.toString();
     }
 }

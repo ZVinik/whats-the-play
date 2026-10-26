@@ -42,7 +42,8 @@ Failure: `{"id":1,"ok":false,"error":<code>,"detail":<text>}` with `error` one o
 Commands:
 
 - `ping` -> `{"forge":"2.0.15"}`
-- `check_cards {"names":[...]}` -> `{"missing":[...]}`: the names Forge has no card for.
+- `check_cards {"names":[...],"tokens":[...]}` -> `{"missing":[...]}`: the card names and token script names
+  (`tokens` is optional) Forge does not know.
 - `load {"position":<position>}` -> `{"state":<view>,"fingerprint":<hex>}`. An unknown card name fails
   with `unknown_card` and the name in `detail`.
 
@@ -55,6 +56,8 @@ Commands:
 
 Card: `{"id":1,"name":"Forest","tapped":true,"sick":false,"counters":{"P1P1":1},"attached_to":2,
 "damage":0,"token":false}`. Only `name` and a unique `id` are needed; omitted fields are empty, false or 0.
+With `"token":true`, `name` is a Forge token script (file name without `.txt` under
+`forge-gui/res/tokenscripts`, e.g. `c_a_treasure_sac`); the view shows the token's in-game name.
 `life` must be above 0 (Forge drops a dead player). `library` is listed top first. `hand_count` and
 `library_count` append that many `Wastes` placeholders after the listed cards. The expert is player 0 and
 the game starts in the expert's first main phase.

@@ -51,8 +51,15 @@ public final class Games {
         return data.getCommonCards().getCard(name) != null;
     }
 
+    static boolean isKnownToken(String script) {
+        return StaticData.instance().getAllTokens().getToken(script) != null;
+    }
+
     public static Loaded load(Position p, long seed) {
-        for (String name : p.cardNames()) if (!isKnown(name)) throw new UnknownCard(name);
+        if (!isKnown(Position.PLACEHOLDER)) throw new UnknownCard(Position.PLACEHOLDER);
+        for (Position.CardPos c : p.allCards()) {
+            if (!(c.token() ? isKnownToken(c.name()) : isKnown(c.name()))) throw new UnknownCard(c.name());
+        }
         // Forge draws its randomness from one global; seeding it here is what makes a position replayable.
         MyRandom.setRandom(new Random(seed));
 

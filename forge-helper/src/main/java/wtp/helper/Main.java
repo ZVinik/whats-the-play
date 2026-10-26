@@ -31,6 +31,11 @@ public final class Main {
             req.getAsJsonArray("names").forEach(n -> {
                 if (!Games.isKnown(n.getAsString())) missing.add(n);
             });
+            if (req.has("tokens")) {
+                req.getAsJsonArray("tokens").forEach(n -> {
+                    if (!Games.isKnownToken(n.getAsString())) missing.add(n);
+                });
+            }
             JsonObject r = new JsonObject();
             r.add("missing", missing);
             return r;

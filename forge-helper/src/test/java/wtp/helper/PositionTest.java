@@ -168,6 +168,40 @@ public class PositionTest extends ForgeTest {
     }
 
     @Test
+    public void treasureTokenLoadsByScriptName() {
+        JsonObject v = View.of(Games.load(pos("{\"turn\":2,\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"c_a_treasure_sac\",\"token\":true,\"tapped\":true}]}}"), 1));
+        JsonObject t = zone(v, "expert", "battlefield").get(0).getAsJsonObject();
+        assertEquals(t.get("name").getAsString(), "Treasure Token");
+        assertTrue(t.get("token").getAsBoolean());
+        assertTrue(t.get("tapped").getAsBoolean());
+    }
+
+    @Test
+    public void tokenWithCountersLoads() {
+        JsonObject v = View.of(Games.load(pos("{\"turn\":2,\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"b_0_0_orc_army\",\"token\":true,\"counters\":{\"P1P1\":2}}]}}"), 1));
+        assertEquals(zone(v, "expert", "battlefield").get(0).getAsJsonObject().get("power").getAsInt(), 2);
+    }
+
+    @Test
+    public void unknownTokenIsAnError() {
+        List<JsonObject> out = ServeTest.serve("{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"expert\":"
+                + "{\"battlefield\":[{\"id\":1,\"name\":\"no_such_token\",\"token\":true}]}}}");
+        assertEquals(out.get(0).get("error").getAsString(), "unknown_card");
+        assertEquals(out.get(0).get("detail").getAsString(), "no_such_token");
+    }
+
+    @Test
+    public void checkCardsListsMissingTokens() {
+        List<JsonObject> out = ServeTest.serve("{\"id\":1,\"cmd\":\"check_cards\",\"names\":[\"Grizzly Bears\"],"
+                + "\"tokens\":[\"c_a_treasure_sac\",\"no_such_token\"]}");
+        JsonArray missing = out.get(0).getAsJsonArray("missing");
+        assertEquals(missing.size(), 1);
+        assertEquals(missing.get(0).getAsString(), "no_such_token");
+    }
+
+    @Test
     public void identicalCardsAreInterchangeable() {
         String a = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\",\"tapped\":true},{\"id\":2,\"name\":\"Forest\"}]}}";
         String b = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\",\"tapped\":true}]}}";
