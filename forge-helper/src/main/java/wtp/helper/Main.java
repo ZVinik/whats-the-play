@@ -64,10 +64,11 @@ public final class Main {
             }
             TurnRunner.Outcome o = TurnRunner.run(Position.fromJson(req.getAsJsonObject("position")),
                     seed, path, blockOverrides(req), true);
+            // A rejection is the position's (the graph would be unsupported too), not a path that misses the blocks.
+            if (o instanceof TurnRunner.Rejected rj) throw new Failure("rejected", rj.reason());
             if (!(o instanceof TurnRunner.AtChoice at) || !at.choice().kind().equals("blocks")) {
-                throw new Failure("not_at_blocks", o instanceof TurnRunner.Rejected rj ? "rejected: " + rj.reason()
-                        : o instanceof TurnRunner.AtChoice c ? "stopped at a " + c.choice().kind() + " choice"
-                        : "reached the end of the turn");
+                throw new Failure("not_at_blocks", o instanceof TurnRunner.AtChoice c
+                        ? "stopped at a " + c.choice().kind() + " choice" : "reached the end of the turn");
             }
             JsonObject r = new JsonObject();
             r.addProperty("fingerprint", View.fingerprint(at.view()));

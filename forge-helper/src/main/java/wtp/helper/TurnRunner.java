@@ -88,9 +88,13 @@ public final class TurnRunner {
                 // the same position is reached.
                 MyRandom.setRandom(new Random(nodeSeed(seed, View.fingerprint(view))));
                 ph.mainLoopStep();
+                AtChoice skipped = unblockable(l, chooser);
+                if (skipped != null) return skipped;
             }
             return new Rejected("runaway");
         } catch (NeedChoice n) {
+            AtChoice skipped = unblockable(l, chooser);
+            if (skipped != null) return skipped; // a choice later in the step that skipped the blocks
             return new AtChoice(View.of(l), n.choice, chooser.consumed());
         } catch (Unsupported u) {
             return new Rejected(u.reason);
@@ -107,6 +111,10 @@ public final class TurnRunner {
             // A Forge bug on one line must reject that turn visibly, never take down the graph build.
             return new Rejected("forge_exception: " + t.getClass().getName() + ": " + t.getMessage());
         }
+    }
+
+    private static AtChoice unblockable(Games.Loaded l, Chooser chooser) {
+        return l.opponent().getController() instanceof Combat.Opponent o ? o.unblockable(chooser) : null;
     }
 
     private static boolean givesPriority(PhaseHandler ph) {

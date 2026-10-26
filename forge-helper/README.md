@@ -37,7 +37,7 @@ Request: `{"id":1,"cmd":"ping"}`
 Success: `{"id":1,"ok":true, ...command fields}`
 
 Failure: `{"id":1,"ok":false,"error":<code>,"detail":<text>}` with `error` one of `bad_request`,
-`unknown_command`, `unknown_card`, `forge_exception`, `not_at_blocks`. A bad line never stops the server.
+`unknown_command`, `unknown_card`, `forge_exception`, `not_at_blocks`, `rejected`. A bad line never stops the server.
 
 Commands:
 
@@ -50,8 +50,10 @@ Commands:
   `{"fingerprint":<hex>,"assignments":[{"blocks":{...}}, ...]}`: every legal block for the combat the
   `path` (option indices, as in the graph) leads to. The path must take the game to the opponent's block
   declaration with every index used: it ends with the attack, or with the expert's pass in the
-  declare-attackers step when that step offers a play. Otherwise the reply is `not_at_blocks`, with what
-  the run reached in `detail`; that includes an attack Forge asks no blocks for (nobody can block).
+  declare-attackers step when that step offers a play. If the run is rejected on the way (or the listing
+  is), the reply is `rejected` with the bare reason in `detail` (e.g. `too_many_options`); any other path
+  gets `not_at_blocks`, with what the run reached in `detail`. When nobody can block, Forge asks for no
+  blocks; the reply is then the single assignment `{"blocks":{}}`, fingerprinted where the step began.
   `fingerprint` is the position at the block declaration, the key a `block_overrides` entry uses.
   Assignments are deduplicated by card description (two identical blockers swapping is one assignment);
   "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
@@ -66,6 +68,10 @@ unblocked. Blocks Forge doesn't allow there reject the run with reason `bad_bloc
 override, Forge's AI blocks with its random stream seeded from the request seed and that fingerprint, so a
 position gets the same blocks whatever path reached it.
 
+Override keys come only from `blocks` replies, never from a graph node: the key is the position at the
+block declaration itself (step `COMBAT_DECLARE_BLOCKERS`, after any plays in the declare-attackers step),
+which no graph node shows, since the expert gets no priority between that step starting and the blocks.
+
 ### Combat choices
 
 - `attackers`, label `{"attackers":[ids]}`: every set of attackers Forge accepts, all at the opponent. If
@@ -74,6 +80,9 @@ position gets the same blocks whatever path reached it.
   an attacker's damage among its blockers. Forge 2.0.15 plays the current rules, with no damage assignment
   order: the damage may be divided in any way, and a trampler's excess reaches the player only once every
   blocker has lethal damage.
+- `exert` and `enlist`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do.
+- `confirm` (yes/no) for an attack cost (`payCombatCost`: a tax such as Propaganda, or the chosen exert or
+  enlist cost; no removes the attacker) and for optional rules (`confirmStaticApplication`).
 
 ### Position
 

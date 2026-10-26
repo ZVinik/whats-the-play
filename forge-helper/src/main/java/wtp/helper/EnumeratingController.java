@@ -595,6 +595,32 @@ public class EnumeratingController extends PlayerControllerAi {
         return out;
     }
 
+    /** Forge asks only with a non-empty list; the result must stay mutable (Forge adds the enlisters to it). */
+    @Override
+    public List<Card> exertAttackers(List<Card> attackers) {
+        return pickSubset("exert", attackers, 0, attackers.size());
+    }
+
+    @Override
+    public List<Card> enlistAttackers(List<Card> attackers) {
+        return pickSubset("enlist", attackers, 0, attackers.size());
+    }
+
+    /**
+     * An attack tax or a chosen exert or enlist cost. Declining removes the attacker. Paying goes through Forge's
+     * controller-neutral payment, so mana comes back to payManaCost and choices to this controller.
+     */
+    @Override
+    public boolean payCombatCost(Card card, Cost cost, SpellAbility sa, String prompt) {
+        return yesNo() && PlaySpellAbility.payCostDuringAbilityResolve(this, player, cost, sa, prompt);
+    }
+
+    /** Optional rules such as assigning damage as though unblocked. */
+    @Override
+    public boolean confirmStaticApplication(Card hostCard, PlayerActionConfirmMode mode, String message, String logic) {
+        return yesNo();
+    }
+
     private static void addSplits(List<Card> bs, boolean deathtouch, boolean trample, int[] cur, int i, int left, List<int[]> out) {
         if (i == bs.size()) {
             boolean allLethal = true;
@@ -782,21 +808,6 @@ public class EnumeratingController extends PlayerControllerAi {
     }
 
     @Override
-    public boolean confirmStaticApplication(Card hostCard, PlayerActionConfirmMode mode, String message, String logic) {
-        throw new Unsupported("confirmStaticApplication");
-    }
-
-    @Override
-    public List<Card> exertAttackers(List<Card> attackers) {
-        throw new Unsupported("exertAttackers");
-    }
-
-    @Override
-    public List<Card> enlistAttackers(List<Card> attackers) {
-        throw new Unsupported("enlistAttackers");
-    }
-
-    @Override
     public CardCollection orderBlockers(Card attacker, CardCollection blockers) {
         throw new Unsupported("orderBlockers");
     }
@@ -980,11 +991,6 @@ public class EnumeratingController extends PlayerControllerAi {
     @Override
     public boolean payCostDuringRoll(Cost cost, SpellAbility sa) {
         throw new Unsupported("payCostDuringRoll");
-    }
-
-    @Override
-    public boolean payCombatCost(Card card, Cost cost, SpellAbility sa, String prompt) {
-        throw new Unsupported("payCombatCost");
     }
 
     @Override

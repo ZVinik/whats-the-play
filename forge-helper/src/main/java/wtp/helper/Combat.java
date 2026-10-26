@@ -4,10 +4,13 @@ package wtp.helper;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.common.eventbus.Subscribe;
 import forge.ai.PlayerControllerAi;
 import forge.game.Game;
 import forge.game.card.Card;
 import forge.game.combat.CombatUtil;
+import forge.game.event.GameEventTurnPhase;
+import forge.game.phase.PhaseType;
 import forge.game.player.Player;
 import forge.util.MyRandom;
 import java.util.ArrayList;
@@ -26,8 +29,8 @@ public final class Combat {
     private Combat() {}
 
     /**
-     * Every legal assignment, attacker ID to blocker IDs, the empty one first. Legality is Forge's own, the
-     * checks its human block input makes: canBlock per pair as each is added, then validateBlocks. Assignments
+     * Every legal assignment, attacker ID to blocker IDs, the empty one first. Legality is Forge's own: each
+     * pair must be possible (see canBlock below), then validateBlocks judges the whole assignment. Assignments
      * that differ only in which of two identical cards does what are listed once.
      */
     public static List<Map<Integer, List<Integer>>> legalBlocks(Game g, Player defender) {
@@ -38,7 +41,7 @@ public final class Combat {
         long count = 1;
         for (Card b : blockers) {
             List<Card> can = new ArrayList<>();
-            for (Card a : attackers) if (CombatUtil.canBlock(a, b, combat)) can.add(a);
+            for (Card a : attackers) if (canBlock(a, b, defender, combat)) can.add(a);
             int most = b.canBlockAny() ? can.size() : 1 + b.canBlockAdditional();
             List<List<Card>> options = EnumeratingController.subsets(can, 0, most);
             perBlocker.add(options);
@@ -99,11 +102,21 @@ public final class Combat {
         }
     }
 
-    /** Adds the blocks one by one as a player would, so each canBlock sees the earlier ones. */
+    /**
+     * Whether the pair is possible at all, given the blocks placed so far. Not CombatUtil.canBlock(a, b, combat):
+     * its lure clause refuses a blocker for a plain attacker while a must-be-blocked attacker is still unblocked,
+     * so it judges a partial assignment, and the result depends on the order pairs are added in. Requirements
+     * like that are validateBlocks' job, on the whole assignment.
+     */
+    private static boolean canBlock(Card a, Card b, Player defender, forge.game.combat.Combat combat) {
+        return CombatUtil.canBlock(a, b) && CombatUtil.canBeBlocked(a, combat, defender) && CombatUtil.canBlock(b, combat)
+                && !combat.isBlocking(b, a);
+    }
+
     private static boolean place(Map<Card, List<Card>> blocks, Player defender, forge.game.combat.Combat combat) {
         for (Map.Entry<Card, List<Card>> e : blocks.entrySet()) {
             for (Card b : e.getValue()) {
-                if (!CombatUtil.canBlock(e.getKey(), b, combat)) return false;
+                if (!canBlock(e.getKey(), b, defender, combat)) return false;
                 combat.addBlocker(e.getKey(), b);
             }
         }
@@ -149,12 +162,15 @@ public final class Combat {
      * to (the blocks command), applies the override keyed by the position, or lets the AI block with the
      * random stream reseeded from the position, so the same position always gets the same blocks.
      */
-    static final class Opponent extends PlayerControllerAi {
+    static class Opponent extends PlayerControllerAi {
         private final Games.Loaded l;
         private final long seed;
         private final Map<String, JsonObject> overrides;
         /** Non-null for the blocks command: the run stops here once this chooser's prefix is used up. */
         private final Chooser stopAfter;
+
+        /** The view where blockers would have been declared, when Forge skipped asking because nobody can block. */
+        private JsonObject unasked;
 
         Opponent(Games.Loaded l, long seed, Map<String, JsonObject> overrides, Chooser stopAfter) {
             super(l.game(), l.opponent(), l.opponent().getController().getLobbyPlayer());
@@ -162,10 +178,30 @@ public final class Combat {
             this.seed = seed;
             this.overrides = overrides;
             this.stopAfter = stopAfter;
+            // Forge skips declareBlockers when no creature can block (PhaseHandler.declareBlockersTurnBasedAction),
+            // so the step's start is the only hook left; its event is posted synchronously, just before.
+            if (stopAfter != null) l.game().subscribeToEvents(this);
+        }
+
+        @Subscribe
+        public void onPhase(GameEventTurnPhase e) {
+            forge.game.combat.Combat combat = l.game().getCombat();
+            if (e.phase() == PhaseType.COMBAT_DECLARE_BLOCKERS && stopAfter.done() && combat != null
+                    && !combat.getAttackers().isEmpty()) {
+                unasked = View.of(l);
+            }
+        }
+
+        /** The blocks stop for a combat Forge asked no blocks for, or null. */
+        TurnRunner.AtChoice unblockable(Chooser chooser) {
+            return unasked == null ? null
+                    : new TurnRunner.AtChoice(unasked, new Choice("blocks", List.of(new Choice.Option(label(Map.of())))),
+                            chooser.consumed());
         }
 
         @Override
         public void declareBlockers(Player defender, forge.game.combat.Combat combat) {
+            unasked = null;
             String fp = View.fingerprint(View.of(l));
             if (stopAfter != null && stopAfter.done()) {
                 List<Choice.Option> options = new ArrayList<>();

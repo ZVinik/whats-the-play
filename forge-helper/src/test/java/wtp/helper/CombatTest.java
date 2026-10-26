@@ -125,8 +125,52 @@ public class CombatTest extends ForgeTest {
         assertEquals(labels(c.choice()), Set.of("{\"attackers\":[]}", "{\"attackers\":[" + wurm + "]}"));
     }
 
+    static final String BEARS_INTO_BEARS = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"}]},"
+            + "\"opponent\":{\"battlefield\":[{\"id\":2,\"name\":\"Grizzly Bears\"}]}}";
+
+    /** Guards the test below: the AI's even trade is a coin flip on its random stream (AiBlockController's percentTrue). */
+    @Test
+    public void aiBlockDependsOnItsRandomStream() {
+        List<Integer> path = walk(BEARS_INTO_BEARS, "attack Grizzly Bears");
+        Set<Integer> traded = new HashSet<>();
+        for (long seed = 1; seed <= 30; seed++) {
+            traded.add(zone(atEnd(TurnRunner.run(pos(BEARS_INTO_BEARS), seed, path)), "opponent", "graveyard").size());
+        }
+        assertEquals(traded, Set.of(0, 1));
+    }
+
+    /**
+     * The runner reseeds before every step from the view, so two real paths reach the block step with the same
+     * stream; the drift stands in for anything inside that step (the opponent's priority) that consumes a
+     * path-dependent amount of randomness before the AI blocks. Only the reseed at the block declaration keeps
+     * the block the same.
+     */
     @Test
     public void blocksDependOnlyOnPosition() {
+        List<Integer> path = walk(BEARS_INTO_BEARS, "attack Grizzly Bears");
+        for (long seed = 1; seed <= 3; seed++) {
+            Set<String> ends = new HashSet<>();
+            for (int drift = 0; drift < 8; drift++) ends.add(View.fingerprint(atEnd(drifted(seed, path, drift))));
+            assertEquals(ends.size(), 1, "seed " + seed);
+        }
+    }
+
+    static TurnRunner.Outcome drifted(long seed, List<Integer> path, int drift) {
+        Games.Loaded l = Games.load(pos(BEARS_INTO_BEARS), seed);
+        Chooser chooser = new Chooser(path);
+        l.expert().dangerouslySetController(new EnumeratingController(l.game(), l.expert(), chooser));
+        l.opponent().dangerouslySetController(new Combat.Opponent(l, seed, Map.of(), null) {
+            @Override
+            public List<forge.game.spellability.SpellAbility> chooseSpellAbilityToPlay() {
+                for (int i = 0; i < drift; i++) forge.util.MyRandom.getRandom().nextInt();
+                return super.chooseSpellAbilityToPlay();
+            }
+        });
+        return TurnRunner.drive(l, chooser, seed, path.size());
+    }
+
+    @Test
+    public void castOrderReachesTheSameBlockPosition() {
         String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
                 + "{\"id\":3,\"name\":\"Forest\"},{\"id\":4,\"name\":\"Forest\"},{\"id\":5,\"name\":\"Hill Giant\"}],"
                 + "\"hand\":[{\"id\":6,\"name\":\"Grizzly Bears\"},{\"id\":7,\"name\":\"Llanowar Elves\"}]},"
@@ -248,5 +292,67 @@ public class CombatTest extends ForgeTest {
         Set<String> want = new HashSet<>();
         for (int n = 2; n <= 6; n++) want.add("{\"assign\":{\"" + bears + "\":" + n + ",\"opponent\":" + (6 - n) + "}}");
         assertEquals(labels(c.choice()), want);
+    }
+
+    /** Protector must be blocked if able; Shock in hand keeps a priority node after blocks. */
+    static final String LURE = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"},"
+            + "{\"id\":2,\"name\":\"Gaea's Protector\"},{\"id\":3,\"name\":\"Hill Giant\"}],\"hand\":[{\"id\":4,\"name\":\"Shock\"}]},"
+            + "\"opponent\":{\"battlefield\":[{\"id\":5,\"name\":\"Grizzly Bears\"},{\"id\":6,\"name\":\"Llanowar Elves\"}]}}";
+
+    /** Checked pair by pair against an empty combat, the lure would forbid either blocker the Giant. */
+    @Test
+    public void lureAttackerKeepsCrossBlocksLegal() {
+        List<Integer> path = walk(LURE, "pass", "attack Gaea's Protector,Hill Giant", "pass");
+        TurnRunner.AtChoice at = atBlocks(LURE, path);
+        int protector = id(at.view(), "expert", "battlefield", "Gaea's Protector");
+        int giant = id(at.view(), "expert", "battlefield", "Hill Giant");
+        int bears = id(at.view(), "opponent", "battlefield", "Grizzly Bears");
+        int elves = id(at.view(), "opponent", "battlefield", "Llanowar Elves");
+        JsonObject cross = JsonParser.parseString("{\"blocks\":{\"" + protector + "\":[" + elves + "],\""
+                + giant + "\":[" + bears + "]}}").getAsJsonObject();
+        assertTrue(labels(at.choice()).contains(cross.toString()), labels(at.choice()).toString());
+        assertFalse(labels(at.choice()).contains("{\"blocks\":{}}"), "the Protector must be blocked");
+        TurnRunner.AtChoice after = atChoice(TurnRunner.run(pos(LURE), 1, path, Map.of(View.fingerprint(at.view()), cross)));
+        assertEquals(after.view().get("phase").getAsString(), "COMBAT_DECLARE_BLOCKERS");
+        assertEquals(after.view().getAsJsonArray("combat").toString(), "[{\"attacker\":" + protector + ",\"blockers\":["
+                + elves + "]},{\"attacker\":" + giant + ",\"blockers\":[" + bears + "]}]");
+    }
+
+    /** Forge asks for no blocks when nobody can block; the only assignment is still worth reporting. */
+    @Test
+    public void blocksCommandWithNoPossibleBlocker() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":2,\"name\":\"Grizzly Bears\",\"tapped\":true}]}}";
+        JsonObject r = ServeTest.serve(request(board, walk(board, "attack Grizzly Bears")).toString()).get(0);
+        assertTrue(r.get("ok").getAsBoolean(), r.toString());
+        assertEquals(r.getAsJsonArray("assignments").toString(), "[{\"blocks\":{}}]");
+        assertEquals(r.get("fingerprint").getAsString().length(), 64);
+    }
+
+    @Test
+    public void blocksCommandReportsRejection() {
+        String cavern = "{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Cavern of Souls\"}]},\"opponent\":{}}";
+        JsonObject r = ServeTest.serve(request(cavern, List.of(0)).toString()).get(0);
+        assertEquals(r.get("error").getAsString(), "rejected");
+        assertEquals(r.get("detail").getAsString(), "chooseSomeType");
+    }
+
+    @Test
+    public void exertIsTheExpertsChoice() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Glory-Bound Initiate\"}]},\"opponent\":{}}";
+        List<Integer> path = walk(board, "attack Glory-Bound Initiate");
+        TurnRunner.AtChoice c = atChoice(TurnRunner.run(pos(board), 1, path));
+        assertEquals(c.choice().kind(), "exert");
+        int initiate = id(c.view(), "expert", "battlefield", "Glory-Bound Initiate");
+        assertEquals(labels(c.choice()), Set.of("{\"cards\":[]}", "{\"cards\":[" + initiate + "]}"));
+        path.add(1);
+        TurnRunner.Outcome o = TurnRunner.run(pos(board), 1, path);
+        while (o instanceof TurnRunner.AtChoice) { // any later yes/no: yes is option 0
+            path.add(0);
+            o = TurnRunner.run(pos(board), 1, path);
+        }
+        JsonObject end = atEnd(o);
+        assertEquals(end.getAsJsonObject("opponent").get("life").getAsInt(), 16); // exerted: 4/4 lifelink
+        assertEquals(end.getAsJsonObject("expert").get("life").getAsInt(), 24);
     }
 }
