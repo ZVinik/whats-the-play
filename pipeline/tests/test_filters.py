@@ -205,6 +205,15 @@ def test_text_that_only_looks_like_mana(lk, tmp_path, overrides):
     assert opponent_provably_tapped_out(tapped_out_game(tmp_path, **overrides), 3, lk).ok
 
 
+def test_flash_for_itself_grants_nothing(lk, tmp_path):
+    g = tapped_out_game(
+        tmp_path,
+        user_turn_2_eot_oppo_creatures_in_play="10|46",
+        oppo_turn_3_eot_oppo_creatures_in_play="10|46",
+    )
+    assert opponent_provably_tapped_out(g, 3, lk).ok
+
+
 @pytest.mark.parametrize(
     "overrides,expected",
     [
@@ -220,6 +229,14 @@ def test_text_that_only_looks_like_mana(lk, tmp_path, overrides):
             {
                 "user_turn_2_eot_oppo_creatures_in_play": "10|30",
                 "oppo_turn_3_eot_oppo_creatures_in_play": "10|30",
+            },
+            "free_spell_possible",
+        ),
+        ({"oppo_turn_3_eot_oppo_non_creatures_in_play": "44"}, "free_spell_possible"),  # flash
+        (  # a colored cost reduction can make a card free too
+            {
+                "user_turn_2_eot_oppo_creatures_in_play": "10|45",
+                "oppo_turn_3_eot_oppo_creatures_in_play": "10|45",
             },
             "free_spell_possible",
         ),
@@ -365,6 +382,7 @@ BEAR_ATTACKED = {"oppo_turn_3_creatures_attacked": "10"}
             None,
         ),
         ({**BEAR_ATTACKED, "oppo_turn_3_oppo_abilities": "306"}, None),  # vigilance granted
+        ({**BEAR_ATTACKED, "oppo_turn_3_oppo_instants_sorceries_cast": "43"}, None),  # by a spell
         ({**BEAR_ATTACKED, "oppo_turn_3_oppo_abilities": "307"}, None),  # untapped after combat
         ({**BEAR_ATTACKED, "oppo_turn_3_oppo_instants_sorceries_cast": "26"}, None),  # blinked
         ({"oppo_turn_3_oppo_abilities": "308"}, None),  # "tap another untapped creature" cost

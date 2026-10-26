@@ -183,7 +183,11 @@ _GRAVEYARD_KEYWORDS = frozenset(
 )  # fmt: skip
 # A permanent that lowers costs or grants flash (Radagast) can make a card in hand free at
 # instant speed; a card's own "cast this spell as though it had flash" is about the hand.
-_CHEAPENS = re.compile(r"\bcosts? \{\d+\} less\b|(?<!this spell )\b(?:has|have) flash\b", re.I)
+_CHEAPENS = re.compile(
+    r"\bcosts? (?:\{[^}]+\})+ less\b|(?<!this spell )(?<!as though it )\b(?:has|have) flash\b"
+    r"|\bas though (?:it|they) had flash\b(?<!this spell as though it had flash)",
+    re.I,
+)
 _CASTS_FREE = re.compile(r"without paying (?:its|their) mana costs?", re.I)
 # The user's own cards can hand an empty-handed opponent a use for open mana: a draw, a card
 # bounced to their hand, or a tax they may pay.
@@ -476,7 +480,7 @@ def _side_tapped(
         if resolved is None:
             return None
         if (
-            any("vigilance" in t.lower() for _, t in logged)
+            any("vigilance" in t.lower() for _, t in resolved + logged)
             or any(_UNTAP_EFFECT.search(t) for _, t in resolved + logged)
             or any(_blinks(t) for _, t in resolved + logged + user_effects)
             or any(
