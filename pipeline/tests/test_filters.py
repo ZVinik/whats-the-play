@@ -180,6 +180,32 @@ def test_mana_proof_edge_cases(lk, tmp_path, overrides, expected):
 
 
 @pytest.mark.parametrize(
+    "overrides",
+    [
+        {"oppo_turn_3_oppo_abilities": "309"},  # reanimation brings back no land
+        (  # a blink ability on a card cast this turn, never activated
+            {"oppo_turn_3_creatures_cast": "40", "oppo_turn_3_eot_oppo_creatures_in_play": "10|40"}
+        ),
+        (  # haste for itself only, so the fresh Mana Elf is still sick
+            {
+                "user_turn_2_eot_oppo_creatures_in_play": "10|41",
+                "oppo_turn_3_creatures_cast": "13",
+                "oppo_turn_3_eot_oppo_creatures_in_play": "10|41|13",
+            }
+        ),
+        (  # mentions Treasure in a trigger that makes no mana
+            {
+                "user_turn_2_eot_oppo_creatures_in_play": "10|42",
+                "oppo_turn_3_eot_oppo_creatures_in_play": "10|42",
+            }
+        ),
+    ],
+)
+def test_text_that_only_looks_like_mana(lk, tmp_path, overrides):
+    assert opponent_provably_tapped_out(tapped_out_game(tmp_path, **overrides), 3, lk).ok
+
+
+@pytest.mark.parametrize(
     "overrides,expected",
     [
         ({"oppo_turn_3_eot_oppo_non_creatures_in_play": "31"}, "free_ability"),  # crew to block

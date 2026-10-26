@@ -152,7 +152,23 @@ def opponent_provably_tapped_out(game: Game, n: int, lk: Lookups) -> Check:
 _EMPTY_BOARD = Board((), (), (), (), (), (), (), 0, 20, 20)
 # An effect that untaps a land or permanent lets it make mana twice in a turn.
 _UNTAPS = re.compile(r"(?<!doesn't )(?<!don't )\buntap\b[^.]*\b(?:lands?|permanents?)\b", re.I)
-_BLINKS = re.compile(r"\breturn\b[^.]*\bto the battlefield\b", re.I)
+
+
+def _blinks(text: str) -> bool:
+    """Exile-and-return, which brings a permanent back untapped; returning a card from the
+    graveyard, or a creature that died, brings back nothing that was tapped."""
+    if not re.search(r"\bexile\b", text, re.I):
+        return False
+    return any(
+        re.search(r"\breturn\b.*\bto the battlefield\b", s, re.I) and "graveyard" not in s.lower()
+        for s in re.split(r"[.\n]", text)
+    )
+
+
+def _texts_of(cards: list[OracleCard | None]) -> list[str]:
+    return [o.oracle_text for o in cards if o is not None]
+
+
 _REMINDER = re.compile(r"\([^)]*\)")
 _TAP_MANA_ABILITY = re.compile(r"[^:]*\{[TQ]\}[^:]*:\s*Add\b")
 # Ways a card outside the hand can be cast; reminder text is stripped first, since every
@@ -215,8 +231,9 @@ def _other_mana(game: Game, prev_key: tuple[Side, int], lk: Lookups) -> int | No
     created = [treasures_created(t) for t in logged + cards]
     if None in made or None in created:
         return None
-    # A land untapped, or blinked back untapped, can make mana twice.
-    if any(_UNTAPS.search(t) or _BLINKS.search(t) for t in logged + cards):
+    # A land untapped, or blinked back untapped, can make mana twice. Only what happened
+    # counts: spells resolved and abilities logged, not abilities printed on a cast permanent.
+    if any(_UNTAPS.search(t) or _blinks(t) for t in logged + _texts_of(spells)):
         return None
     end = board_at_end(prev)
     around = [lk.oracle_of(i) for i in before.oppo_other + before.oppo_creatures]
@@ -449,10 +466,13 @@ def _side_tapped(
         # Attackers that kept or regained their untapped state: vigilance from anything but
         # the creature's own keyword, untap effects, and blinks (which return untapped).
         theirs = [oracle[i] for i in board.oppo_creatures + board.oppo_other]
+        resolved = _named(lk, prev.oppo_instants_sorceries_cast, ())
+        if resolved is None:
+            return None
         if (
             any("vigilance" in t.lower() for _, t in logged)
-            or any(_UNTAP_EFFECT.search(t) for _, t in spells + logged)
-            or any(_BLINKS.search(t) for _, t in spells + logged + user_effects)
+            or any(_UNTAP_EFFECT.search(t) for _, t in resolved + logged)
+            or any(_blinks(t) for _, t in resolved + logged + user_effects)
             or any(
                 "vigilance" in o.oracle_text.lower() and "Vigilance" not in o.keywords
                 for o in theirs

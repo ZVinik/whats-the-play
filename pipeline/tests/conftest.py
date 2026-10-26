@@ -71,7 +71,17 @@ ORACLE_CARDS: list[dict] = [
      "oracle_text": "Sacrifice this creature: Draw a card. Activate only as a sorcery.",
      "keywords": []},
     {"name": "Treasure Maker", "mana_cost": "{2}{R}", "type_line": "Creature — Dwarf",
-     "oracle_text": "When this creature enters, create a Treasure token.", "keywords": []},
+     "oracle_text": "When this creature enters, create a Treasure token. (It's an artifact with "
+                    "\"{T}, Sacrifice this token: Add one mana of any color.\")", "keywords": []},
+    {"name": "Blinker", "mana_cost": "{2}{U}", "type_line": "Creature — Elf",
+     "oracle_text": "{5}{U}: Exile another target permanent you control. Return it to the "
+                    "battlefield under its owner's control.", "keywords": []},
+    {"name": "Self Haste", "mana_cost": "{B}{R}", "type_line": "Creature — Goblin",
+     "oracle_text": "This creature has haste as long as you control another Goblin.",
+     "keywords": []},
+    {"name": "Treasure Drake", "mana_cost": "{4}{R}", "type_line": "Creature — Dragon",
+     "oracle_text": "Whenever you cast a spell, if mana from a Treasure was spent to cast it, you "
+                    "draw a card.", "keywords": []},
     {"name": "Echo Bolt", "mana_cost": "{R}", "type_line": "Instant",
      "oracle_text": "Echo Bolt deals 1 damage to any target.\nFlashback {2}{R}",
      "keywords": ["Flashback"]},
@@ -237,6 +247,9 @@ LOOKUP_CARDS = [
     (37, "TST", "Bounce", "common", "Instant", 2),
     (38, "TST", "Tax", "common", "Instant", 2),
     (39, "TST", "Notary", "rare", "Creature - Halfling", 4),
+    (40, "TST", "Blinker", "rare", "Creature - Elf", 3),
+    (41, "TST", "Self Haste", "uncommon", "Creature - Goblin", 2),
+    (42, "TST", "Treasure Drake", "rare", "Creature - Dragon", 5),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -251,6 +264,10 @@ LOOKUP_ABILITIES = [
     (306, "Creatures you control gain vigilance until end of turn."),
     (307, "When CARDNAME enters, untap another target creature you control."),
     (308, "Tap another untapped creature you control: CARDNAME gets +1/+1 until end of turn."),
+    (
+        309,
+        "When CARDNAME enters, return target creature card from your graveyard to the battlefield.",
+    ),
     (1003, "{oT}: Add {oB}."),  # Swamp's own mana ability, which 17Lands also logs
 ]
 

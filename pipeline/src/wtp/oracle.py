@@ -166,7 +166,11 @@ def grants_mana_ability(card: OracleCard) -> bool:
     "{T}: Add {G}."'), which they can use whether or not the granter is summoning sick."""
     return any(
         _is_mana_ability(effect.strip())
-        for _, colon, effect in (q.partition(":") for q in _QUOTED.findall(card.oracle_text))
+        # Reminder text is dropped: a Treasure's "(It's an artifact with "{T}, ...: Add ...")"
+        # describes the token, not an ability given to anything.
+        for _, colon, effect in (
+            q.partition(":") for q in _QUOTED.findall(_REMINDER.sub("", card.oracle_text))
+        )
         if colon
     )
 
@@ -177,14 +181,21 @@ def makes_mana_on_trigger(card: OracleCard) -> bool:
     for sentence in re.split(r"[.\n]", card.oracle_text.lower()):
         s = sentence.strip()
         if re.match(r"(whenever|at the beginning of each)\b", s) and re.search(
-            r"\badds?\b|\btreasure\b", s
+            r"\badds?\b[^.]*(?:\{|\bmana\b)|\bcreate\b[^.]*\btreasure\b", s
         ):
             return True
     return False
 
 
 def grants_haste(card: OracleCard) -> bool:
-    return bool(re.search(r"\b(?:other|creatures?)\b[^.]*\bhaste\b", card.oracle_text, re.I))
+    # Haste for other creatures; a card's haste for itself is has_haste's business.
+    return bool(
+        re.search(
+            r"\b(?:other creatures|creatures you control|each creature)\b[^.]*\bhaste\b",
+            card.oracle_text,
+            re.I,
+        )
+    )
 
 
 def mana_output(card: OracleCard) -> int | None:
