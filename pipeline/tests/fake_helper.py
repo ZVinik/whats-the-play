@@ -12,6 +12,15 @@ for line in sys.stdin:
     req = json.loads(line)
     if mode == "hang":
         continue
+    if mode == "garbage":
+        print("not json", flush=True)
+        continue
+    if mode == "badid":
+        print(json.dumps({"id": req["id"] + 1, "ok": True}), flush=True)
+        continue
+    if mode == "nook":
+        print(json.dumps({"id": req["id"]}), flush=True)
+        continue
     if mode == "error":
         reply = {"ok": False, "error": "unknown_card", "detail": "no such card"}
     elif req["cmd"] == "check_cards":

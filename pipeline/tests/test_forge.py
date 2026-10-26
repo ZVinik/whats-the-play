@@ -47,6 +47,25 @@ def test_dead_helper_raises(fake):
     assert e.value.code == "helper_died"
 
 
+@pytest.mark.parametrize("mode", ["garbage", "badid", "nook"])
+def test_bad_reply_kills_helper(fake, mode):
+    with fake(mode) as h:
+        proc = h._proc
+        with pytest.raises(HelperError) as e:
+            h.request("ping")
+        assert e.value.code == "helper_died"
+        assert proc.poll() is not None
+
+
+def test_request_after_exit_is_helper_died(fake):
+    h = fake("echo")
+    with h:
+        pass
+    with pytest.raises(HelperError) as e:
+        h.request("ping")
+    assert e.value.code == "helper_died"
+
+
 def test_missing_cards_sends_names(fake):
     with fake("echo", "Bear") as h:
         assert missing_cards(h, ["Bear", "Forest"]) == ["Bear"]

@@ -72,7 +72,7 @@ class ForgeHelper:
         try:
             self._proc.stdin.write(json.dumps(msg) + "\n")
             self._proc.stdin.flush()
-        except OSError:
+        except (OSError, ValueError):  # ValueError: stdin already closed
             raise self._die("helper closed its input") from None
         try:
             line = self._lines.get(timeout=self._timeout)
@@ -80,8 +80,16 @@ class ForgeHelper:
             raise self._die(f"no reply to {cmd} within {self._timeout}s") from None
         if line is None:
             raise self._die("helper exited")
-        reply = json.loads(line)
-        if not reply["ok"]:
+        # Requests are strictly sequential, so any reply that isn't ours means the stream is out of
+        # step and every later reply would be misattributed: the helper can't be trusted again.
+        try:
+            reply = json.loads(line)
+            if reply["id"] != msg["id"]:
+                raise self._die(f"reply id {reply['id']} for request {msg['id']}")
+            ok = reply["ok"]
+        except (ValueError, KeyError, TypeError):
+            raise self._die(f"bad reply: {line[:200]!r}") from None
+        if not ok:
             raise HelperError(reply["error"], reply.get("detail", ""))
         return reply
 
