@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -48,9 +49,23 @@ public final class TurnRunner {
     }
 
     public static Outcome run(Position p, long seed, List<Integer> prefix) {
+        return run(p, seed, prefix, Map.of());
+    }
+
+    public static Outcome run(Position p, long seed, List<Integer> prefix, Map<String, JsonObject> blockOverrides) {
+        return run(p, seed, prefix, blockOverrides, false);
+    }
+
+    /**
+     * {@code blockOverrides} maps the fingerprint of the position where the opponent declares blockers to the
+     * blocks to use there. With {@code stopAtBlocks}, a run whose prefix is used up when the opponent is to
+     * block stops there with a "blocks" choice listing every legal assignment (the blocks command).
+     */
+    static Outcome run(Position p, long seed, List<Integer> prefix, Map<String, JsonObject> blockOverrides, boolean stopAtBlocks) {
         Games.Loaded l = Games.load(p, seed);
         Chooser chooser = new Chooser(prefix);
         l.expert().dangerouslySetController(new EnumeratingController(l.game(), l.expert(), chooser));
+        l.opponent().dangerouslySetController(new Combat.Opponent(l, seed, blockOverrides, stopAtBlocks ? chooser : null));
         return drive(l, chooser, seed, prefix.size());
     }
 

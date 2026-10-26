@@ -25,6 +25,7 @@ import forge.game.card.CardCollectionView;
 import forge.game.card.CardState;
 import forge.game.card.CounterType;
 import forge.game.combat.Combat;
+import forge.game.combat.CombatUtil;
 import forge.game.cost.Cost;
 import forge.game.cost.CostAdjustment;
 import forge.game.cost.CostDecisionMakerBase;
@@ -36,6 +37,7 @@ import forge.game.cost.CostPayLife;
 import forge.game.cost.CostPayment;
 import forge.game.cost.CostTap;
 import forge.game.cost.CostUntap;
+import forge.game.keyword.Keyword;
 import forge.game.keyword.KeywordInterface;
 import forge.game.mana.Mana;
 import forge.game.mana.ManaCostBeingPaid;
@@ -58,7 +60,10 @@ import forge.game.zone.ZoneType;
 import forge.util.ITriggerEvent;
 import forge.util.collect.FCollectionView;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -95,7 +100,11 @@ public class EnumeratingController extends PlayerControllerAi {
     static final int MAX_OPTIONS = 5000;
 
     /** Label fields whose integers are card IDs; Decision 5 compares labels with those replaced. */
-    private static final Set<String> CARD_FIELDS = Set.of("card", "targets", "cards", "top", "bottom", "graveyard");
+    private static final Set<String> CARD_FIELDS =
+            Set.of("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "assign");
+
+    /** Card lists that are sets, not sequences: {Bears A, Giant} and {Giant, Bears B} are one attack. */
+    private static final Set<String> UNORDERED = Set.of("attackers");
 
     /** Decision 4: with the main phases and the end step, the steps where the expert's priority is a node. */
     private static final Set<PhaseType> COMBAT_STEPS = Set.of(
@@ -138,8 +147,21 @@ public class EnumeratingController extends PlayerControllerAi {
             if (!CARD_FIELDS.contains(e.getKey())) {
                 o.add(e.getKey(), e.getValue());
             } else if (e.getValue().isJsonArray()) {
+                List<JsonElement> keys = new ArrayList<>();
+                e.getValue().getAsJsonArray().forEach(x -> keys.add(cardKey(x)));
+                if (UNORDERED.contains(e.getKey())) keys.sort(Comparator.comparing(JsonElement::toString));
                 JsonArray a = new JsonArray();
-                e.getValue().getAsJsonArray().forEach(x -> a.add(cardKey(x)));
+                keys.forEach(a::add);
+                o.add(e.getKey(), a);
+            } else if (e.getValue().isJsonObject()) {
+                // A damage split, card ID (or "opponent") to amount: which of two identical blockers takes what is no difference.
+                List<String> parts = new ArrayList<>();
+                e.getValue().getAsJsonObject().entrySet().forEach(x -> parts.add(
+                        cardKey(x.getKey().equals("opponent") ? new JsonPrimitive(x.getKey())
+                                : new JsonPrimitive(Integer.parseInt(x.getKey()))) + "=" + x.getValue()));
+                parts.sort(null);
+                JsonArray a = new JsonArray();
+                parts.forEach(a::add);
                 o.add(e.getKey(), a);
             } else {
                 o.add(e.getKey(), cardKey(e.getValue()));
@@ -520,6 +542,75 @@ public class EnumeratingController extends PlayerControllerAi {
         return pick("counter", options, ct -> label("counter", new JsonPrimitive(ct.getName())));
     }
 
+    /**
+     * Every set of attackers Forge's own validation accepts, so creatures that must attack are in every one.
+     * All attack the opponent: phase-1 puzzles have no planeswalkers or battles, so where to attack isn't
+     * enumerated. The trial sets are cleared before asking, so a stop here shows no attackers.
+     */
+    @Override
+    public void declareAttackers(Player attacker, Combat combat) {
+        if (combat.getDefenders().size() != 1) throw new Unsupported("attack_target");
+        GameEntity defender = combat.getDefenders().getFirst();
+        List<Card> able = new ArrayList<>();
+        for (Card c : player.getCreaturesInPlay()) if (CombatUtil.canAttack(c, defender)) able.add(c);
+        List<List<Card>> legal = new ArrayList<>();
+        for (List<Card> s : subsets(able, 0, able.size())) {
+            combat.clearAttackers();
+            s.forEach(c -> combat.addAttacker(c, defender));
+            if (CombatUtil.validateAttackers(combat)) legal.add(s);
+        }
+        combat.clearAttackers();
+        pick("attackers", legal, s -> label("attackers", entities(s))).forEach(c -> combat.addAttacker(c, defender));
+    }
+
+    /**
+     * Forge 2.0.15 plays without damage assignment order unless its rules say otherwise (overrideOrder true),
+     * as the current rules do: the damage may be divided among the blockers in any way, and a trampler's
+     * excess reaches the player only once each blocker has lethal damage. These are the limits Forge's own
+     * damage dialog enforces (VAssignCombatDamage, lethal as its getDamageToKill counts it). The legacy
+     * ordered rules aren't enumerated.
+     */
+    @Override
+    public Map<Card, Integer> assignCombatDamage(Card attacker, CardCollectionView blockers, CardCollectionView remaining,
+            int damageDealt, GameEntity defender, boolean overrideOrder) {
+        if (!overrideOrder) throw new Unsupported("damage_order");
+        boolean trample = attacker.hasKeyword(Keyword.TRAMPLE) && defender != null;
+        List<Card> bs = new ArrayList<>(blockers);
+        if (binomial(damageDealt + bs.size(), bs.size()) > MAX_OPTIONS) throw new Unsupported("too_many_options");
+        List<int[]> splits = new ArrayList<>();
+        addSplits(bs, attacker.hasKeyword(Keyword.DEATHTOUCH), trample, new int[bs.size()], 0, damageDealt, splits);
+        int[] split = pick("damage", splits, s -> {
+            JsonObject a = new JsonObject();
+            for (int i = 0; i < bs.size(); i++) a.addProperty(String.valueOf(bs.get(i).getId()), s[i]);
+            if (trample) a.addProperty("opponent", damageDealt - Arrays.stream(s).sum());
+            return label("assign", a);
+        });
+        Map<Card, Integer> out = new HashMap<>();
+        int rest = damageDealt;
+        for (int i = 0; i < bs.size(); i++) {
+            if (split[i] > 0) out.put(bs.get(i), split[i]);
+            rest -= split[i];
+        }
+        if (rest > 0) out.put(null, rest); // Forge's key for the defender
+        return out;
+    }
+
+    private static void addSplits(List<Card> bs, boolean deathtouch, boolean trample, int[] cur, int i, int left, List<int[]> out) {
+        if (i == bs.size()) {
+            boolean allLethal = true;
+            for (int j = 0; j < bs.size(); j++) {
+                int lethal = Math.max(0, bs.get(j).getLethalDamage());
+                allLethal &= cur[j] >= (deathtouch ? Math.min(lethal, 1) : lethal);
+            }
+            if (left == 0 || (trample && allLethal)) out.add(cur.clone());
+            return;
+        }
+        for (int n = 0; n <= left; n++) {
+            cur[i] = n;
+            addSplits(bs, deathtouch, trample, cur, i + 1, left - n, out);
+        }
+    }
+
     // ---- passed through, but routed so later decisions reach this controller ----
 
     /** Forge asks this only when a spell offers alternative additional costs; that choice isn't enumerated yet. */
@@ -628,17 +719,6 @@ public class EnumeratingController extends PlayerControllerAi {
     private static <T> T only(Collection<T> options, String method) {
         if (options.size() != 1) throw new Unsupported(method);
         return options.iterator().next();
-    }
-
-    @Override
-    public Map<Card, Integer> assignCombatDamage(Card attacker, CardCollectionView blockers, CardCollectionView remaining,
-            int damageDealt, GameEntity defender, boolean overrideOrder) {
-        throw new Unsupported("assignCombatDamage");
-    }
-
-    @Override
-    public void declareAttackers(Player attacker, Combat combat) {
-        throw new Unsupported("declareAttackers");
     }
 
     @Override

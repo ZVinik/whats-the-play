@@ -11,6 +11,9 @@ import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -49,6 +52,52 @@ public final class Main {
             r.addProperty("fingerprint", View.fingerprint(view));
             return r;
         });
+        register("blocks", req -> {
+            for (String f : List.of("position", "seed", "path")) if (!req.has(f)) throw new BadRequest("missing " + f);
+            List<Integer> path = new ArrayList<>();
+            long seed;
+            try {
+                req.getAsJsonArray("path").forEach(e -> path.add(e.getAsInt()));
+                seed = req.get("seed").getAsLong();
+            } catch (RuntimeException e) {
+                throw new BadRequest("path must be a list of integers and seed an integer");
+            }
+            TurnRunner.Outcome o = TurnRunner.run(Position.fromJson(req.getAsJsonObject("position")),
+                    seed, path, blockOverrides(req), true);
+            if (!(o instanceof TurnRunner.AtChoice at) || !at.choice().kind().equals("blocks")) {
+                throw new Failure("not_at_blocks", o instanceof TurnRunner.Rejected rj ? "rejected: " + rj.reason()
+                        : o instanceof TurnRunner.AtChoice c ? "stopped at a " + c.choice().kind() + " choice"
+                        : "reached the end of the turn");
+            }
+            JsonObject r = new JsonObject();
+            r.addProperty("fingerprint", View.fingerprint(at.view()));
+            JsonArray assignments = new JsonArray();
+            at.choice().options().forEach(opt -> assignments.add(opt.label()));
+            r.add("assignments", assignments);
+            return r;
+        });
+    }
+
+    /** A refusal with its own error code, for outcomes the caller must tell apart from a malformed request. */
+    static final class Failure extends RuntimeException {
+        final String code;
+
+        Failure(String code, String detail) {
+            super(detail);
+            this.code = code;
+        }
+    }
+
+    /** {@code block_overrides}: position fingerprint to {"blocks":{attackerId:[blockerIds]}}; absent is none. */
+    static Map<String, JsonObject> blockOverrides(JsonObject req) {
+        Map<String, JsonObject> out = new HashMap<>();
+        if (!req.has("block_overrides")) return out;
+        if (!req.get("block_overrides").isJsonObject()) throw new BadRequest("block_overrides is not an object");
+        req.getAsJsonObject("block_overrides").entrySet().forEach(e -> {
+            if (!e.getValue().isJsonObject()) throw new BadRequest("block override for " + e.getKey() + " is not an object");
+            out.put(e.getKey(), e.getValue().getAsJsonObject());
+        });
+        return out;
     }
 
     private Main() {}
@@ -107,6 +156,8 @@ public final class Main {
             return reply;
         } catch (BadRequest e) {
             return error(id, "bad_request", e.getMessage());
+        } catch (Failure e) {
+            return error(id, e.code, e.getMessage());
         } catch (Games.UnknownCard e) {
             return error(id, "unknown_card", e.getMessage());
         } catch (Exception e) {

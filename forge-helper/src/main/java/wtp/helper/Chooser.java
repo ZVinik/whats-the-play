@@ -17,13 +17,18 @@ public final class Chooser {
         if (c.options().isEmpty()) throw new IllegalArgumentException("no options for " + c.kind());
         // Decision 5: a forced choice is no node, so it takes no prefix entry either.
         if (c.options().size() == 1) return 0;
-        if (consumed.size() == prefix.size()) throw new NeedChoice(c);
+        if (done()) throw new NeedChoice(c);
         int i = prefix.get(consumed.size());
         if (i < 0 || i >= c.options().size()) {
             throw new BadRequest("path index " + i + " out of range at step " + consumed.size());
         }
         consumed.add(i);
         return i;
+    }
+
+    /** Whether the next branching decision would be past the prefix. */
+    public boolean done() {
+        return consumed.size() == prefix.size();
     }
 
     public List<Integer> consumed() {

@@ -37,7 +37,7 @@ Request: `{"id":1,"cmd":"ping"}`
 Success: `{"id":1,"ok":true, ...command fields}`
 
 Failure: `{"id":1,"ok":false,"error":<code>,"detail":<text>}` with `error` one of `bad_request`,
-`unknown_command`, `unknown_card`, `forge_exception`. A bad line never stops the server.
+`unknown_command`, `unknown_card`, `forge_exception`, `not_at_blocks`. A bad line never stops the server.
 
 Commands:
 
@@ -46,6 +46,34 @@ Commands:
   (`tokens` is optional) Forge does not know.
 - `load {"position":<position>}` -> `{"state":<view>,"fingerprint":<hex>}`. An unknown card name fails
   with `unknown_card` and the name in `detail`.
+- `blocks {"position":<position>,"seed":1,"path":[...],"block_overrides":{...}}` ->
+  `{"fingerprint":<hex>,"assignments":[{"blocks":{...}}, ...]}`: every legal block for the combat the
+  `path` (option indices, as in the graph) leads to. The path must take the game to the opponent's block
+  declaration with every index used: it ends with the attack, or with the expert's pass in the
+  declare-attackers step when that step offers a play. Otherwise the reply is `not_at_blocks`, with what
+  the run reached in `detail`; that includes an attack Forge asks no blocks for (nobody can block).
+  `fingerprint` is the position at the block declaration, the key a `block_overrides` entry uses.
+  Assignments are deduplicated by card description (two identical blockers swapping is one assignment);
+  "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
+
+### Block overrides
+
+    {"<fingerprint>":{"blocks":{"12":[13,14],"15":[16]}}}
+
+When the opponent is to declare blockers in a position whose fingerprint is a key, those blocks (attacker ID
+to blocker IDs, the IDs of that position's view) are declared instead of the AI's. Attackers not listed are
+unblocked. Blocks Forge doesn't allow there reject the run with reason `bad_block_override`. Without an
+override, Forge's AI blocks with its random stream seeded from the request seed and that fingerprint, so a
+position gets the same blocks whatever path reached it.
+
+### Combat choices
+
+- `attackers`, label `{"attackers":[ids]}`: every set of attackers Forge accepts, all at the opponent. If
+  the opponent controls a planeswalker or battle the run rejects with `attack_target`.
+- `damage`, label `{"assign":{"<blockerId>":n, ...}}`, plus `"opponent":n` for a trampler: every split of
+  an attacker's damage among its blockers. Forge 2.0.15 plays the current rules, with no damage assignment
+  order: the damage may be divided in any way, and a trampler's excess reaches the player only once every
+  blocker has lethal damage.
 
 ### Position
 
