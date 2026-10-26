@@ -1,5 +1,5 @@
-"""Command line: `python -m wtp fetch|candidates --set SET`. The set is always an argument; nothing
-here knows any particular set."""
+"""Command line: `python -m wtp fetch|candidates|forge-coverage --set SET`. The set is always an
+argument; nothing here knows any particular set."""
 
 import argparse
 import io
@@ -15,6 +15,7 @@ from wtp.candidates import Funnel, find_candidates, write_candidates
 from wtp.cards import AbilityDb, CardDb
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
 from wtp.filters import Lookups
+from wtp.forge import ForgeHelper, missing_cards
 from wtp.oracle import OracleDb
 from wtp.viewer import describe, sample_turns
 
@@ -72,6 +73,19 @@ def _candidates(args: argparse.Namespace) -> int:
     return 0
 
 
+def _forge_coverage(args: argparse.Namespace) -> int:
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")  # card names like Fíli on Windows consoles
+    cards = CardDb.from_csv(paths.cards_csv(args.data_dir)).set_cards(args.set)
+    names = sorted({c.name for c in cards})
+    with ForgeHelper() as helper:
+        missing = missing_cards(helper, names)
+    print(f"{len(missing)} of {len(names)} cards missing from Forge")
+    for name in missing:
+        print(name)
+    return 1 if missing else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="wtp")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -92,7 +106,9 @@ def main(argv: list[str] | None = None) -> int:
     show.add_argument("--game", help="a game key (draft:match:game); needs --turn")
     show.add_argument("--turn", type=int, help="the user turn to show from --game")
     show.set_defaults(run=_show)
-    for p in (fetch, cands, show):
+    cover = sub.add_parser("forge-coverage", help="list the set's cards Forge doesn't know")
+    cover.set_defaults(run=_forge_coverage)
+    for p in (fetch, cands, show, cover):
         p.add_argument("--set", required=True, help="17Lands set code")
         p.add_argument("--data-dir", type=Path, default=None, help="defaults to the repo's data/")
     args = parser.parse_args(argv)

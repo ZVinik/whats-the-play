@@ -6,6 +6,18 @@ from pathlib import Path
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
 
 
+def repo_root() -> Path:
+    return DATA_DIR.parent
+
+
+def forge_checkout() -> Path:
+    return repo_root() / "vendor" / "forge"
+
+
+def helper_jar() -> Path:
+    return repo_root() / "forge-helper" / "target" / "forge-helper.jar"
+
+
 def _root(data_dir: Path | None) -> Path:
     return DATA_DIR if data_dir is None else data_dir
 
