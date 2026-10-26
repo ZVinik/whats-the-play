@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 package wtp.helper;
 
 import static org.testng.Assert.assertEquals;
@@ -62,19 +62,27 @@ public class ServeTest extends ForgeTest {
             System.out.println("Forge says hello");
             return new JsonObject();
         });
-        PrintStream saved = System.out;
-        ByteArrayOutputStream stray = new ByteArrayOutputStream();
-        System.setOut(new PrintStream(stray, true, StandardCharsets.UTF_8));
-        List<JsonObject> out;
+        PrintStream savedOut = System.out;
+        PrintStream savedErr = System.err;
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(stdout, true, StandardCharsets.UTF_8));
+        System.setErr(new PrintStream(stderr, true, StandardCharsets.UTF_8));
         try {
-            // Mirrors Main.main: stdout is diverted before any request runs.
-            out = serve("{\"id\":6,\"cmd\":\"chatter\"}");
+            // The same call Main.main makes: stdout becomes the protocol stream, System.out goes to stderr.
+            PrintStream protocol = Main.claimStdout();
+            Main.serve(new BufferedReader(new StringReader("{\"id\":6,\"cmd\":\"chatter\"}")), protocol);
+            System.out.println("late Forge chatter");
         } finally {
-            System.setOut(saved);
+            System.setOut(savedOut);
+            System.setErr(savedErr);
         }
-        assertEquals(out.size(), 1);
-        assertTrue(out.get(0).get("ok").getAsBoolean());
-        assertFalse(out.get(0).toString().contains("Forge says hello"));
-        assertTrue(stray.toString(StandardCharsets.UTF_8).contains("Forge says hello"));
+        String protocolText = stdout.toString(StandardCharsets.UTF_8);
+        for (String line : protocolText.split("\n")) {
+            assertTrue(JsonParser.parseString(line).isJsonObject());
+        }
+        assertFalse(protocolText.contains("Forge says hello"));
+        assertFalse(protocolText.contains("late Forge chatter"));
+        assertTrue(stderr.toString(StandardCharsets.UTF_8).contains("Forge says hello"));
     }
 }

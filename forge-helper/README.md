@@ -6,8 +6,8 @@ and enumerate decisions. It runs only on the developer's machine, never on the p
 
 ## License
 
-GPL-3.0-only, because it links against Forge (GPL-3.0). See [LICENSE](LICENSE); keep this notice and the
-`SPDX-License-Identifier: GPL-3.0-only` file headers wherever the code is shared.
+GPL-3.0-or-later, because it links against Forge (GPL-3.0). See [LICENSE](LICENSE); keep this notice and the
+`SPDX-License-Identifier: GPL-3.0-or-later` file headers wherever the code is shared.
 
 ## Setup
 

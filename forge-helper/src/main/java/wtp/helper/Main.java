@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: GPL-3.0-or-later
 package wtp.helper;
 
 import com.google.gson.JsonElement;
@@ -35,13 +35,21 @@ public final class Main {
     }
 
     public static void main(String[] args) throws IOException {
-        // Forge prints to System.out freely; capture the real stdout for the protocol before
-        // redirecting, or a stray line would corrupt the stream the pipeline parses.
-        PrintStream protocol = new PrintStream(System.out, true, StandardCharsets.UTF_8);
-        System.setOut(System.err);
+        PrintStream protocol = claimStdout();
         System.setProperty("java.awt.headless", "true");
         ForgeRuntime.init();
         serve(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), protocol);
+    }
+
+    /**
+     * Forge prints to System.out freely; the real stdout is captured for the protocol and System.out
+     * pointed at stderr. This must run before ForgeRuntime.init, or startup chatter would corrupt the
+     * stream the pipeline parses. Separate from main so a test can pin the redirect.
+     */
+    static PrintStream claimStdout() {
+        PrintStream protocol = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+        System.setOut(System.err);
+        return protocol;
     }
 
     static void serve(BufferedReader in, PrintStream out) {
