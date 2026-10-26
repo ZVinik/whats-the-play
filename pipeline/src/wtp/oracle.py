@@ -1,0 +1,247 @@
+"""Scryfall oracle data and the card-text predicates the tapped-out proof is built on.
+
+The predicates read rules text, so they are conservative by construction: anything they can't
+classify as harmless leaves the opponent "possibly able to act", and the filters reject the turn.
+A predicate that errs the other way would let a puzzle claim the opponent was tapped out when it
+wasn't, which is the one thing the spec forbids."""
+
+import gzip
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+
+@dataclass(frozen=True)
+class OracleCard:
+    name: str
+    mana_cost: str
+    type_line: str
+    oracle_text: str
+    keywords: tuple[str, ...]
+
+
+def _card(entry: dict) -> OracleCard:
+    # Multi-face entries carry a combined top-level cost ("{1}{W} // {W}"); the front face's is
+    # the one that matters for casting from hand.
+    faces = entry.get("card_faces") or [entry]
+    return OracleCard(
+        name=entry["name"],
+        mana_cost=faces[0].get("mana_cost", ""),
+        type_line=entry.get("type_line", ""),
+        oracle_text="\n".join(f.get("oracle_text", "") for f in faces),
+        keywords=tuple(entry.get("keywords", ())),
+    )
+
+
+class OracleDb:
+    def __init__(self, cards: list[OracleCard]):
+        # Full names win over face aliases. 17Lands names a permanent by its front face but a cast
+        # Adventure by its adventure half, so every face must resolve to the whole card.
+        self._by_name = {c.name: c for c in cards}
+        for c in cards:
+            for face in c.name.split(" // "):
+                self._by_name.setdefault(face, c)
+
+    @classmethod
+    def from_jsonl_gz(cls, path: Path) -> "OracleDb":
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            return cls([_card(json.loads(line)) for line in f if line.strip()])
+
+    def get(self, name: str) -> OracleCard | None:
+        return self._by_name.get(name)
+
+
+_REMINDER = re.compile(r"\([^)]*\)")
+_SYMBOL = re.compile(r"\{([^}]*)\}")
+_LOYALTY = re.compile(r"[+−-]?\d+")
+
+
+_QUOTED = re.compile(r'"([^"]*)"')
+
+
+def _activated(card: OracleCard) -> list[tuple[str, str]]:
+    """(cost, effect) for each activated ability, including ones the card grants in quotes
+    ('Elves you control have "{T}: Add {G}."'): the opponent can use those too."""
+    out = []
+    text = _REMINDER.sub("", card.oracle_text)
+    for line in text.splitlines() + _QUOTED.findall(text):
+        cost, colon, effect = line.partition(":")
+        cost = cost.strip()
+        if colon and cost and '"' not in cost and not _LOYALTY.fullmatch(cost):
+            out.append((cost, effect.strip()))
+    return out
+
+
+def _is_mana_ability(effect: str) -> bool:
+    return effect.startswith("Add")
+
+
+def _free(cost: str) -> bool:
+    # {0} and energy {E} cost no mana either.
+    return set(_SYMBOL.findall(cost)) <= {"T", "Q", "0", "E"}
+
+
+def _on_opponents_turn(effect: str) -> bool:
+    return not re.search(r"activate only (during your turn|as a sorcery)", effect, re.IGNORECASE)
+
+
+def is_nonland_mana_source(card: OracleCard) -> bool:
+    # A mana ability that costs mana (Giant's Boulder: "{1}, {T}: Add one mana") only converts
+    # mana, so with every land tapped it has nothing to convert.
+    return "Land" not in card.type_line and any(
+        _is_mana_ability(e) and _free(c) for c, e in _activated(card)
+    )
+
+
+def enters_tapped(card: OracleCard) -> Literal["always", "never", "conditional"]:
+    sentences = [
+        s
+        for s in re.split(r"[.\n]", card.oracle_text.lower())
+        if "enters tapped" in s or "enters the battlefield tapped" in s
+    ]
+    if not sentences:
+        return "never"
+    if any("unless" in s or re.search(r"\bif\b", s) for s in sentences):
+        return "conditional"
+    return "always"
+
+
+def has_free_activated_ability(card: OracleCard, *, ignore_tap_abilities: bool) -> bool:
+    # Crew has no colon once its reminder text is gone, but it is a free activated ability:
+    # the opponent can crew to block, a decision beyond blocks (spec, Puzzle selection 2).
+    if "Crew" in card.keywords:
+        return True
+    for cost, effect in _activated(card):
+        if _is_mana_ability(effect) or not _free(cost) or not _on_opponents_turn(effect):
+            continue
+        if ignore_tap_abilities and "{T}" in cost:
+            continue
+        return True
+    return False
+
+
+_NUMBERS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+_UNBOUNDED = re.compile(r"\bx\b|for each|equal to|that much|an amount", re.IGNORECASE)
+
+
+def mana_produced(text: str) -> int | None:
+    """Mana made by the "add" clauses in `text`; None when the amount isn't a fixed number.
+    Of alternatives ("add {W}, {U}, or {B}") the largest counts."""
+    total = 0
+    for m in re.finditer(r"\badd\b([^.]*)", text, re.IGNORECASE):
+        clause = m.group(1).strip()
+        symbols = _SYMBOL.findall(clause)
+        word = re.match(r"(\w+) mana\b", clause)
+        if not symbols and not word:
+            continue  # "add" in some other sense
+        if _UNBOUNDED.search(clause):
+            return None
+        if symbols:
+            options = re.split(r",?\s+or\s+|,\s*", clause)
+            total += max(len(_SYMBOL.findall(o)) for o in options)
+        elif word and (k := _NUMBERS.get(word.group(1).lower())) is not None:
+            total += k
+        else:
+            return None
+    return total
+
+
+def treasures_created(text: str) -> int | None:
+    total = 0
+    for sentence in re.split(r"[.\n]", text):
+        if not re.search(r"\bcreate\b", sentence, re.IGNORECASE):
+            continue
+        for m in re.finditer(r"\b(\w+)(?: tapped)? treasure tokens?\b", sentence, re.IGNORECASE):
+            k = _NUMBERS.get(m.group(1).lower())
+            if k is None or _UNBOUNDED.search(sentence):
+                return None
+            total += k
+    return total
+
+
+def grants_mana_ability(card: OracleCard) -> bool:
+    """Whether the card gives other permanents a mana ability ('Elves you control have
+    "{T}: Add {G}."'), which they can use whether or not the granter is summoning sick."""
+    return any(
+        _is_mana_ability(effect.strip())
+        # Reminder text is dropped: a Treasure's "(It's an artifact with "{T}, ...: Add ...")"
+        # describes the token, not an ability given to anything.
+        for _, colon, effect in (
+            q.partition(":") for q in _QUOTED.findall(_REMINDER.sub("", card.oracle_text))
+        )
+        if colon
+    )
+
+
+def makes_mana_on_trigger(card: OracleCard) -> bool:
+    """Whether a repeatable trigger adds mana or makes a Treasure, possibly on another
+    player's turn ("Whenever an opponent draws ..., create a Treasure token")."""
+    for sentence in re.split(r"[.\n]", card.oracle_text.lower()):
+        s = sentence.strip()
+        if re.match(r"(whenever|at the beginning of each)\b", s) and re.search(
+            r"\badds?\b[^.]*(?:\{|\bmana\b)|\bcreate\b[^.]*\btreasure\b", s
+        ):
+            return True
+    return False
+
+
+def grants_haste(card: OracleCard) -> bool:
+    # Haste for other creatures; a card's haste for itself is has_haste's business.
+    return bool(
+        re.search(
+            r"\b(?:other creatures|creatures you control|each creature)\b[^.]*\bhaste\b",
+            card.oracle_text,
+            re.I,
+        )
+    )
+
+
+def mana_output(card: OracleCard) -> int | None:
+    """Upper bound on mana one copy of a permanent can make in a turn; None if unbounded, as
+    when a mana ability has no {T} or {Q} in its cost and so can be activated repeatedly."""
+    total = 0
+    for cost, effect in _activated(card):
+        if not _is_mana_ability(effect):
+            continue
+        made = mana_produced("Add " + effect.removeprefix("Add"))
+        if made is None or not re.search(r"\{[TQ]\}", cost):
+            return None
+        total += made
+    return total
+
+
+def land_mana(card: OracleCard) -> int | None:
+    """Mana one tap of a land makes. Basic lands' abilities are reminder text, which `_activated`
+    drops, so a land with no parsed mana ability makes one."""
+    outputs = [
+        mana_produced("Add " + e.removeprefix("Add"))
+        for _, e in _activated(card)
+        if _is_mana_ability(e)
+    ]
+    if any(o is None for o in outputs):
+        return None
+    return max([1, *[o for o in outputs if o is not None]])
+
+
+def has_haste(card: OracleCard) -> bool:
+    # Any mention counts ("has haste as long as you control another Goblin"): conservative.
+    return "Haste" in card.keywords or "haste" in card.oracle_text.lower()
+
+
+def has_response_ability(card: OracleCard) -> bool:
+    """A non-mana activated ability usable on the opponent's turn, at any cost."""
+    return any(not _is_mana_ability(e) and _on_opponents_turn(e) for _, e in _activated(card))
+
+
+def has_vigilance(card: OracleCard) -> bool:
+    return "Vigilance" in card.keywords
+
+
+def is_free_instant_speed(card: OracleCard) -> bool:
+    return (
+        card.mana_cost in ("", "{0}")
+        and "Land" not in card.type_line
+        and ("Instant" in card.type_line or "Flash" in card.keywords)
+    )

@@ -1,0 +1,368 @@
+"""Synthetic fixture builders. Tests never read data/; every file here is written in the shape the
+real 17Lands and Scryfall downloads have, so the parsers are exercised on the formats they meet."""
+
+import csv
+import gzip
+import json
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+from wtp import paths
+from wtp.cards import AbilityDb, CardDb
+from wtp.filters import Lookups
+from wtp.oracle import OracleDb
+from wtp.replay import Game, iter_games
+
+# Scryfall-shaped oracle entries covering each card-text predicate. Shared by the oracle tests and
+# by the filter fixtures, whose synthetic games put these cards on the battlefield.
+ORACLE_CARDS: list[dict] = [
+    {"name": "Forest", "mana_cost": "", "type_line": "Basic Land — Forest",
+     "oracle_text": "({T}: Add {G}.)", "keywords": []},
+    {"name": "Swamp", "mana_cost": "", "type_line": "Basic Land — Swamp",
+     "oracle_text": "({T}: Add {B}.)", "keywords": []},
+    {"name": "Tapland", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "This land enters tapped.\n{T}: Add {B}.", "keywords": []},
+    {"name": "Checkland", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "This land enters tapped unless you control a Swamp.\n{T}: Add {B}.",
+     "keywords": []},
+    {"name": "Painland", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "As this land enters, you may pay 2 life. If you don't, it enters tapped.",
+     "keywords": []},
+    {"name": "Dual", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "{T}: Add {W} or {B}.", "keywords": []},
+    {"name": "Bear", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
+     "oracle_text": "", "keywords": []},
+    {"name": "Mana Elf", "mana_cost": "{G}", "type_line": "Creature — Elf",
+     "oracle_text": "{T}: Add {G}.", "keywords": []},
+    {"name": "Treasure", "mana_cost": "", "type_line": "Token Artifact — Treasure",
+     "oracle_text": "{T}, Sacrifice this artifact: Add one mana of any color.", "keywords": []},
+    {"name": "Sac Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
+     "oracle_text": "Sacrifice this creature: Target creature gets -1/-1 until end of turn.",
+     "keywords": []},
+    {"name": "Pinger", "mana_cost": "{2}{R}", "type_line": "Creature — Goblin",
+     "oracle_text": "{T}: This creature deals 1 damage to any target.", "keywords": []},
+    {"name": "Pump Bear", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
+     "oracle_text": "{2}{G}: This creature gets +1/+1 until end of turn.", "keywords": []},
+    {"name": "Hawk", "mana_cost": "{1}{W}", "type_line": "Creature — Bird",
+     "oracle_text": "Flying, vigilance", "keywords": ["Flying", "Vigilance"]},
+    {"name": "Free Bolt", "mana_cost": "{0}", "type_line": "Instant",
+     "oracle_text": "Free Bolt deals 1 damage to any target.", "keywords": []},
+    {"name": "Elf Lord", "mana_cost": "{2}{G}", "type_line": "Creature — Elf",
+     "oracle_text": "Other Elves you control have \"{T}: Add {G}.\"", "keywords": []},
+    {"name": "Sac Lord", "mana_cost": "{2}{B}", "type_line": "Creature — Zombie",
+     "oracle_text": "Other creatures you control have \"Sacrifice this creature: Draw a card.\"",
+     "keywords": []},
+    {"name": "Tapper", "mana_cost": "{U}", "type_line": "Instant",
+     "oracle_text": "Tap target creature.", "keywords": []},
+    {"name": "Frost Lock", "mana_cost": "{1}{U}", "type_line": "Sorcery",
+     "oracle_text": "Tap target creature. It doesn't untap during its controller's next "
+                    "untap step.", "keywords": []},
+    {"name": "Ice Aura", "mana_cost": "{1}{U}", "type_line": "Enchantment — Aura",
+     "oracle_text": "Enchant creature\nEnchanted creature doesn't untap during its controller's "
+                    "untap step.", "keywords": []},
+    {"name": "Boulder", "mana_cost": "{1}", "type_line": "Artifact",
+     "oracle_text": "{1}, {T}: Add one mana of any color.", "keywords": []},
+    {"name": "Turn Hunter", "mana_cost": "{2}{R}", "type_line": "Creature — Goblin",
+     "oracle_text": "Sacrifice another creature: Draw a card. Activate only during your turn and "
+                    "only once each turn.", "keywords": []},
+    {"name": "Sorcery Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
+     "oracle_text": "Sacrifice this creature: Draw a card. Activate only as a sorcery.",
+     "keywords": []},
+    {"name": "Treasure Maker", "mana_cost": "{2}{R}", "type_line": "Creature — Dwarf",
+     "oracle_text": "When this creature enters, create a Treasure token. (It's an artifact with "
+                    "\"{T}, Sacrifice this token: Add one mana of any color.\")", "keywords": []},
+    {"name": "Blinker", "mana_cost": "{2}{U}", "type_line": "Creature — Elf",
+     "oracle_text": "{5}{U}: Exile another target permanent you control. Return it to the "
+                    "battlefield under its owner's control.", "keywords": []},
+    {"name": "Self Haste", "mana_cost": "{B}{R}", "type_line": "Creature — Goblin",
+     "oracle_text": "This creature has haste as long as you control another Goblin.",
+     "keywords": []},
+    {"name": "Treasure Drake", "mana_cost": "{4}{R}", "type_line": "Creature — Dragon",
+     "oracle_text": "Whenever you cast a spell, if mana from a Treasure was spent to cast it, you "
+                    "draw a card.", "keywords": []},
+    {"name": "Echo Bolt", "mana_cost": "{R}", "type_line": "Instant",
+     "oracle_text": "Echo Bolt deals 1 damage to any target.\nFlashback {2}{R}",
+     "keywords": ["Flashback"]},
+    {"name": "Sleepy Dwarf", "mana_cost": "{2}{R}", "type_line": "Legendary Creature — Dwarf",
+     "oracle_text": "Sleepy Dwarf doesn't untap during your untap step.", "keywords": []},
+    {"name": "Grip Aura", "mana_cost": "{2}{U}", "type_line": "Enchantment — Aura",
+     "oracle_text": "Enchant creature\nWhen this Aura enters, tap enchanted creature.\n"
+                    "Enchanted creature doesn't untap during its controller's untap step.",
+     "keywords": []},
+    {"name": "Gone Fishing", "mana_cost": "{2}{U}", "type_line": "Sorcery",
+     "oracle_text": "Exile two target creatures and/or lands you control, then return those cards "
+                    "to the battlefield under their owner's control.", "keywords": []},
+    {"name": "Splendor", "mana_cost": "{1}{W}", "type_line": "Enchantment",
+     "oracle_text": "Whenever an opponent draws their second card each turn, create a Treasure "
+                    "token.", "keywords": []},
+    {"name": "Growth Aura", "mana_cost": "{G}", "type_line": "Enchantment — Aura",
+     "oracle_text": "Enchant land\nWhenever enchanted land is tapped for mana, its controller "
+                    "adds an additional {G}.", "keywords": []},
+    {"name": "Decree", "mana_cost": "{3}{U}", "type_line": "Sorcery",
+     "oracle_text": "Exile the top card of your library. You may cast it until your next turn "
+                    "without paying its mana cost.", "keywords": []},
+    {"name": "Reducer", "mana_cost": "{1}{G}", "type_line": "Creature — Human Wizard",
+     "oracle_text": "The first creature spell you cast each turn costs {2} less to cast and has "
+                    "flash.", "keywords": []},
+    {"name": "Boat", "mana_cost": "{3}", "type_line": "Artifact — Vehicle",
+     "oracle_text": "Crew 2 (Tap any number of untapped creatures you control with total power 2 "
+                    "or more: This Vehicle becomes an artifact creature until end of turn.)",
+     "keywords": ["Crew"]},
+    {"name": "Zero Imp", "mana_cost": "{B}", "type_line": "Creature — Imp",
+     "oracle_text": "{0}: This creature gets +1/+0 until end of turn.", "keywords": []},
+    {"name": "Seedborn", "mana_cost": "{2}{G}", "type_line": "Creature — Elemental",
+     "oracle_text": "Untap all permanents you control during each other player's untap step.",
+     "keywords": []},
+    {"name": "Haste Lord", "mana_cost": "{2}{R}", "type_line": "Creature — Goblin",
+     "oracle_text": "Other creatures you control have haste.", "keywords": []},
+    {"name": "Ori", "mana_cost": "{2}{W}", "type_line": "Creature — Dwarf",
+     "oracle_text": "As long as you have an enduring story, this creature has vigilance.",
+     "keywords": ["Storied"]},
+    {"name": "Bounce", "mana_cost": "{1}{U}", "type_line": "Instant",
+     "oracle_text": "Return target creature to its owner's hand.", "keywords": []},
+    {"name": "Tax", "mana_cost": "{1}{U}", "type_line": "Instant",
+     "oracle_text": "Counter target spell unless its controller pays {2}.", "keywords": []},
+    {"name": "Notary", "mana_cost": "{3}{G}", "type_line": "Creature — Halfling",
+     "oracle_text": "{T}: Add {C} for each Halfling you control.", "keywords": []},
+    {"name": "Rally", "mana_cost": "{1}{W}", "type_line": "Instant",
+     "oracle_text": "Creatures you control get +1/+0 and gain vigilance until end of turn.",
+     "keywords": []},
+    {"name": "Orrery", "mana_cost": "{5}", "type_line": "Artifact",
+     "oracle_text": "You may cast spells as though they had flash.", "keywords": []},
+    {"name": "Green Reducer", "mana_cost": "{1}{G}", "type_line": "Creature — Elf",
+     "oracle_text": "Creature spells you cast cost {G} less to cast.", "keywords": []},
+    {"name": "Flash Bard", "mana_cost": "{2}{W}", "type_line": "Creature — Human",
+     "oracle_text": "You may cast this spell as though it had flash if you control a Human.",
+     "keywords": []},
+    {"name": "Hero // Quest", "type_line": "Creature — Human // Sorcery — Adventure",
+     "keywords": [],
+     "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},
+                    {"name": "Quest", "mana_cost": "{W}", "oracle_text": "Draw a card."}]},
+]  # fmt: skip
+
+
+META_DEFAULTS: dict[str, Any] = {
+    "expansion": "TST",
+    "event_type": "PremierDraft",
+    "draft_id": "d1",
+    "match_number": 1,
+    "game_number": 1,
+    "rank": "mythic",
+    "win_rate_bucket": 0.62,
+    "n_games_bucket": 100,
+    "num_turns": 4,
+    "won": True,
+    "deck": {},
+}
+
+
+def game_row(**overrides: str) -> dict[str, str]:
+    """One replay row with the game-level columns only; turn columns come in via overrides."""
+    row = {
+        "expansion": "TST",
+        "event_type": "PremierDraft",
+        "draft_id": "d1",
+        "match_number": "1",
+        "game_number": "1",
+        "rank": "mythic",
+        "user_game_win_rate_bucket": "0.62",
+        "user_n_games_bucket": "100",
+        "on_play": "True",
+        "num_turns": "4",
+        "won": "True",
+        "opening_hand": "1|10",
+    }
+    return row | overrides
+
+
+def write_replay(
+    path: Path, rows: list[dict[str, str]], extra_raw_lines: Sequence[str] = ()
+) -> Path:
+    header = list(dict.fromkeys(k for r in rows for k in r))
+    with gzip.open(path, "wt", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows([r.get(k, "") for k in header] for r in rows)
+        f.writelines(line + "\r\n" for line in extra_raw_lines)
+    return path
+
+
+def write_oracle_jsonl(path: Path, cards: list[dict]) -> Path:
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        f.writelines(json.dumps(c) + "\n" for c in cards)
+    return path
+
+
+def write_cards_csv(path: Path, rows: list[tuple[int, str, str, str, str, int]]) -> Path:
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(
+            [
+                "id",
+                "expansion",
+                "name",
+                "rarity",
+                "color_identity",
+                "mana_value",
+                "types",
+                "is_booster",
+            ]
+        )
+        for arena_id, expansion, name, rarity, types, mana_value in rows:
+            w.writerow([arena_id, expansion, name, rarity, "", f"{mana_value}.0", types, "True"])
+    return path
+
+
+def write_abilities_csv(path: Path, rows: list[tuple[int, str]]) -> Path:
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["id", "text"])
+        w.writerows(rows)
+    return path
+
+
+LOOKUP_CARDS = [
+    (1, "TST", "Forest", "basic", "Land - Forest", 0),
+    (2, "TST", "Swamp", "basic", "Land - Swamp", 0),
+    (3, "TST", "Tapland", "common", "Land", 0),
+    (4, "TST", "Checkland", "uncommon", "Land", 0),
+    (5, "TST", "Dual", "common", "Land", 0),
+    (10, "TST", "Bear", "common", "Creature - Bear", 2),
+    (11, "TST", "Hawk", "common", "Creature - Bird", 2),
+    (12, "TST", "Sac Imp", "common", "Creature - Imp", 2),
+    (13, "TST", "Mana Elf", "common", "Creature - Elf", 1),
+    (14, "TST", "Pinger", "uncommon", "Creature - Goblin", 3),
+    (15, "TST", "Tapper", "common", "Instant", 1),
+    (16, "TST", "Frost Lock", "common", "Sorcery", 2),
+    (17, "TST", "Ice Aura", "common", "Enchantment - Aura", 2),
+    (18, "TST", "Quest", "common", "Sorcery - Adventure", 1),
+    (19, "TST", "Treasure Maker", "common", "Creature - Dwarf", 3),
+    (21, "TST", "Pump Bear", "common", "Creature - Bear", 2),
+    (22, "TST", "Echo Bolt", "common", "Instant", 1),
+    (23, "TST", "Sleepy Dwarf", "rare", "Legendary Creature - Dwarf", 3),
+    (24, "TST", "Grip Aura", "common", "Enchantment - Aura", 3),
+    (26, "TST", "Gone Fishing", "common", "Sorcery", 3),
+    (27, "TST", "Splendor", "rare", "Enchantment", 2),
+    (28, "TST", "Growth Aura", "common", "Enchantment - Aura", 1),
+    (29, "TST", "Decree", "rare", "Sorcery", 4),
+    (30, "TST", "Reducer", "rare", "Creature - Human Wizard", 2),
+    (31, "TST", "Boat", "uncommon", "Artifact - Vehicle", 3),
+    (32, "TST", "Elf Lord", "uncommon", "Creature - Elf", 3),
+    (33, "TST", "Zero Imp", "common", "Creature - Imp", 1),
+    (34, "TST", "Seedborn", "rare", "Creature - Elemental", 3),
+    (35, "TST", "Haste Lord", "uncommon", "Creature - Goblin", 3),
+    (36, "TST", "Ori", "uncommon", "Creature - Dwarf", 3),
+    (37, "TST", "Bounce", "common", "Instant", 2),
+    (38, "TST", "Tax", "common", "Instant", 2),
+    (39, "TST", "Notary", "rare", "Creature - Halfling", 4),
+    (40, "TST", "Blinker", "rare", "Creature - Elf", 3),
+    (41, "TST", "Self Haste", "uncommon", "Creature - Goblin", 2),
+    (42, "TST", "Treasure Drake", "rare", "Creature - Dragon", 5),
+    (43, "TST", "Rally", "common", "Instant", 2),
+    (44, "TST", "Orrery", "rare", "Artifact", 5),
+    (45, "TST", "Green Reducer", "uncommon", "Creature - Elf", 2),
+    (46, "TST", "Flash Bard", "rare", "Creature - Human", 3),
+    (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
+]
+LOOKUP_ABILITIES = [
+    (205208, "Ferocious — At the beginning of combat, put a +1/+1 counter on CARDNAME."),
+    (205157, "Whenever you cast a noncreature spell, amass Goblins 1."),
+    (300, "{T}: CARDNAME deals 1 damage to any target."),
+    (301, "Crew 1 (Tap any number of untapped creatures you control with total power 1 or more.)"),
+    (302, "When CARDNAME enters, create a Treasure token."),
+    (303, "At the beginning of your first main phase, add {oRoR}."),  # 17Lands' notation
+    (304, "When CARDNAME enters, add X mana of any one color."),
+    (305, "When CARDNAME enters, tap target creature."),
+    (306, "Creatures you control gain vigilance until end of turn."),
+    (307, "When CARDNAME enters, untap another target creature you control."),
+    (308, "Tap another untapped creature you control: CARDNAME gets +1/+1 until end of turn."),
+    (
+        309,
+        "When CARDNAME enters, return target creature card from your graveyard to the battlefield.",
+    ),
+    (1003, "{oT}: Add {oB}."),  # Swamp's own mana ability, which 17Lands also logs
+]
+
+
+def write_lookup_files(data_dir: Path) -> Path:
+    paths.raw_dir(data_dir).mkdir(parents=True, exist_ok=True)
+    write_cards_csv(paths.cards_csv(data_dir), LOOKUP_CARDS)
+    write_abilities_csv(paths.abilities_csv(data_dir), LOOKUP_ABILITIES)
+    write_oracle_jsonl(paths.oracle_file(data_dir), ORACLE_CARDS)
+    return data_dir
+
+
+@pytest.fixture
+def lk(tmp_path) -> Lookups:
+    d = write_lookup_files(tmp_path / "lookups")
+    return Lookups.load(
+        "TST",
+        CardDb.from_csv(paths.cards_csv(d)),
+        AbilityDb.from_csv(paths.abilities_csv(d)),
+        OracleDb.from_jsonl_gz(paths.oracle_file(d)),
+    )
+
+
+# On the draw: the opponent starts turn 3 with two Swamps and a Bear (user turn 2's end), plays
+# a third Swamp and spends all three; user turn 3 follows with no opponent spending, so the
+# opponent is provably tapped out at user turn 3.
+TAPPED_OUT_COLUMNS = {
+    "on_play": "False",
+    "oppo_turn_2_eot_user_life": "20.0",
+    "oppo_turn_2_eot_oppo_life": "20.0",
+    "oppo_turn_2_eot_oppo_lands_in_play": "2|2",
+    "oppo_turn_2_eot_oppo_creatures_in_play": "10",
+    "oppo_turn_2_eot_oppo_cards_in_hand": "5.0",
+    "user_turn_2_eot_user_life": "20.0",
+    "user_turn_2_eot_oppo_life": "20.0",
+    "user_turn_2_eot_oppo_lands_in_play": "2|2",
+    "user_turn_2_eot_oppo_creatures_in_play": "10",
+    "user_turn_2_eot_oppo_cards_in_hand": "5.0",
+    "oppo_turn_3_lands_played": "2",
+    "oppo_turn_3_eot_user_life": "20.0",
+    "oppo_turn_3_eot_oppo_life": "20.0",
+    "oppo_turn_3_eot_user_cards_in_hand": "1|10",
+    "oppo_turn_3_eot_user_lands_in_play": "1|1",
+    "oppo_turn_3_eot_oppo_lands_in_play": "2|2|2",
+    "oppo_turn_3_oppo_mana_spent": "3.0",
+    "oppo_turn_3_eot_oppo_creatures_in_play": "10",
+    "oppo_turn_3_eot_oppo_cards_in_hand": "4.0",
+    "user_turn_3_eot_user_life": "20.0",
+    "user_turn_3_eot_oppo_life": "20.0",
+    "user_turn_3_oppo_mana_spent": "0.0",
+}
+
+
+def qualifying_row(**overrides: str) -> dict[str, str]:
+    """A mythic game whose user turn 3 passes every candidate filter: the opponent's Bear attacked
+    last turn (so it is tapped), and the user plays a Forest, casts a Bear, attacks, and the
+    opponent's Bear is gone by end of turn."""
+    return game_row(
+        **{
+            **TAPPED_OUT_COLUMNS,
+            "oppo_turn_3_creatures_attacked": "10",
+            "user_turn_3_lands_played": "1",
+            "user_turn_3_creatures_cast": "10",
+            "user_turn_3_creatures_attacked": "10",
+            "user_turn_3_eot_user_lands_in_play": "1|1|1",
+            "user_turn_3_eot_user_creatures_in_play": "10",
+            "user_turn_3_eot_oppo_lands_in_play": "2|2|2",
+            "user_turn_3_eot_oppo_cards_in_hand": "4.0",
+            **overrides,
+        }
+    )
+
+
+def build_data_dir(tmp_path: Path, rows: list[dict[str, str]]) -> Path:
+    """A data directory laid out like data/, with a TST replay file and the lookup files."""
+    data = write_lookup_files(tmp_path / "data")
+    write_replay(paths.replay_file("TST", data_dir=data), rows)
+    return data
+
+
+def tapped_out_game(tmp_path: Path, **overrides: str) -> Game:
+    rows = [game_row(**{**TAPPED_OUT_COLUMNS, **overrides})]
+    (g,) = iter_games(write_replay(tmp_path / "tapped_out.csv.gz", rows))
+    return g

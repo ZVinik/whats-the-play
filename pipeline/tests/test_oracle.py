@@ -1,0 +1,118 @@
+import pytest
+from conftest import ORACLE_CARDS, write_oracle_jsonl
+from wtp.oracle import (
+    OracleCard,
+    OracleDb,
+    enters_tapped,
+    has_free_activated_ability,
+    has_vigilance,
+    is_free_instant_speed,
+    is_nonland_mana_source,
+    mana_produced,
+    treasures_created,
+)
+
+
+class Db:
+    def __init__(self, tmp_path):
+        self.db = OracleDb.from_jsonl_gz(write_oracle_jsonl(tmp_path / "o.jsonl.gz", ORACLE_CARDS))
+
+    def __call__(self, name: str) -> OracleCard:
+        card = self.db.get(name)
+        assert card is not None, name
+        return card
+
+
+def test_lookup_full_and_front_face(tmp_path):
+    d = Db(tmp_path)
+    assert d("Hero").name == "Hero // Quest"
+    assert d("Hero // Quest").mana_cost == "{1}{W}"
+    assert "Draw a card." in d("Hero").oracle_text
+    assert d.db.get("Nope") is None
+
+
+def test_lookup_by_back_face(tmp_path):
+    # 17Lands names an Adventure cast by its adventure half.
+    assert Db(tmp_path)("Quest").name == "Hero // Quest"
+
+
+def test_nonland_mana_source(tmp_path):
+    d = Db(tmp_path)
+    assert is_nonland_mana_source(d("Mana Elf"))
+    assert is_nonland_mana_source(d("Treasure"))
+    assert not is_nonland_mana_source(d("Forest"))
+    assert not is_nonland_mana_source(d("Pump Bear"))
+
+
+def test_enters_tapped(tmp_path):
+    d = Db(tmp_path)
+    assert enters_tapped(d("Tapland")) == "always"
+    assert enters_tapped(d("Checkland")) == "conditional"
+    assert enters_tapped(d("Painland")) == "conditional"
+    assert enters_tapped(d("Forest")) == "never"
+
+
+def test_free_activated_ability(tmp_path):
+    d = Db(tmp_path)
+    assert has_free_activated_ability(d("Sac Imp"), ignore_tap_abilities=False)
+    assert has_free_activated_ability(d("Pinger"), ignore_tap_abilities=False)
+    assert not has_free_activated_ability(d("Pinger"), ignore_tap_abilities=True)
+    assert not has_free_activated_ability(d("Mana Elf"), ignore_tap_abilities=False)  # mana ability
+    assert not has_free_activated_ability(d("Pump Bear"), ignore_tap_abilities=False)  # costs mana
+
+
+def test_mana_filter_is_not_a_source(tmp_path):
+    # Paying {1} to make one mana adds nothing when every land is tapped.
+    assert not is_nonland_mana_source(Db(tmp_path)("Boulder"))
+
+
+def test_own_turn_abilities_are_not_responses(tmp_path):
+    d = Db(tmp_path)
+    assert not has_free_activated_ability(d("Turn Hunter"), ignore_tap_abilities=False)
+    assert not has_free_activated_ability(d("Sorcery Imp"), ignore_tap_abilities=False)
+
+
+def test_granted_abilities_count(tmp_path):
+    # Abilities granted in quotes are abilities the opponent can use, so they must not be missed.
+    d = Db(tmp_path)
+    assert is_nonland_mana_source(d("Elf Lord"))
+    assert has_free_activated_ability(d("Sac Lord"), ignore_tap_abilities=False)
+
+
+@pytest.mark.parametrize(
+    "text,mana",
+    [
+        ("{T}: Add {G}.", 1),
+        ("At the beginning of your first main phase, add {R}{R}.", 2),
+        ("{T}: Add {W} or {U}.", 1),
+        ("{T}: Add {W}, {U}, or {B}.", 1),
+        ("{T}: Add {R}{G} or {C}.", 2),
+        ("{T}, Sacrifice this artifact: Add one mana of any color.", 1),
+        ("{T}: Add X mana of any one color, where X is this creature's power.", None),
+        ("{T}: Add {C} for each Halfling you control.", None),
+        ("Draw a card.", 0),
+    ],
+)
+def test_mana_produced(text, mana):
+    assert mana_produced(text) == mana
+
+
+@pytest.mark.parametrize(
+    "text,count",
+    [
+        ("When CARDNAME enters, create a Treasure token.", 1),
+        ("Create two Treasure tokens.", 2),
+        ("Create a Food token and a Treasure token.", 1),
+        ("Create a Treasure token for each opponent you attacked.", None),
+        ("Draw a card.", 0),
+    ],
+)
+def test_treasures_created(text, count):
+    assert treasures_created(text) == count
+
+
+def test_vigilance_and_free_spells(tmp_path):
+    d = Db(tmp_path)
+    assert has_vigilance(d("Hawk"))
+    assert is_free_instant_speed(d("Free Bolt"))
+    assert not is_free_instant_speed(d("Pump Bear"))
