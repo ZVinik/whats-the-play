@@ -70,6 +70,10 @@ public final class View {
         JsonObject o = new JsonObject();
         o.addProperty("life", p.getLife());
         o.addProperty("lands_played", p.getLandsPlayedThisTurn());
+        // Floating mana is part of the position until the step ends (a filter's extra mana, Decision 6).
+        JsonArray pool = new JsonArray();
+        ManaPayments.pool(p).forEach(b -> pool.add(ManaPayments.colorName(b)));
+        o.add("pool", pool);
         for (int i = 0; i < ZONES.length; i++) {
             JsonArray zone = new JsonArray();
             for (Card c : p.getCardsIn(ZONE_TYPES[i])) {
@@ -152,6 +156,7 @@ public final class View {
             JsonObject p = new JsonObject();
             p.add("life", src.get("life"));
             p.add("lands_played", src.get("lands_played"));
+            if (src.has("pool")) p.add("pool", src.get("pool")); // optional so views built by hand still fingerprint
             for (String z : ZONES) {
                 List<JsonElement> cards = new ArrayList<>();
                 src.getAsJsonArray(z).forEach(e -> cards.add(strip(e.getAsJsonObject(), byId)));

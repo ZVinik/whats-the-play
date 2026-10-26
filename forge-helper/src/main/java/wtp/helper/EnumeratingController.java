@@ -89,9 +89,7 @@ public class EnumeratingController extends PlayerControllerAi {
             // Bookkeeping, not choices.
             "isAI", "resetAtEndOfTurn",
             // The AI keeps the printed order; the order costs are paid in doesn't change the resulting position.
-            "orderCosts",
-            // Task 5 replaces this with enumerated payments; until then the AI pays.
-            "payManaCost");
+            "orderCosts");
 
     /** Multi-card choices beyond this many options would swamp the graph; they reject rather than truncate. */
     static final int MAX_OPTIONS = 5000;
@@ -104,6 +102,9 @@ public class EnumeratingController extends PlayerControllerAi {
             PhaseType.COMBAT_DECLARE_ATTACKERS, PhaseType.COMBAT_DECLARE_BLOCKERS, PhaseType.COMBAT_FIRST_STRIKE_DAMAGE);
 
     private final Chooser chooser;
+
+    /** Set while a chosen payment activates a filter: the colors its own mana cost is to be paid with. */
+    private List<Byte> filterPayment;
 
     public EnumeratingController(Game game, Player expert, Chooser chooser) {
         this(game, expert, expert.getController().getLobbyPlayer(), chooser);
@@ -265,12 +266,50 @@ public class EnumeratingController extends PlayerControllerAi {
     }
 
     /**
-     * The two rules checks ComputerUtilCost.canPayCost ends with, without its AI judgment before them (it
-     * declines a planeswalker's last loyalty, at random when threatened, and other plays it dislikes).
+     * Offered iff it can be paid: the non-mana costs by the rules check ComputerUtilCost.canPayCost ends with
+     * (without its AI judgment before it, which declines a planeswalker's last loyalty and other plays it
+     * dislikes), and the mana by the same enumeration payManaCost offers, so every play offered has a payment.
      */
     private boolean canPay(SpellAbility sa) {
-        return ComputerUtilMana.canPayManaCost(sa.getPayCosts(), sa, player, 0, false)
-                && CostPayment.canPayAdditionalCosts(sa.getPayCosts(), sa, false, player);
+        Cost cost = sa.getPayCosts();
+        return CostPayment.canPayAdditionalCosts(cost, sa, false, player)
+                && !ManaPayments.options(player, ComputerUtilMana.calculateManaCost(cost, sa, player, true, 0, false), sa).isEmpty();
+    }
+
+    /**
+     * Decision 6: which sources pay is the expert's choice. The cost is built as PlayerControllerAi does
+     * (X and cost adjustments join here). The chosen sources are activated through PlaySpellAbility, as a
+     * human's are; a filter's own mana cost comes back to this method and is paid with the planned colors.
+     * Anything Forge does differently from the plan (an unmodeled trigger adding mana, a conversion effect)
+     * rejects the run rather than leave a different position than the option promised.
+     */
+    @Override
+    public boolean payManaCost(ManaCost toPay, CostPartMana costPartMana, SpellAbility sa, String prompt,
+            ManaConversionMatrix matrix, boolean effect) {
+        ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(new Cost(toPay, effect), sa, player, false, 0, effect);
+        List<Byte> planned = filterPayment;
+        filterPayment = null;
+        if (planned != null) {
+            if (!ManaPayments.payFromPool(player, cost, sa, planned)) throw new Unsupported("mana_mismatch");
+            return true;
+        }
+        List<ManaPayments.Payment> options = ManaPayments.options(player, cost, sa);
+        if (options.isEmpty()) return false;
+        List<Choice.Option> labels = new ArrayList<>();
+        options.forEach(o -> labels.add(new Choice.Option(ManaPayments.label(o, sa))));
+        ManaPayments.Payment pay = options.get(chooser.choose(new Choice("payment", labels)));
+        for (int i = 0; i < pay.acts().size(); i++) {
+            ManaPayments.Act a = pay.acts().get(i);
+            if (a.express() != null) a.ability().getManaPart().setExpressChoice(a.express());
+            filterPayment = a.cost().isEmpty() ? null : pay.paidWith().get(i);
+            boolean played = PlaySpellAbility.playSpellAbility(this, player, a.ability());
+            if (!played || filterPayment != null) throw new Unsupported("mana_mismatch");
+        }
+        if (!ManaPayments.payFromPool(player, cost, sa, pay.spend()) || !ManaPayments.pool(player).equals(pay.left())) {
+            throw new Unsupported("mana_mismatch");
+        }
+        CostPayment.handleOfferings(sa, false, true);
+        return true;
     }
 
     private JsonObject priorityLabel(SpellAbility sa) {
@@ -803,6 +842,8 @@ public class EnumeratingController extends PlayerControllerAi {
 
     @Override
     public byte chooseColor(String message, SpellAbility sa, ColorSet colors) {
+        // A chosen payment narrows "any color" mana to the planned color, so Forge offers just that one.
+        if (colors.isMonoColor()) return colors.getColor();
         throw new Unsupported("chooseColor");
     }
 

@@ -65,14 +65,15 @@ the game starts in the expert's first main phase.
 ### View
 
     {"turn":3,"phase":"MAIN1","active":"expert",
-     "expert":{"life":20,"lands_played":1,"hand":[<card>],"battlefield":[<card>],"graveyard":[],"exile":[],
-               "library":[<card>]},
+     "expert":{"life":20,"lands_played":1,"pool":["B"],"hand":[<card>],"battlefield":[<card>],"graveyard":[],
+               "exile":[],"library":[<card>]},
      "opponent":{...},
      "stack":[{"name":"Shock","controller":"expert"}],
      "combat":[{"attacker":12,"blockers":[13]}]}
 
 View cards are `{"id","name","tapped","sick","counters","attached_to","damage","power","toughness","token"}`;
 the opponent's placeholders are `{"id":14,"hidden":true}`. View `id`s are Forge's, not the position's.
+`pool` is the player's floating mana (`W U B R G C`), sorted; it empties at the end of each step.
 
 The fingerprint is the SHA-256 of the view with IDs removed: zones other than the library are sorted as
 multisets (identical cards are interchangeable), an attachment carries its host's description, and hidden
