@@ -7,8 +7,10 @@ import static org.testng.Assert.assertNotEquals;
 import static org.testng.Assert.assertTrue;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import forge.game.card.Card;
 import forge.game.combat.CombatUtil;
 import forge.game.zone.ZoneType;
@@ -224,6 +226,10 @@ public class PositionTest extends ForgeTest {
     }
 
     static String viewFp(JsonArray combat, JsonArray stack) {
+        return View.fingerprint(view(combat, stack));
+    }
+
+    static JsonObject view(JsonArray combat, JsonArray stack) {
         JsonObject v = new JsonObject();
         v.addProperty("turn", 2);
         v.addProperty("phase", "COMBAT_DECLARE_BLOCKERS");
@@ -244,7 +250,65 @@ public class PositionTest extends ForgeTest {
         obf.add(card(5, "Hill Giant"));
         v.add("combat", combat);
         v.add("stack", stack);
-        return View.fingerprint(v);
+        return v;
+    }
+
+    static JsonObject targeting(JsonObject spell, JsonElement... targets) {
+        JsonArray a = new JsonArray();
+        for (JsonElement t : targets) a.add(t);
+        spell.add("targets", a);
+        return spell;
+    }
+
+    /** The expert's effect card (Forge's way of doing "until end of turn" rules) affecting the given card. */
+    static JsonObject effectOn(JsonObject view, int affected) {
+        JsonObject e = card(50, "Awe Struck");
+        e.add("text", new JsonArray());
+        e.get("text").getAsJsonArray().add("The next time the targeted creature would deal damage this turn, prevent that damage.");
+        e.add("affects", ids(affected));
+        JsonArray command = new JsonArray();
+        command.add(e);
+        view.getAsJsonObject("expert").add("command", command);
+        return view;
+    }
+
+    static JsonObject withKeyword(JsonObject view, int id, String keyword) {
+        for (JsonElement c : view.getAsJsonObject("expert").getAsJsonArray("battlefield")) {
+            if (c.getAsJsonObject().get("id").getAsInt() == id) c.getAsJsonObject().add("keywords", arr(keyword));
+        }
+        return view;
+    }
+
+    static JsonArray arr(String... ss) {
+        JsonArray a = new JsonArray();
+        for (String s : ss) a.add(s);
+        return a;
+    }
+
+    /** Critical review finding: Jump on the Bears and Jump on the Giant were one position. */
+    @Test
+    public void fingerprintSeesKeywordsEffectsAndStackTargets() {
+        JsonArray none = new JsonArray();
+        assertNotEquals(View.fingerprint(withKeyword(view(none, none), 1, "Flying")),
+                View.fingerprint(withKeyword(view(none, none), 3, "Flying")));
+        assertEquals(View.fingerprint(withKeyword(view(none, none), 1, "Flying")),
+                View.fingerprint(withKeyword(view(none, none), 2, "Flying")));
+        assertNotEquals(View.fingerprint(effectOn(view(none, none), 1)), View.fingerprint(effectOn(view(none, none), 3)));
+        assertEquals(View.fingerprint(effectOn(view(none, none), 1)), View.fingerprint(effectOn(view(none, none), 2)));
+        JsonPrimitive bear = new JsonPrimitive(4);
+        JsonPrimitive giant = new JsonPrimitive(5);
+        assertNotEquals(viewFp(none, arr(targeting(spell(8, "Shock"), bear))), viewFp(none, arr(targeting(spell(8, "Shock"), giant))));
+        assertNotEquals(viewFp(none, arr(targeting(spell(8, "Shock"), bear))),
+                viewFp(none, arr(targeting(spell(8, "Shock"), new JsonPrimitive("opponent")))));
+    }
+
+    /** Pins the canonical form: a change here changes every stored fingerprint and block override key. */
+    @Test
+    public void goldenFingerprint() {
+        JsonObject v = effectOn(withKeyword(view(arr(fight(3, 5)),
+                arr(targeting(spell(8, "Shock"), new JsonPrimitive(4)))), 1, "Flying"), 2);
+        v.getAsJsonObject("expert").add("pool", arr("R"));
+        assertEquals(View.fingerprint(v), "2afa1ebaee7e00655f80d1fea1037e239f1eb36c0c3593fe1fcebf53f088cfbd");
     }
 
     static JsonArray arr(JsonObject... os) {

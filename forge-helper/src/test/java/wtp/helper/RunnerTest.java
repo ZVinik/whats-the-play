@@ -287,4 +287,70 @@ public class RunnerTest extends ForgeTest {
         assertEquals(TurnRunner.nodeSeed(1, "ab"), TurnRunner.nodeSeed(1, "ab"));
         assertTrue(TurnRunner.nodeSeed(1, "ab") != TurnRunner.nodeSeed(2, "ab"));
     }
+
+    /** Review finding: a card's description left out its Aura, so the pacified Bears and the free one were one target. */
+    @Test
+    public void pacifiedBearsAreADistinctTarget() {
+        String json = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"}],\"hand\":[{\"id\":2,\"name\":\"Shock\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":3,\"name\":\"Grizzly Bears\"},{\"id\":4,\"name\":\"Grizzly Bears\"},"
+                + "{\"id\":5,\"name\":\"Pacifism\",\"attached_to\":4}]}}";
+        TurnRunner.AtChoice c = atChoice(run(json, 0));
+        assertEquals(c.choice().kind(), "targets");
+        assertEquals(c.choice().options().size(), 4, labels(c.choice()).toString());
+    }
+
+    /** Taking the top Forest or the third card leaves different libraries, so they are two options. */
+    @Test
+    public void identicalLibraryCardsAtDifferentPlacesAreDistinct() {
+        String json = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"}],"
+                + "\"hand\":[{\"id\":3,\"name\":\"Rampant Growth\"}],"
+                + "\"library\":[{\"id\":4,\"name\":\"Forest\"},{\"id\":5,\"name\":\"Hill Giant\"},{\"id\":6,\"name\":\"Forest\"}]}}";
+        TurnRunner.AtChoice c = atChoice(run(json, 0));
+        assertEquals(c.choice().kind(), "cards");
+        assertEquals(c.choice().options().size(), 3, labels(c.choice()).toString()); // none, either Forest
+    }
+
+    /** Magma Jet's scry happens while it is still on the stack, so the view shows what it targets. */
+    @Test
+    public void stackShowsTargets() {
+        String json = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"},{\"id\":2,\"name\":\"Mountain\"}],"
+                + "\"hand\":[{\"id\":3,\"name\":\"Magma Jet\"}],"
+                + "\"library\":[{\"id\":4,\"name\":\"Shock\"},{\"id\":5,\"name\":\"Hill Giant\"}]}}";
+        TurnRunner.AtChoice a = atChoice(run(json, 0, 0));
+        TurnRunner.AtChoice b = atChoice(run(json, 0, 1));
+        assertEquals(a.choice().kind(), "order");
+        Set<String> targets = Set.of(a.view().getAsJsonArray("stack").get(0).getAsJsonObject().get("targets").toString(),
+                b.view().getAsJsonArray("stack").get(0).getAsJsonObject().get("targets").toString());
+        assertEquals(targets, Set.of("[\"expert\"]", "[\"opponent\"]"));
+        assertTrue(!View.fingerprint(a.view()).equals(View.fingerprint(b.view())));
+    }
+
+    /** Awe Strike is an effect card in the command zone, remembering its target: on the Bears or the Giant differs. */
+    @Test
+    public void commandZoneEffectsAreInTheView() {
+        String json = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},{\"id\":2,\"name\":\"Grizzly Bears\"},"
+                + "{\"id\":3,\"name\":\"Hill Giant\"}],\"hand\":[{\"id\":4,\"name\":\"Awe Strike\"}]}}";
+        Set<String> fingerprints = new HashSet<>();
+        for (int target = 0; target < 2; target++) {
+            TurnRunner.AtChoice c = atChoice(run(json, 0, target));
+            assertEquals(c.choice().kind(), "attackers");
+            var command = c.view().getAsJsonObject("expert").getAsJsonArray("command");
+            assertEquals(command.size(), 1, command.toString());
+            JsonObject effect = command.get(0).getAsJsonObject();
+            assertEquals(effect.get("name").getAsString(), "Awe Struck");
+            assertEquals(effect.getAsJsonArray("affects").size(), 1);
+            fingerprints.add(View.fingerprint(c.view()));
+        }
+        assertEquals(fingerprints.size(), 2);
+    }
+
+    /** Two abilities with no text (none in 2.0.15's card pool, but nothing forbids it) stay two options. */
+    @Test
+    public void abilitiesWithoutTextStayDistinct() {
+        Games.Loaded l = Games.load(pos("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mishra's Factory\"}]}}"), 1);
+        List<forge.game.spellability.SpellAbility> abilities =
+                new java.util.ArrayList<>(l.expert().getCardsIn(forge.game.zone.ZoneType.Battlefield).getFirst().getSpellAbilities());
+        abilities.forEach(sa -> sa.setDescription(""));
+        assertEquals(new HashSet<>(EnumeratingController.abilityTexts(abilities)).size(), abilities.size());
+    }
 }

@@ -144,5 +144,116 @@ public class GraphTest extends ForgeTest {
             }
         }
         assertEquals(reachesEnd.size(), n.size());
+        assertNoBackEdges(g);
+    }
+
+    static final Set<String> SETTLED = Set.of("priority", "attackers", "end");
+
+    /**
+     * Every child is built after its parent, or is a settled node reached again by another path; never one of the
+     * parent's own ancestors, which would make a line loop back on itself.
+     */
+    static void assertNoBackEdges(JsonObject g) {
+        List<JsonObject> n = nodes(g);
+        for (JsonObject node : n) {
+            int id = node.get("id").getAsInt();
+            for (int c : children(node)) {
+                if (c > id) continue;
+                assertTrue(SETTLED.contains(n.get(c).get("kind").getAsString()), "node " + id + " -> unsettled " + c);
+                assertTrue(!reaches(n, c, id), "node " + id + " -> its ancestor " + c);
+            }
+        }
+    }
+
+    static boolean reaches(List<JsonObject> n, int from, int to) {
+        Set<Integer> seen = new HashSet<>();
+        List<Integer> todo = new ArrayList<>(List.of(from));
+        while (!todo.isEmpty()) {
+            int x = todo.remove(todo.size() - 1);
+            if (x == to) return true;
+            if (seen.add(x)) todo.addAll(children(n.get(x)));
+        }
+        return false;
+    }
+
+    /** Parents of each node, by the options that lead to it. */
+    static Map<Integer, Set<Integer>> parents(JsonObject g) {
+        Map<Integer, Set<Integer>> out = new java.util.HashMap<>();
+        for (JsonObject node : nodes(g)) {
+            for (int c : children(node)) out.computeIfAbsent(c, k -> new HashSet<>()).add(node.get("id").getAsInt());
+        }
+        return out;
+    }
+
+    static final String JUMP = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Island\"},"
+            + "{\"id\":2,\"name\":\"Grizzly Bears\"},{\"id\":3,\"name\":\"Hill Giant\"}],"
+            + "\"hand\":[{\"id\":4,\"name\":\"Jump\"},{\"id\":5,\"name\":\"Island\"}]}}";
+
+    /** Critical review finding: without keywords in the view, a flying Bears and a flying Giant were one position. */
+    @Test
+    public void jumpOnBearsOrGiantAreDistinctNodes() {
+        JsonObject g = build(JUMP, 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        List<JsonObject> n = nodes(g);
+        JsonObject targets = n.get(option(n.get(0), "cast").get("child").getAsInt());
+        assertEquals(targets.get("kind").getAsString(), "targets");
+        List<Integer> after = children(targets);
+        assertEquals(after.size(), 2);
+        assertTrue(!after.get(0).equals(after.get(1)), "both targets lead to node " + after.get(0));
+        for (int c : after) {
+            assertEquals(n.get(c).get("kind").getAsString(), "priority");
+            assertEquals(n.get(c).get("phase").getAsString(), "MAIN1");
+        }
+        assertNoBackEdges(g);
+    }
+
+    static String burst(int mountains) {
+        StringBuilder bf = new StringBuilder();
+        for (int i = 1; i <= mountains; i++) bf.append(i > 1 ? "," : "").append("{\"id\":").append(i).append(",\"name\":\"Mountain\"}");
+        return "{\"turn\":3,\"expert\":{\"battlefield\":[" + bf + "],\"hand\":[{\"id\":9,\"name\":\"Burst Lightning\"}]}}";
+    }
+
+    /**
+     * Kicked and unkicked Burst Lightning reach targets nodes with one view (the kick is inside the half-built
+     * spell); they must stay two nodes, each with its own single parent.
+     */
+    @Test
+    public void nonSettledNodesNeverMerge() {
+        JsonObject g = build(burst(5), 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        Map<String, Integer> sameView = new java.util.HashMap<>();
+        Map<Integer, Set<Integer>> parents = parents(g);
+        for (JsonObject node : nodes(g)) {
+            String kind = node.get("kind").getAsString();
+            if (SETTLED.contains(kind)) continue;
+            sameView.merge(kind + ":" + node.get("fingerprint").getAsString(), 1, Integer::sum);
+            int incoming = 0;
+            for (JsonObject p : nodes(g)) for (int c : children(p)) if (c == node.get("id").getAsInt()) incoming++;
+            assertEquals(incoming, 1, "node " + node.get("id"));
+            assertEquals(parents.get(node.get("id").getAsInt()).size(), 1);
+        }
+        assertTrue(sameView.values().stream().anyMatch(k -> k >= 2), "no two unsettled nodes share a view: " + sameView);
+        assertNoBackEdges(g);
+    }
+
+    /** Casting Bears then Elves or Elves then Bears reaches one attack declaration: one node, two parents. */
+    @Test
+    public void combatNodeMergesAcrossPaths() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
+                + "{\"id\":3,\"name\":\"Forest\"},{\"id\":4,\"name\":\"Forest\"},{\"id\":5,\"name\":\"Hill Giant\"}],"
+                + "\"hand\":[{\"id\":6,\"name\":\"Grizzly Bears\"},{\"id\":7,\"name\":\"Llanowar Elves\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":8,\"name\":\"Grizzly Bears\"}]}}";
+        JsonObject g = build(board, 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        List<JsonObject> n = nodes(g);
+        boolean merged = parents(g).entrySet().stream().anyMatch(e -> e.getValue().size() >= 2
+                && n.get(e.getKey()).get("kind").getAsString().equals("attackers"));
+        assertTrue(merged, "no attack declaration reached from two parents");
+        assertNoBackEdges(g);
+    }
+
+    @Test
+    public void bearsGraphHasNoBackEdges() {
+        assertNoBackEdges(build(RunnerTest.BEARS, 5000));
     }
 }

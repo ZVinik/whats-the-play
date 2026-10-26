@@ -4,20 +4,24 @@ package wtp.helper;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import forge.game.GameEntity;
 import forge.game.card.Card;
 import forge.game.combat.Combat;
 import forge.game.player.Player;
 import forge.game.zone.ZoneType;
+import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -47,6 +51,12 @@ public final class View {
             JsonObject s = new JsonObject();
             s.addProperty("name", si.getSpellAbility().getHostCard().getName());
             s.addProperty("controller", si.getActivatingPlayer() == l.expert() ? "expert" : "opponent");
+            // Shock at the Bears and Shock at the Giant are different positions; sub-abilities target too.
+            JsonArray targets = new JsonArray();
+            for (SpellAbility sa = si.getSpellAbility(); sa != null; sa = sa.getSubAbility()) {
+                if (sa.getTargets() != null) sa.getTargets().forEach(t -> targets.add(ref(l, t)));
+            }
+            s.add("targets", targets);
             stack.add(s);
         }
         v.add("stack", stack);
@@ -88,7 +98,52 @@ public final class View {
             }
             o.add(ZONES[i], zone);
         }
+        // Forge makes "until end of turn" rules (can't block, the next damage is prevented) as effect cards here.
+        JsonArray command = new JsonArray();
+        for (Card e : p.getCardsIn(ZoneType.Command)) {
+            JsonObject d = effect(e);
+            d.addProperty("id", e.getId());
+            JsonArray affects = new JsonArray();
+            e.getRemembered().forEach(r -> affects.add(ref(l, r)));
+            d.add("affects", affects);
+            command.add(d);
+        }
+        o.add("command", command);
         return o;
+    }
+
+    /** A card by ID, a player by role; anything else an effect remembers (a number, a name) as its text. */
+    private static JsonElement ref(Games.Loaded l, Object o) {
+        if (o instanceof Card c) return new JsonPrimitive(c.getId());
+        if (o instanceof Player p) return new JsonPrimitive(p == l.expert() ? "expert" : "opponent");
+        if (o instanceof SpellAbility sa) return new JsonPrimitive(sa.getHostCard().getId());
+        return new JsonPrimitive(String.valueOf(o));
+    }
+
+    /**
+     * An effect card without its ID or what it affects: its name, with the source's ID taken out (Forge names
+     * an effect after its source card's display text, ID included), and the rules text of what it does.
+     */
+    private static JsonObject effect(Card e) {
+        String name = e.getName();
+        Card src = e.getEffectSource();
+        if (src != null) {
+            String tag = " (" + src.getId() + ")";
+            int at = name.indexOf(tag);
+            if (at >= 0) name = src.getName() + name.substring(at + tag.length());
+        }
+        List<JsonElement> text = new ArrayList<>();
+        e.getStaticAbilities().forEach(a -> text.add(param(a.getParam("Description"))));
+        e.getTriggers().forEach(t -> text.add(param(t.getParam("TriggerDescription"))));
+        e.getReplacementEffects().forEach(r -> text.add(param(r.getParam("Description"))));
+        JsonObject o = new JsonObject();
+        o.addProperty("name", name);
+        o.add("text", sorted(text));
+        return o;
+    }
+
+    private static JsonElement param(String s) {
+        return new JsonPrimitive(s == null ? "" : s);
     }
 
     private static JsonObject card(Card c) {
@@ -109,15 +164,53 @@ public final class View {
         o.addProperty("power", c.getNetPower());
         o.addProperty("toughness", c.getNetToughness());
         o.addProperty("token", c.isToken());
+        // Granted keywords (Jump's flying, a hidden "can't block") change what the card can do, not its stats.
+        List<JsonElement> keywords = new ArrayList<>();
+        c.getKeywords().forEach(k -> keywords.add(new JsonPrimitive(k.getOriginal())));
+        c.getHiddenExtrinsicKeywords().forEach(k -> keywords.add(new JsonPrimitive(k)));
+        o.add("keywords", sorted(keywords));
         return o;
     }
 
-    /** A card with no IDs: an attachment carries its host's description in place of the host's ID. */
+    /**
+     * A card with no IDs, as option labels and payments compare cards: an attachment carries its host's
+     * description, and a card carries what is attached to it and the effects on it, since those change
+     * what choosing it does (the pacified Bears can't attack).
+     */
     public static JsonObject describe(Card c) {
         Map<Integer, JsonObject> byId = new HashMap<>();
         if (c.getEntityAttachedTo() instanceof Card h) byId.put(h.getId(), card(h));
-        return strip(card(c), byId);
+        JsonObject o = strip(card(c), byId);
+        List<JsonElement> attached = new ArrayList<>();
+        c.getAttachedCards().forEach(a -> {
+            JsonObject d = card(a);
+            d.remove("attached_to");
+            attached.add(strip(d, byId));
+        });
+        o.add("attachments", sorted(attached));
+        List<JsonElement> effects = new ArrayList<>();
+        for (Player p : c.getGame().getPlayers()) {
+            for (Card e : p.getCardsIn(ZoneType.Command)) {
+                for (Object r : e.getRemembered()) if (r == c) effects.add(effect(e));
+            }
+        }
+        o.add("effects", sorted(effects));
+        return o;
     }
+
+    private static JsonArray sorted(List<JsonElement> items) {
+        items.sort(Comparator.comparing(JsonElement::toString));
+        return asArray(items);
+    }
+
+    private static JsonArray asArray(List<JsonElement> items) {
+        JsonArray a = new JsonArray();
+        items.forEach(a::add);
+        return a;
+    }
+
+    /** Fields holding IDs of other objects; the fingerprint replaces each ID with that object's description. */
+    private static final Set<String> REFS = Set.of("attached_to", "affects", "targets");
 
     private static JsonObject strip(JsonObject card, Map<Integer, JsonObject> byId) {
         JsonObject o = new JsonObject();
@@ -127,16 +220,29 @@ public final class View {
         }
         card.entrySet().forEach(e -> {
             if (e.getKey().equals("id")) return;
-            if (e.getKey().equals("attached_to")) {
-                // One level only: the host's own attachment is dropped, so a cycle can't recurse.
-                JsonObject host = byId.get(e.getValue().getAsInt()).deepCopy();
-                host.remove("id");
-                host.remove("attached_to");
-                o.add(e.getKey(), host);
-            } else {
+            if (!REFS.contains(e.getKey())) {
                 o.add(e.getKey(), e.getValue());
+            } else if (e.getValue().isJsonArray()) {
+                List<JsonElement> refs = new ArrayList<>();
+                e.getValue().getAsJsonArray().forEach(r -> refs.add(resolve(r, byId)));
+                // What an effect affects is a set; a spell's targets keep their order, each slot its own role.
+                o.add(e.getKey(), e.getKey().equals("affects") ? sorted(refs) : asArray(refs));
+            } else {
+                o.add(e.getKey(), resolve(e.getValue(), byId));
             }
         });
+        return o;
+    }
+
+    private static JsonElement resolve(JsonElement ref, Map<Integer, JsonObject> byId) {
+        if (!ref.isJsonPrimitive() || !ref.getAsJsonPrimitive().isNumber()) return ref; // a player, by role
+        JsonObject target = byId.get(ref.getAsInt());
+        // Something no zone shows (a card on the stack) keeps its ID, so positions differing in it never merge.
+        if (target == null) return ref;
+        JsonObject o = target.deepCopy();
+        o.remove("id");
+        // One level only: the referenced object's own references are dropped, so a cycle can't recurse.
+        REFS.forEach(o::remove);
         return o;
     }
 
@@ -161,19 +267,17 @@ public final class View {
                 List<JsonElement> cards = new ArrayList<>();
                 src.getAsJsonArray(z).forEach(e -> cards.add(strip(e.getAsJsonObject(), byId)));
                 // Library order is the draw order; every other zone is a multiset, so identical cards swap freely.
-                if (!z.equals("library")) cards.sort(java.util.Comparator.comparing(JsonElement::toString));
-                JsonArray arr = new JsonArray();
-                cards.forEach(arr::add);
-                p.add(z, arr);
+                p.add(z, z.equals("library") ? asArray(cards) : sorted(cards));
+            }
+            if (src.has("command")) { // optional, as pool is
+                List<JsonElement> effects = new ArrayList<>();
+                src.getAsJsonArray("command").forEach(e -> effects.add(strip(e.getAsJsonObject(), byId)));
+                p.add("command", sorted(effects));
             }
             canon.add(who, p);
         }
         JsonArray stack = new JsonArray();
-        view.getAsJsonArray("stack").forEach(e -> {
-            JsonObject s = e.getAsJsonObject().deepCopy();
-            s.remove("id");
-            stack.add(s);
-        });
+        view.getAsJsonArray("stack").forEach(e -> stack.add(strip(e.getAsJsonObject(), byId)));
         canon.add("stack", stack);
         List<JsonElement> combat = new ArrayList<>();
         view.getAsJsonArray("combat").forEach(e -> {
@@ -181,16 +285,10 @@ public final class View {
             a.add("attacker", strip(byId.get(e.getAsJsonObject().get("attacker").getAsInt()), byId));
             List<JsonElement> blockers = new ArrayList<>();
             e.getAsJsonObject().getAsJsonArray("blockers").forEach(b -> blockers.add(strip(byId.get(b.getAsInt()), byId)));
-            blockers.sort(java.util.Comparator.comparing(JsonElement::toString));
-            JsonArray bs = new JsonArray();
-            blockers.forEach(bs::add);
-            a.add("blockers", bs);
+            a.add("blockers", sorted(blockers));
             combat.add(a);
         });
-        combat.sort(java.util.Comparator.comparing(JsonElement::toString));
-        JsonArray combatArr = new JsonArray();
-        combat.forEach(combatArr::add);
-        canon.add("combat", combatArr);
+        canon.add("combat", sorted(combat));
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(canon.toString().getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);

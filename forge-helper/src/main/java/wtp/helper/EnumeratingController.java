@@ -133,7 +133,7 @@ public class EnumeratingController extends PlayerControllerAi {
         Set<String> seen = new HashSet<>();
         for (T v : values) {
             JsonObject l = label.apply(v);
-            if (seen.add(idFree(l).toString())) {
+            if (seen.add(idFree(l, !kind.equals("order")).toString())) {
                 options.add(new Choice.Option(l));
                 kept.add(v);
             }
@@ -141,14 +141,18 @@ public class EnumeratingController extends PlayerControllerAi {
         return kept.get(chooser.choose(new Choice(kind, options)));
     }
 
-    private JsonObject idFree(JsonObject label) {
+    /**
+     * {@code placed}: whether a library card's place tells two identical cards apart. Taking the top Forest or
+     * the third card leaves different libraries; a scry re-places every card it looks at, so there it doesn't.
+     */
+    private JsonObject idFree(JsonObject label, boolean placed) {
         JsonObject o = new JsonObject();
         label.entrySet().forEach(e -> {
             if (!CARD_FIELDS.contains(e.getKey())) {
                 o.add(e.getKey(), e.getValue());
             } else if (e.getValue().isJsonArray()) {
                 List<JsonElement> keys = new ArrayList<>();
-                e.getValue().getAsJsonArray().forEach(x -> keys.add(cardKey(x)));
+                e.getValue().getAsJsonArray().forEach(x -> keys.add(cardKey(x, placed)));
                 if (UNORDERED.contains(e.getKey())) keys.sort(Comparator.comparing(JsonElement::toString));
                 JsonArray a = new JsonArray();
                 keys.forEach(a::add);
@@ -158,25 +162,26 @@ public class EnumeratingController extends PlayerControllerAi {
                 List<String> parts = new ArrayList<>();
                 e.getValue().getAsJsonObject().entrySet().forEach(x -> parts.add(
                         cardKey(x.getKey().equals("opponent") ? new JsonPrimitive(x.getKey())
-                                : new JsonPrimitive(Integer.parseInt(x.getKey()))) + "=" + x.getValue()));
+                                : new JsonPrimitive(Integer.parseInt(x.getKey())), placed) + "=" + x.getValue()));
                 parts.sort(null);
                 JsonArray a = new JsonArray();
                 parts.forEach(a::add);
                 o.add(e.getKey(), a);
             } else {
-                o.add(e.getKey(), cardKey(e.getValue()));
+                o.add(e.getKey(), cardKey(e.getValue(), placed));
             }
         });
         return o;
     }
 
     /** View.describe has no zone or controller, but the expert's Bears and the opponent's are different targets. */
-    private JsonElement cardKey(JsonElement id) {
+    private JsonElement cardKey(JsonElement id, boolean placed) {
         if (!id.isJsonPrimitive() || !id.getAsJsonPrimitive().isNumber()) return id;
         Card c = getGame().findById(id.getAsInt());
         JsonObject d = View.describe(c);
         d.addProperty("zone", String.valueOf(c.getZone() == null ? null : c.getZone().getZoneType()));
         d.addProperty("controller", c.getController() == player ? "expert" : "opponent");
+        if (placed && c.isInZone(ZoneType.Library)) d.addProperty("place", c.getZone().getCards().indexOf(c));
         return d;
     }
 
@@ -276,14 +281,19 @@ public class EnumeratingController extends PlayerControllerAi {
         boolean kept = phase.isMain() || phase == PhaseType.END_OF_TURN || (attack && COMBAT_STEPS.contains(phase));
         if (own || !kept) return null;
         List<SpellAbility> playable = new ArrayList<>();
+        Map<SpellAbility, String> texts = new HashMap<>();
         for (Card c : ComputerUtilAbility.getAvailableCards(game, player)) {
-            for (SpellAbility sa : c.getAllPossibleAbilities(player, true)) {
+            List<SpellAbility> abilities = c.getAllPossibleAbilities(player, true);
+            List<String> text = abilityTexts(abilities);
+            for (int i = 0; i < abilities.size(); i++) {
+                SpellAbility sa = abilities.get(i);
+                texts.put(sa, text.get(i));
                 if (sa.isManaAbility()) continue;
                 if (sa.isLandAbility() || canPay(sa)) playable.add(sa);
             }
         }
         playable.add(null);
-        SpellAbility sa = pick("priority", playable, this::priorityLabel);
+        SpellAbility sa = pick("priority", playable, a -> priorityLabel(a, texts.get(a)));
         return sa == null ? null : new ArrayList<>(List.of(sa));
     }
 
@@ -334,7 +344,7 @@ public class EnumeratingController extends PlayerControllerAi {
         return true;
     }
 
-    private JsonObject priorityLabel(SpellAbility sa) {
+    private JsonObject priorityLabel(SpellAbility sa, String text) {
         JsonObject o = new JsonObject();
         if (sa == null) {
             o.addProperty("action", "pass");
@@ -342,8 +352,22 @@ public class EnumeratingController extends PlayerControllerAi {
         }
         o.addProperty("action", sa.isLandAbility() ? "play_land" : sa.isSpell() ? "cast" : "activate");
         o.addProperty("card", sa.getHostCard().getId());
-        o.addProperty("ability", sa.toString());
+        o.addProperty("ability", text);
         return o;
+    }
+
+    /**
+     * Each ability's text, which tells a card's abilities apart in labels (Decision 5). An ability with no text
+     * (suppressed, or scripted without a description) is named by its place in the card's list instead, so two
+     * such abilities can't collapse into one option.
+     */
+    static List<String> abilityTexts(List<SpellAbility> abilities) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < abilities.size(); i++) {
+            String t = abilities.get(i).toString();
+            out.add(t.isBlank() ? "ability " + i : t);
+        }
+        return out;
     }
 
     @Override
