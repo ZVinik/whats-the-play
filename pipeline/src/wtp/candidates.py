@@ -19,7 +19,7 @@ from wtp.filters import (
     rebuild_notes,
     user_creature_tapped,
 )
-from wtp.replay import GameMeta, ReadStats, TurnSummary, iter_games
+from wtp.replay import Game, GameMeta, ReadStats, TurnSummary, iter_games
 
 MIN_DECISIONS = 2
 
@@ -51,6 +51,39 @@ class Funnel:
         return dict(self.counts)
 
 
+@dataclass(frozen=True)
+class Verdict:
+    """One examined turn: "ok" or the first filter that rejected it, with what was proven."""
+
+    reason: str
+    opp_creature_tapped: tuple[tuple[int, bool], ...] = ()
+    user_creature_tapped: tuple[tuple[int, bool], ...] = ()
+    decisions: int = 0
+
+
+def examinable_turns(game: Game) -> list[int]:
+    """User turns that have a board to start from: all but turn 1 on the play, which has no
+    turn before it."""
+    return [n for side, n in sorted(game.turns) if side == "user" and start_board(game, n)]
+
+
+def examine(game: Game, n: int, lk: Lookups) -> Verdict:
+    """Every filter, in funnel order; the funnel, the viewer, and the candidates all use it."""
+    check = opponent_provably_tapped_out(game, n, lk)
+    if not check.ok:
+        return Verdict(check.reason)
+    tapped = opponent_creature_tapped(game, n, lk)
+    if tapped is None:
+        return Verdict("tapped_state_unknown")
+    user_tapped = user_creature_tapped(game, n, lk)
+    if user_tapped is None:
+        return Verdict("user_tapped_state_unknown")
+    decisions = decision_count(game.turns[("user", n)])
+    if decisions < MIN_DECISIONS:
+        return Verdict("few_decisions")
+    return Verdict("ok", tapped, user_tapped, decisions)
+
+
 def find_candidates(path: Path, set_code: str, lk: Lookups, funnel: Funnel) -> Generator[Candidate]:
     counts, stats = funnel.counts, ReadStats()
 
@@ -66,28 +99,15 @@ def find_candidates(path: Path, set_code: str, lk: Lookups, funnel: Funnel) -> G
             counts["expert_games"] += 1
             meta = game.meta
             assert meta.win_rate_bucket is not None and meta.n_games_bucket is not None
-            for side, n in sorted(game.turns):
-                start = start_board(game, n) if side == "user" and n >= 2 else None
-                if start is None:
-                    continue
+            for n in examinable_turns(game):
                 counts["turns_examined"] += 1
-                check = opponent_provably_tapped_out(game, n, lk)
-                if not check.ok:
-                    counts[f"reject:{check.reason}"] += 1
+                v = examine(game, n, lk)
+                if v.reason != "ok":
+                    counts[f"reject:{v.reason}"] += 1
                     continue
-                tapped = opponent_creature_tapped(game, n, lk)
-                if tapped is None:
-                    counts["reject:tapped_state_unknown"] += 1
-                    continue
-                user_tapped = user_creature_tapped(game, n, lk)
-                if user_tapped is None:
-                    counts["reject:user_tapped_state_unknown"] += 1
-                    continue
+                start = start_board(game, n)
+                assert start is not None
                 recorded = game.turns[("user", n)]
-                decisions = decision_count(recorded)
-                if decisions < MIN_DECISIONS:
-                    counts["reject:few_decisions"] += 1
-                    continue
                 notes = rebuild_notes(game, n, lk)
                 counts["candidates"] += 1
                 counts["candidates_simple"] += not notes
@@ -101,11 +121,11 @@ def find_candidates(path: Path, set_code: str, lk: Lookups, funnel: Funnel) -> G
                     on_play=meta.on_play,
                     won=meta.won,
                     start=start,
-                    opp_creature_tapped=tapped,
-                    user_creature_tapped=user_tapped,
+                    opp_creature_tapped=v.opp_creature_tapped,
+                    user_creature_tapped=v.user_creature_tapped,
                     recorded=recorded,
                     diff=turn_diff(start, board_at_end(recorded)),
-                    decisions=decisions,
+                    decisions=v.decisions,
                     rebuild_notes=notes,
                 )
     finally:

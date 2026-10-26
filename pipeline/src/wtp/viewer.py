@@ -9,11 +9,11 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from wtp.board import start_board
+from wtp.candidates import Verdict, examinable_turns, examine
 from wtp.filters import (
     Lookups,
     is_expert,
     opponent_creature_tapped,
-    opponent_provably_tapped_out,
     rebuild_notes,
     user_creature_tapped,
 )
@@ -93,17 +93,12 @@ def describe(game: Game, n: int, lk: Lookups, verdict: str) -> str:
     )
 
 
-def _matches(game: Game, n: int, lk: Lookups, reason: str, verdict: str) -> bool:
-    """`reason` is a tapped-out reason code ("ok" for accepted), a tapped-state reject, or
-    "user_creature_tapped" for accepted turns where one of the user's creatures starts tapped."""
-    if reason == "tapped_state_unknown":
-        return verdict == "ok" and opponent_creature_tapped(game, n, lk) is None
-    if reason == "user_tapped_state_unknown":
-        return verdict == "ok" and user_creature_tapped(game, n, lk) is None
+def _matches(v: Verdict, reason: str) -> bool:
+    """`reason` is "ok" (a candidate), any reject reason from the funnel, or
+    "user_creature_tapped" for candidates where one of the user's creatures starts tapped."""
     if reason == "user_creature_tapped":
-        ut = user_creature_tapped(game, n, lk) if verdict == "ok" else None
-        return any(t for _, t in ut or ())
-    return verdict == reason
+        return v.reason == "ok" and any(t for _, t in v.user_creature_tapped)
+    return v.reason == reason
 
 
 def sample_turns(
@@ -129,15 +124,13 @@ def sample_turns(
         return meta.key == game_key if game_key is not None else is_expert(meta)
 
     for g in iter_games(path, keep=keep):
-        for side, n in sorted(g.turns):
-            if side != "user" or n < 2 or start_board(g, n) is None:
-                continue
-            verdict = opponent_provably_tapped_out(g, n, lk).reason
-            if not (n == turn if game_key is not None else _matches(g, n, lk, reason, verdict)):
+        for n in examinable_turns(g):
+            v = examine(g, n, lk)
+            if not (n == turn if game_key is not None else _matches(v, reason)):
                 continue
             seen += 1
             if len(sample) < count:
-                sample.append((g, n, verdict))
+                sample.append((g, n, v.reason))
             elif (j := rng.randrange(seen)) < count:
-                sample[j] = (g, n, verdict)
+                sample[j] = (g, n, v.reason)
     return seen, sample

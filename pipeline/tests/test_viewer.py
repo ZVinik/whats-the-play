@@ -26,6 +26,21 @@ def test_show_command_samples_by_reason(tmp_path, capsys):
     assert "1 matching turns" in out and "d2:1:1" in out and "d1:1:1" not in out
 
 
+def test_show_uses_the_whole_pipeline(tmp_path, capsys):
+    # Turn 3 of d2 passes the tapped-out proof but has one decision, so it's no candidate.
+    few = qualifying_row(
+        draft_id="d2", user_turn_3_creatures_cast="", user_turn_3_creatures_attacked=""
+    )
+    data = build_data_dir(tmp_path, [qualifying_row(), few])
+    base = ["show", "--set", "TST", "--data-dir", str(data)]
+    assert main(base) == 0
+    out = capsys.readouterr().out
+    assert "1 matching turns" in out and "d2:1:1" not in out
+    assert main([*base, "--reason", "few_decisions"]) == 0
+    out = capsys.readouterr().out
+    assert "1 matching turns" in out and "d2:1:1" in out and "VERDICT: few_decisions" in out
+
+
 def test_show_command_one_turn(tmp_path, capsys):
     data = build_data_dir(tmp_path, [qualifying_row(), qualifying_row(draft_id="d2")])
     args = ["show", "--set", "TST", "--data-dir", str(data), "--game", "d2:1:1", "--turn", "3"]
