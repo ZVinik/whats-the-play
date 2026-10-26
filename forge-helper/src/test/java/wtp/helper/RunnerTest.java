@@ -195,6 +195,12 @@ public class RunnerTest extends ForgeTest {
     /** Anything Forge throws mid-run rejects the turn visibly instead of escaping to the graph builder. */
     @Test
     public void forgeExceptionRejects() {
+        assertEquals(opponentThrows(new IllegalStateException("boom")),
+                new TurnRunner.Rejected("forge_exception: java.lang.IllegalStateException: boom"));
+    }
+
+    /** Runs BEARS (expert passes at MAIN1) with an opponent whose priority throws {@code t}. */
+    static TurnRunner.Outcome opponentThrows(Throwable t) {
         Games.Loaded l = Games.load(pos(BEARS), 1);
         Chooser chooser = new Chooser(List.of(1));
         l.expert().dangerouslySetController(new EnumeratingController(l.game(), l.expert(), chooser));
@@ -202,11 +208,43 @@ public class RunnerTest extends ForgeTest {
                 l.opponent().getController().getLobbyPlayer()) {
             @Override
             public List<forge.game.spellability.SpellAbility> chooseSpellAbilityToPlay() {
-                throw new IllegalStateException("boom");
+                if (t instanceof Error e) throw e;
+                throw (RuntimeException) t;
             }
         });
-        assertEquals(TurnRunner.drive(l, chooser, 1, 1),
-                new TurnRunner.Rejected("forge_exception: java.lang.IllegalStateException: boom"));
+        return TurnRunner.drive(l, chooser, 1, 1);
+    }
+
+    @Test
+    public void wrappedControlSignalsKeepTheirMeaning() {
+        assertEquals(opponentThrows(new RuntimeException(new Unsupported("x"))), new TurnRunner.Rejected("x"));
+        Choice c = new Choice("confirm", List.of(new Choice.Option(new JsonObject()), new Choice.Option(new JsonObject())));
+        TurnRunner.AtChoice at = atChoice(opponentThrows(new RuntimeException(new IllegalStateException(new NeedChoice(c)))));
+        assertEquals(at.choice(), c);
+        assertEquals(at.path(), List.of(1));
+    }
+
+    @Test(expectedExceptions = StackOverflowError.class)
+    public void vmErrorsAreNotRejections() {
+        opponentThrows(new StackOverflowError());
+    }
+
+    /** Forge reads null as "leave the roll alone", so even one roll is a yes/no the helper doesn't enumerate. */
+    @Test
+    public void singleOptionalRollRejects() {
+        Games.Loaded l = Games.load(pos(BEARS), 1);
+        EnumeratingController c = new EnumeratingController(l.game(), l.expert(), new Chooser(List.of()));
+        for (Runnable r : List.<Runnable>of(
+                () -> c.chooseRollToModify(List.of(3)),
+                () -> c.chooseRollToSwap(List.of(new forge.game.ability.effects.RollDiceEffect.DieRollResult(3, 3))),
+                () -> c.chooseRollSwapValue(List.of("Power"), 3, 2, 2))) {
+            try {
+                r.run();
+                throw new AssertionError("expected Unsupported");
+            } catch (Unsupported expected) {
+                // the decline option makes it a real choice
+            }
+        }
     }
 
     /** A Saga's lore counter is Forge's only counter-type option; a single option must not reject. */

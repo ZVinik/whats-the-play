@@ -764,19 +764,20 @@ public class EnumeratingController extends PlayerControllerAi {
         throw new Unsupported("chooseDiceToReroll");
     }
 
+    /** These three may return null ("leave it"), so even a single roll is a choice; not enumerated yet. */
     @Override
     public Integer chooseRollToModify(List<Integer> rolls) {
-        return only(rolls, "chooseRollToModify");
+        throw new Unsupported("chooseRollToModify");
     }
 
     @Override
     public RollDiceEffect.DieRollResult chooseRollToSwap(List<RollDiceEffect.DieRollResult> rolls) {
-        return only(rolls, "chooseRollToSwap");
+        throw new Unsupported("chooseRollToSwap");
     }
 
     @Override
     public String chooseRollSwapValue(List<String> swapChoices, Integer currentResult, int power, int toughness) {
-        return only(swapChoices, "chooseRollSwapValue");
+        throw new Unsupported("chooseRollSwapValue");
     }
 
     @Override

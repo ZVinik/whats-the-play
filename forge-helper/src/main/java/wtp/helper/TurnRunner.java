@@ -81,7 +81,14 @@ public final class TurnRunner {
             return new Rejected(u.reason);
         } catch (BadRequest e) {
             throw e; // a bad path is the caller's error, not the position's
+        } catch (VirtualMachineError e) {
+            throw e; // out of memory or stack: the environment's problem, not the position's
         } catch (Throwable t) {
+            // Forge sometimes wraps what it catches; our own signals keep their meaning.
+            for (Throwable c = t.getCause(); c != null; c = c.getCause()) {
+                if (c instanceof NeedChoice n) return new AtChoice(View.of(l), n.choice, chooser.consumed());
+                if (c instanceof Unsupported u) return new Rejected(u.reason);
+            }
             // A Forge bug on one line must reject that turn visibly, never take down the graph build.
             return new Rejected("forge_exception: " + t.getClass().getName() + ": " + t.getMessage());
         }
