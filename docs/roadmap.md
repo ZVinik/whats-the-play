@@ -1,0 +1,42 @@
+# What's the Play? — roadmap
+
+The living plan and to-do list. The design itself lives in the [spec](superpowers/specs/2026-10-23-whats-the-play-design.md); this file says what is built, what comes next, and what has been deferred. Update it whenever a plan starts or lands.
+
+## Phase 1 plans
+
+| # | Plan | Status | Built from (spec sections) |
+|---|---|---|---|
+| 1 | **Importer and candidate finder** (Python): download 17Lands and Scryfall data, find turns where the opponent is provably tapped out | **Done**: [plan](superpowers/plans/2026-10-23-plan-1-importer-and-candidates.md), merged 2026-10-26 (PR #1). HOB: 38,093 candidates | Replay data; Offline pipeline step 1; Puzzle selection 1, 2, 6 |
+| 2 | **Forge Java helper**: load a position, list legal actions, build the whole turn's graph, choose the opponent's blocks; JSON lines over stdin/stdout | **Next**: plan not yet written | Constraints (rules engine); Offline pipeline step 4 and the helper protocol; Puzzle selection 3; Opponent decisions; Risks (Forge nondeterminism); Left to the builder |
+| 3 | **History rebuild and expert-line matching**: replay each game from turn 1, sample hidden cards, find the expert's line and the opponent's real blocks, measure the real yield | Not started; needs plan 2 | Replay data (what can still be recovered); Offline pipeline steps 2, 3, 5; Puzzle selection 4, 7; Opponent decisions; Risks; the open questions at the end of the spec |
+| 4 | **Puzzle file, annotation, and website**: puzzle format, difference notes, select and publish, the static site | Not started; needs plan 3 | Offline pipeline steps 6–8; Front end; Board and interaction; Reveal; Comparison; Costs |
+
+## To do
+
+### Before or during plan 2
+- [ ] Write plan 2 and get it approved. Decide the executor: one subagent per task (suggested) or inline.
+- [ ] Set up Forge from the official Card-Forge repository at a pinned release, built from source (CLAUDE.md). Needs a JDK and Maven; ask before the large downloads.
+- [ ] Check Forge's card coverage for FRA when its replay data is published.
+
+### Open questions plan 3 must settle (spec, end of "Left to the builder")
+- [ ] Use later turns as evidence for unrecorded choices (Aura targets, counter placement).
+- [ ] A real "real decision" signal from Forge's turn graph; the importer's "two decisions" barely filters.
+- [ ] Decisions before the main phase (Saga chapter triggers) and unrecorded state (Equipment, counters, Aura attachments, graveyard contents).
+
+### Deferred from plan 1 (safe, but they cost candidates or tidiness)
+- [ ] Free-spell check covers only cards whose expansion is the set code (not bonus-sheet cards).
+- [ ] Duplicate Scryfall full names: the last entry wins.
+- [ ] A Treasure is counted from both card text and its logged trigger, so the non-land mana bound runs high.
+- [ ] A mana token (not a Treasure) created and gone within one turn would be missed.
+- [ ] Empty-hand opponents: any mention of drawing counts as a possible draw.
+- [ ] A lock from a permanent flashed in on the expert's previous turn is seen only through its logged trigger.
+- [ ] Code tidying: the `Funnel` wrapper, a duplicated `_REMINDER` pattern, the unpinned `setuptools` build requirement.
+
+### Data
+- [ ] Run the pipeline on Reality Fracture (FRA) as soon as 17Lands publishes its replay data (`python -m wtp fetch --set FRA` reports when it isn't out yet). Newer sets matter more to users than HOB.
+
+## After phase 1 (spec, "Phase 2 and beyond")
+- Opponent spells and tricks, and playing around what open mana represents: the goal of phase 2.
+- AI "why" explanations, labeled as AI reasoning and checked against human-graded examples first.
+- More sets as 17Lands publishes replay data; importing a user's own Arena logs.
+- An optional on-demand Forge service, only if the graph size cap rejects too many good turns.

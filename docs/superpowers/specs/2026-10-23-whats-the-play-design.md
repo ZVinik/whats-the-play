@@ -1,6 +1,6 @@
 # What's the Play? — design
 
-Date: 2026-10-23. Status: approved by the user 2026-10-23.
+Date: 2026-10-23. Status: approved by the user 2026-10-23. What's built, what's next, and the to-do list: [docs/roadmap.md](../../roadmap.md).
 
 ## Intent
 
