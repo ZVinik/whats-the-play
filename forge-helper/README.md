@@ -93,6 +93,13 @@ effects on it, and a library card's place (the top Forest and the third card are
 line reaches a decision or card the helper can't enumerate; `reason` names it, e.g. `chooseSomeType`). A
 graph that stops early still lists the nodes built so far, for debugging only: it is not a partial answer.
 
+### Looking at a graph
+
+To click through a turn: `python -m wtp graph POS.json --seed 1 --out g.json`, open
+`tools/graph-explorer/index.html` in a browser (straight from disk, no server) and pick `g.json`. It is a
+local debug tool, not part of the site; its tests run with `node --test "tools/graph-explorer/*.test.mjs"`
+(Node 24 does not accept the bare directory).
+
 ### Block overrides
 
     {"<fingerprint>":{"blocks":{"12":[13,14],"15":[16]}}}
