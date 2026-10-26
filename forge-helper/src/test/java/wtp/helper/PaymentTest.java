@@ -147,6 +147,47 @@ public class PaymentTest extends ForgeTest {
         assertEquals(untapped(end), Set.of());
     }
 
+    /**
+     * Painful Truths counts the colors spent on it. The Catacombs' {1} can take the W or the R, so the spell
+     * gets R U B or W U B: same pool left, different mana spent, two positions.
+     */
+    @Test
+    public void filterSplitsAreDistinctWhenTheSpellCountsSpentMana() {
+        String json = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":100,\"name\":\"Plains\"},"
+                + "{\"id\":101,\"name\":\"Mountain\"},{\"id\":102,\"name\":\"Darkwater Catacombs\"}],"
+                + "\"hand\":[{\"id\":1,\"name\":\"Painful Truths\"}]}}";
+        Games.Loaded l = Games.load(pos(json), 1);
+        SpellAbility sa = l.expert().getCardsIn(ZoneType.Hand).get(0).getFirstSpellAbility();
+        sa.setActivatingPlayer(l.expert());
+        var cost = ComputerUtilMana.calculateManaCost(sa.getPayCosts(), sa, l.expert(), true, 0, false);
+        Set<String> spends = new HashSet<>();
+        for (ManaPayments.Payment p : ManaPayments.options(l.expert(), cost, sa)) {
+            assertEquals(p.left(), List.of());
+            spends.add(ManaPayments.label(p, sa).get("spend").toString());
+        }
+        assertEquals(spends, Set.of("[\"W\",\"U\",\"B\"]", "[\"U\",\"B\",\"R\"]"));
+
+        int truths = optionFor(atChoice(run(json)), "Painful Truths", "hand");
+        TurnRunner.AtChoice pay = atChoice(run(json, truths));
+        assertEquals(pay.choice().options().size(), 2);
+        for (int i = 0; i < 2; i++) {
+            TurnRunner.Outcome o = run(json, truths, i);
+            assertFalse(o instanceof TurnRunner.Rejected, o.toString());
+        }
+    }
+
+    /** A painland's {C} costs nothing; its colored mana costs 1 life, so the two are different payments. */
+    @Test
+    public void painlandColorlessOrColoredIsAChoice() {
+        String json = battlefield(BEARS_IN_HAND, "Forest", "Adarkar Wastes");
+        TurnRunner.AtChoice pay = atChoice(run(json, 0));
+        assertEquals(pay.choice().kind(), "payment");
+        assertEquals(pay.choice().options().size(), 2, pay.choice().toString());
+        Set<Integer> lives = new HashSet<>();
+        for (int i = 0; i < 2; i++) lives.add(atEnd(run(json, 0, i)).getAsJsonObject("expert").get("life").getAsInt());
+        assertEquals(lives, Set.of(20, 19));
+    }
+
     /** Ruling 4: Millstone costs {2}, so the Altar's mana is actually needed to cast it. */
     @Test
     public void repeatableManaAbilityIsUnsupported() {

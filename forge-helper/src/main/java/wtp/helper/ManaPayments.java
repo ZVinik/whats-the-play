@@ -77,8 +77,8 @@ public final class ManaPayments {
             for (int o = 0; o < groups.get(g).members().get(0).size(); o++) slots.add(new int[] {g, o});
         }
         List<int[]> valid = new ArrayList<>();
-        List<Map<List<Byte>, Payment>> found = new ArrayList<>();
-        select(p, groups, slots, need, new int[slots.size()], 0, cap, valid, found);
+        List<Map<List<List<Byte>>, Payment>> found = new ArrayList<>();
+        select(p, groups, slots, need, sa.tracksManaSpent(), new int[slots.size()], 0, cap, valid, found);
 
         Map<String, Payment> byPosition = new LinkedHashMap<>();
         for (int i = 0; i < valid.size(); i++) {
@@ -258,10 +258,10 @@ public final class ManaPayments {
     // ---- sets of activations ----
 
     /** Every selection of slot counts within each group's size and the cap; records the ones that pay. */
-    private static void select(Player p, List<Group> groups, List<int[]> slots, List<ManaCostShard> need, int[] counts,
-            int s, int room, List<int[]> valid, List<Map<List<Byte>, Payment>> found) {
+    private static void select(Player p, List<Group> groups, List<int[]> slots, List<ManaCostShard> need, boolean track,
+            int[] counts, int s, int room, List<int[]> valid, List<Map<List<List<Byte>>, Payment>> found) {
         if (s == slots.size()) {
-            Map<List<Byte>, Payment> pays = pays(p, acts(groups, slots, counts), need);
+            Map<List<List<Byte>>, Payment> pays = pays(p, acts(groups, slots, counts), need, track);
             if (!pays.isEmpty()) {
                 valid.add(counts.clone());
                 found.add(pays);
@@ -274,7 +274,7 @@ public final class ManaPayments {
         int max = Math.min(room, groups.get(g).members().size() - used);
         for (int k = 0; k <= max; k++) {
             counts[s] = k;
-            select(p, groups, slots, need, counts, s + 1, room - k, valid, found);
+            select(p, groups, slots, need, track, counts, s + 1, room - k, valid, found);
         }
         counts[s] = 0;
     }
@@ -300,16 +300,18 @@ public final class ManaPayments {
     }
 
     /**
-     * Every distinct way {@code acts} pays {@code need}, keyed by the pool it leaves. Filters are tried in
-     * every order; each filter's cost is paid by mana made before it, which is what activating in that order allows.
+     * Every distinct way {@code acts} pays {@code need}, keyed by the pool it leaves and, when {@code track}
+     * (the spell counts the mana spent on it), the colors it spends: a filter's cost can take different mana,
+     * leaving the same pool but a different spend. Filters are tried in every order; each filter's cost is
+     * paid by mana made before it, which is what activating in that order allows.
      */
-    private static Map<List<Byte>, Payment> pays(Player p, List<Act> acts, List<ManaCostShard> need) {
+    private static Map<List<List<Byte>>, Payment> pays(Player p, List<Act> acts, List<ManaCostShard> need, boolean track) {
         List<Act> plain = new ArrayList<>();
         List<Act> filters = new ArrayList<>();
         for (Act a : acts) (a.cost().isEmpty() ? plain : filters).add(a);
         List<Byte> unchosenPool = pool(p);
         for (Act a : plain) if (a.card() == null) unchosenPool.remove(a.mana().get(0));
-        Map<List<Byte>, Payment> out = new LinkedHashMap<>();
+        Map<List<List<Byte>>, Payment> out = new LinkedHashMap<>();
         for (List<Act> order : EnumeratingController.permutations(filters)) {
             // Unit classes by (time made, color): plain acts and floating mana at 0, the i-th filter at i + 1.
             List<Integer> time = new ArrayList<>();
@@ -336,13 +338,17 @@ public final class ManaPayments {
                 due.add(stages.size());
             }
             int[] left = count.stream().mapToInt(Integer::intValue).toArray();
-            match(p, shard, due, time, color, left, new int[shard.size()], 0, new HashSet<>(), assignment -> {
+            match(p, shard, due, time, color, track ? mainFrom : shard.size(), left, new int[shard.size()], 0,
+                    new HashSet<>(), assignment -> {
                 List<Byte> rest = new ArrayList<>(unchosenPool);
                 int[] remaining = count.stream().mapToInt(Integer::intValue).toArray();
                 for (int j : assignment) remaining[j]--;
                 for (int j = 0; j < remaining.length; j++) for (int k = 0; k < remaining[j]; k++) rest.add(color.get(j));
                 Collections.sort(rest);
-                if (out.containsKey(rest)) return;
+                List<Byte> spend = new ArrayList<>();
+                for (int i = mainFrom; i < assignment.length; i++) spend.add(color.get(assignment[i]));
+                List<List<Byte>> key = List.of(rest, track ? sortedCopy(spend) : List.of());
+                if (out.containsKey(key)) return;
                 List<Act> ordered = new ArrayList<>();
                 List<List<Byte>> paidWith = new ArrayList<>();
                 for (Act a : plain) {
@@ -357,9 +363,7 @@ public final class ManaPayments {
                     ordered.add(f);
                     paidWith.add(with);
                 }
-                List<Byte> spend = new ArrayList<>();
-                for (int i = mainFrom; i < assignment.length; i++) spend.add(color.get(assignment[i]));
-                out.put(rest, new Payment(ordered, paidWith, spend, rest));
+                out.put(key, new Payment(ordered, paidWith, spend, rest));
             });
         }
         return out;
@@ -377,10 +381,17 @@ public final class ManaPayments {
         count.add(1);
     }
 
-    /** Assigns a unit to each demand in turn; a state (demand, units left) seen before leads nowhere new. */
+    /**
+     * Assigns a unit to each demand in turn; a state seen before leads nowhere new. The state is (demand, units
+     * left) plus the colors already given to demands from {@code tracked} on: when the spell counts its spent
+     * mana those demands are its own, and two branches with the same units left can differ in them.
+     */
     private static void match(Player p, List<ManaCostShard> shard, List<Integer> due, List<Integer> time, List<Byte> color,
-            int[] left, int[] assignment, int d, Set<String> seen, Consumer<int[]> done) {
-        if (!seen.add(d + ":" + Arrays.toString(left))) return;
+            int tracked, int[] left, int[] assignment, int d, Set<String> seen, Consumer<int[]> done) {
+        List<Byte> spent = new ArrayList<>();
+        for (int i = tracked; i < d; i++) spent.add(color.get(assignment[i]));
+        Collections.sort(spent);
+        if (!seen.add(d + ":" + Arrays.toString(left) + spent)) return;
         if (d == shard.size()) {
             done.accept(assignment.clone());
             return;
@@ -390,7 +401,7 @@ public final class ManaPayments {
             if (!p.getManaPool().canPayForShardWithColor(shard.get(d), color.get(j))) continue;
             left[j]--;
             assignment[d] = j;
-            match(p, shard, due, time, color, left, assignment, d + 1, seen, done);
+            match(p, shard, due, time, color, tracked, left, assignment, d + 1, seen, done);
             left[j]++;
         }
     }
