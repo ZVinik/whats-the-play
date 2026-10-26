@@ -259,6 +259,12 @@ def _other_mana(game: Game, prev_key: tuple[Side, int], lk: Lookups) -> int | No
         copies = start[i] if sick else max(ended[i], start[i] + entered[i])
         if copies == 0 or _is_treasure(lk, i):
             continue
+        # Mana filters count too, though in game terms Giant's Boulder ("{1}, {T}: Add one mana
+        # of any color") only converts a land's mana. 17Lands' mana spent also counts the {1}
+        # paid into it: on HOB turns where the expert's only logged ability was Boulder's (1962),
+        # spent exceeded the cost of spells cast by exactly 1 in 7 of 9, against 0.4% of turns
+        # with no abilities logged. So one land can show as 2 mana spent, and without this an
+        # opponent with a land still open would pass as tapped out.
         out = mana_output(o)
         if out is None:
             return None
