@@ -169,7 +169,13 @@ _GRAVEYARD_KEYWORDS = frozenset(
 # instant speed; a card's own "cast this spell as though it had flash" is about the hand.
 _CHEAPENS = re.compile(r"\bcosts? \{\d+\} less\b|(?<!this spell )\b(?:has|have) flash\b", re.I)
 _CASTS_FREE = re.compile(r"without paying (?:its|their) mana costs?", re.I)
-_GIVES_CARDS = re.compile(r"(?:each player|target player|opponent|that player)s? draws?", re.I)
+# The user's own cards can hand an empty-handed opponent a use for open mana: a draw, a card
+# bounced to their hand, or a tax they may pay.
+_GIVES_CARDS = re.compile(
+    r"(?:each player|target player|opponent|that player|its controller)s? draws?"
+    r"|\bowner's hand\b|\bunless\b[^.]*\bpays?\b",
+    re.I,
+)
 
 
 def _minus(xs: tuple[int, ...], ys: list[int]) -> tuple[int, ...]:

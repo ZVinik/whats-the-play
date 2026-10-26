@@ -240,6 +240,10 @@ EMPTY_HAND_ONE_OPEN = {
             },
             Check(False, "mana_unspent"),
         ),
+        ({"oppo_turn_2_cards_discarded": "22"}, Check(False, "mana_unspent")),  # discarded
+        # The user's own cards can give them something to spend it on.
+        ({"oppo_turn_3_eot_user_cards_in_hand": "1|37"}, Check(False, "mana_unspent")),
+        ({"oppo_turn_3_eot_user_cards_in_hand": "1|38"}, Check(False, "mana_unspent")),
     ],
 )
 def test_open_mana_with_empty_hand(lk, tmp_path, overrides, expected):
