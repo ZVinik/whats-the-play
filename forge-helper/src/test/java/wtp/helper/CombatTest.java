@@ -233,6 +233,8 @@ public class CombatTest extends ForgeTest {
         JsonObject r = ServeTest.serve(request(TWO_ATTACKERS, path).toString()).get(0);
         assertTrue(r.get("ok").getAsBoolean(), r.toString());
         assertEquals(r.get("fingerprint").getAsString(), View.fingerprint(at.view()));
+        // The assignment IDs are the reply's own view's, so it can be read without the run that made it.
+        assertEquals(r.getAsJsonObject("state"), at.view());
         Set<String> got = new HashSet<>();
         r.getAsJsonArray("assignments").forEach(e -> got.add(e.toString()));
         assertEquals(got, Set.of("{\"blocks\":{}}", "{\"blocks\":{\"" + bears + "\":[" + blocker + "]}}",

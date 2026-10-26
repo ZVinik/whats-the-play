@@ -87,8 +87,9 @@ public final class TurnRunner {
                     }
                     return new AtEnd(view);
                 }
-                // Reseeding from the position, not the path, gives the opponent the same reply wherever
-                // the same position is reached.
+                // Reseeding from the position at each step, not from the path, gives the opponent the same
+                // reply wherever a step starts from the same position. Within a step the stream still follows
+                // what happened earlier in it, which is why the block declaration reseeds again (Combat).
                 MyRandom.setRandom(new Random(nodeSeed(seed, View.fingerprint(view))));
                 ph.mainLoopStep();
                 AtChoice skipped = unblockable(l, chooser);

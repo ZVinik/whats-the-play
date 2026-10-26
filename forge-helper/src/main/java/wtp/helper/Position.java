@@ -13,8 +13,8 @@ import java.util.stream.Collectors;
 
 /**
  * The pipeline's input to Forge. Decoded with the same snake_case naming the view uses, so a position
- * and a view of it read alike. Absent JSON fields arrive as null/0 and are normalized here, because Gson
- * bypasses canonical-constructor defaults for missing record components.
+ * and a view of it read alike. Gson passes null or 0 for an absent field (a record has no defaults), so the
+ * nested records' constructors turn absent lists and maps into empty ones; fromJson checks what has no default.
  */
 public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
     private static final Gson GSON =

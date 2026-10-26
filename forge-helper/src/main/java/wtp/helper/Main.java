@@ -71,6 +71,8 @@ public final class Main {
                         + " choice" : o instanceof TurnRunner.AtEnd ? "reached the end of the turn" : "a play on the path was rolled back");
             }
             JsonObject r = new JsonObject();
+            // The assignments' IDs are this view's, so the reply reads on its own.
+            r.add("state", at.view());
             r.addProperty("fingerprint", View.fingerprint(at.view()));
             JsonArray assignments = new JsonArray();
             at.choice().options().forEach(opt -> assignments.add(opt.label()));

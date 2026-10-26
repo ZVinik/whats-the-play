@@ -87,11 +87,11 @@ class ForgeHelper:
             reply = json.loads(line)
             if reply["id"] != msg["id"]:
                 raise self._die(f"reply id {reply['id']} for request {msg['id']}")
-            ok = reply["ok"]
+            error = None if reply["ok"] else (reply["error"], reply.get("detail", ""))
         except (ValueError, KeyError, TypeError):
             raise self._die(f"bad reply: {line[:200]!r}") from None
-        if not ok:
-            raise HelperError(reply["error"], reply.get("detail", ""))
+        if error:
+            raise HelperError(*error)
         return reply
 
 

@@ -1,7 +1,8 @@
 """Protocol stand-in for the Forge helper, so client tests need no JVM. argv[1] picks the behavior:
 echo (answers like the real helper; names listed in argv[2:] count as missing), hang (reads, never
-answers), die (exits at once), error (answers every request with unknown_card), graph (answers with
-a two-node graph echoing the request, root_options from argv[2] so two processes can disagree)."""
+answers), die (exits at once), garbage, badid, nook and noerror (malformed replies), error (answers
+every request with unknown_card), graph (answers with a two-node graph echoing the request,
+root_options from argv[2] so two processes can disagree)."""
 
 import json
 import sys
@@ -21,6 +22,9 @@ for line in sys.stdin:
         continue
     if mode == "nook":
         print(json.dumps({"id": req["id"]}), flush=True)
+        continue
+    if mode == "noerror":
+        print(json.dumps({"id": req["id"], "ok": False}), flush=True)
         continue
     if mode == "error":
         reply = {"ok": False, "error": "unknown_card", "detail": "no such card"}

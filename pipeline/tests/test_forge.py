@@ -49,7 +49,7 @@ def test_dead_helper_raises(fake):
     assert e.value.code == "helper_died"
 
 
-@pytest.mark.parametrize("mode", ["garbage", "badid", "nook"])
+@pytest.mark.parametrize("mode", ["garbage", "badid", "nook", "noerror"])
 def test_bad_reply_kills_helper(fake, mode):
     with fake(mode) as h:
         proc = h._proc
