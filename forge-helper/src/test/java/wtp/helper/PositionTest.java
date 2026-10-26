@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package wtp.helper;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNotEquals;
+import static org.testng.Assert.assertTrue;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import forge.game.card.Card;
+import forge.game.combat.CombatUtil;
+import forge.game.zone.ZoneType;
+import java.util.List;
+import org.testng.annotations.Test;
+
+public class PositionTest extends ForgeTest {
+    /** A player at 0 life is dead and leaves Forge's player list, so fixtures that omit life get 20. */
+    static Position pos(String json) {
+        JsonObject o = JsonParser.parseString(json).getAsJsonObject();
+        for (String who : List.of("expert", "opponent")) {
+            if (!o.has(who)) o.add(who, new JsonObject());
+            if (!o.getAsJsonObject(who).has("life")) o.getAsJsonObject(who).addProperty("life", 20);
+        }
+        return Position.fromJson(o);
+    }
+
+    static final String BASE =
+            "{\"turn\":3,\"expert\":{\"life\":20,\"lands_played\":1,"
+                    + "\"battlefield\":[{\"id\":1,\"name\":\"Forest\",\"tapped\":true},"
+                    + "{\"id\":2,\"name\":\"Grizzly Bears\",\"sick\":true,\"counters\":{\"P1P1\":1},\"damage\":1}],"
+                    + "\"hand\":[{\"id\":3,\"name\":\"Hill Giant\"}],"
+                    + "\"library\":[{\"id\":4,\"name\":\"Opt\"},{\"id\":5,\"name\":\"Shock\"}]},"
+                    + "\"opponent\":{\"life\":7,\"hand_count\":2,\"library_count\":5}}";
+
+    static JsonArray zone(JsonObject view, String who, String zone) {
+        return view.getAsJsonObject(who).getAsJsonArray(zone);
+    }
+
+    static JsonObject named(JsonArray zone, String name) {
+        for (var e : zone) if (e.getAsJsonObject().get("name").getAsString().equals(name)) return e.getAsJsonObject();
+        throw new AssertionError("no " + name);
+    }
+
+    static String fp(String json) {
+        return View.fingerprint(View.of(Games.load(pos(json), 1)));
+    }
+
+    @Test
+    public void roundTripKeepsEveryField() {
+        JsonObject v = View.of(Games.load(pos(BASE), 1));
+        assertEquals(v.get("turn").getAsInt(), 3);
+        assertEquals(v.get("phase").getAsString(), "MAIN1");
+        assertEquals(v.get("active").getAsString(), "expert");
+        assertEquals(v.getAsJsonObject("expert").get("life").getAsInt(), 20);
+        assertEquals(v.getAsJsonObject("expert").get("lands_played").getAsInt(), 1);
+        assertEquals(v.getAsJsonObject("opponent").get("life").getAsInt(), 7);
+        JsonObject forest = named(zone(v, "expert", "battlefield"), "Forest");
+        assertTrue(forest.get("tapped").getAsBoolean());
+        JsonObject bears = named(zone(v, "expert", "battlefield"), "Grizzly Bears");
+        assertTrue(bears.get("sick").getAsBoolean());
+        assertEquals(bears.getAsJsonObject("counters").get("P1P1").getAsInt(), 1);
+        assertEquals(bears.get("power").getAsInt(), 3);
+        assertEquals(bears.get("toughness").getAsInt(), 3);
+        assertEquals(bears.get("damage").getAsInt(), 1);
+        assertEquals(named(zone(v, "expert", "hand"), "Hill Giant").get("name").getAsString(), "Hill Giant");
+        JsonArray lib = zone(v, "expert", "library");
+        assertEquals(lib.get(0).getAsJsonObject().get("name").getAsString(), "Opt");
+        assertEquals(lib.get(1).getAsJsonObject().get("name").getAsString(), "Shock");
+        JsonArray oppHand = zone(v, "opponent", "hand");
+        assertEquals(oppHand.size(), 2);
+        for (var c : oppHand) assertTrue(c.getAsJsonObject().get("hidden").getAsBoolean());
+        assertEquals(zone(v, "opponent", "library").size(), 5);
+        assertEquals(v.getAsJsonArray("combat").size(), 0);
+        assertEquals(v.getAsJsonArray("stack").size(), 0);
+    }
+
+    @Test
+    public void placeholdersFollowListedCards() {
+        Games.Loaded l = Games.load(
+                pos("{\"turn\":1,\"expert\":{\"life\":20},\"opponent\":{\"life\":20,\"hand\":[{\"id\":1,\"name\":\"Shock\"}],\"hand_count\":1}}"), 1);
+        JsonArray hand = zone(View.of(l), "opponent", "hand");
+        assertEquals(hand.get(0).getAsJsonObject().get("name").getAsString(), "Shock");
+        assertTrue(hand.get(1).getAsJsonObject().get("hidden").getAsBoolean());
+        assertEquals(l.hiddenIds().size(), 1);
+    }
+
+    @Test
+    public void stateLinesUseForgeFormat() {
+        List<String> lines = pos(BASE).toStateLines();
+        assertTrue(lines.contains("turn=3"));
+        assertTrue(lines.contains("activeplayer=p0"));
+        assertTrue(lines.contains("p1life=7"));
+        assertTrue(lines.contains("p0battlefield=Forest|Id:1|Tapped;Grizzly Bears|Id:2|SummonSick|Counters:P1P1=1|Damage:1"));
+        assertTrue(lines.contains("p1hand=Wastes;Wastes"));
+    }
+
+    @Test
+    public void unknownCardIsAnError() {
+        List<JsonObject> out = ServeTest.serve(
+                "{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"expert\":{\"life\":20,\"hand\":[{\"id\":1,\"name\":\"Not A Real Card\"}]}}}");
+        assertEquals(out.get(0).get("error").getAsString(), "unknown_card");
+        assertEquals(out.get(0).get("detail").getAsString(), "Not A Real Card");
+    }
+
+    @Test
+    public void checkCardsListsMissing() {
+        List<JsonObject> out = ServeTest.serve(
+                "{\"id\":1,\"cmd\":\"check_cards\",\"names\":[\"Grizzly Bears\",\"Not A Real Card\"]}");
+        JsonArray missing = out.get(0).getAsJsonArray("missing");
+        assertEquals(missing.size(), 1);
+        assertEquals(missing.get(0).getAsString(), "Not A Real Card");
+    }
+
+    @Test
+    public void loadCommandReturnsStateAndFingerprint() {
+        List<JsonObject> out = ServeTest.serve("{\"id\":1,\"cmd\":\"load\",\"position\":" + BASE + "}");
+        assertTrue(out.get(0).get("ok").getAsBoolean());
+        assertEquals(out.get(0).getAsJsonObject("state").get("turn").getAsInt(), 3);
+        assertEquals(out.get(0).get("fingerprint").getAsString().length(), 64);
+    }
+
+    @Test
+    public void auraAttachmentSurvivesLoad() {
+        Games.Loaded l = Games.load(pos("{\"turn\":3,\"expert\":{\"life\":20,\"battlefield\":["
+                + "{\"id\":1,\"name\":\"Grizzly Bears\"},{\"id\":2,\"name\":\"Pacifism\",\"attached_to\":1}]}}"), 1);
+        Card bears = l.expert().getCardsIn(ZoneType.Battlefield).stream()
+                .filter(c -> c.getName().equals("Grizzly Bears")).findFirst().orElseThrow();
+        assertFalse(CombatUtil.canAttack(bears));
+        JsonObject aura = named(zone(View.of(l), "expert", "battlefield"), "Pacifism");
+        assertEquals(aura.get("attached_to").getAsInt(), bears.getId());
+    }
+
+    @Test
+    public void fingerprintIgnoresIdsAndOrder() {
+        String a = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Island\"}],"
+                + "\"hand\":[{\"id\":3,\"name\":\"Shock\"},{\"id\":4,\"name\":\"Opt\"}]}}";
+        String b = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":9,\"name\":\"Island\"},{\"id\":7,\"name\":\"Forest\"}],"
+                + "\"hand\":[{\"id\":6,\"name\":\"Opt\"},{\"id\":5,\"name\":\"Shock\"}]}}";
+        assertEquals(fp(a), fp(b));
+    }
+
+    @Test
+    public void fingerprintKeepsLibraryOrder() {
+        String a = "{\"turn\":2,\"expert\":{\"life\":20,\"library\":[{\"id\":1,\"name\":\"Opt\"},{\"id\":2,\"name\":\"Shock\"}]}}";
+        String b = "{\"turn\":2,\"expert\":{\"life\":20,\"library\":[{\"id\":1,\"name\":\"Shock\"},{\"id\":2,\"name\":\"Opt\"}]}}";
+        assertNotEquals(fp(a), fp(b));
+    }
+
+    @Test
+    public void fingerprintSeesState() {
+        String base = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"}]}}";
+        String tapped = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\",\"tapped\":true},{\"id\":2,\"name\":\"Forest\"}]}}";
+        String counter = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\",\"counters\":{\"P1P1\":1}},{\"id\":2,\"name\":\"Forest\"}]}}";
+        String hidden = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"}]},\"opponent\":{\"life\":20,\"hand_count\":1}}";
+        assertNotEquals(fp(base), fp(tapped));
+        assertNotEquals(fp(base), fp(counter));
+        assertNotEquals(fp(base), fp(hidden));
+    }
+
+    @Test
+    public void fingerprintSeesAttachmentHost() {
+        String onBears = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"},"
+                + "{\"id\":2,\"name\":\"Hill Giant\"},{\"id\":3,\"name\":\"Pacifism\",\"attached_to\":1}]}}";
+        String onGiant = onBears.replace("\"attached_to\":1", "\"attached_to\":2");
+        assertNotEquals(fp(onBears), fp(onGiant));
+    }
+
+    @Test
+    public void identicalCardsAreInterchangeable() {
+        String a = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\",\"tapped\":true},{\"id\":2,\"name\":\"Forest\"}]}}";
+        String b = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\",\"tapped\":true}]}}";
+        assertEquals(fp(a), fp(b));
+    }
+}

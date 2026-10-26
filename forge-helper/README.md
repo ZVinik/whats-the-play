@@ -42,3 +42,35 @@ Failure: `{"id":1,"ok":false,"error":<code>,"detail":<text>}` with `error` one o
 Commands:
 
 - `ping` -> `{"forge":"2.0.15"}`
+- `check_cards {"names":[...]}` -> `{"missing":[...]}`: the names Forge has no card for.
+- `load {"position":<position>}` -> `{"state":<view>,"fingerprint":<hex>}`. An unknown card name fails
+  with `unknown_card` and the name in `detail`.
+
+### Position
+
+    {"turn":3,
+     "expert":{"life":20,"lands_played":1,"hand":[<card>],"battlefield":[<card>],"graveyard":[],"exile":[],
+               "library":[<card>]},
+     "opponent":{"life":7,"hand_count":2,"library_count":5}}
+
+Card: `{"id":1,"name":"Forest","tapped":true,"sick":false,"counters":{"P1P1":1},"attached_to":2,
+"damage":0,"token":false}`. Only `name` and a unique `id` are needed; omitted fields are empty, false or 0.
+`life` must be above 0 (Forge drops a dead player). `library` is listed top first. `hand_count` and
+`library_count` append that many `Wastes` placeholders after the listed cards. The expert is player 0 and
+the game starts in the expert's first main phase.
+
+### View
+
+    {"turn":3,"phase":"MAIN1","active":"expert",
+     "expert":{"life":20,"lands_played":1,"hand":[<card>],"battlefield":[<card>],"graveyard":[],"exile":[],
+               "library":[<card>]},
+     "opponent":{...},
+     "stack":[{"id":9,"name":"Shock","controller":"expert"}],
+     "combat":[{"attacker":12,"blockers":[13]}]}
+
+View cards are `{"id","name","tapped","sick","counters","attached_to","damage","power","toughness","token"}`;
+the opponent's placeholders are `{"id":14,"hidden":true}`. View `id`s are Forge's, not the position's.
+
+The fingerprint is the SHA-256 of the view with IDs removed: zones other than the library are sorted as
+multisets (identical cards are interchangeable), an attachment carries its host's description, and hidden
+cards count but have no identity.

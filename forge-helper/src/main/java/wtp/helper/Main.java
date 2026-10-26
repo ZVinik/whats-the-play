@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package wtp.helper;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -23,6 +24,22 @@ public final class Main {
         register("ping", req -> {
             JsonObject r = new JsonObject();
             r.addProperty("forge", "2.0.15");
+            return r;
+        });
+        register("check_cards", req -> {
+            JsonArray missing = new JsonArray();
+            req.getAsJsonArray("names").forEach(n -> {
+                if (!Games.isKnown(n.getAsString())) missing.add(n);
+            });
+            JsonObject r = new JsonObject();
+            r.add("missing", missing);
+            return r;
+        });
+        register("load", req -> {
+            JsonObject view = View.of(Games.load(Position.fromJson(req.getAsJsonObject("position")), 0));
+            JsonObject r = new JsonObject();
+            r.add("state", view);
+            r.addProperty("fingerprint", View.fingerprint(view));
             return r;
         });
     }
@@ -81,6 +98,8 @@ public final class Main {
             reply.addProperty("ok", true);
             handler.apply(req).entrySet().forEach(e -> reply.add(e.getKey(), e.getValue()));
             return reply;
+        } catch (Games.UnknownCard e) {
+            return error(id, "unknown_card", e.getMessage());
         } catch (Exception e) {
             return error(id, "forge_exception", e.getClass().getName() + ": " + e.getMessage());
         }

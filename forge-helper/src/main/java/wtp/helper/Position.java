@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package wtp.helper;
+
+import com.google.gson.FieldNamingPolicy;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+
+/**
+ * The pipeline's input to Forge. Decoded with the same snake_case naming the view uses, so a position
+ * and a view of it read alike. Absent JSON fields arrive as null/0 and are normalized here, because Gson
+ * bypasses canonical-constructor defaults for missing record components.
+ */
+public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
+    private static final Gson GSON =
+            new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
+
+    /** The opponent's unseen cards are this; it cannot be cast or played, so it never acts on the expert's turn. */
+    static final String PLACEHOLDER = "Wastes";
+
+    public Position {
+        expert = expert == null ? PlayerPos.EMPTY : expert;
+        opponent = opponent == null ? PlayerPos.EMPTY : opponent;
+    }
+
+    public record PlayerPos(
+            int life,
+            int landsPlayed,
+            List<CardPos> hand,
+            List<CardPos> battlefield,
+            List<CardPos> graveyard,
+            List<CardPos> exile,
+            List<CardPos> library,
+            int handCount,
+            int libraryCount) {
+        static final PlayerPos EMPTY = new PlayerPos(0, 0, null, null, null, null, null, 0, 0);
+
+        public PlayerPos {
+            hand = hand == null ? List.of() : hand;
+            battlefield = battlefield == null ? List.of() : battlefield;
+            graveyard = graveyard == null ? List.of() : graveyard;
+            exile = exile == null ? List.of() : exile;
+            library = library == null ? List.of() : library;
+        }
+    }
+
+    public record CardPos(
+            int id,
+            String name,
+            boolean tapped,
+            boolean sick,
+            Map<String, Integer> counters,
+            Integer attachedTo,
+            int damage,
+            boolean token) {
+        public CardPos {
+            counters = counters == null ? Map.of() : counters;
+        }
+    }
+
+    public static Position fromJson(JsonObject json) {
+        return GSON.fromJson(json, Position.class);
+    }
+
+    /** Every card name the position needs, for the unknown-card check that runs before Forge is touched. */
+    List<String> cardNames() {
+        List<String> names = new ArrayList<>(List.of(PLACEHOLDER));
+        for (PlayerPos p : List.of(expert, opponent)) {
+            for (List<CardPos> zone : List.of(p.hand, p.battlefield, p.graveyard, p.exile, p.library)) {
+                zone.forEach(c -> names.add(c.name()));
+            }
+        }
+        return names;
+    }
+
+    /** Forge GameState text; the expert is p0 and acts, so the game starts in the expert's first main phase. */
+    public List<String> toStateLines() {
+        List<String> lines = new ArrayList<>(List.of("turn=" + turn, "activeplayer=p0", "activephase=MAIN1"));
+        addPlayer(lines, "p0", expert);
+        addPlayer(lines, "p1", opponent);
+        return lines;
+    }
+
+    private static void addPlayer(List<String> lines, String p, PlayerPos pp) {
+        lines.add(p + "life=" + pp.life);
+        lines.add(p + "landsplayed=" + pp.landsPlayed);
+        lines.add(p + "hand=" + zone(pp.hand, pp.handCount));
+        lines.add(p + "battlefield=" + zone(pp.battlefield, 0));
+        lines.add(p + "graveyard=" + zone(pp.graveyard, 0));
+        lines.add(p + "exile=" + zone(pp.exile, 0));
+        lines.add(p + "library=" + zone(pp.library, pp.libraryCount));
+    }
+
+    private static String zone(List<CardPos> cards, int placeholders) {
+        List<String> parts = cards.stream().map(Position::text).collect(Collectors.toCollection(ArrayList::new));
+        for (int i = 0; i < placeholders; i++) parts.add(PLACEHOLDER);
+        return String.join(";", parts);
+    }
+
+    private static String text(CardPos c) {
+        StringBuilder sb = new StringBuilder(c.name()).append("|Id:").append(c.id());
+        if (c.tapped) sb.append("|Tapped");
+        if (c.sick) sb.append("|SummonSick");
+        if (!c.counters.isEmpty()) {
+            sb.append("|Counters:")
+                    .append(new TreeMap<>(c.counters).entrySet().stream()
+                            .map(e -> e.getKey() + "=" + e.getValue())
+                            .collect(Collectors.joining(",")));
+        }
+        if (c.attachedTo != null) sb.append("|AttachedTo:").append(c.attachedTo);
+        if (c.damage > 0) sb.append("|Damage:").append(c.damage);
+        if (c.token) sb.append("|IsToken");
+        return sb.toString();
+    }
+}
