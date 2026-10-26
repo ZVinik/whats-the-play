@@ -18,6 +18,9 @@ The living plan and to-do list. The design itself lives in the [spec](superpower
 - [ ] Set up Forge from the official Card-Forge repository at a pinned release, built from source (CLAUDE.md). Needs a JDK and Maven; ask before the large downloads.
 - [ ] Check Forge's card coverage for FRA when its replay data is published.
 
+### After plan 2's last task, before merging it
+- [ ] A rough local graph explorer for spot-checking real turns: one HTML page that reads the JSON from the `graph` command and shows the board as text, the options as clickable rows, back and forward, and why a turn was rejected. Text only (`textContent`, no images), never deployed, and not the start of plan 4's front end.
+
 ### Open questions plan 3 must settle (spec, end of "Left to the builder")
 - [ ] Use later turns as evidence for unrecorded choices (Aura targets, counter placement).
 - [ ] A real "real decision" signal from Forge's turn graph; the importer's "two decisions" barely filters.
