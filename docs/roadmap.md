@@ -7,19 +7,25 @@ The living plan and to-do list. The design itself lives in the [spec](superpower
 | # | Plan | Status | Built from (spec sections) |
 |---|---|---|---|
 | 1 | **Importer and candidate finder** (Python): download 17Lands and Scryfall data, find turns where the opponent is provably tapped out | **Done**: [plan](superpowers/plans/2026-10-23-plan-1-importer-and-candidates.md), merged 2026-10-26 (PR #1). HOB: 38,093 candidates | Replay data; Offline pipeline step 1; Puzzle selection 1, 2, 6 |
-| 2 | **Forge Java helper**: load a position, list legal actions, build the whole turn's graph, choose the opponent's blocks; JSON lines over stdin/stdout | **Next**: [plan](superpowers/plans/2026-10-26-plan-2-forge-helper.md) written 2026-10-26, awaiting approval | Constraints (rules engine); Offline pipeline step 4 and the helper protocol; Puzzle selection 3; Opponent decisions; Risks (Forge nondeterminism); Left to the builder |
+| 2 | **Forge Java helper**: load a position, list legal actions, build the whole turn's graph, choose the opponent's blocks; JSON lines over stdin/stdout | **Tasks done 2026-10-26; final review and the graph explorer before merge**: [plan](superpowers/plans/2026-10-26-plan-2-forge-helper.md). HOB: 0 of 210 cards missing from Forge; a hand-built turn-3 position gave a complete 60-node graph (3.4 s to build, ~24 s verified across two processes) | Constraints (rules engine); Offline pipeline step 4 and the helper protocol; Puzzle selection 3; Opponent decisions; Risks (Forge nondeterminism); Left to the builder |
 | 3 | **History rebuild and expert-line matching**: replay each game from turn 1, sample hidden cards, find the expert's line and the opponent's real blocks, measure the real yield | Not started; needs plan 2 | Replay data (what can still be recovered); Offline pipeline steps 2, 3, 5; Puzzle selection 4, 7; Opponent decisions; Risks; the open questions at the end of the spec |
 | 4 | **Puzzle file, annotation, and website**: puzzle format, difference notes, select and publish, the static site | Not started; needs plan 3 | Offline pipeline steps 6–8; Front end; Board and interaction; Reveal; Comparison; Costs |
 
 ## To do
 
 ### Before or during plan 2
-- [ ] Write plan 2 and get it approved. Decide the executor: one subagent per task (suggested) or inline.
-- [ ] Set up Forge from the official Card-Forge repository at a pinned release, built from source (CLAUDE.md). Needs a JDK and Maven; ask before the large downloads.
+- [x] Write plan 2 and get it approved. Decide the executor: one subagent per task (suggested) or inline.
+- [x] Set up Forge from the official Card-Forge repository at a pinned release, built from source (CLAUDE.md). Needs a JDK and Maven; ask before the large downloads.
 - [ ] Check Forge's card coverage for FRA when its replay data is published.
 
 ### After plan 2's last task, before merging it
 - [ ] A rough local graph explorer for spot-checking real turns: one HTML page that reads the JSON from the `graph` command and shows the board as text, the options as clickable rows, back and forward, and why a turn was rejected. Text only (`textContent`, no images), never deployed, and not the start of plan 4's front end.
+
+### Plan 3's list (from plan 2)
+- [ ] Build `Position` JSON (forge-helper/README.md) from the rebuilt history; plan 2 only hand-wrote one. The expert's unknown library needs placeholder cards: an empty one loses the game to any draw (Recruit did, in the hand-check).
+- [ ] Use the `blocks` command and `block_overrides` for the opponent's real blocks. Forge's AI declined trades the real opponent made (Attercop blocking a 2/2), so its seeded blocks are only a default.
+- [ ] Tune `max_nodes` (default 5000). Measured: a 33-node test graph took ~0.5 s (~15 ms per replay, every node a full replay from the root); real HOB turn-3 positions took 3.4 s for 60 nodes and 4.7 s for 81. Starting the helper costs ~6.5 s per process, so batch many positions per process rather than calling `build_graph` once per position.
+- [ ] HOB cards missing from Forge: none (`python -m wtp forge-coverage --set HOB`: 0 of 210).
 
 ### Open questions plan 3 must settle (spec, end of "Left to the builder")
 - [ ] Use later turns as evidence for unrecorded choices (Aura targets, counter placement).

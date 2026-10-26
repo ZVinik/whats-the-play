@@ -1,5 +1,6 @@
-"""Command line: `python -m wtp fetch|candidates|forge-coverage --set SET`. The set is always an
-argument; nothing here knows any particular set."""
+"""Command line: `python -m wtp fetch|candidates|show|forge-coverage --set SET`, and
+`python -m wtp graph POSITION_JSON --seed N`. The set is always an argument; nothing here knows any
+particular set."""
 
 import argparse
 import io
@@ -15,7 +16,7 @@ from wtp.candidates import Funnel, find_candidates, write_candidates
 from wtp.cards import AbilityDb, CardDb
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
 from wtp.filters import Lookups
-from wtp.forge import ForgeHelper, missing_cards
+from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards
 from wtp.oracle import OracleDb
 from wtp.viewer import describe, sample_turns
 
@@ -86,6 +87,29 @@ def _forge_coverage(args: argparse.Namespace) -> int:
     return 1 if missing else 0
 
 
+def _graph(args: argparse.Namespace) -> int:
+    position = json.loads(args.position.read_text(encoding="utf-8"))
+    try:
+        graph = build_graph(
+            position, args.seed, args.max_nodes, verify=args.verify, helper_factory=ForgeHelper
+        )
+    except HelperError as e:
+        print(e, file=sys.stderr)
+        return 1
+    text = json.dumps(graph) + "\n"
+    if args.out:
+        args.out.write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+    reason = f" ({graph['reason']})" if graph["reason"] else ""
+    print(
+        f"{graph['status']}{reason}: {len(graph['nodes'])} nodes, "
+        f"root_options {graph['root_options']}",
+        file=sys.stderr,
+    )
+    return 0 if graph["status"] == "complete" else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="wtp")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -111,5 +135,14 @@ def main(argv: list[str] | None = None) -> int:
     for p in (fetch, cands, show, cover):
         p.add_argument("--set", required=True, help="17Lands set code")
         p.add_argument("--data-dir", type=Path, default=None, help="defaults to the repo's data/")
+    graph = sub.add_parser("graph", help="build the expert's turn graph for a position, via Forge")
+    graph.add_argument("position", type=Path, help="a position JSON file (forge-helper/README.md)")
+    graph.add_argument("--seed", type=int, required=True, help="seeds the opponent's blocks")
+    graph.add_argument("--max-nodes", type=int, default=5000, help="give up as too_large past N")
+    graph.add_argument("--out", type=Path, default=None, help="write here instead of stdout")
+    graph.add_argument(
+        "--no-verify", dest="verify", action="store_false", help="skip the second-process check"
+    )
+    graph.set_defaults(run=_graph)
     args = parser.parse_args(argv)
     return args.run(args)

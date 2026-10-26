@@ -6,6 +6,7 @@ import json
 import queue
 import subprocess
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Self
 
@@ -96,3 +97,30 @@ class ForgeHelper:
 
 def missing_cards(helper: ForgeHelper, names: list[str]) -> list[str]:
     return helper.request("check_cards", names=names)["missing"]
+
+
+def build_graph(
+    position: dict[str, Any],
+    seed: int,
+    max_nodes: int = 5000,
+    block_overrides: dict[str, Any] | None = None,
+    verify: bool = True,
+    helper_factory: Callable[[], ForgeHelper] = ForgeHelper,
+) -> dict[str, Any]:
+    """The expert's turn from `position` as the helper's graph reply, without `id` and `ok`."""
+    fields = {"position": position, "seed": seed, "max_nodes": max_nodes}
+    if block_overrides is not None:
+        fields["block_overrides"] = block_overrides
+
+    def run() -> dict[str, Any]:
+        with helper_factory() as helper:
+            reply = helper.request("graph", **fields)
+        return {k: v for k, v in reply.items() if k not in ("id", "ok")}
+
+    graph = run()
+    # The spec's guard against Forge nondeterminism: a second, fresh JVM (started only after the
+    # first has exited, so no state carries over) must give the identical graph, or no puzzle built
+    # on it can be trusted to replay.
+    if verify and run() != graph:
+        raise HelperError("nondeterministic", f"seed {seed}")
+    return graph
