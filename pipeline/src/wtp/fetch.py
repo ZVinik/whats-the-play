@@ -17,7 +17,9 @@ from wtp import paths
 Opener = Callable[[str, dict[str, str]], IO[bytes]]
 
 USER_AGENT = "WhatsThePlay/0.1"
-SCRYFALL_HEADERS = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+# Scryfall asks for an identifiable User-Agent, so theirs carries a contact (the owner's
+# choice, 2026-10-25); nobody else gets it.
+SCRYFALL_HEADERS = {"User-Agent": f"{USER_AGENT} (zjvinik@gmail.com)", "Accept": "application/json"}
 LANDS_HEADERS = {"User-Agent": USER_AGENT}
 
 _S3 = "https://17lands-public.s3.amazonaws.com/analysis_data"

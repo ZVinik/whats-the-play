@@ -8,6 +8,7 @@ from wtp import paths
 from wtp.fetch import (
     ABILITIES_URL,
     CARDS_URL,
+    LANDS_HEADERS,
     REPLAY_URL,
     SCRYFALL_BULK_INDEX,
     SCRYFALL_HEADERS,
@@ -26,6 +27,12 @@ def fake_opener(responses: dict[str, bytes | int], log: list):
         return io.BytesIO(r)
 
     return open_
+
+
+def test_scryfall_user_agent_identifies_us():
+    # Scryfall asks for an identifiable User-Agent; the contact goes only to Scryfall.
+    assert SCRYFALL_HEADERS["User-Agent"] == "WhatsThePlay/0.1 (zjvinik@gmail.com)"
+    assert "@" not in LANDS_HEADERS["User-Agent"]
 
 
 def test_fetch_17lands_downloads_and_skips_existing(tmp_path):
