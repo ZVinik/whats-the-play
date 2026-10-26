@@ -57,6 +57,30 @@ Commands:
   `fingerprint` is the position at the block declaration, the key a `block_overrides` entry uses.
   Assignments are deduplicated by card description (two identical blockers swapping is one assignment);
   "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
+- `graph {"position":<position>,"seed":1,"max_nodes":5000,"block_overrides":{...}}` -> the expert's whole
+  turn as a graph (below). `max_nodes` (default 5000) and `block_overrides` are optional.
+
+### Graph
+
+    {"status":"complete","reason":null,"seed":1,"root":0,"root_options":2,
+     "nodes":[{"id":0,"path":[],"kind":"priority","phase":"MAIN1","fingerprint":<hex>,"state":<view>,
+               "options":[{"label":{"action":"cast","card":12,...},"child":1},{"label":{"action":"pass"},"child":3}]},
+              ...]}
+
+Each node is a decision of the expert's (`kind` is the choice kind: `priority`, `attackers`, `targets`,
+`payment`, `modes`, ...) or `end`, the expert's cleanup, which has no options. `path` is the option indices
+that lead from the root to the node (the first path found); `blocks` takes the same indices. `state` is the
+node's view and the label IDs are that view's. Node IDs follow depth-first order with options in Forge's
+order, so the same request gives byte-identical output.
+
+`priority`, `attackers` and `end` nodes with one fingerprint are one node, however they were reached. Nodes
+inside a cast or resolution (targets, payment, ...) are never merged: part of their state is the half-built
+spell, which the view does not show. A decision with one distinct option is no node. `root_options` is the
+number of options at the root (0 if the root is the end).
+
+`status` is `complete`, `too_large` (building another node would pass `max_nodes`), or `unsupported` (some
+line reaches a decision or card the helper can't enumerate; `reason` names it, e.g. `chooseSomeType`). A
+graph that stops early still lists the nodes built so far, for debugging only: it is not a partial answer.
 
 ### Block overrides
 

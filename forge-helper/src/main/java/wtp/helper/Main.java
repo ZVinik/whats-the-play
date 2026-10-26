@@ -77,6 +77,19 @@ public final class Main {
             r.add("assignments", assignments);
             return r;
         });
+        register("graph", req -> {
+            for (String f : List.of("position", "seed")) if (!req.has(f)) throw new BadRequest("missing " + f);
+            long seed;
+            int maxNodes;
+            try {
+                seed = req.get("seed").getAsLong();
+                maxNodes = req.has("max_nodes") ? req.get("max_nodes").getAsInt() : 5000;
+            } catch (RuntimeException e) {
+                throw new BadRequest("seed and max_nodes must be integers");
+            }
+            if (maxNodes < 1) throw new BadRequest("max_nodes must be at least 1");
+            return GraphBuilder.build(Position.fromJson(req.getAsJsonObject("position")), seed, maxNodes, blockOverrides(req));
+        });
     }
 
     /** A refusal with its own error code, for outcomes the caller must tell apart from a malformed request. */
