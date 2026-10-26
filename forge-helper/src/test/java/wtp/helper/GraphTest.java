@@ -176,6 +176,11 @@ public class GraphTest extends ForgeTest {
         return false;
     }
 
+    static JsonObject n(JsonObject g, String kind) {
+        for (JsonObject node : nodes(g)) if (node.get("kind").getAsString().equals(kind)) return node;
+        throw new AssertionError("no " + kind + " node");
+    }
+
     /** Parents of each node, by the options that lead to it. */
     static Map<Integer, Set<Integer>> parents(JsonObject g) {
         Map<Integer, Set<Integer>> out = new java.util.HashMap<>();
@@ -233,6 +238,23 @@ public class GraphTest extends ForgeTest {
             assertEquals(parents.get(node.get("id").getAsInt()).size(), 1);
         }
         assertTrue(sameView.values().stream().anyMatch(k -> k >= 2), "no two unsettled nodes share a view: " + sameView);
+        assertNoBackEdges(g);
+    }
+
+    /** Review finding: a kicked cast Forge rolls back for want of mana looped back to the root as a phantom option. */
+    @Test
+    public void unaffordableKickerIsNotOffered() {
+        JsonObject g = build(burst(1), 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        for (JsonObject node : nodes(g)) {
+            for (JsonElement o : node.getAsJsonArray("options")) {
+                assertTrue(!o.getAsJsonObject().get("label").toString().contains("icker"), "kicked option at " + node);
+            }
+        }
+        // Forge still asks whether to kick; the unkicked option is all that is left, at its own index.
+        JsonObject modes = n(g, "modes");
+        assertEquals(modes.getAsJsonArray("options").size(), 1);
+        assertEquals(modes.getAsJsonArray("options").get(0).getAsJsonObject().get("index").getAsInt(), 0);
         assertNoBackEdges(g);
     }
 

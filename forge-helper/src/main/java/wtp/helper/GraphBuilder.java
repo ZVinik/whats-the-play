@@ -17,6 +17,7 @@ import java.util.Set;
  * The expert's whole turn as a graph, by depth-first search over choice paths, each replayed from the root
  * (Decision 1). Options need no merging here: the controller already drops an option whose ID-free label
  * repeats (payments: whose resulting position repeats) before the choice reaches the graph (Decision 5).
+ * The graph does drop an option whose play Forge rolls back (an unaffordable kicker): it is no legal action.
  */
 public final class GraphBuilder {
     /** Decision 2: only these merge, since every other node's state is partly inside Forge's half-built spell. */
@@ -63,14 +64,19 @@ public final class GraphBuilder {
                 Frame f = stack.peek();
                 if (f.next[0] == f.choice.options().size()) {
                     stack.pop();
+                    if (f.node.getAsJsonArray("options").isEmpty()) dropDeadEnd();
                     continue;
                 }
                 int i = f.next[0]++;
                 List<Integer> path = new ArrayList<>(f.path);
                 path.add(i);
                 int child = visit(path);
+                if (child < 0) continue;
                 JsonObject o = new JsonObject();
                 o.add("label", f.choice.options().get(i).label());
+                // Paths use the decision's own option indices; once an option is dropped they differ from
+                // positions in this list.
+                o.addProperty("index", i);
                 o.addProperty("child", child);
                 f.node.getAsJsonArray("options").add(o);
             }
@@ -83,15 +89,33 @@ public final class GraphBuilder {
         g.add("reason", reason == null ? JsonNull.INSTANCE : new JsonPrimitive(reason));
         g.addProperty("seed", seed);
         g.addProperty("root", 0);
+        if (status.equals("complete") && !nodes.isEmpty()) {
+            rootOptions = nodes.get(0).getAsJsonObject().getAsJsonArray("options").size();
+        }
         g.addProperty("root_options", rootOptions);
         g.add("nodes", nodes);
         return g;
     }
 
-    /** The node {@code path} leads to: the settled node already built for its position, else a new one. */
+    /**
+     * A decision whose every option was rolled back is itself inside a play Forge refuses (kicked, every target
+     * is unaffordable), so it goes too, with the option that led to it. Nothing was built below it, so it is
+     * the last node, and its parent is the frame now on top. Never settled: priority can always pass.
+     */
+    private void dropDeadEnd() {
+        nodes.remove(nodes.size() - 1);
+        JsonArray parent = stack.peek().node().getAsJsonArray("options");
+        parent.remove(parent.size() - 1);
+    }
+
+    /**
+     * The node {@code path} leads to: the settled node already built for its position, else a new one;
+     * -1 if the path's last choice makes a play Forge rolls back.
+     */
     private int visit(List<Integer> path) {
         TurnRunner.Outcome o = TurnRunner.run(p, seed, path, blockOverrides);
         if (o instanceof TurnRunner.Rejected r) throw new Stop("unsupported", r.reason());
+        if (o instanceof TurnRunner.RolledBack) return -1;
         TurnRunner.AtChoice at = o instanceof TurnRunner.AtChoice c ? c : null;
         JsonObject view = at != null ? at.view() : ((TurnRunner.AtEnd) o).view();
         String kind = at != null ? at.choice().kind() : "end";

@@ -23,7 +23,7 @@ public final class TurnRunner {
 
     static final int MAX_STEPS = 10_000;
 
-    public sealed interface Outcome permits AtChoice, AtEnd, Rejected {}
+    public sealed interface Outcome permits AtChoice, AtEnd, Rejected, RolledBack {}
 
     /** {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. */
     public record AtChoice(JsonObject view, Choice choice, List<Integer> path) implements Outcome {}
@@ -31,6 +31,9 @@ public final class TurnRunner {
     public record AtEnd(JsonObject view) implements Outcome {}
 
     public record Rejected(String reason) implements Outcome {}
+
+    /** The path's last choice made a play Forge rolled back (EnumeratingController.playChosenSpellAbility). */
+    public record RolledBack() implements Outcome {}
 
     /**
      * Whether the phase handler will give priority on its next step. In the expert's cleanup, false means the
@@ -98,6 +101,8 @@ public final class TurnRunner {
             return new AtChoice(View.of(l), n.choice, chooser.consumed());
         } catch (Unsupported u) {
             return new Rejected(u.reason);
+        } catch (EnumeratingController.Rollback r) {
+            return new RolledBack();
         } catch (BadRequest e) {
             throw e; // a bad path is the caller's error, not the position's
         } catch (VirtualMachineError e) {
@@ -107,6 +112,7 @@ public final class TurnRunner {
             for (Throwable c = t.getCause(); c != null; c = c.getCause()) {
                 if (c instanceof NeedChoice n) return new AtChoice(View.of(l), n.choice, chooser.consumed());
                 if (c instanceof Unsupported u) return new Rejected(u.reason);
+                if (c instanceof EnumeratingController.Rollback) return new RolledBack();
             }
             // A Forge bug on one line must reject that turn visibly, never take down the graph build.
             return new Rejected("forge_exception: " + t.getClass().getName() + ": " + t.getMessage());

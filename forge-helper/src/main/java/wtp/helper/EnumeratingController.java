@@ -370,9 +370,23 @@ public class EnumeratingController extends PlayerControllerAi {
         return out;
     }
 
+    /** A play Forge rolled back: an Error for the same reason as {@link NeedChoice}. */
+    static final class Rollback extends Error {
+        Rollback() {
+            super("rolled_back", null, false, false);
+        }
+    }
+
+    /**
+     * Forge rolls a play back when its cost can't be paid after all: the base cost was checked before it was
+     * offered (canPay), but an optional cost chosen on the way (kicker) or a cost raised by the chosen target
+     * is only known here. Such a play is not a legal action, so the run stops and the graph drops the option
+     * that led to it; letting Forge carry on would ask for priority again and show the rollback as a move.
+     */
     @Override
     public boolean playChosenSpellAbility(SpellAbility sa) {
-        return PlaySpellAbility.playSpellAbility(this, player, sa);
+        if (!PlaySpellAbility.playSpellAbility(this, player, sa)) throw new Rollback();
+        return true;
     }
 
     @Override

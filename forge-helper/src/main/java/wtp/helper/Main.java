@@ -67,8 +67,8 @@ public final class Main {
             // A rejection is the position's (the graph would be unsupported too), not a path that misses the blocks.
             if (o instanceof TurnRunner.Rejected rj) throw new Failure("rejected", rj.reason());
             if (!(o instanceof TurnRunner.AtChoice at) || !at.choice().kind().equals("blocks")) {
-                throw new Failure("not_at_blocks", o instanceof TurnRunner.AtChoice c
-                        ? "stopped at a " + c.choice().kind() + " choice" : "reached the end of the turn");
+                throw new Failure("not_at_blocks", o instanceof TurnRunner.AtChoice c ? "stopped at a " + c.choice().kind()
+                        + " choice" : o instanceof TurnRunner.AtEnd ? "reached the end of the turn" : "a play on the path was rolled back");
             }
             JsonObject r = new JsonObject();
             r.addProperty("fingerprint", View.fingerprint(at.view()));
