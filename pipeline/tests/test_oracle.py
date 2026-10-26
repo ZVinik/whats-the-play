@@ -102,6 +102,7 @@ def test_mana_produced(text, mana):
     [
         ("When CARDNAME enters, create a Treasure token.", 1),
         ("Create two Treasure tokens.", 2),
+        ("Create a Food token and a Treasure token.", 1),
         ("Create a Treasure token for each opponent you attacked.", None),
         ("Draw a card.", 0),
     ],

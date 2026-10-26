@@ -54,9 +54,13 @@ def test_tapped_out_ok(lk, tmp_path):
             },
             "nonland_mana_source",
         ),
-        (
-            {"oppo_turn_3_lands_played": "4", "oppo_turn_3_eot_oppo_lands_in_play": "2|2|4"},
-            "conditional_tapped_land",
+        (  # a land that may have entered untapped must be shown spent like any other
+            {
+                "oppo_turn_3_lands_played": "4",
+                "oppo_turn_3_eot_oppo_lands_in_play": "2|2|4",
+                "oppo_turn_3_oppo_mana_spent": "2.0",
+            },
+            "mana_unspent",
         ),
         ({"user_turn_3_oppo_mana_spent": "1.0"}, "spent_during_turn"),
         ({"user_turn_3_oppo_instants_sorceries_cast": "10"}, "acted_during_turn"),
@@ -113,12 +117,66 @@ def test_mana_from_other_sources(lk, tmp_path, overrides, expected):
     "overrides",
     [
         {"oppo_turn_3_oppo_abilities": "1003|1003|1003"},  # the lands' own logged mana
-        {"oppo_turn_3_eot_oppo_lands_in_play": "2|2|5"},  # a dual land still makes one mana
+        {  # a dual land still makes one mana
+            "oppo_turn_3_lands_played": "5",
+            "oppo_turn_3_eot_oppo_lands_in_play": "2|2|5",
+        },
     ],
 )
 def test_land_mana_is_not_other_mana(lk, tmp_path, overrides):
     g = tapped_out_game(tmp_path, **overrides)
     assert opponent_provably_tapped_out(g, 3, lk) == Check(True, "ok")
+
+
+@pytest.mark.parametrize(
+    "overrides,expected",
+    [
+        (  # a Swamp left after paying: its mana is in the spend, so one remaining may be open
+            {
+                "user_turn_2_eot_oppo_lands_in_play": "2|2|2",
+                "oppo_turn_3_lands_played": "",
+                "oppo_turn_3_eot_oppo_lands_in_play": "2|2",
+                "oppo_turn_3_oppo_mana_spent": "2.0",
+            },
+            "mana_unspent",
+        ),
+        ({"oppo_turn_3_oppo_instants_sorceries_cast": "26"}, "other_mana_unbounded"),  # blink
+        ({"oppo_turn_3_eot_oppo_non_creatures_in_play": "27"}, "nonland_mana_source"),
+        ({"oppo_turn_3_eot_oppo_non_creatures_in_play": "28"}, "nonland_mana_source"),
+        (  # a lord grants {T}: Add {G} to Elves that aren't sick, even though it is
+            {"oppo_turn_3_creatures_cast": "32", "oppo_turn_3_eot_oppo_creatures_in_play": "10|32"},
+            "nonland_mana_source",
+        ),
+        (
+            {
+                "user_turn_2_eot_oppo_creatures_in_play": "10|34",
+                "oppo_turn_3_eot_oppo_creatures_in_play": "10|34",
+            },
+            "other_mana_unbounded",
+        ),
+        (  # haste from another card means a fresh Mana Elf can tap
+            {
+                "user_turn_2_eot_oppo_creatures_in_play": "10|35",
+                "oppo_turn_3_creatures_cast": "13",
+                "oppo_turn_3_eot_oppo_creatures_in_play": "10|35|13",
+            },
+            "nonland_mana_source",
+        ),
+        ({"user_turn_3_oppo_abilities": "303"}, "acted_during_turn"),  # mana on the user's turn
+        (  # a conditionally tapped land counts as untapped, and here all three were spent
+            {"oppo_turn_3_lands_played": "4", "oppo_turn_3_eot_oppo_lands_in_play": "2|2|4"},
+            "ok",
+        ),
+        (  # a summoning-sick mana creature, even one with unbounded output
+            {"oppo_turn_3_creatures_cast": "39", "oppo_turn_3_eot_oppo_creatures_in_play": "10|39"},
+            "ok",
+        ),
+    ],
+)
+def test_mana_proof_edge_cases(lk, tmp_path, overrides, expected):
+    assert opponent_provably_tapped_out(tapped_out_game(tmp_path, **overrides), 3, lk).reason == (
+        expected
+    )
 
 
 def test_summoning_sick_mana_creature_is_not_a_source(lk, tmp_path):

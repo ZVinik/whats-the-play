@@ -15,6 +15,8 @@ from wtp.oracle import (
     OracleCard,
     OracleDb,
     enters_tapped,
+    grants_haste,
+    grants_mana_ability,
     has_free_activated_ability,
     has_haste,
     has_response_ability,
@@ -22,6 +24,7 @@ from wtp.oracle import (
     is_free_instant_speed,
     is_nonland_mana_source,
     land_mana,
+    makes_mana_on_trigger,
     mana_output,
     mana_produced,
     treasures_created,
@@ -86,23 +89,28 @@ def opponent_provably_tapped_out(game: Game, n: int, lk: Lookups) -> Check:
         return _reject("no_previous_turn")
     prev, turn = game.turns[prev_key], game.turns[("user", n)]
 
+    before = _board_before(game, prev_key)
+    if before is None:
+        return _reject("no_previous_turn")
     permanents = board.oppo_creatures + board.oppo_other
-    oracle = {i: lk.oracle_of(i) for i in board.oppo_lands + permanents + prev.lands_played}
+    lands_seen = before.oppo_lands + prev.lands_played + board.oppo_lands
+    oracle = {i: lk.oracle_of(i) for i in lands_seen + permanents}
     if any(o is None for o in oracle.values()):
         return _reject("unknown_card")
     known: dict[int, OracleCard] = {i: o for i, o in oracle.items() if o is not None}
 
     if not board.oppo_lands:
         return _reject("no_lands")
-    played = [enters_tapped(known[i]) for i in prev.lands_played]
-    if "conditional" in played:
-        return _reject("conditional_tapped_land")
 
     # Lands are proven tapped when the lands must have made at least what they can make:
     # mana spent minus the most that other sources could have made. Mana made but not spent
     # leaves a land tapped yet uncounted, which only makes the proof fail, never wrongly pass.
-    entered_tapped = [i for i, e in zip(prev.lands_played, played, strict=True) if e == "always"]
-    capacity = [land_mana(known[i]) for i in _minus(board.oppo_lands, entered_tapped)]
+    # Every land there during the turn counts, including ones that left after paying (bounced
+    # by Mirkwood Nurturer): their mana is in the spend too. A land that only might enter
+    # tapped ("unless you control ...") counts as untapped, which only raises the bar.
+    present = Counter(before.oppo_lands) + Counter(prev.lands_played) | Counter(board.oppo_lands)
+    entered_tapped = [i for i in prev.lands_played if enters_tapped(known[i]) == "always"]
+    capacity = [land_mana(known[i]) for i in _minus(tuple(present.elements()), entered_tapped)]
     other = _other_mana(game, prev_key, lk)
     if other is None or any(c is None for c in capacity):
         open_lands: str | None = "other_mana_unbounded"
@@ -119,8 +127,12 @@ def opponent_provably_tapped_out(game: Game, n: int, lk: Lookups) -> Check:
 
     if turn.oppo_mana_spent > 0:
         return _reject("spent_during_turn")
-    if turn.oppo_instants_sorceries_cast:
-        return _reject("acted_during_turn")
+    during = [lk.abilities.text(i) for i in turn.oppo_abilities]
+    if turn.oppo_instants_sorceries_cast or any(
+        t is None or mana_produced(t) != 0 or treasures_created(t) != 0 or _UNTAPS.search(t)
+        for t in during
+    ):
+        return _reject("acted_during_turn")  # including triggers that gave them mana
     if any(
         has_free_activated_ability(known[i], ignore_tap_abilities=False) for i in permanents
     ) or any(
@@ -135,6 +147,7 @@ def opponent_provably_tapped_out(game: Game, n: int, lk: Lookups) -> Check:
 _EMPTY_BOARD = Board((), (), (), (), (), (), (), 0, 20, 20)
 # An effect that untaps a land or permanent lets it make mana twice in a turn.
 _UNTAPS = re.compile(r"(?<!doesn't )(?<!don't )\buntap\b[^.]*\b(?:lands?|permanents?)\b", re.I)
+_BLINKS = re.compile(r"\breturn\b[^.]*\bto the battlefield\b", re.I)
 _REMINDER = re.compile(r"\([^)]*\)")
 _TAP_MANA_ABILITY = re.compile(r"[^:]*\{[TQ]\}[^:]*:\s*Add\b")
 # Ways a card outside the hand can be cast; reminder text is stripped first, since every
@@ -185,9 +198,17 @@ def _other_mana(game: Game, prev_key: tuple[Side, int], lk: Lookups) -> int | No
     # Each Treasure is counted from both its creating card's text and the logged trigger:
     # double counting only tightens the bound.
     created = [treasures_created(t) for t in logged + cards]
-    if None in made or None in created or any(_UNTAPS.search(t) for t in logged + cards):
+    if None in made or None in created:
+        return None
+    # A land untapped, or blinked back untapped, can make mana twice.
+    if any(_UNTAPS.search(t) or _BLINKS.search(t) for t in logged + cards):
         return None
     end = board_at_end(prev)
+    around = [lk.oracle_of(i) for i in before.oppo_other + before.oppo_creatures]
+    around += [lk.oracle_of(i) for i in end.oppo_other + end.oppo_creatures]
+    if any(o is None or _UNTAPS.search(o.oracle_text) or grants_mana_ability(o) for o in around):
+        return None
+    haste = any(o is not None and grants_haste(o) for o in around)
     treasures_used = max(
         0,
         sum(_is_treasure(lk, i) for i in before.oppo_other)
@@ -202,13 +223,14 @@ def _other_mana(game: Game, prev_key: tuple[Side, int], lk: Lookups) -> int | No
         o = lk.oracle_of(i)
         if o is None:
             return None
+        sick = "Creature" in o.type_line and not (haste or has_haste(o))
+        copies = start[i] if sick else max(ended[i], start[i] + entered[i])
+        if copies == 0 or _is_treasure(lk, i):
+            continue
         out = mana_output(o)
         if out is None:
             return None
-        if out == 0 or _is_treasure(lk, i):
-            continue
-        sick = "Creature" in o.type_line and not has_haste(o)
-        total += out * (start[i] if sick else max(ended[i], start[i] + entered[i]))
+        total += out * copies
     return total
 
 
@@ -221,12 +243,17 @@ def _usable_sources(
     if before is None:
         return None
     start = Counter(before.oppo_creatures + before.oppo_other)
+    now = Counter(board.oppo_creatures + board.oppo_other)
+    cards = {i: lk.oracle_of(i) for i in now}
+    if any(o is None or grants_mana_ability(o) or makes_mana_on_trigger(o) for o in cards.values()):
+        return None  # mana that no single card's own ability accounts for
+    haste = any(o is not None and grants_haste(o) for o in cards.values())
     out = []
-    for i, k in Counter(board.oppo_creatures + board.oppo_other).items():
-        o = lk.oracle_of(i)
+    for i, k in now.items():
+        o = cards[i]
         if o is None or not is_nonland_mana_source(o):
             continue
-        sick = "Creature" in o.type_line and not has_haste(o)
+        sick = "Creature" in o.type_line and not (haste or has_haste(o))
         out += [i] * (min(k, start[i]) if sick else k)
     return out
 

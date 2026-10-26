@@ -79,7 +79,8 @@ def _is_mana_ability(effect: str) -> bool:
 
 
 def _free(cost: str) -> bool:
-    return set(_SYMBOL.findall(cost)) <= {"T", "Q"}
+    # {0} and energy {E} cost no mana either.
+    return set(_SYMBOL.findall(cost)) <= {"T", "Q", "0", "E"}
 
 
 def _on_opponents_turn(effect: str) -> bool:
@@ -145,12 +146,41 @@ def mana_produced(text: str) -> int | None:
 
 def treasures_created(text: str) -> int | None:
     total = 0
-    for m in re.finditer(r"create (\w+)(?: tapped)? treasure tokens?([^.]*)", text, re.IGNORECASE):
-        k = _NUMBERS.get(m.group(1).lower())
-        if k is None or _UNBOUNDED.search(m.group(2)):
-            return None
-        total += k
+    for sentence in re.split(r"[.\n]", text):
+        if not re.search(r"\bcreate\b", sentence, re.IGNORECASE):
+            continue
+        for m in re.finditer(r"\b(\w+)(?: tapped)? treasure tokens?\b", sentence, re.IGNORECASE):
+            k = _NUMBERS.get(m.group(1).lower())
+            if k is None or _UNBOUNDED.search(sentence):
+                return None
+            total += k
     return total
+
+
+def grants_mana_ability(card: OracleCard) -> bool:
+    """Whether the card gives other permanents a mana ability ('Elves you control have
+    "{T}: Add {G}."'), which they can use whether or not the granter is summoning sick."""
+    return any(
+        _is_mana_ability(effect.strip())
+        for _, colon, effect in (q.partition(":") for q in _QUOTED.findall(card.oracle_text))
+        if colon
+    )
+
+
+def makes_mana_on_trigger(card: OracleCard) -> bool:
+    """Whether a repeatable trigger adds mana or makes a Treasure, possibly on another
+    player's turn ("Whenever an opponent draws ..., create a Treasure token")."""
+    for sentence in re.split(r"[.\n]", card.oracle_text.lower()):
+        s = sentence.strip()
+        if re.match(r"(whenever|at the beginning of each)\b", s) and re.search(
+            r"\badds?\b|\btreasure\b", s
+        ):
+            return True
+    return False
+
+
+def grants_haste(card: OracleCard) -> bool:
+    return bool(re.search(r"\b(?:other|creatures?)\b[^.]*\bhaste\b", card.oracle_text, re.I))
 
 
 def mana_output(card: OracleCard) -> int | None:

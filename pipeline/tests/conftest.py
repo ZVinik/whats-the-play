@@ -81,6 +81,41 @@ ORACLE_CARDS: list[dict] = [
      "oracle_text": "Enchant creature\nWhen this Aura enters, tap enchanted creature.\n"
                     "Enchanted creature doesn't untap during its controller's untap step.",
      "keywords": []},
+    {"name": "Gone Fishing", "mana_cost": "{2}{U}", "type_line": "Sorcery",
+     "oracle_text": "Exile two target creatures and/or lands you control, then return those cards "
+                    "to the battlefield under their owner's control.", "keywords": []},
+    {"name": "Splendor", "mana_cost": "{1}{W}", "type_line": "Enchantment",
+     "oracle_text": "Whenever an opponent draws their second card each turn, create a Treasure "
+                    "token.", "keywords": []},
+    {"name": "Growth Aura", "mana_cost": "{G}", "type_line": "Enchantment — Aura",
+     "oracle_text": "Enchant land\nWhenever enchanted land is tapped for mana, its controller "
+                    "adds an additional {G}.", "keywords": []},
+    {"name": "Decree", "mana_cost": "{3}{U}", "type_line": "Sorcery",
+     "oracle_text": "Exile the top card of your library. You may cast it until your next turn "
+                    "without paying its mana cost.", "keywords": []},
+    {"name": "Reducer", "mana_cost": "{1}{G}", "type_line": "Creature — Human Wizard",
+     "oracle_text": "The first creature spell you cast each turn costs {2} less to cast and has "
+                    "flash.", "keywords": []},
+    {"name": "Boat", "mana_cost": "{3}", "type_line": "Artifact — Vehicle",
+     "oracle_text": "Crew 2 (Tap any number of untapped creatures you control with total power 2 "
+                    "or more: This Vehicle becomes an artifact creature until end of turn.)",
+     "keywords": ["Crew"]},
+    {"name": "Zero Imp", "mana_cost": "{B}", "type_line": "Creature — Imp",
+     "oracle_text": "{0}: This creature gets +1/+0 until end of turn.", "keywords": []},
+    {"name": "Seedborn", "mana_cost": "{2}{G}", "type_line": "Creature — Elemental",
+     "oracle_text": "Untap all permanents you control during each other player's untap step.",
+     "keywords": []},
+    {"name": "Haste Lord", "mana_cost": "{2}{R}", "type_line": "Creature — Goblin",
+     "oracle_text": "Other creatures you control have haste.", "keywords": []},
+    {"name": "Ori", "mana_cost": "{2}{W}", "type_line": "Creature — Dwarf",
+     "oracle_text": "As long as you have an enduring story, this creature has vigilance.",
+     "keywords": ["Storied"]},
+    {"name": "Bounce", "mana_cost": "{1}{U}", "type_line": "Instant",
+     "oracle_text": "Return target creature to its owner's hand.", "keywords": []},
+    {"name": "Tax", "mana_cost": "{1}{U}", "type_line": "Instant",
+     "oracle_text": "Counter target spell unless its controller pays {2}.", "keywords": []},
+    {"name": "Notary", "mana_cost": "{3}{G}", "type_line": "Creature — Halfling",
+     "oracle_text": "{T}: Add {C} for each Halfling you control.", "keywords": []},
     {"name": "Hero // Quest", "type_line": "Creature — Human // Sorcery — Adventure",
      "keywords": [],
      "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},
@@ -188,6 +223,20 @@ LOOKUP_CARDS = [
     (22, "TST", "Echo Bolt", "common", "Instant", 1),
     (23, "TST", "Sleepy Dwarf", "rare", "Legendary Creature - Dwarf", 3),
     (24, "TST", "Grip Aura", "common", "Enchantment - Aura", 3),
+    (26, "TST", "Gone Fishing", "common", "Sorcery", 3),
+    (27, "TST", "Splendor", "rare", "Enchantment", 2),
+    (28, "TST", "Growth Aura", "common", "Enchantment - Aura", 1),
+    (29, "TST", "Decree", "rare", "Sorcery", 4),
+    (30, "TST", "Reducer", "rare", "Creature - Human Wizard", 2),
+    (31, "TST", "Boat", "uncommon", "Artifact - Vehicle", 3),
+    (32, "TST", "Elf Lord", "uncommon", "Creature - Elf", 3),
+    (33, "TST", "Zero Imp", "common", "Creature - Imp", 1),
+    (34, "TST", "Seedborn", "rare", "Creature - Elemental", 3),
+    (35, "TST", "Haste Lord", "uncommon", "Creature - Goblin", 3),
+    (36, "TST", "Ori", "uncommon", "Creature - Dwarf", 3),
+    (37, "TST", "Bounce", "common", "Instant", 2),
+    (38, "TST", "Tax", "common", "Instant", 2),
+    (39, "TST", "Notary", "rare", "Creature - Halfling", 4),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -199,6 +248,9 @@ LOOKUP_ABILITIES = [
     (303, "At the beginning of your first main phase, add {oRoR}."),  # 17Lands' notation
     (304, "When CARDNAME enters, add X mana of any one color."),
     (305, "When CARDNAME enters, tap target creature."),
+    (306, "Creatures you control gain vigilance until end of turn."),
+    (307, "When CARDNAME enters, untap another target creature you control."),
+    (308, "Tap another untapped creature you control: CARDNAME gets +1/+1 until end of turn."),
     (1003, "{oT}: Add {oB}."),  # Swamp's own mana ability, which 17Lands also logs
 ]
 
