@@ -99,7 +99,7 @@ public class PositionTest extends ForgeTest {
     @Test
     public void unknownCardIsAnError() {
         List<JsonObject> out = ServeTest.serve(
-                "{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"expert\":{\"life\":20,\"hand\":[{\"id\":1,\"name\":\"Not A Real Card\"}]}}}");
+                "{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"opponent\":{\"life\":5},\"expert\":{\"life\":20,\"hand\":[{\"id\":1,\"name\":\"Not A Real Card\"}]}}}");
         assertEquals(out.get(0).get("error").getAsString(), "unknown_card");
         assertEquals(out.get(0).get("detail").getAsString(), "Not A Real Card");
     }
@@ -186,8 +186,8 @@ public class PositionTest extends ForgeTest {
 
     @Test
     public void unknownTokenIsAnError() {
-        List<JsonObject> out = ServeTest.serve("{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"expert\":"
-                + "{\"battlefield\":[{\"id\":1,\"name\":\"no_such_token\",\"token\":true}]}}}");
+        List<JsonObject> out = ServeTest.serve("{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"opponent\":{\"life\":5},\"expert\":"
+                + "{\"life\":5,\"battlefield\":[{\"id\":1,\"name\":\"no_such_token\",\"token\":true}]}}}");
         assertEquals(out.get(0).get("error").getAsString(), "unknown_card");
         assertEquals(out.get(0).get("detail").getAsString(), "no_such_token");
     }
@@ -199,6 +199,113 @@ public class PositionTest extends ForgeTest {
         JsonArray missing = out.get(0).getAsJsonArray("missing");
         assertEquals(missing.size(), 1);
         assertEquals(missing.get(0).getAsString(), "no_such_token");
+    }
+
+    // Hand-built views: load always starts at MAIN1 with no combat, so these are the only way to reach
+    // the stack and combat canonicalization.
+    static JsonObject card(int id, String name) {
+        JsonObject c = new JsonObject();
+        c.addProperty("id", id);
+        c.addProperty("name", name);
+        return c;
+    }
+
+    static JsonArray ids(int... ids) {
+        JsonArray a = new JsonArray();
+        for (int i : ids) a.add(i);
+        return a;
+    }
+
+    static JsonObject fight(int attacker, int... blockers) {
+        JsonObject f = new JsonObject();
+        f.addProperty("attacker", attacker);
+        f.add("blockers", ids(blockers));
+        return f;
+    }
+
+    static String viewFp(JsonArray combat, JsonArray stack) {
+        JsonObject v = new JsonObject();
+        v.addProperty("turn", 2);
+        v.addProperty("phase", "COMBAT_DECLARE_BLOCKERS");
+        v.addProperty("active", "expert");
+        for (String who : List.of("expert", "opponent")) {
+            JsonObject p = new JsonObject();
+            p.addProperty("life", 20);
+            p.addProperty("lands_played", 0);
+            for (String z : List.of("hand", "battlefield", "graveyard", "exile", "library")) p.add(z, new JsonArray());
+            v.add(who, p);
+        }
+        JsonArray bf = v.getAsJsonObject("expert").getAsJsonArray("battlefield");
+        bf.add(card(1, "Grizzly Bears"));
+        bf.add(card(2, "Grizzly Bears"));
+        bf.add(card(3, "Hill Giant"));
+        JsonArray obf = v.getAsJsonObject("opponent").getAsJsonArray("battlefield");
+        obf.add(card(4, "Runeclaw Bear"));
+        obf.add(card(5, "Hill Giant"));
+        v.add("combat", combat);
+        v.add("stack", stack);
+        return View.fingerprint(v);
+    }
+
+    static JsonArray arr(JsonObject... os) {
+        JsonArray a = new JsonArray();
+        for (JsonObject o : os) a.add(o);
+        return a;
+    }
+
+    static JsonObject spell(int id, String name) {
+        JsonObject s = card(id, name);
+        s.addProperty("controller", "expert");
+        return s;
+    }
+
+    @Test
+    public void fingerprintCombatIsOrderFree() {
+        assertEquals(
+                viewFp(arr(fight(1, 4, 5)), new JsonArray()), viewFp(arr(fight(1, 5, 4)), new JsonArray()));
+        assertEquals(
+                viewFp(arr(fight(1, 4), fight(3)), new JsonArray()),
+                viewFp(arr(fight(3), fight(1, 4)), new JsonArray()));
+    }
+
+    @Test
+    public void fingerprintCombatAssignmentMatters() {
+        String blocked = viewFp(arr(fight(1, 4), fight(2)), new JsonArray());
+        assertNotEquals(blocked, viewFp(arr(fight(1), fight(2)), new JsonArray()));
+        assertNotEquals(blocked, viewFp(arr(fight(1, 4), fight(2, 5)), new JsonArray()));
+        // Identical Bears: which of the two is blocked is not a difference.
+        assertEquals(blocked, viewFp(arr(fight(1), fight(2, 4)), new JsonArray()));
+    }
+
+    @Test
+    public void fingerprintStackOrderMatters() {
+        String ab = viewFp(new JsonArray(), arr(spell(8, "Shock"), spell(9, "Opt")));
+        assertNotEquals(ab, viewFp(new JsonArray(), arr(spell(8, "Opt"), spell(9, "Shock"))));
+        assertNotEquals(ab, viewFp(new JsonArray(), arr(spell(8, "Shock"))));
+        assertEquals(ab, viewFp(new JsonArray(), arr(spell(18, "Shock"), spell(19, "Opt"))));
+    }
+
+    static String error(String line) {
+        JsonObject r = ServeTest.serve(line).get(0);
+        assertEquals(r.get("error").getAsString(), "bad_request");
+        return r.get("detail").getAsString();
+    }
+
+    @Test
+    public void malformedRequestsAreBadRequests() {
+        assertTrue(error("{\"id\":1,\"cmd\":\"load\"}").contains("position"));
+        assertTrue(error("{\"id\":1,\"cmd\":\"check_cards\"}").contains("names"));
+        assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"opponent\":{\"life\":5}}}")
+                .contains("expert"));
+        assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"expert\":{\"life\":5}}}")
+                .contains("opponent"));
+        assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"expert\":{},\"opponent\":{\"life\":5}}}")
+                .contains("life"));
+        assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"expert\":{\"life\":0},\"opponent\":{\"life\":5}}}")
+                .contains("life"));
+        assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"expert\":{\"life\":5,"
+                        + "\"hand\":[{\"name\":\"Shock\"}]},\"opponent\":{\"life\":5}}}")
+                .contains("id"));
     }
 
     @Test

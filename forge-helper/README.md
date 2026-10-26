@@ -58,7 +58,7 @@ Card: `{"id":1,"name":"Forest","tapped":true,"sick":false,"counters":{"P1P1":1},
 "damage":0,"token":false}`. Only `name` and a unique `id` are needed; omitted fields are empty, false or 0.
 With `"token":true`, `name` is a Forge token script (file name without `.txt` under
 `forge-gui/res/tokenscripts`, e.g. `c_a_treasure_sac`); the view shows the token's in-game name.
-`life` must be above 0 (Forge drops a dead player). `library` is listed top first. `hand_count` and
+`life` (both players) and every card `id` are required; life must be above 0 (Forge drops a dead player). A malformed request gets `bad_request`. `library` is listed top first. `hand_count` and
 `library_count` append that many `Wastes` placeholders after the listed cards. The expert is player 0 and
 the game starts in the expert's first main phase.
 

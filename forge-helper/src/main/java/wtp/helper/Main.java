@@ -28,6 +28,7 @@ public final class Main {
         });
         register("check_cards", req -> {
             JsonArray missing = new JsonArray();
+            if (!req.has("names")) throw new BadRequest("missing names");
             req.getAsJsonArray("names").forEach(n -> {
                 if (!Games.isKnown(n.getAsString())) missing.add(n);
             });
@@ -41,6 +42,7 @@ public final class Main {
             return r;
         });
         register("load", req -> {
+            if (!req.has("position")) throw new BadRequest("missing position");
             JsonObject view = View.of(Games.load(Position.fromJson(req.getAsJsonObject("position")), 0));
             JsonObject r = new JsonObject();
             r.add("state", view);
@@ -103,6 +105,8 @@ public final class Main {
             reply.addProperty("ok", true);
             handler.apply(req).entrySet().forEach(e -> reply.add(e.getKey(), e.getValue()));
             return reply;
+        } catch (BadRequest e) {
+            return error(id, "bad_request", e.getMessage());
         } catch (Games.UnknownCard e) {
             return error(id, "unknown_card", e.getMessage());
         } catch (Exception e) {

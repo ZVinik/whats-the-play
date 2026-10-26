@@ -23,11 +23,6 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
     /** The opponent's unseen cards are this; it cannot be cast or played, so it never acts on the expert's turn. */
     static final String PLACEHOLDER = "Wastes";
 
-    public Position {
-        expert = expert == null ? PlayerPos.EMPTY : expert;
-        opponent = opponent == null ? PlayerPos.EMPTY : opponent;
-    }
-
     public record PlayerPos(
             int life,
             int landsPlayed,
@@ -38,8 +33,6 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
             List<CardPos> library,
             int handCount,
             int libraryCount) {
-        static final PlayerPos EMPTY = new PlayerPos(0, 0, null, null, null, null, null, 0, 0);
-
         public PlayerPos {
             hand = hand == null ? List.of() : hand;
             battlefield = battlefield == null ? List.of() : battlefield;
@@ -63,7 +56,24 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
         }
     }
 
+    /**
+     * Life and card ids are checked on the raw JSON because a primitive int cannot tell "absent" from 0.
+     * A player at 0 life is dropped by Forge and a defaulted id would collide, so neither gets a default.
+     */
     public static Position fromJson(JsonObject json) {
+        for (String who : List.of("expert", "opponent")) {
+            if (!json.has(who)) throw new BadRequest("missing " + who);
+            JsonObject p = json.getAsJsonObject(who);
+            if (!p.has("life") || p.get("life").getAsInt() <= 0) {
+                throw new BadRequest(who + " needs life above 0");
+            }
+            for (String zone : List.of("hand", "battlefield", "graveyard", "exile", "library")) {
+                if (!p.has(zone)) continue;
+                for (var c : p.getAsJsonArray(zone)) {
+                    if (!c.getAsJsonObject().has("id")) throw new BadRequest(who + " " + zone + " card needs id");
+                }
+            }
+        }
         return GSON.fromJson(json, Position.class);
     }
 
