@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package wtp.helper;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+
+/** JSON-lines server: one request object per stdin line, exactly one reply object per stdout line. */
+public final class Main {
+    /** Later commands (load, enumerate, ...) register here; the pipeline only sees the reply envelope. */
+    private static final Map<String, Function<JsonObject, JsonObject>> COMMANDS = new ConcurrentHashMap<>();
+
+    static {
+        register("ping", req -> {
+            JsonObject r = new JsonObject();
+            r.addProperty("forge", "2.0.15");
+            return r;
+        });
+    }
+
+    private Main() {}
+
+    /** Package-private so tests can add handlers without widening the public surface. */
+    static void register(String cmd, Function<JsonObject, JsonObject> handler) {
+        COMMANDS.put(cmd, handler);
+    }
+
+    public static void main(String[] args) throws IOException {
+        // Forge prints to System.out freely; capture the real stdout for the protocol before
+        // redirecting, or a stray line would corrupt the stream the pipeline parses.
+        PrintStream protocol = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+        System.setOut(System.err);
+        System.setProperty("java.awt.headless", "true");
+        ForgeRuntime.init();
+        serve(new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)), protocol);
+    }
+
+    static void serve(BufferedReader in, PrintStream out) {
+        try {
+            for (String line = in.readLine(); line != null; line = in.readLine()) {
+                if (line.isBlank()) continue;
+                out.println(handle(line));
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static JsonObject handle(String line) {
+        JsonObject req;
+        try {
+            req = JsonParser.parseString(line).getAsJsonObject();
+        } catch (RuntimeException e) {
+            return error(null, "bad_request", "not a JSON object: " + e.getMessage());
+        }
+        JsonElement id = req.get("id");
+        JsonElement cmd = req.get("cmd");
+        if (cmd == null || !cmd.isJsonPrimitive()) return error(id, "bad_request", "missing cmd");
+        Function<JsonObject, JsonObject> handler = COMMANDS.get(cmd.getAsString());
+        if (handler == null) return error(id, "unknown_command", cmd.getAsString());
+        try {
+            JsonObject reply = new JsonObject();
+            reply.add("id", id);
+            reply.addProperty("ok", true);
+            handler.apply(req).entrySet().forEach(e -> reply.add(e.getKey(), e.getValue()));
+            return reply;
+        } catch (Exception e) {
+            return error(id, "forge_exception", e.getClass().getName() + ": " + e.getMessage());
+        }
+    }
+
+    private static JsonObject error(JsonElement id, String code, String detail) {
+        JsonObject r = new JsonObject();
+        r.add("id", id);
+        r.addProperty("ok", false);
+        r.addProperty("error", code);
+        r.addProperty("detail", detail);
+        return r;
+    }
+}
