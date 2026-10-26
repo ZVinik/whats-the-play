@@ -173,6 +173,55 @@ public class RunnerTest extends ForgeTest {
         assertEquals(run(drought, 0), new TurnRunner.Rejected("cost:CostSacrifice"));
     }
 
+    /** Forge sorts the chosen modes in place, so the controller must hand back a mutable list. */
+    @Test
+    public void twoModeCharmResolves() {
+        String command = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Swamp\"},{\"id\":2,\"name\":\"Mountain\"},"
+                + "{\"id\":3,\"name\":\"Mountain\"}],\"hand\":[{\"id\":4,\"name\":\"Kolaghan's Command\"}],"
+                + "\"graveyard\":[{\"id\":5,\"name\":\"Grizzly Bears\"}]},\"opponent\":{\"hand_count\":2}}";
+        Choice modes = atChoice(run(command, 0)).choice();
+        assertEquals(modes.kind(), "modes");
+        for (int m = 0; m < modes.options().size(); m++) {
+            List<Integer> path = new java.util.ArrayList<>(List.of(0, m));
+            TurnRunner.Outcome o = TurnRunner.run(pos(command), 1, path);
+            while (o instanceof TurnRunner.AtChoice) {
+                path.add(0);
+                o = TurnRunner.run(pos(command), 1, path);
+            }
+            assertTrue(o instanceof TurnRunner.AtEnd, modes.options().get(m).label() + " -> " + o);
+        }
+    }
+
+    /** Anything Forge throws mid-run rejects the turn visibly instead of escaping to the graph builder. */
+    @Test
+    public void forgeExceptionRejects() {
+        Games.Loaded l = Games.load(pos(BEARS), 1);
+        Chooser chooser = new Chooser(List.of(1));
+        l.expert().dangerouslySetController(new EnumeratingController(l.game(), l.expert(), chooser));
+        l.opponent().dangerouslySetController(new forge.ai.PlayerControllerAi(l.game(), l.opponent(),
+                l.opponent().getController().getLobbyPlayer()) {
+            @Override
+            public List<forge.game.spellability.SpellAbility> chooseSpellAbilityToPlay() {
+                throw new IllegalStateException("boom");
+            }
+        });
+        assertEquals(TurnRunner.drive(l, chooser, 1, 1),
+                new TurnRunner.Rejected("forge_exception: java.lang.IllegalStateException: boom"));
+    }
+
+    /** A Saga's lore counter is Forge's only counter-type option; a single option must not reject. */
+    @Test
+    public void sagaEntersAndResolvesChapterOne() {
+        String saga = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},{\"id\":2,\"name\":\"Plains\"},"
+                + "{\"id\":3,\"name\":\"Plains\"}],\"hand\":[{\"id\":4,\"name\":\"History of Benalia\"}]}}";
+        JsonObject end = atEnd(run(saga, 0));
+        JsonObject history = named(zone(end, "expert", "battlefield"), "History of Benalia");
+        assertEquals(history.getAsJsonObject("counters").get("LORE").getAsInt(), 1);
+        boolean token = false;
+        for (var c : zone(end, "expert", "battlefield")) token |= c.getAsJsonObject().get("token").getAsBoolean();
+        assertTrue(token, "chapter I made no Knight");
+    }
+
     @Test
     public void chooserFollowsThePrefixThenStops() {
         Choice two = new Choice("confirm", List.of(new Choice.Option(new JsonObject()), new Choice.Option(new JsonObject())));

@@ -51,6 +51,11 @@ public final class TurnRunner {
         Games.Loaded l = Games.load(p, seed);
         Chooser chooser = new Chooser(prefix);
         l.expert().dangerouslySetController(new EnumeratingController(l.game(), l.expert(), chooser));
+        return drive(l, chooser, seed, prefix.size());
+    }
+
+    /** Steps a loaded game with its controllers installed; separate from run so a test can install its own. */
+    static Outcome drive(Games.Loaded l, Chooser chooser, long seed, int prefixLength) {
         PhaseHandler ph = l.game().getPhaseHandler();
         // The state loader leaves the priority flag unset, so the first step would skip MAIN1 straight to
         // combat; Forge's own AI tests set it the same way after loading a state.
@@ -59,7 +64,7 @@ public final class TurnRunner {
             for (int step = 0; step < MAX_STEPS; step++) {
                 JsonObject view = View.of(l);
                 if (l.game().isGameOver() || (ph.is(PhaseType.CLEANUP, l.expert()) && !givesPriority(ph))) {
-                    if (chooser.consumed().size() < prefix.size()) {
+                    if (chooser.consumed().size() < prefixLength) {
                         throw new BadRequest("path continues past the end of the turn");
                     }
                     return new AtEnd(view);
@@ -74,6 +79,11 @@ public final class TurnRunner {
             return new AtChoice(View.of(l), n.choice, chooser.consumed());
         } catch (Unsupported u) {
             return new Rejected(u.reason);
+        } catch (BadRequest e) {
+            throw e; // a bad path is the caller's error, not the position's
+        } catch (Throwable t) {
+            // A Forge bug on one line must reject that turn visibly, never take down the graph build.
+            return new Rejected("forge_exception: " + t.getClass().getName() + ": " + t.getMessage());
         }
     }
 

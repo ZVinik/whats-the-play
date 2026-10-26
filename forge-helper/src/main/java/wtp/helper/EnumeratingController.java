@@ -175,7 +175,10 @@ public class EnumeratingController extends PlayerControllerAi {
         return o;
     }
 
-    /** Every subset of size min..max, smaller first, each in list order. */
+    /**
+     * Every subset of size min..max, smaller first, each in list order. Subsets and permutations are mutable
+     * because they go back to Forge, which sorts some in place (CharmEffect.chainAbilities sorts chosen modes).
+     */
     static <T> List<List<T>> subsets(List<T> items, int min, int max) {
         max = Math.min(max, items.size());
         long count = 0;
@@ -190,7 +193,7 @@ public class EnumeratingController extends PlayerControllerAi {
 
     private static <T> void addSubsets(List<T> items, int k, int from, List<T> cur, List<List<T>> out) {
         if (cur.size() == k) {
-            out.add(List.copyOf(cur));
+            out.add(new ArrayList<>(cur));
             return;
         }
         for (int i = from; i < items.size(); i++) {
@@ -209,7 +212,7 @@ public class EnumeratingController extends PlayerControllerAi {
     }
 
     static <T> List<List<T>> permutations(List<T> items) {
-        if (items.size() <= 1) return List.of(List.copyOf(items));
+        if (items.size() <= 1) return new ArrayList<>(List.of(new ArrayList<>(items)));
         List<List<T>> out = new ArrayList<>();
         for (int i = 0; i < items.size(); i++) {
             List<T> rest = new ArrayList<>(items);
@@ -233,7 +236,7 @@ public class EnumeratingController extends PlayerControllerAi {
     /** With nothing legal to pick (an empty list, a minimum above its size), nothing is picked, as Forge's AI does. */
     private <T extends GameObject> List<T> pickSubset(String kind, List<T> items, int min, int max) {
         List<List<T>> options = subsets(items, min, max);
-        return options.isEmpty() ? List.of() : pick(kind, options, s -> label("cards", entities(s)));
+        return options.isEmpty() ? new ArrayList<>() : pick(kind, options, s -> label("cards", entities(s)));
     }
 
     // ---- branching ----
@@ -258,7 +261,7 @@ public class EnumeratingController extends PlayerControllerAi {
         }
         playable.add(null);
         SpellAbility sa = pick("priority", playable, this::priorityLabel);
-        return sa == null ? null : List.of(sa);
+        return sa == null ? null : new ArrayList<>(List.of(sa));
     }
 
     /**
@@ -462,6 +465,22 @@ public class EnumeratingController extends PlayerControllerAi {
         return new CardCollection(pickSubset("discard", hand, numDiscard, numDiscard));
     }
 
+    @Override
+    public CardCollectionView choosePermanentsToSacrifice(SpellAbility sa, int min, int max, CardCollectionView validTargets, String message) {
+        return new CardCollection(pickSubset("cards", new ArrayList<>(validTargets), min, max));
+    }
+
+    @Override
+    public CardCollectionView choosePermanentsToDestroy(SpellAbility sa, int min, int max, CardCollectionView validTargets, String message) {
+        return new CardCollection(pickSubset("cards", new ArrayList<>(validTargets), min, max));
+    }
+
+    /** Usually a single option (a Saga's lore counter), which the Chooser takes without a node. */
+    @Override
+    public CounterType chooseCounterType(List<CounterType> options, SpellAbility sa, String prompt, Map<String, Object> params) {
+        return pick("counter", options, ct -> label("counter", new JsonPrimitive(ct.getName())));
+    }
+
     // ---- passed through, but routed so later decisions reach this controller ----
 
     /** Forge asks this only when a spell offers alternative additional costs; that choice isn't enumerated yet. */
@@ -563,6 +582,15 @@ public class EnumeratingController extends PlayerControllerAi {
 
     // ---- unsupported: each would let the AI decide for the expert ----
 
+    /**
+     * Forge often asks with a single candidate (a Saga's lore counter, one replacement effect), which is no
+     * choice; several are a choice not enumerated yet.
+     */
+    private static <T> T only(Collection<T> options, String method) {
+        if (options.size() != 1) throw new Unsupported(method);
+        return options.iterator().next();
+    }
+
     @Override
     public Map<Card, Integer> assignCombatDamage(Card attacker, CardCollectionView blockers, CardCollectionView remaining,
             int damageDealt, GameEntity defender, boolean overrideOrder) {
@@ -590,23 +618,13 @@ public class EnumeratingController extends PlayerControllerAi {
     }
 
     @Override
-    public CardCollectionView choosePermanentsToSacrifice(SpellAbility sa, int min, int max, CardCollectionView validTargets, String message) {
-        throw new Unsupported("choosePermanentsToSacrifice");
-    }
-
-    @Override
-    public CardCollectionView choosePermanentsToDestroy(SpellAbility sa, int min, int max, CardCollectionView validTargets, String message) {
-        throw new Unsupported("choosePermanentsToDestroy");
-    }
-
-    @Override
     public TargetChoices chooseNewTargetsFor(SpellAbility ability, Predicate<GameObject> filter, boolean optional) {
         throw new Unsupported("chooseNewTargetsFor");
     }
 
     @Override
     public Pair<SpellAbilityStackInstance, GameObject> chooseTarget(SpellAbility sa, List<Pair<SpellAbilityStackInstance, GameObject>> allTargets) {
-        throw new Unsupported("chooseTarget");
+        return only(allTargets, "chooseTarget");
     }
 
     @Override
@@ -631,7 +649,7 @@ public class EnumeratingController extends PlayerControllerAi {
 
     @Override
     public SpellAbility chooseSingleSpellForEffect(List<SpellAbility> spells, SpellAbility sa, String title, Map<String, Object> params) {
-        throw new Unsupported("chooseSingleSpellForEffect");
+        return only(spells, "chooseSingleSpellForEffect");
     }
 
     @Override
@@ -707,17 +725,18 @@ public class EnumeratingController extends PlayerControllerAi {
 
     @Override
     public Mana chooseManaFromPool(List<Mana> manaChoices) {
-        throw new Unsupported("chooseManaFromPool");
+        return only(manaChoices, "chooseManaFromPool");
     }
 
     @Override
     public String chooseSomeType(String kindOfType, SpellAbility sa, Collection<String> validTypes, boolean isOptional) {
-        throw new Unsupported("chooseSomeType");
+        if (isOptional) throw new Unsupported("chooseSomeType");
+        return only(validTypes, "chooseSomeType");
     }
 
     @Override
     public String chooseSector(Card assignee, String ai, List<String> sectors) {
-        throw new Unsupported("chooseSector");
+        return only(sectors, "chooseSector");
     }
 
     @Override
@@ -727,17 +746,17 @@ public class EnumeratingController extends PlayerControllerAi {
 
     @Override
     public int chooseSprocket(Card assignee, List<Integer> sprockets) {
-        throw new Unsupported("chooseSprocket");
+        return only(sprockets, "chooseSprocket");
     }
 
     @Override
     public PlanarDice choosePDRollToIgnore(List<PlanarDice> rolls) {
-        throw new Unsupported("choosePDRollToIgnore");
+        return only(rolls, "choosePDRollToIgnore");
     }
 
     @Override
     public Integer chooseRollToIgnore(List<Integer> rolls) {
-        throw new Unsupported("chooseRollToIgnore");
+        return only(rolls, "chooseRollToIgnore");
     }
 
     @Override
@@ -747,22 +766,23 @@ public class EnumeratingController extends PlayerControllerAi {
 
     @Override
     public Integer chooseRollToModify(List<Integer> rolls) {
-        throw new Unsupported("chooseRollToModify");
+        return only(rolls, "chooseRollToModify");
     }
 
     @Override
     public RollDiceEffect.DieRollResult chooseRollToSwap(List<RollDiceEffect.DieRollResult> rolls) {
-        throw new Unsupported("chooseRollToSwap");
+        return only(rolls, "chooseRollToSwap");
     }
 
     @Override
     public String chooseRollSwapValue(List<String> swapChoices, Integer currentResult, int power, int toughness) {
-        throw new Unsupported("chooseRollSwapValue");
+        return only(swapChoices, "chooseRollSwapValue");
     }
 
     @Override
     public Object vote(SpellAbility sa, String prompt, List<Object> options, ListMultimap<Object, Player> votes, Player forPlayer, boolean optional) {
-        throw new Unsupported("vote");
+        if (optional) throw new Unsupported("vote");
+        return only(options, "vote");
     }
 
     @Override
@@ -802,12 +822,12 @@ public class EnumeratingController extends PlayerControllerAi {
 
     @Override
     public ICardFace chooseSingleCardFace(SpellAbility sa, List<ICardFace> faces, String message) {
-        throw new Unsupported("chooseSingleCardFace");
+        return only(faces, "chooseSingleCardFace");
     }
 
     @Override
     public CardState chooseSingleCardState(SpellAbility sa, List<CardState> states, String message, Map<String, Object> params) {
-        throw new Unsupported("chooseSingleCardState");
+        return only(states, "chooseSingleCardState");
     }
 
     @Override
@@ -816,13 +836,8 @@ public class EnumeratingController extends PlayerControllerAi {
     }
 
     @Override
-    public CounterType chooseCounterType(List<CounterType> options, SpellAbility sa, String prompt, Map<String, Object> params) {
-        throw new Unsupported("chooseCounterType");
-    }
-
-    @Override
     public String chooseKeywordForPump(List<String> options, SpellAbility sa, String prompt, Card tgtCard) {
-        throw new Unsupported("chooseKeywordForPump");
+        return only(options, "chooseKeywordForPump");
     }
 
     @Override
@@ -832,7 +847,7 @@ public class EnumeratingController extends PlayerControllerAi {
 
     @Override
     public String chooseProtectionType(SpellAbility sa, List<String> choices) {
-        throw new Unsupported("chooseProtectionType");
+        return only(choices, "chooseProtectionType");
     }
 
     @Override
@@ -868,6 +883,6 @@ public class EnumeratingController extends PlayerControllerAi {
 
     @Override
     public String chooseCardName(SpellAbility sa, List<ICardFace> faces, String message) {
-        throw new Unsupported("chooseCardName");
+        return only(faces, "chooseCardName").getName();
     }
 }
