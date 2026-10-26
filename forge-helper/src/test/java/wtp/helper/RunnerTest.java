@@ -150,6 +150,29 @@ public class RunnerTest extends ForgeTest {
         atEnd(run(shock, 1, 1, 1));
     }
 
+    /** The AI declines to spend a planeswalker's last loyalty (at random when threatened); the rules allow it. */
+    @Test
+    public void loyaltyAbilityThatEmptiesThePlaneswalkerIsOffered() {
+        String ajani = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Ajani Goldmane\","
+                + "\"counters\":{\"LOYALTY\":1}}]}}";
+        for (long seed = 1; seed <= 4; seed++) {
+            Set<String> abilities = new HashSet<>();
+            for (Choice.Option o : atChoice(TurnRunner.run(pos(ajani), seed, List.of())).choice().options()) {
+                if (o.label().has("ability")) abilities.add(o.label().get("ability").getAsString());
+            }
+            assertTrue(abilities.stream().anyMatch(a -> a.startsWith("-1")), "seed " + seed + ": " + abilities);
+        }
+    }
+
+    /** Drought adds "Sacrifice a Swamp" after the ability's own cost is built; the AI must not pick the Swamp. */
+    @Test
+    public void raisedCostWithAChoiceRejects() {
+        String drought = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Swamp\"},{\"id\":2,\"name\":\"Swamp\"},"
+                + "{\"id\":3,\"name\":\"Swamp\"}],\"hand\":[{\"id\":4,\"name\":\"Walking Corpse\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":5,\"name\":\"Drought\"}]}}";
+        assertEquals(run(drought, 0), new TurnRunner.Rejected("cost:CostSacrifice"));
+    }
+
     @Test
     public void chooserFollowsThePrefixThenStops() {
         Choice two = new Choice("confirm", List.of(new Choice.Option(new JsonObject()), new Choice.Option(new JsonObject())));

@@ -8,7 +8,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import forge.LobbyPlayer;
 import forge.ai.ComputerUtilAbility;
-import forge.ai.ComputerUtilCost;
+import forge.ai.ComputerUtilMana;
 import forge.ai.PlayerControllerAi;
 import forge.card.ColorSet;
 import forge.card.ICardFace;
@@ -26,12 +26,14 @@ import forge.game.card.CardState;
 import forge.game.card.CounterType;
 import forge.game.combat.Combat;
 import forge.game.cost.Cost;
+import forge.game.cost.CostAdjustment;
 import forge.game.cost.CostDecisionMakerBase;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostPartMana;
 import forge.game.cost.CostPartWithList;
 import forge.game.cost.CostPayEnergy;
 import forge.game.cost.CostPayLife;
+import forge.game.cost.CostPayment;
 import forge.game.cost.CostTap;
 import forge.game.cost.CostUntap;
 import forge.game.keyword.KeywordInterface;
@@ -251,12 +253,21 @@ public class EnumeratingController extends PlayerControllerAi {
         for (Card c : ComputerUtilAbility.getAvailableCards(game, player)) {
             for (SpellAbility sa : c.getAllPossibleAbilities(player, true)) {
                 if (sa.isManaAbility()) continue;
-                if (sa.isLandAbility() || ComputerUtilCost.canPayCost(sa, player, false)) playable.add(sa);
+                if (sa.isLandAbility() || canPay(sa)) playable.add(sa);
             }
         }
         playable.add(null);
         SpellAbility sa = pick("priority", playable, this::priorityLabel);
         return sa == null ? null : List.of(sa);
+    }
+
+    /**
+     * The two rules checks ComputerUtilCost.canPayCost ends with, without its AI judgment before them (it
+     * declines a planeswalker's last loyalty, at random when threatened, and other plays it dislikes).
+     */
+    private boolean canPay(SpellAbility sa) {
+        return ComputerUtilMana.canPayManaCost(sa.getPayCosts(), sa, player, 0, false)
+                && CostPayment.canPayAdditionalCosts(sa.getPayCosts(), sa, false, player);
     }
 
     private JsonObject priorityLabel(SpellAbility sa) {
@@ -526,11 +537,13 @@ public class EnumeratingController extends PlayerControllerAi {
 
     /**
      * The AI's cost decider picks which permanents to sacrifice, cards to discard, and so on by its own
-     * judgment. Only costs with nothing to pick are allowed through; mana goes to payManaCost.
+     * judgment. Only costs with nothing to pick are allowed through; mana goes to payManaCost. The check runs
+     * on the cost as CostPayment.payCost will adjust it, because raise-cost effects (Drought's "sacrifice a
+     * Swamp") join only there. adjust works on a copy, so calling it here changes nothing.
      */
     @Override
     public CostDecisionMakerBase getCostDecisionMaker(Player payer, SpellAbility ability, boolean effect, String prompt) {
-        Cost cost = ability.getPayCosts();
+        Cost cost = CostAdjustment.adjust(ability.getPayCosts(), ability, effect);
         if (cost != null) {
             for (CostPart part : cost.getCostParts()) {
                 if (!choiceFree(part)) throw new Unsupported("cost:" + part.getClass().getSimpleName());
