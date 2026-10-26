@@ -47,15 +47,16 @@ Commands:
 - `load {"position":<position>}` -> `{"state":<view>,"fingerprint":<hex>}`. An unknown card name fails
   with `unknown_card` and the name in `detail`.
 - `blocks {"position":<position>,"seed":1,"path":[...],"block_overrides":{...}}` ->
-  `{"fingerprint":<hex>,"assignments":[{"blocks":{...}}, ...]}`: every legal block for the combat the
+  `{"state":<view>,"fingerprint":<hex>,"assignments":[{"blocks":{...}}, ...]}`: every legal block for the combat the
   `path` (option indices, as in the graph) leads to. The path must take the game to the opponent's block
   declaration with every index used: it ends with the attack, or with the expert's pass in the
   declare-attackers step when that step offers a play. If the run is rejected on the way (or the listing
   is), the reply is `rejected` with the bare reason in `detail` (e.g. `too_many_options`); any other path
   gets `not_at_blocks`, with what the run reached in `detail`. When nobody can block, Forge asks for no
   blocks; the reply is then the single assignment `{"blocks":{}}`, fingerprinted where the step began.
-  `fingerprint` is the position at the block declaration, the key a `block_overrides` entry uses.
-  Assignments are deduplicated by card description (two identical blockers swapping is one assignment);
+  `state` is the view at the block declaration (the assignments' IDs are its IDs) and `fingerprint` its
+  fingerprint, the key a `block_overrides` entry uses. A path through a play Forge rolls back gets
+  `not_at_blocks`. Assignments are deduplicated by card description (two identical blockers swapping is one assignment);
   "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
 - `graph {"position":<position>,"seed":1,"max_nodes":5000,"block_overrides":{...}}` -> the expert's whole
   turn as a graph (below). `max_nodes` (default 5000) and `block_overrides` are optional.
@@ -64,19 +65,29 @@ Commands:
 
     {"status":"complete","reason":null,"seed":1,"root":0,"root_options":2,
      "nodes":[{"id":0,"path":[],"kind":"priority","phase":"MAIN1","fingerprint":<hex>,"state":<view>,
-               "options":[{"label":{"action":"cast","card":12,...},"child":1},{"label":{"action":"pass"},"child":3}]},
+               "options":[{"label":{"action":"cast","card":12,...},"index":0,"child":1},
+                          {"label":{"action":"pass"},"index":1,"child":3}]},
               ...]}
 
 Each node is a decision of the expert's (`kind` is the choice kind: `priority`, `attackers`, `targets`,
 `payment`, `modes`, ...) or `end`, the expert's cleanup, which has no options. `path` is the option indices
-that lead from the root to the node (the first path found); `blocks` takes the same indices. `state` is the
+that lead from the root to the node (the first path found); `blocks` takes the same indices. An option's
+`index` is its index in that sense: extend a node's path with it to follow the option. `state` is the
 node's view and the label IDs are that view's. Node IDs follow depth-first order with options in Forge's
 order, so the same request gives byte-identical output.
 
+A play Forge rolls back is no legal action, and its option is left out: the base cost is checked before a
+play is offered, but an optional cost chosen on the way (an unaffordable kicker) or a cost raised by the
+chosen target is only found unpayable at payment. A decision whose every option rolls back goes too, with
+the option that led to it. So an option's `index` can skip numbers, and a decision Forge asked with two
+options (kick or not) can be a node with one.
+
 `priority`, `attackers` and `end` nodes with one fingerprint are one node, however they were reached. Nodes
 inside a cast or resolution (targets, payment, ...) are never merged: part of their state is the half-built
-spell, which the view does not show. A decision with one distinct option is no node. `root_options` is the
-number of options at the root (0 if the root is the end).
+spell, which the view does not show. A decision with one distinct option is no node. Options are distinct
+by label with card IDs replaced by card descriptions, which include the cards attached to the card, the
+effects on it, and a library card's place (the top Forest and the third card are two choices).
+`root_options` is the number of options at the root (0 if the root is the end).
 
 `status` is `complete`, `too_large` (building another node would pass `max_nodes`), or `unsupported` (some
 line reaches a decision or card the helper can't enumerate; `reason` names it, e.g. `chooseSomeType`). A
@@ -129,13 +140,20 @@ the game starts in the expert's first main phase.
      "expert":{"life":20,"lands_played":1,"pool":["B"],"hand":[<card>],"battlefield":[<card>],"graveyard":[],
                "exile":[],"library":[<card>]},
      "opponent":{...},
-     "stack":[{"name":"Shock","controller":"expert"}],
+     "stack":[{"name":"Shock","controller":"expert","targets":[13]}],
      "combat":[{"attacker":12,"blockers":[13]}]}
 
-View cards are `{"id","name","tapped","sick","counters","attached_to","damage","power","toughness","token"}`;
-the opponent's placeholders are `{"id":14,"hidden":true}`. View `id`s are Forge's, not the position's.
+View cards are `{"id","name","tapped","sick","counters","attached_to","damage","power","toughness","token",
+"keywords"}`, `keywords` sorted and including those granted this turn (Jump's flying, a hidden "can't
+block"); the opponent's placeholders are `{"id":14,"hidden":true}`. View `id`s are Forge's, not the position's.
 `pool` is the player's floating mana (`W U B R G C`), sorted; it empties at the end of each step.
+Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
+can't block this turn", as `{"id","name","text":[...],"affects":[...]}` (`text` the effect's rules text,
+`affects` the card IDs or `"expert"`/`"opponent"` it applies to). A stack object's `targets` are card IDs
+or players, in target order, sub-abilities' included.
 
 The fingerprint is the SHA-256 of the view with IDs removed: zones other than the library are sorted as
-multisets (identical cards are interchangeable), an attachment carries its host's description, and hidden
-cards count but have no identity.
+multisets (identical cards are interchangeable), every reference to another card (an attachment's host,
+what an effect affects, a stack target) carries that card's description in place of its ID, and hidden
+cards count but have no identity. `PositionTest.goldenFingerprint` pins the canonical form: changing it
+changes every stored fingerprint and block override key.
