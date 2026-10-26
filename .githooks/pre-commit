@@ -27,3 +27,8 @@ if git diff --cached --name-only | grep -q '^forge-helper/'; then
   fi
   vendor/maven/bin/mvn -q -f forge-helper/pom.xml test
 fi
+
+# The graph explorer is plain JS with no dependencies; its tests need only Node.
+if git diff --cached --name-only | grep -q '^tools/graph-explorer/'; then
+  node --test "tools/graph-explorer/*.test.mjs"
+fi
