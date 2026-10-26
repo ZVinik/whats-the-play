@@ -1,0 +1,860 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package wtp.helper;
+
+import com.google.common.collect.ListMultimap;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import forge.LobbyPlayer;
+import forge.ai.ComputerUtilAbility;
+import forge.ai.ComputerUtilCost;
+import forge.ai.PlayerControllerAi;
+import forge.card.ColorSet;
+import forge.card.ICardFace;
+import forge.card.mana.ManaCost;
+import forge.card.mana.ManaCostShard;
+import forge.game.Game;
+import forge.game.GameEntity;
+import forge.game.GameObject;
+import forge.game.PlanarDice;
+import forge.game.ability.effects.RollDiceEffect;
+import forge.game.card.Card;
+import forge.game.card.CardCollection;
+import forge.game.card.CardCollectionView;
+import forge.game.card.CardState;
+import forge.game.card.CounterType;
+import forge.game.combat.Combat;
+import forge.game.cost.Cost;
+import forge.game.cost.CostDecisionMakerBase;
+import forge.game.cost.CostPart;
+import forge.game.cost.CostPartMana;
+import forge.game.cost.CostPartWithList;
+import forge.game.cost.CostPayEnergy;
+import forge.game.cost.CostPayLife;
+import forge.game.cost.CostTap;
+import forge.game.cost.CostUntap;
+import forge.game.keyword.KeywordInterface;
+import forge.game.mana.Mana;
+import forge.game.mana.ManaCostBeingPaid;
+import forge.game.mana.ManaConversionMatrix;
+import forge.game.phase.PhaseType;
+import forge.game.player.DelayedReveal;
+import forge.game.player.Player;
+import forge.game.player.PlayerActionConfirmMode;
+import forge.game.player.PlaySpellAbility;
+import forge.game.replacement.ReplacementEffect;
+import forge.game.spellability.AbilitySub;
+import forge.game.spellability.OptionalCostValue;
+import forge.game.spellability.SpellAbility;
+import forge.game.spellability.SpellAbilityStackInstance;
+import forge.game.spellability.TargetChoices;
+import forge.game.spellability.TargetRestrictions;
+import forge.game.staticability.StaticAbility;
+import forge.game.trigger.WrappedAbility;
+import forge.game.zone.ZoneType;
+import forge.util.ITriggerEvent;
+import forge.util.collect.FCollectionView;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import org.apache.commons.lang3.tuple.ImmutablePair;
+import org.apache.commons.lang3.tuple.Pair;
+
+/**
+ * The expert's controller. Every decision Forge asks of the expert is either branching (turned into a
+ * {@link Choice} and answered by the {@link Chooser}), passed through because it chooses nothing that
+ * changes the game, or {@link Unsupported}. ControllerCoverageTest holds every Forge decision method to
+ * one of the three, so a Forge upgrade can't hand a decision to the AI unnoticed.
+ *
+ * Spells and abilities are played through Forge's controller-neutral {@link PlaySpellAbility} rather than
+ * the AI's own path, because the AI's path picks targets, modes and costs inside its planning instead of
+ * asking the controller.
+ */
+public class EnumeratingController extends PlayerControllerAi {
+    /** Decisions that choose nothing on the expert's turn: notifications, UI pacing, and pre-game setup. */
+    public static final Set<String> PASSTHROUGH = Set.of(
+            "reveal", "notifyOfValue", "autoPassCancel", "awaitNextInput", "cancelAwaitNextInput",
+            "revealAnte", "revealAISkipCards", "revealUnsupported",
+            "sideboard", "chooseCardsYouWonToAddToDeck", "complainCardsCantPlayWell",
+            "mulliganKeepHand", "tuckCardsViaMulligan", "chooseSaToActivateFromOpeningHand",
+            "chooseStartingPlayer", "chooseStartingHand",
+            // Bookkeeping, not choices.
+            "isAI", "resetAtEndOfTurn",
+            // The AI keeps the printed order; the order costs are paid in doesn't change the resulting position.
+            "orderCosts",
+            // Task 5 replaces this with enumerated payments; until then the AI pays.
+            "payManaCost");
+
+    /** Multi-card choices beyond this many options would swamp the graph; they reject rather than truncate. */
+    static final int MAX_OPTIONS = 5000;
+
+    /** Label fields whose integers are card IDs; Decision 5 compares labels with those replaced. */
+    private static final Set<String> CARD_FIELDS = Set.of("card", "targets", "cards", "top", "bottom", "graveyard");
+
+    /** Decision 4: with the main phases and the end step, the steps where the expert's priority is a node. */
+    private static final Set<PhaseType> COMBAT_STEPS = Set.of(
+            PhaseType.COMBAT_DECLARE_ATTACKERS, PhaseType.COMBAT_DECLARE_BLOCKERS, PhaseType.COMBAT_FIRST_STRIKE_DAMAGE);
+
+    private final Chooser chooser;
+
+    public EnumeratingController(Game game, Player expert, Chooser chooser) {
+        this(game, expert, expert.getController().getLobbyPlayer(), chooser);
+    }
+
+    private EnumeratingController(Game game, Player expert, LobbyPlayer lobby, Chooser chooser) {
+        super(game, expert, lobby);
+        this.chooser = chooser;
+    }
+
+    // ---- choice plumbing ----
+
+    /** Builds a Choice from {@code values}, drops options whose ID-free label repeats (Decision 5), asks the Chooser. */
+    private <T> T pick(String kind, List<T> values, Function<T, JsonObject> label) {
+        List<Choice.Option> options = new ArrayList<>();
+        List<T> kept = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (T v : values) {
+            JsonObject l = label.apply(v);
+            if (seen.add(idFree(l).toString())) {
+                options.add(new Choice.Option(l));
+                kept.add(v);
+            }
+        }
+        return kept.get(chooser.choose(new Choice(kind, options)));
+    }
+
+    private JsonObject idFree(JsonObject label) {
+        JsonObject o = new JsonObject();
+        label.entrySet().forEach(e -> {
+            if (!CARD_FIELDS.contains(e.getKey())) {
+                o.add(e.getKey(), e.getValue());
+            } else if (e.getValue().isJsonArray()) {
+                JsonArray a = new JsonArray();
+                e.getValue().getAsJsonArray().forEach(x -> a.add(cardKey(x)));
+                o.add(e.getKey(), a);
+            } else {
+                o.add(e.getKey(), cardKey(e.getValue()));
+            }
+        });
+        return o;
+    }
+
+    /** View.describe has no zone or controller, but the expert's Bears and the opponent's are different targets. */
+    private JsonElement cardKey(JsonElement id) {
+        if (!id.isJsonPrimitive() || !id.getAsJsonPrimitive().isNumber()) return id;
+        Card c = getGame().findById(id.getAsInt());
+        JsonObject d = View.describe(c);
+        d.addProperty("zone", String.valueOf(c.getZone() == null ? null : c.getZone().getZoneType()));
+        d.addProperty("controller", c.getController() == player ? "expert" : "opponent");
+        return d;
+    }
+
+    private JsonPrimitive entity(GameObject o) {
+        if (o instanceof Card c) return new JsonPrimitive(c.getId());
+        if (o instanceof Player p) return new JsonPrimitive(p == player ? "expert" : "opponent");
+        throw new Unsupported("entity:" + o.getClass().getSimpleName());
+    }
+
+    private <T extends GameObject> JsonArray entities(Collection<T> list) {
+        JsonArray a = new JsonArray();
+        list.forEach(o -> a.add(entity(o)));
+        return a;
+    }
+
+    private static JsonObject label(String key, JsonElement value) {
+        JsonObject o = new JsonObject();
+        o.add(key, value);
+        return o;
+    }
+
+    /** Every subset of size min..max, smaller first, each in list order. */
+    static <T> List<List<T>> subsets(List<T> items, int min, int max) {
+        max = Math.min(max, items.size());
+        long count = 0;
+        for (int k = Math.max(min, 0); k <= max; k++) {
+            count += binomial(items.size(), k);
+            if (count > MAX_OPTIONS) throw new Unsupported("too_many_options");
+        }
+        List<List<T>> out = new ArrayList<>();
+        for (int k = Math.max(min, 0); k <= max; k++) addSubsets(items, k, 0, new ArrayList<>(), out);
+        return out;
+    }
+
+    private static <T> void addSubsets(List<T> items, int k, int from, List<T> cur, List<List<T>> out) {
+        if (cur.size() == k) {
+            out.add(List.copyOf(cur));
+            return;
+        }
+        for (int i = from; i < items.size(); i++) {
+            cur.add(items.get(i));
+            addSubsets(items, k, i + 1, cur, out);
+            cur.remove(cur.size() - 1);
+        }
+    }
+
+    /** Saturates just past MAX_OPTIONS, so a huge choice is refused without overflowing. */
+    private static long binomial(int n, int k) {
+        k = Math.min(k, n - k);
+        long r = 1;
+        for (int i = 0; i < k && r <= MAX_OPTIONS; i++) r = r * (n - i) / (i + 1);
+        return r;
+    }
+
+    static <T> List<List<T>> permutations(List<T> items) {
+        if (items.size() <= 1) return List.of(List.copyOf(items));
+        List<List<T>> out = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            List<T> rest = new ArrayList<>(items);
+            T head = rest.remove(i);
+            for (List<T> p : permutations(rest)) {
+                List<T> l = new ArrayList<>(List.of(head));
+                l.addAll(p);
+                out.add(l);
+            }
+        }
+        return out;
+    }
+
+    private List<Integer> numbers(int min, int max, String what) {
+        if ((long) max - min >= 20) throw new Unsupported("number_range:" + what);
+        List<Integer> out = new ArrayList<>();
+        for (int i = min; i <= max; i++) out.add(i);
+        return out;
+    }
+
+    /** With nothing legal to pick (an empty list, a minimum above its size), nothing is picked, as Forge's AI does. */
+    private <T extends GameObject> List<T> pickSubset(String kind, List<T> items, int min, int max) {
+        List<List<T>> options = subsets(items, min, max);
+        return options.isEmpty() ? List.of() : pick(kind, options, s -> label("cards", entities(s)));
+    }
+
+    // ---- branching ----
+
+    @Override
+    public List<SpellAbility> chooseSpellAbilityToPlay() {
+        Game game = getGame();
+        boolean own = false;
+        for (SpellAbilityStackInstance si : game.getStack()) own |= si.getActivatingPlayer() == player;
+        PhaseType phase = game.getPhaseHandler().getPhase();
+        // Forge gives priority in the declare-attackers step even when nobody attacked; with no attack it
+        // reaches nothing the main phases don't, so only a real combat keeps its steps.
+        boolean attack = game.getCombat() != null && !game.getCombat().getAttackers().isEmpty();
+        boolean kept = phase.isMain() || phase == PhaseType.END_OF_TURN || (attack && COMBAT_STEPS.contains(phase));
+        if (own || !kept) return null;
+        List<SpellAbility> playable = new ArrayList<>();
+        for (Card c : ComputerUtilAbility.getAvailableCards(game, player)) {
+            for (SpellAbility sa : c.getAllPossibleAbilities(player, true)) {
+                if (sa.isManaAbility()) continue;
+                if (sa.isLandAbility() || ComputerUtilCost.canPayCost(sa, player, false)) playable.add(sa);
+            }
+        }
+        playable.add(null);
+        SpellAbility sa = pick("priority", playable, this::priorityLabel);
+        return sa == null ? null : List.of(sa);
+    }
+
+    private JsonObject priorityLabel(SpellAbility sa) {
+        JsonObject o = new JsonObject();
+        if (sa == null) {
+            o.addProperty("action", "pass");
+            return o;
+        }
+        o.addProperty("action", sa.isLandAbility() ? "play_land" : sa.isSpell() ? "cast" : "activate");
+        o.addProperty("card", sa.getHostCard().getId());
+        o.addProperty("ability", sa.toString());
+        return o;
+    }
+
+    @Override
+    public boolean playChosenSpellAbility(SpellAbility sa) {
+        return PlaySpellAbility.playSpellAbility(this, player, sa);
+    }
+
+    @Override
+    public boolean chooseTargetsFor(SpellAbility sa) {
+        TargetRestrictions tgt = sa.getTargetRestrictions();
+        if (sa.isDividedAsYouChoose()) throw new Unsupported("divided_targets");
+        if (tgt.getZone().contains(ZoneType.Stack)) throw new Unsupported("stack_targets");
+        Card host = sa.getHostCard();
+        List<GameEntity> candidates = tgt.getAllCandidates(sa);
+        List<List<GameEntity>> legal = new ArrayList<>();
+        for (List<GameEntity> combo : subsets(candidates, tgt.getMinTargets(host, sa), tgt.getMaxTargets(host, sa))) {
+            if (assign(sa, combo)) legal.add(combo);
+        }
+        sa.resetTargets();
+        if (legal.isEmpty()) return false;
+        assign(sa, pick("targets", legal, combo -> label("targets", entities(combo))));
+        return true;
+    }
+
+    /** Adds targets one at a time, as a player would, so per-target restrictions see the earlier picks. */
+    private static boolean assign(SpellAbility sa, List<GameEntity> combo) {
+        sa.resetTargets();
+        for (GameEntity e : combo) {
+            if (!sa.canTarget(e)) return false;
+            sa.getTargets().add(e);
+        }
+        return sa.isTargetNumberValid();
+    }
+
+    @Override
+    public List<AbilitySub> chooseModeForAbility(SpellAbility sa, List<AbilitySub> possible, int min, int num, boolean allowRepeat) {
+        if (allowRepeat) throw new Unsupported("repeated_modes");
+        return pick("modes", subsets(possible, min, num), s -> {
+            JsonArray a = new JsonArray();
+            s.forEach(m -> a.add(m.toString()));
+            return label("modes", a);
+        });
+    }
+
+    @Override
+    public <T extends GameEntity> T chooseSingleEntityForEffect(FCollectionView<T> optionList, DelayedReveal delayedReveal,
+            SpellAbility sa, String title, boolean isOptional, Player relatedPlayer, Map<String, Object> params) {
+        List<T> one = pickSubset("cards", new ArrayList<>(optionList), isOptional ? 0 : 1, 1);
+        return one.isEmpty() ? null : one.get(0);
+    }
+
+    @Override
+    public <T extends GameEntity> List<T> chooseEntitiesForEffect(FCollectionView<T> optionList, int min, int max,
+            DelayedReveal delayedReveal, SpellAbility sa, String title, Player relatedPlayer, Map<String, Object> params) {
+        return pickSubset("cards", new ArrayList<>(optionList), min, max);
+    }
+
+    @Override
+    public CardCollectionView chooseCardsForEffect(CardCollectionView sourceList, SpellAbility sa, String title,
+            int min, int max, boolean isOptional, Map<String, Object> params) {
+        return new CardCollection(pickSubset("cards", new ArrayList<>(sourceList), isOptional ? 0 : min, max));
+    }
+
+    @Override
+    public Card chooseSingleCardForZoneChange(ZoneType destination, List<ZoneType> origin, SpellAbility sa,
+            CardCollection fetchList, DelayedReveal delayedReveal, String selectPrompt, boolean isOptional, Player decider) {
+        List<Card> one = pickSubset("cards", new ArrayList<>(fetchList), isOptional ? 0 : 1, 1);
+        return one.isEmpty() ? null : one.get(0);
+    }
+
+    @Override
+    public List<Card> chooseCardsForZoneChange(ZoneType destination, List<ZoneType> origin, SpellAbility sa,
+            CardCollection fetchList, int min, int max, DelayedReveal delayedReveal, String selectPrompt, Player decider) {
+        return pickSubset("cards", new ArrayList<>(fetchList), min, max);
+    }
+
+    private boolean yesNo() {
+        return pick("confirm", List.of(true, false), b -> label("yes", new JsonPrimitive(b)));
+    }
+
+    @Override
+    public boolean confirmAction(SpellAbility sa, PlayerActionConfirmMode mode, String message, List<String> options,
+            Card cardToShow, Map<String, Object> params) {
+        return yesNo();
+    }
+
+    @Override
+    public boolean confirmTrigger(WrappedAbility sa) {
+        return yesNo();
+    }
+
+    @Override
+    public boolean chooseBinary(SpellAbility sa, String question, BinaryChoiceType kindOfChoice, Boolean defaultChoice) {
+        return yesNo();
+    }
+
+    @Override
+    public boolean chooseBinary(SpellAbility sa, String question, BinaryChoiceType kindOfChoice, Map<String, Object> params) {
+        return yesNo();
+    }
+
+    private int number(List<Integer> values) {
+        return pick("number", values, n -> label("n", new JsonPrimitive(n)));
+    }
+
+    @Override
+    public int chooseNumber(SpellAbility sa, String title, int min, int max) {
+        return number(numbers(min, max, "chooseNumber"));
+    }
+
+    @Override
+    public int chooseNumber(SpellAbility sa, String title, int min, int max, Map<String, Object> params) {
+        return number(numbers(min, max, "chooseNumber"));
+    }
+
+    @Override
+    public int chooseNumber(SpellAbility sa, String title, List<Integer> values, Player relatedPlayer) {
+        return number(values);
+    }
+
+    /** X and similar announcements; an unbounded X rejects until payments (Task 5) can bound it by mana. */
+    @Override
+    public Integer announceRequirements(SpellAbility ability, int min, int max, String announce) {
+        return number(numbers(min, max, "announce_" + announce));
+    }
+
+    @Override
+    public List<OptionalCostValue> chooseOptionalCosts(SpellAbility chosen, List<OptionalCostValue> optionalCostValues) {
+        return pick("modes", subsets(optionalCostValues, 0, optionalCostValues.size()), s -> {
+            JsonArray a = new JsonArray();
+            s.forEach(v -> a.add(v.toString()));
+            return label("modes", a);
+        });
+    }
+
+    @Override
+    public ImmutablePair<CardCollection, CardCollection> arrangeForScry(CardCollection topN) {
+        return arrange(topN, "bottom");
+    }
+
+    @Override
+    public ImmutablePair<CardCollection, CardCollection> arrangeForSurveil(CardCollection topN) {
+        return arrange(topN, "graveyard");
+    }
+
+    /**
+     * Every split of the looked-at cards into those kept on top (listed top first, as Forge applies them) and
+     * the rest. Bottom-of-library order is part of the position; graveyard order is not (View sorts it).
+     */
+    private ImmutablePair<CardCollection, CardCollection> arrange(CardCollection topN, String rest) {
+        // From 7 cards, the orders of keeping all on top alone (7! = 5040) pass MAX_OPTIONS; refuse before building them.
+        if (topN.size() > 6) throw new Unsupported("too_many_options");
+        List<ImmutablePair<CardCollection, CardCollection>> splits = new ArrayList<>();
+        for (List<Card> away : subsets(new ArrayList<>(topN), 0, topN.size())) {
+            List<Card> kept = new ArrayList<>(topN);
+            kept.removeAll(away);
+            for (List<Card> top : permutations(kept)) {
+                for (List<Card> bottom : rest.equals("bottom") ? permutations(away) : List.of(away)) {
+                    splits.add(ImmutablePair.of(new CardCollection(top), new CardCollection(bottom)));
+                }
+            }
+        }
+        if (splits.size() > MAX_OPTIONS) throw new Unsupported("too_many_options");
+        return pick("order", splits, s -> {
+            JsonObject o = label("top", entities(s.getLeft()));
+            o.add(rest, entities(s.getRight()));
+            return o;
+        });
+    }
+
+    @Override
+    public CardCollection chooseCardsToDiscardFrom(Player playerDiscard, SpellAbility sa, CardCollection validCards,
+            int min, int max, CardCollectionView visibleToChooser) {
+        return new CardCollection(pickSubset("discard", new ArrayList<>(validCards), min, max));
+    }
+
+    @Override
+    public CardCollectionView chooseCardsToDiscardToMaximumHandSize(int numDiscard) {
+        List<Card> hand = new ArrayList<>(player.getCardsIn(ZoneType.Hand));
+        return new CardCollection(pickSubset("discard", hand, numDiscard, numDiscard));
+    }
+
+    // ---- passed through, but routed so later decisions reach this controller ----
+
+    /** Forge asks this only when a spell offers alternative additional costs; that choice isn't enumerated yet. */
+    @Override
+    public SpellAbility getAbilityToPlay(Card hostCard, List<SpellAbility> abilities, ITriggerEvent triggerEvent) {
+        if (abilities.size() > 1) throw new Unsupported("getAbilityToPlay");
+        return abilities.isEmpty() ? null : abilities.get(0);
+    }
+
+    /** Forge's own default: an AI profile may stack the library on a shuffle, which no real shuffle does. */
+    @Override
+    public CardCollectionView cheatShuffle(CardCollectionView list) {
+        return list;
+    }
+
+    /**
+     * Forge asks these for every replacement event and cost reduction, usually with one candidate; the order
+     * of several is a real choice that isn't enumerated yet.
+     */
+    @Override
+    public ReplacementEffect chooseSingleReplacementEffect(List<ReplacementEffect> possibleReplacers) {
+        if (possibleReplacers.size() > 1) throw new Unsupported("chooseSingleReplacementEffect");
+        return possibleReplacers.get(0);
+    }
+
+    @Override
+    public StaticAbility chooseSingleStaticAbility(List<StaticAbility> possibleStatics) {
+        if (possibleStatics.size() > 1) throw new Unsupported("chooseSingleStaticAbility");
+        return possibleStatics.get(0);
+    }
+
+    @Override
+    public void playSpellAbilityNoStack(SpellAbility effectSA, boolean mayChoseNewTargets) {
+        PlaySpellAbility.playSpellAbilityNoStack(this, player, effectSA, !mayChoseNewTargets);
+    }
+
+    @Override
+    public boolean playTrigger(Card host, WrappedAbility wrapperAbility, boolean isMandatory) {
+        return PlaySpellAbility.playSpellAbilityNoStack(this, player, wrapperAbility, false);
+    }
+
+    @Override
+    public boolean playSaFromPlayEffect(SpellAbility tgtSA) {
+        return PlaySpellAbility.playSpellAbility(this, player, tgtSA);
+    }
+
+    /** Ordering several of the expert's simultaneous triggers is a real choice that isn't enumerated yet. */
+    @Override
+    public List<SpellAbility> orderSimultaneousSa(List<SpellAbility> activePlayerSAs) {
+        if (activePlayerSAs.size() > 1) throw new Unsupported("orderSimultaneousSa");
+        return activePlayerSAs;
+    }
+
+    @Override
+    public void orderAndPlaySimultaneousSa(List<SpellAbility> activePlayerSAs) {
+        for (SpellAbility sa : orderSimultaneousSa(activePlayerSAs)) {
+            if (sa.isCopied()) throw new Unsupported("copy");
+            if (sa.isTrigger()) {
+                PlaySpellAbility.playSpellAbility(this, player, sa);
+            } else {
+                getGame().getStack().add(sa);
+            }
+        }
+    }
+
+    /** Order into a multiset zone can't change the position; into a library it can, and isn't enumerated yet. */
+    @Override
+    public CardCollectionView orderMoveToZoneList(CardCollectionView cards, ZoneType destinationZone, SpellAbility source) {
+        boolean unordered = Set.of(ZoneType.Graveyard, ZoneType.Exile, ZoneType.Hand, ZoneType.Battlefield).contains(destinationZone);
+        if (cards.size() > 1 && !unordered) throw new Unsupported("orderMoveToZoneList");
+        return cards;
+    }
+
+    /**
+     * The AI's cost decider picks which permanents to sacrifice, cards to discard, and so on by its own
+     * judgment. Only costs with nothing to pick are allowed through; mana goes to payManaCost.
+     */
+    @Override
+    public CostDecisionMakerBase getCostDecisionMaker(Player payer, SpellAbility ability, boolean effect, String prompt) {
+        Cost cost = ability.getPayCosts();
+        if (cost != null) {
+            for (CostPart part : cost.getCostParts()) {
+                if (!choiceFree(part)) throw new Unsupported("cost:" + part.getClass().getSimpleName());
+            }
+        }
+        return super.getCostDecisionMaker(payer, ability, effect, prompt);
+    }
+
+    private static boolean choiceFree(CostPart part) {
+        if (part instanceof CostPartMana || part instanceof CostTap || part instanceof CostUntap
+                || part instanceof CostPayLife || part instanceof CostPayEnergy) {
+            return true;
+        }
+        // Costs paid with the source itself (sacrifice this, exile this, ...) have nothing to choose.
+        return "CARDNAME".equals(part.getType()) || "NICKNAME".equals(part.getType());
+    }
+
+    // ---- unsupported: each would let the AI decide for the expert ----
+
+    @Override
+    public Map<Card, Integer> assignCombatDamage(Card attacker, CardCollectionView blockers, CardCollectionView remaining,
+            int damageDealt, GameEntity defender, boolean overrideOrder) {
+        throw new Unsupported("assignCombatDamage");
+    }
+
+    @Override
+    public void declareAttackers(Player attacker, Combat combat) {
+        throw new Unsupported("declareAttackers");
+    }
+
+    @Override
+    public void declareBlockers(Player defender, Combat combat) {
+        throw new Unsupported("declareBlockers");
+    }
+
+    @Override
+    public Map<GameEntity, Integer> divideShield(Card effectSource, Map<GameEntity, Integer> affected, int shieldAmount) {
+        throw new Unsupported("divideShield");
+    }
+
+    @Override
+    public Map<Byte, Integer> specifyManaCombo(SpellAbility sa, ColorSet colorSet, int manaAmount, boolean different) {
+        throw new Unsupported("specifyManaCombo");
+    }
+
+    @Override
+    public CardCollectionView choosePermanentsToSacrifice(SpellAbility sa, int min, int max, CardCollectionView validTargets, String message) {
+        throw new Unsupported("choosePermanentsToSacrifice");
+    }
+
+    @Override
+    public CardCollectionView choosePermanentsToDestroy(SpellAbility sa, int min, int max, CardCollectionView validTargets, String message) {
+        throw new Unsupported("choosePermanentsToDestroy");
+    }
+
+    @Override
+    public TargetChoices chooseNewTargetsFor(SpellAbility ability, Predicate<GameObject> filter, boolean optional) {
+        throw new Unsupported("chooseNewTargetsFor");
+    }
+
+    @Override
+    public Pair<SpellAbilityStackInstance, GameObject> chooseTarget(SpellAbility sa, List<Pair<SpellAbilityStackInstance, GameObject>> allTargets) {
+        throw new Unsupported("chooseTarget");
+    }
+
+    @Override
+    public boolean helpPayForAssistSpell(ManaCostBeingPaid cost, SpellAbility sa, int max, int requested) {
+        throw new Unsupported("helpPayForAssistSpell");
+    }
+
+    @Override
+    public Player choosePlayerToAssistPayment(FCollectionView<Player> optionList, SpellAbility sa, String title, int max) {
+        throw new Unsupported("choosePlayerToAssistPayment");
+    }
+
+    @Override
+    public CardCollection chooseCardsForEffectMultiple(Map<String, CardCollection> validMap, SpellAbility sa, String title, boolean isOptional) {
+        throw new Unsupported("chooseCardsForEffectMultiple");
+    }
+
+    @Override
+    public List<SpellAbility> chooseSpellAbilitiesForEffect(List<SpellAbility> spells, SpellAbility sa, String title, int num, Map<String, Object> params) {
+        throw new Unsupported("chooseSpellAbilitiesForEffect");
+    }
+
+    @Override
+    public SpellAbility chooseSingleSpellForEffect(List<SpellAbility> spells, SpellAbility sa, String title, Map<String, Object> params) {
+        throw new Unsupported("chooseSingleSpellForEffect");
+    }
+
+    @Override
+    public boolean confirmBidAction(SpellAbility sa, PlayerActionConfirmMode bidlife, String string, int bid, Player winner) {
+        throw new Unsupported("confirmBidAction");
+    }
+
+    @Override
+    public boolean confirmReplacementEffect(ReplacementEffect replacementEffect, SpellAbility effectSA, GameEntity affected, String question) {
+        throw new Unsupported("confirmReplacementEffect");
+    }
+
+    @Override
+    public boolean confirmStaticApplication(Card hostCard, PlayerActionConfirmMode mode, String message, String logic) {
+        throw new Unsupported("confirmStaticApplication");
+    }
+
+    @Override
+    public List<Card> exertAttackers(List<Card> attackers) {
+        throw new Unsupported("exertAttackers");
+    }
+
+    @Override
+    public List<Card> enlistAttackers(List<Card> attackers) {
+        throw new Unsupported("enlistAttackers");
+    }
+
+    @Override
+    public CardCollection orderBlockers(Card attacker, CardCollection blockers) {
+        throw new Unsupported("orderBlockers");
+    }
+
+    @Override
+    public CardCollection orderBlocker(Card attacker, Card blocker, CardCollection oldBlockers) {
+        throw new Unsupported("orderBlocker");
+    }
+
+    @Override
+    public CardCollection orderAttackers(Card blocker, CardCollection attackers) {
+        throw new Unsupported("orderAttackers");
+    }
+
+    @Override
+    public boolean willPutCardOnTop(Card c) {
+        throw new Unsupported("willPutCardOnTop");
+    }
+
+    @Override
+    public CardCollectionView chooseCardsToDiscardUnlessType(int min, CardCollectionView hand, String[] unlessTypes, SpellAbility sa) {
+        throw new Unsupported("chooseCardsToDiscardUnlessType");
+    }
+
+    @Override
+    public CardCollectionView chooseCardsToDelve(int genericAmount, CardCollection grave) {
+        throw new Unsupported("chooseCardsToDelve");
+    }
+
+    @Override
+    public Map<Card, ManaCostShard> chooseCardsForConvokeOrImprovise(SpellAbility sa, ManaCost manaCost,
+            CardCollectionView untappedCards, boolean artifacts, boolean creatures, Integer maxReduction) {
+        throw new Unsupported("chooseCardsForConvokeOrImprovise");
+    }
+
+    @Override
+    public List<Card> chooseCardsForSplice(SpellAbility sa, List<Card> cards) {
+        throw new Unsupported("chooseCardsForSplice");
+    }
+
+    @Override
+    public CardCollectionView chooseCardsToRevealFromHand(int min, int max, CardCollectionView valid) {
+        throw new Unsupported("chooseCardsToRevealFromHand");
+    }
+
+    @Override
+    public Mana chooseManaFromPool(List<Mana> manaChoices) {
+        throw new Unsupported("chooseManaFromPool");
+    }
+
+    @Override
+    public String chooseSomeType(String kindOfType, SpellAbility sa, Collection<String> validTypes, boolean isOptional) {
+        throw new Unsupported("chooseSomeType");
+    }
+
+    @Override
+    public String chooseSector(Card assignee, String ai, List<String> sectors) {
+        throw new Unsupported("chooseSector");
+    }
+
+    @Override
+    public List<Card> chooseContraptionsToCrank(List<Card> contraptions) {
+        throw new Unsupported("chooseContraptionsToCrank");
+    }
+
+    @Override
+    public int chooseSprocket(Card assignee, List<Integer> sprockets) {
+        throw new Unsupported("chooseSprocket");
+    }
+
+    @Override
+    public PlanarDice choosePDRollToIgnore(List<PlanarDice> rolls) {
+        throw new Unsupported("choosePDRollToIgnore");
+    }
+
+    @Override
+    public Integer chooseRollToIgnore(List<Integer> rolls) {
+        throw new Unsupported("chooseRollToIgnore");
+    }
+
+    @Override
+    public List<Integer> chooseDiceToReroll(List<Integer> rolls) {
+        throw new Unsupported("chooseDiceToReroll");
+    }
+
+    @Override
+    public Integer chooseRollToModify(List<Integer> rolls) {
+        throw new Unsupported("chooseRollToModify");
+    }
+
+    @Override
+    public RollDiceEffect.DieRollResult chooseRollToSwap(List<RollDiceEffect.DieRollResult> rolls) {
+        throw new Unsupported("chooseRollToSwap");
+    }
+
+    @Override
+    public String chooseRollSwapValue(List<String> swapChoices, Integer currentResult, int power, int toughness) {
+        throw new Unsupported("chooseRollSwapValue");
+    }
+
+    @Override
+    public Object vote(SpellAbility sa, String prompt, List<Object> options, ListMultimap<Object, Player> votes, Player forPlayer, boolean optional) {
+        throw new Unsupported("vote");
+    }
+
+    @Override
+    public int chooseNumberForCostReduction(SpellAbility sa, int min, int max) {
+        throw new Unsupported("chooseNumberForCostReduction");
+    }
+
+    @Override
+    public int chooseNumberForKeywordCost(SpellAbility sa, Cost cost, KeywordInterface keyword, String prompt, int max) {
+        throw new Unsupported("chooseNumberForKeywordCost");
+    }
+
+    @Override
+    public boolean chooseFlipResult(SpellAbility sa, Player flipper, boolean call) {
+        throw new Unsupported("chooseFlipResult");
+    }
+
+    @Override
+    public byte chooseColor(String message, SpellAbility sa, ColorSet colors) {
+        throw new Unsupported("chooseColor");
+    }
+
+    @Override
+    public byte chooseColorAllowColorless(String message, Card c, ColorSet colors) {
+        throw new Unsupported("chooseColorAllowColorless");
+    }
+
+    @Override
+    public ColorSet chooseColors(String message, SpellAbility sa, int min, int max, ColorSet options) {
+        throw new Unsupported("chooseColors");
+    }
+
+    @Override
+    public ICardFace chooseSingleCardFace(SpellAbility sa, String message, Predicate<ICardFace> cpp, String name) {
+        throw new Unsupported("chooseSingleCardFace");
+    }
+
+    @Override
+    public ICardFace chooseSingleCardFace(SpellAbility sa, List<ICardFace> faces, String message) {
+        throw new Unsupported("chooseSingleCardFace");
+    }
+
+    @Override
+    public CardState chooseSingleCardState(SpellAbility sa, List<CardState> states, String message, Map<String, Object> params) {
+        throw new Unsupported("chooseSingleCardState");
+    }
+
+    @Override
+    public boolean chooseCardsPile(SpellAbility sa, CardCollectionView pile1, CardCollectionView pile2, String faceUp) {
+        throw new Unsupported("chooseCardsPile");
+    }
+
+    @Override
+    public CounterType chooseCounterType(List<CounterType> options, SpellAbility sa, String prompt, Map<String, Object> params) {
+        throw new Unsupported("chooseCounterType");
+    }
+
+    @Override
+    public String chooseKeywordForPump(List<String> options, SpellAbility sa, String prompt, Card tgtCard) {
+        throw new Unsupported("chooseKeywordForPump");
+    }
+
+    @Override
+    public boolean confirmPayment(CostPart costPart, String string, SpellAbility sa) {
+        throw new Unsupported("confirmPayment");
+    }
+
+    @Override
+    public String chooseProtectionType(SpellAbility sa, List<String> choices) {
+        throw new Unsupported("chooseProtectionType");
+    }
+
+    @Override
+    public boolean payCostToPreventEffect(Cost cost, SpellAbility sa, boolean alreadyPaid, FCollectionView<Player> allPayers) {
+        throw new Unsupported("payCostToPreventEffect");
+    }
+
+    @Override
+    public boolean payCostDuringRoll(Cost cost, SpellAbility sa) {
+        throw new Unsupported("payCostDuringRoll");
+    }
+
+    @Override
+    public boolean payCombatCost(Card card, Cost cost, SpellAbility sa, String prompt) {
+        throw new Unsupported("payCombatCost");
+    }
+
+    @Override
+    public boolean applyManaToCost(ManaCostBeingPaid toPay, SpellAbility ability, String prompt, ManaConversionMatrix matrix, boolean effect) {
+        throw new Unsupported("applyManaToCost");
+    }
+
+    @Override
+    public CardCollectionView chooseCardsForCost(CardCollectionView optionList, SpellAbility sa, CostPartWithList cpl,
+            int amount, boolean isOptional, String prompt) {
+        throw new Unsupported("chooseCardsForCost");
+    }
+
+    @Override
+    public String chooseCardName(SpellAbility sa, Predicate<ICardFace> cpp, String valid, String message) {
+        throw new Unsupported("chooseCardName");
+    }
+
+    @Override
+    public String chooseCardName(SpellAbility sa, List<ICardFace> faces, String message) {
+        throw new Unsupported("chooseCardName");
+    }
+}

@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package wtp.helper;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertTrue;
+import static wtp.helper.PositionTest.named;
+import static wtp.helper.PositionTest.pos;
+import static wtp.helper.PositionTest.zone;
+
+import com.google.gson.JsonObject;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.testng.annotations.Test;
+
+public class RunnerTest extends ForgeTest {
+    static final String BEARS =
+            "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"}],"
+                    + "\"hand\":[{\"id\":3,\"name\":\"Grizzly Bears\"}]}}";
+
+    static TurnRunner.Outcome run(String json, Integer... prefix) {
+        return TurnRunner.run(pos(json), 1, List.of(prefix));
+    }
+
+    static TurnRunner.AtChoice atChoice(TurnRunner.Outcome o) {
+        assertTrue(o instanceof TurnRunner.AtChoice, "expected a choice, got " + o);
+        return (TurnRunner.AtChoice) o;
+    }
+
+    static JsonObject atEnd(TurnRunner.Outcome o) {
+        assertTrue(o instanceof TurnRunner.AtEnd, "expected the end, got " + o);
+        return ((TurnRunner.AtEnd) o).view();
+    }
+
+    /** As strings: Gson hashes a parsed 3 and a built 3 differently, so JsonObject sets can't compare them. */
+    static Set<String> labels(Choice c) {
+        Set<String> out = new HashSet<>();
+        c.options().forEach(o -> out.add(o.label().toString()));
+        return out;
+    }
+
+    /** Forge numbers cards itself (a position's ids only link attachments), so labels use the view's ids. */
+    static int id(JsonObject view, String who, String zone, String name) {
+        return named(zone(view, who, zone), name).get("id").getAsInt();
+    }
+
+    @Test
+    public void rootIsPriorityWithCastAndPass() {
+        TurnRunner.AtChoice c = atChoice(run(BEARS));
+        assertEquals(c.choice().kind(), "priority");
+        assertEquals(c.view().get("phase").getAsString(), "MAIN1");
+        assertEquals(c.path(), List.of());
+        assertEquals(c.choice().options().size(), 2);
+        JsonObject cast = c.choice().options().get(0).label();
+        assertEquals(cast.get("action").getAsString(), "cast");
+        assertEquals(cast.get("card").getAsInt(), id(c.view(), "expert", "hand", "Grizzly Bears"));
+        assertEquals(c.choice().options().get(1).label().toString(), "{\"action\":\"pass\"}");
+    }
+
+    @Test
+    public void followingPrefixReachesTheEnd() {
+        TurnRunner.AtChoice main2 = atChoice(run(BEARS, 1));
+        assertEquals(main2.view().get("phase").getAsString(), "MAIN2");
+        assertEquals(main2.path(), List.of(1));
+        JsonObject end = atEnd(run(BEARS, 1, 1));
+        named(zone(end, "expert", "hand"), "Grizzly Bears");
+    }
+
+    @Test
+    public void endIsTheExpertsCleanup() {
+        JsonObject end = atEnd(run(BEARS, 0));
+        assertEquals(end.get("phase").getAsString(), "CLEANUP");
+        assertEquals(end.get("active").getAsString(), "expert");
+        named(zone(end, "expert", "battlefield"), "Grizzly Bears");
+        for (var c : zone(end, "expert", "battlefield")) {
+            if (c.getAsJsonObject().get("name").getAsString().equals("Forest")) {
+                assertTrue(c.getAsJsonObject().get("tapped").getAsBoolean());
+            }
+        }
+    }
+
+    @Test
+    public void resolutionChoiceSurfacesAsNode() {
+        String opt = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Island\"}],"
+                + "\"hand\":[{\"id\":2,\"name\":\"Opt\"}],"
+                + "\"library\":[{\"id\":3,\"name\":\"Shock\"},{\"id\":4,\"name\":\"Hill Giant\"}]}}";
+        TurnRunner.AtChoice c = atChoice(run(opt, 0));
+        assertEquals(c.choice().kind(), "order");
+        int shock = id(c.view(), "expert", "library", "Shock");
+        assertEquals(labels(c.choice()), Set.of(
+                "{\"top\":[" + shock + "],\"bottom\":[]}", "{\"top\":[],\"bottom\":[" + shock + "]}"));
+        assertEquals(c.path(), List.of(0));
+    }
+
+    @Test
+    public void targetsListEveryLegalTarget() {
+        String shock = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"}],"
+                + "\"hand\":[{\"id\":2,\"name\":\"Shock\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":3,\"name\":\"Grizzly Bears\"}]}}";
+        TurnRunner.AtChoice c = atChoice(run(shock, 0));
+        assertEquals(c.choice().kind(), "targets");
+        int bears = id(c.view(), "opponent", "battlefield", "Grizzly Bears");
+        assertEquals(labels(c.choice()), Set.of(
+                "{\"targets\":[\"expert\"]}", "{\"targets\":[\"opponent\"]}", "{\"targets\":[" + bears + "]}"));
+    }
+
+    @Test
+    public void discardAtCleanupIsAChoice() {
+        StringBuilder hand = new StringBuilder();
+        for (int i = 1; i <= 7; i++) hand.append("{\"id\":").append(i).append(",\"name\":\"Hill Giant\"},");
+        hand.append("{\"id\":8,\"name\":\"Craw Wurm\"}");
+        TurnRunner.AtChoice c = atChoice(run("{\"turn\":3,\"expert\":{\"hand\":[" + hand + "]}}"));
+        assertEquals(c.choice().kind(), "discard");
+        assertEquals(c.choice().options().size(), 2);
+        assertEquals(c.view().get("phase").getAsString(), "CLEANUP");
+    }
+
+    @Test
+    public void unsupportedChoiceRejects() {
+        TurnRunner.Outcome o = run("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Cavern of Souls\"}]}}", 0);
+        assertEquals(o, new TurnRunner.Rejected("chooseSomeType"));
+    }
+
+    @Test
+    public void identicalCardsAreOneOption() {
+        String two = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"}],"
+                + "\"hand\":[{\"id\":3,\"name\":\"Grizzly Bears\"},{\"id\":4,\"name\":\"Grizzly Bears\"}]}}";
+        assertEquals(atChoice(run(two)).choice().options().size(), 2);
+    }
+
+    @Test
+    public void sameInputsSameOutcome() {
+        String opt = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Island\"}],"
+                + "\"hand\":[{\"id\":2,\"name\":\"Opt\"}],\"library\":[{\"id\":3,\"name\":\"Shock\"}]}}";
+        assertEquals(atChoice(run(opt, 0)).view(), atChoice(run(opt, 0)).view());
+    }
+
+    @Test(expectedExceptions = BadRequest.class)
+    public void prefixPastTheEndIsABadRequest() {
+        run(BEARS, 1, 1, 0);
+    }
+
+    @Test
+    public void instantIsOfferedOnlyAtKeptSteps() {
+        String shock = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"}],"
+                + "\"hand\":[{\"id\":2,\"name\":\"Shock\"}]}}";
+        assertEquals(atChoice(run(shock)).view().get("phase").getAsString(), "MAIN1");
+        assertEquals(atChoice(run(shock, 1)).view().get("phase").getAsString(), "MAIN2");
+        assertEquals(atChoice(run(shock, 1, 1)).view().get("phase").getAsString(), "END_OF_TURN");
+        atEnd(run(shock, 1, 1, 1));
+    }
+
+    @Test
+    public void chooserFollowsThePrefixThenStops() {
+        Choice two = new Choice("confirm", List.of(new Choice.Option(new JsonObject()), new Choice.Option(new JsonObject())));
+        Choice one = new Choice("confirm", List.of(new Choice.Option(new JsonObject())));
+        Chooser ch = new Chooser(List.of(1));
+        assertEquals(ch.choose(one), 0);
+        assertEquals(ch.choose(two), 1);
+        assertEquals(ch.consumed(), List.of(1));
+        try {
+            ch.choose(two);
+            throw new AssertionError("expected NeedChoice");
+        } catch (NeedChoice n) {
+            assertEquals(n.choice, two);
+        }
+    }
+
+    @Test(expectedExceptions = BadRequest.class)
+    public void chooserRejectsAnIndexOutOfRange() {
+        new Chooser(List.of(2)).choose(new Choice("confirm",
+                List.of(new Choice.Option(new JsonObject()), new Choice.Option(new JsonObject()))));
+    }
+
+    @Test
+    public void nodeSeedIsStable() {
+        assertEquals(TurnRunner.nodeSeed(1, "ab"), TurnRunner.nodeSeed(1, "ab"));
+        assertTrue(TurnRunner.nodeSeed(1, "ab") != TurnRunner.nodeSeed(2, "ab"));
+    }
+}

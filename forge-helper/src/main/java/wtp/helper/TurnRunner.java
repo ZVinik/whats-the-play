@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package wtp.helper;
+
+import com.google.gson.JsonObject;
+import forge.game.phase.PhaseHandler;
+import forge.game.phase.PhaseType;
+import forge.util.MyRandom;
+import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Replays one prefix of the expert's choices from a freshly loaded position (Decision 1: no mid-turn game
+ * copies) and reports where it stopped.
+ */
+public final class TurnRunner {
+    private TurnRunner() {}
+
+    static final int MAX_STEPS = 10_000;
+
+    public sealed interface Outcome permits AtChoice, AtEnd, Rejected {}
+
+    /** {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. */
+    public record AtChoice(JsonObject view, Choice choice, List<Integer> path) implements Outcome {}
+
+    public record AtEnd(JsonObject view) implements Outcome {}
+
+    public record Rejected(String reason) implements Outcome {}
+
+    /**
+     * Whether the phase handler will give priority on its next step. In the expert's cleanup, false means the
+     * step's turn-based actions are done and the next step hands the turn over (and untaps the opponent), so
+     * that is where the run ends. Forge exposes no getter; the field is pinned with the Forge version.
+     */
+    private static final Field GIVE_PRIORITY;
+
+    static {
+        try {
+            GIVE_PRIORITY = PhaseHandler.class.getDeclaredField("givePriorityToPlayer");
+            GIVE_PRIORITY.setAccessible(true);
+        } catch (NoSuchFieldException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    public static Outcome run(Position p, long seed, List<Integer> prefix) {
+        Games.Loaded l = Games.load(p, seed);
+        Chooser chooser = new Chooser(prefix);
+        l.expert().dangerouslySetController(new EnumeratingController(l.game(), l.expert(), chooser));
+        PhaseHandler ph = l.game().getPhaseHandler();
+        // The state loader leaves the priority flag unset, so the first step would skip MAIN1 straight to
+        // combat; Forge's own AI tests set it the same way after loading a state.
+        ph.onStackResolved();
+        try {
+            for (int step = 0; step < MAX_STEPS; step++) {
+                JsonObject view = View.of(l);
+                if (l.game().isGameOver() || (ph.is(PhaseType.CLEANUP, l.expert()) && !givesPriority(ph))) {
+                    if (chooser.consumed().size() < prefix.size()) {
+                        throw new BadRequest("path continues past the end of the turn");
+                    }
+                    return new AtEnd(view);
+                }
+                // Reseeding from the position, not the path, gives the opponent the same reply wherever
+                // the same position is reached.
+                MyRandom.setRandom(new Random(nodeSeed(seed, View.fingerprint(view))));
+                ph.mainLoopStep();
+            }
+            return new Rejected("runaway");
+        } catch (NeedChoice n) {
+            return new AtChoice(View.of(l), n.choice, chooser.consumed());
+        } catch (Unsupported u) {
+            return new Rejected(u.reason);
+        }
+    }
+
+    private static boolean givesPriority(PhaseHandler ph) {
+        try {
+            return GIVE_PRIORITY.getBoolean(ph);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** First 8 bytes of SHA-256(seed:fingerprint): equal positions under one request seed share a stream. */
+    static long nodeSeed(long seed, String fingerprint) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256")
+                    .digest((seed + ":" + fingerprint).getBytes(StandardCharsets.UTF_8));
+            return ByteBuffer.wrap(d).getLong();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

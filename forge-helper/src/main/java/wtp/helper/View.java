@@ -42,8 +42,9 @@ public final class View {
         v.add("opponent", player(l, l.opponent()));
         JsonArray stack = new JsonArray();
         for (SpellAbilityStackInstance si : l.game().getStack()) {
+            // No stack-instance id: Forge draws it from a JVM-wide counter, so it would differ between
+            // replays of the same path and break byte-identical output.
             JsonObject s = new JsonObject();
-            s.addProperty("id", si.getId());
             s.addProperty("name", si.getSpellAbility().getHostCard().getName());
             s.addProperty("controller", si.getActivatingPlayer() == l.expert() ? "expert" : "opponent");
             stack.add(s);

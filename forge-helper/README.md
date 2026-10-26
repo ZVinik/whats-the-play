@@ -68,7 +68,7 @@ the game starts in the expert's first main phase.
      "expert":{"life":20,"lands_played":1,"hand":[<card>],"battlefield":[<card>],"graveyard":[],"exile":[],
                "library":[<card>]},
      "opponent":{...},
-     "stack":[{"id":9,"name":"Shock","controller":"expert"}],
+     "stack":[{"name":"Shock","controller":"expert"}],
      "combat":[{"attacker":12,"blockers":[13]}]}
 
 View cards are `{"id","name","tapped","sick","counters","attached_to","damage","power","toughness","token"}`;
