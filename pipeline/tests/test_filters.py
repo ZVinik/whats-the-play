@@ -320,7 +320,66 @@ def test_opponent_tapped_state_after_tap_effects(lk, tmp_path, overrides, expect
     assert opponent_creature_tapped(tapped_out_game(tmp_path, **overrides), 3, lk) == expected
 
 
+BEAR_ATTACKED = {"oppo_turn_3_creatures_attacked": "10"}
+
+
+@pytest.mark.parametrize(
+    "overrides,expected",
+    [
+        (  # vigilance that isn't a keyword (Ori with an enduring story)
+            {
+                "user_turn_2_eot_oppo_creatures_in_play": "36",
+                "oppo_turn_3_eot_oppo_creatures_in_play": "36",
+                "oppo_turn_3_creatures_attacked": "36",
+            },
+            None,
+        ),
+        ({**BEAR_ATTACKED, "oppo_turn_3_oppo_abilities": "306"}, None),  # vigilance granted
+        ({**BEAR_ATTACKED, "oppo_turn_3_oppo_abilities": "307"}, None),  # untapped after combat
+        ({**BEAR_ATTACKED, "oppo_turn_3_oppo_instants_sorceries_cast": "26"}, None),  # blinked
+        ({"oppo_turn_3_oppo_abilities": "308"}, None),  # "tap another untapped creature" cost
+        # The user's lock Aura from last turn is gone, so it isn't on anything now.
+        ({"user_turn_2_non_creatures_cast": "24"}, ((10, False),)),
+        (  # the user's tap hit a creature that has since died; the Bear arrived after
+            {
+                "user_turn_2_eot_oppo_creatures_in_play": "11",
+                "oppo_turn_3_user_instants_sorceries_cast": "15",
+            },
+            None,
+        ),
+    ],
+)
+def test_opponent_tapped_state_review_cases(lk, tmp_path, overrides, expected):
+    assert opponent_creature_tapped(tapped_out_game(tmp_path, **overrides), 3, lk) == expected
+
+
 ONE_USER_CREATURE = {"oppo_turn_3_eot_user_creatures_in_play": "11"}
+USER_HAWK_ALL_ALONG = {
+    "oppo_turn_2_eot_user_creatures_in_play": "11",
+    "user_turn_2_eot_user_creatures_in_play": "11",
+    "oppo_turn_3_eot_user_creatures_in_play": "11",
+}
+
+
+@pytest.mark.parametrize(
+    "overrides,expected",
+    [
+        (  # pinned by their lock Aura, yet it attacked: the inference is wrong somewhere
+            {
+                **ONE_USER_CREATURE,
+                "oppo_turn_3_eot_oppo_non_creatures_in_play": "24",
+                "user_turn_3_creatures_attacked": "11",
+            },
+            None,
+        ),
+        (  # their tap-and-lock instant, cast on the user's previous turn
+            {**USER_HAWK_ALL_ALONG, "user_turn_2_oppo_instants_sorceries_cast": "16"},
+            ((11, True),),
+        ),
+    ],
+)
+def test_user_tapped_state_review_cases(lk, tmp_path, overrides, expected):
+    assert user_creature_tapped(tapped_out_game(tmp_path, **overrides), 3, lk) == expected
 
 
 @pytest.mark.parametrize(

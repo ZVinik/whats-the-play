@@ -279,6 +279,11 @@ def lk(tmp_path) -> Lookups:
 # opponent is provably tapped out at user turn 3.
 TAPPED_OUT_COLUMNS = {
     "on_play": "False",
+    "oppo_turn_2_eot_user_life": "20.0",
+    "oppo_turn_2_eot_oppo_life": "20.0",
+    "oppo_turn_2_eot_oppo_lands_in_play": "2|2",
+    "oppo_turn_2_eot_oppo_creatures_in_play": "10",
+    "oppo_turn_2_eot_oppo_cards_in_hand": "5.0",
     "user_turn_2_eot_user_life": "20.0",
     "user_turn_2_eot_oppo_life": "20.0",
     "user_turn_2_eot_oppo_lands_in_play": "2|2",

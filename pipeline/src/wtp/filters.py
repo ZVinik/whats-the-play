@@ -307,7 +307,10 @@ def _could_use_mana(game: Game, n: int, board: Board, lk: Lookups) -> bool:
 # Tapping paid as a cost taps the payer's own creatures; tapping as an effect is assumed to hit
 # the other side's (spec, Puzzle selection 2). Spells only tap as a cost through convoke-style
 # additional costs; a permanent's own {T} abilities count only once logged as used.
-_SPELL_TAP_COST = r"\bconvoke\b|\btap (?:an?|one|two|three|four|x|any number of) untapped\b"
+_SPELL_TAP_COST = (
+    r"\bconvoke\b|\bsaddle\b|\bstation\b"
+    r"|\btap (?:an?|another|one|two|three|four|five|x|any number of|\w+ other) untapped\b"
+)
 _ABILITY_TAP_COST = re.compile(r"\{T\}[^:.]*:|\bcrew\b|" + _SPELL_TAP_COST, re.I)
 _TAP = re.compile(r"\btap\b", re.I)
 _LOCK = re.compile(r"\b(?:doesn't|don't) untap\b", re.I)
@@ -351,21 +354,51 @@ def _lock(name: str, text: str) -> str | None:
 
 def _ever_tapped(game: Game, n: int, side: Side, creature: int, lk: Lookups) -> bool:
     """Whether a creature that never untaps by itself might have been tapped before turn `n`:
-    it attacked, or the other side used a tap effect (assumed to hit this side)."""
+    it attacked, its side paid a tap cost, or the other side used a tap effect (assumed to hit
+    this side)."""
     before = turn_order(game.meta, "user", n)
     for (s, k), t in game.turns.items():
         if turn_order(game.meta, s, k) >= before:
             continue
         if s == side and creature in t.creatures_attacked:
             return True
+        own = _named(lk, (), t.oppo_abilities if side == "oppo" else t.user_abilities)
         theirs = (
             _named(lk, t.user_instants_sorceries_cast, t.user_abilities)
             if side == "oppo"
             else _named(lk, t.oppo_instants_sorceries_cast, t.oppo_abilities)
         )
-        if theirs is None or any(_taps_as_effect(text) for _, text in theirs):
+        if own is None or theirs is None:
+            return True
+        if any(_taps_as_effect(text) for _, text in theirs) or any(
+            _ABILITY_TAP_COST.search(_REMINDER.sub("", text)) for _, text in own
+        ):
             return True
     return False
+
+
+def _creatures(board: Board, side: Side) -> Counter[int]:
+    return Counter(board.oppo_creatures if side == "oppo" else board.user_creatures)
+
+
+def _held_all_turn(game: Game, key: tuple[Side, int], side: Side, mine: Counter[int]) -> bool:
+    """Whether `side` had exactly the creatures `mine` from the start to the end of turn `key`,
+    so an effect during that turn can only have hit one of them."""
+    if key not in game.turns:
+        return False
+    start = _board_before(game, key)
+    end = board_at_end(game.turns[key])
+    return start is not None and _creatures(start, side) == mine == _creatures(end, side)
+
+
+def _non_auras(lk: Lookups, ids: tuple[int, ...]) -> tuple[int, ...]:
+    # A lock Aura still holds a creature only while on the battlefield, which the board loop
+    # checks; one cast and gone (its creature died) holds nothing.
+    return tuple(i for i in ids if (o := lk.oracle_of(i)) is None or "Aura" not in o.type_line)
+
+
+_UNTAP_EFFECT = re.compile(r"(?<!doesn't )(?<!don't )\buntap\b(?! step)(?! during)", re.I)
+Window = tuple[Side, int] | None  # the turn an effect happened in; None if still on the board
 
 
 def _side_tapped(
@@ -376,7 +409,8 @@ def _side_tapped(
 
     The data records attacks but neither other tapping nor which creature a tap or "doesn't
     untap" effect hit. Effects are assumed to hit the other side's creatures; one that hits this
-    side pins down the state only when this side has exactly one creature."""
+    side pins down the state only when this side has exactly one creature and had only that one
+    while the effect happened, so it can't have hit a creature that has since gone."""
     prev_key = previous_turn(game.meta, "user", n)
     board = start_board(game, n)
     if prev_key is None or board is None:
@@ -390,7 +424,7 @@ def _side_tapped(
         return None
     oracle: dict[int, OracleCard] = {i: o for i, o in known.items() if o is not None}
 
-    pins = 0  # effects that leave one of this side's creatures tapped
+    pins: list[Window] = []  # effects that leave one of this side's creatures tapped
     if side == "oppo":
         # Only the opponent's creatures can still be tapped from the opponent's own turn.
         spells = _named(
@@ -400,35 +434,50 @@ def _side_tapped(
         )
         logged = _named(lk, (), prev.oppo_abilities)
         user_effects = _named(lk, prev.user_instants_sorceries_cast, prev.user_abilities)
-        locks = _named(
-            lk,
-            last.creatures_cast + last.non_creatures_cast + last.user_instants_sorceries_cast,
-            last.user_abilities,
-        )
-        if spells is None or logged is None or user_effects is None or locks is None:
+        if spells is None or logged is None or user_effects is None:
             return None
         if any(re.search(_SPELL_TAP_COST, t, re.I) for _, t in spells) or any(
             _ABILITY_TAP_COST.search(_REMINDER.sub("", t)) for _, t in logged
+        ):
+            return None
+        # Attackers that kept or regained their untapped state: vigilance from anything but
+        # the creature's own keyword, untap effects, and blinks (which return untapped).
+        theirs = [oracle[i] for i in board.oppo_creatures + board.oppo_other]
+        if (
+            any("vigilance" in t.lower() for _, t in logged)
+            or any(_UNTAP_EFFECT.search(t) for _, t in spells + logged)
+            or any(_BLINKS.search(t) for _, t in spells + logged + user_effects)
+            or any(
+                "vigilance" in o.oracle_text.lower() and "Vigilance" not in o.keywords
+                for o in theirs
+            )
         ):
             return None
         before = _board_before(game, prev_key)
         start = Counter(before.oppo_creatures) if before is not None else None
         if start is None or any(mana_output(oracle[c]) != 0 and start[c] for c in mine):
             return None  # a mana creature may have tapped for mana, logged or not
-        pins += sum(_taps_as_effect(t) for _, t in user_effects)
+        pins += [prev_key] * sum(_taps_as_effect(t) for _, t in user_effects)
+        casts = last.creatures_cast + last.non_creatures_cast + last.user_instants_sorceries_cast
+        cast_locks = [(last_key, _named(lk, _non_auras(lk, casts), last.user_abilities))]
     else:
-        locks = _named(
-            lk,
-            prev.creatures_cast + prev.non_creatures_cast + prev.oppo_instants_sorceries_cast,
-            prev.oppo_abilities,
-        )
+        casts = prev.creatures_cast + prev.non_creatures_cast + prev.oppo_instants_sorceries_cast
+        cast_locks = [
+            (prev_key, _named(lk, _non_auras(lk, casts), prev.oppo_abilities)),
+            (
+                last_key,
+                _named(lk, _non_auras(lk, last.oppo_instants_sorceries_cast), last.oppo_abilities),
+            ),
+        ]
+    for key, locks in cast_locks:
         if locks is None:
             return None
-    for name, text in locks:
-        kind = _lock(name, text)
-        if kind == "many" or (kind == "one" and not _taps_as_effect(text)):
-            return None
-        pins += kind == "one"
+        for name, text in locks:
+            kind = _lock(name, text)
+            if kind == "many" or (kind == "one" and not _taps_as_effect(text)):
+                return None
+            if kind == "one":
+                pins.append(key if key is not None else prev_key)
 
     zones = {"user": board.user_creatures + board.user_other,
              "oppo": board.oppo_creatures + board.oppo_other}  # fmt: skip
@@ -443,7 +492,7 @@ def _side_tapped(
                 continue
             if kind == "many" or not _taps_as_effect(oracle[i].oracle_text):
                 return None
-            pins += 1
+            pins.append(None)
 
     attacked = Counter(prev.creatures_attacked) if side == "oppo" else Counter()
     out = []
@@ -453,10 +502,20 @@ def _side_tapped(
             return None
         out.append((c, attacked[c] > 0 and not has_vigilance(o)))
         attacked[c] -= 1
-    if pins and len(mine) > 1:
-        return None
-    if pins and mine:
+    if pins:
+        held = Counter(mine)
+        if len(mine) != 1 or not all(
+            k is None or _held_all_turn(game, k, side, held) for k in pins
+        ):
+            return None
         out = [(mine[0], True)]
+    if side == "user":
+        # A creature shown tapped that then attacks means an assumption failed somewhere.
+        # Copies cast this turn (with haste) may account for an attacker.
+        turn = game.turns[("user", n)]
+        free = Counter(c for c, t in out if not t) + Counter(turn.creatures_cast)
+        if any(k > free[c] for c, k in Counter(turn.creatures_attacked).items()):
+            return None
     return tuple(out)
 
 
