@@ -179,6 +179,36 @@ def test_mana_proof_edge_cases(lk, tmp_path, overrides, expected):
     )
 
 
+@pytest.mark.parametrize(
+    "overrides,expected",
+    [
+        ({"oppo_turn_3_eot_oppo_non_creatures_in_play": "31"}, "free_ability"),  # crew to block
+        (
+            {
+                "user_turn_2_eot_oppo_creatures_in_play": "10|33",
+                "oppo_turn_3_eot_oppo_creatures_in_play": "10|33",
+            },
+            "free_ability",  # a {0}: ability
+        ),
+        (  # makes a two-mana creature free, with flash
+            {
+                "user_turn_2_eot_oppo_creatures_in_play": "10|30",
+                "oppo_turn_3_eot_oppo_creatures_in_play": "10|30",
+            },
+            "free_spell_possible",
+        ),
+        (  # an exiled card they may still cast for free
+            {"oppo_turn_2_eot_user_life": "20.0", "oppo_turn_2_oppo_instants_sorceries_cast": "29"},
+            "free_spell_possible",
+        ),
+    ],
+)
+def test_free_actions(lk, tmp_path, overrides, expected):
+    assert opponent_provably_tapped_out(tapped_out_game(tmp_path, **overrides), 3, lk).reason == (
+        expected
+    )
+
+
 def test_summoning_sick_mana_creature_is_not_a_source(lk, tmp_path):
     g = tapped_out_game(
         tmp_path, oppo_turn_3_creatures_cast="13", oppo_turn_3_eot_oppo_creatures_in_play="10|13"

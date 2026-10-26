@@ -139,8 +139,13 @@ def opponent_provably_tapped_out(game: Game, n: int, lk: Lookups) -> Check:
         has_free_activated_ability(known[i], ignore_tap_abilities=True) for i in board.oppo_lands
     ):
         return _reject("free_ability")
-    if lk.set_has_free_spells and board.oppo_hand_count > 0:
+    if board.oppo_hand_count > 0 and (
+        lk.set_has_free_spells or any(_CHEAPENS.search(known[i].oracle_text) for i in permanents)
+    ):
         return _reject("free_spell_possible")
+    seen = [lk.oracle_of(i) for i in _opponent_cards_seen(game, n)]
+    if any(o is None or _CASTS_FREE.search(o.oracle_text) for o in seen):
+        return _reject("free_spell_possible")  # a card exiled to cast free (Thranduil's Decree)
     return Check(True, "ok")
 
 
@@ -160,6 +165,10 @@ _GRAVEYARD_KEYWORDS = frozenset(
     {"Flashback", "Escape", "Unearth", "Disturb", "Embalm", "Eternalize", "Jump-start",
      "Retrace", "Aftermath", "Foretell", "Plot", "Encore", "Scavenge"}
 )  # fmt: skip
+# A permanent that lowers costs or grants flash (Radagast) can make a card in hand free at
+# instant speed; a card's own "cast this spell as though it had flash" is about the hand.
+_CHEAPENS = re.compile(r"\bcosts? \{\d+\} less\b|(?<!this spell )\b(?:has|have) flash\b", re.I)
+_CASTS_FREE = re.compile(r"without paying (?:its|their) mana costs?", re.I)
 _GIVES_CARDS = re.compile(r"(?:each player|target player|opponent|that player)s? draws?", re.I)
 
 
@@ -258,6 +267,20 @@ def _usable_sources(
     return out
 
 
+def _opponent_cards_seen(game: Game, n: int) -> set[int]:
+    """Opponent cards revealed before user turn `n`: anything they cast, controlled, or
+    discarded. Those are the cards that can be in their graveyard or exile."""
+    before = turn_order(game.meta, "user", n)
+    seen: set[int] = set()
+    for (side, k), t in game.turns.items():
+        if turn_order(game.meta, side, k) < before:
+            seen.update(t.oppo_instants_sorceries_cast)
+            seen.update(t.eot_oppo_creatures_in_play + t.eot_oppo_non_creatures_in_play)
+            if side == "oppo":
+                seen.update(t.creatures_cast + t.non_creatures_cast + t.cards_discarded)
+    return seen
+
+
 def _could_use_mana(game: Game, n: int, board: Board, lk: Lookups) -> bool:
     """Whether an opponent with an empty hand could spend open mana on the user's turn."""
     for i in board.oppo_lands + board.oppo_creatures + board.oppo_other:
@@ -266,15 +289,7 @@ def _could_use_mana(game: Game, n: int, board: Board, lk: Lookups) -> bool:
             return True
         if re.search(r"you may pay|\bdraws?\b", o.oracle_text, re.I):
             return True  # a payment, or a card drawn mid-turn, is something to spend mana on
-    before = turn_order(game.meta, "user", n)
-    seen: list[int] = []
-    for (side, k), t in game.turns.items():
-        if turn_order(game.meta, side, k) < before:
-            seen += t.oppo_instants_sorceries_cast
-            seen += t.eot_oppo_creatures_in_play + t.eot_oppo_non_creatures_in_play
-            if side == "oppo":
-                seen += t.creatures_cast + t.non_creatures_cast
-    for i in set(seen):
+    for i in _opponent_cards_seen(game, n):
         o = lk.oracle_of(i)
         if o is None or _GRAVEYARD_KEYWORDS & set(o.keywords):
             return True

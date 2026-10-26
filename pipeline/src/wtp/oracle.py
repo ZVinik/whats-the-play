@@ -109,6 +109,10 @@ def enters_tapped(card: OracleCard) -> Literal["always", "never", "conditional"]
 
 
 def has_free_activated_ability(card: OracleCard, *, ignore_tap_abilities: bool) -> bool:
+    # Crew has no colon once its reminder text is gone, but it is a free activated ability:
+    # the opponent can crew to block, a decision beyond blocks (spec, Puzzle selection 2).
+    if "Crew" in card.keywords:
+        return True
     for cost, effect in _activated(card):
         if _is_mana_ability(effect) or not _free(cost) or not _on_opponents_turn(effect):
             continue
