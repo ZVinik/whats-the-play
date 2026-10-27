@@ -101,7 +101,7 @@ public class EnumeratingController extends PlayerControllerAi {
 
     /** Label fields whose integers are card IDs; Decision 5 compares labels with those replaced. */
     private static final Set<String> CARD_FIELDS =
-            Set.of("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "assign");
+            Set.of("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "assign", "order");
 
     /** Card lists that are sets, not sequences: {Bears A, Giant} and {Giant, Bears B} are one attack. */
     private static final Set<String> UNORDERED = Set.of("attackers");
@@ -176,6 +176,12 @@ public class EnumeratingController extends PlayerControllerAi {
 
     /** View.describe has no zone or controller, but the expert's Bears and the opponent's are different targets. */
     private JsonElement cardKey(JsonElement id, boolean placed) {
+        if (id.isJsonObject()) {
+            // A trigger-order entry: its host card is ID-free, its text stays, so only truly identical triggers collapse.
+            JsonObject o = id.getAsJsonObject().deepCopy();
+            o.add("card", cardKey(o.get("card"), placed));
+            return o;
+        }
         if (!id.isJsonPrimitive() || !id.getAsJsonPrimitive().isNumber()) return id;
         Card c = getGame().findById(id.getAsInt());
         JsonObject d = View.describe(c);
@@ -721,11 +727,24 @@ public class EnumeratingController extends PlayerControllerAi {
         return PlaySpellAbility.playSpellAbility(this, player, tgtSA);
     }
 
-    /** Ordering several of the expert's simultaneous triggers is a real choice that isn't enumerated yet. */
+    /**
+     * Ordering several simultaneous triggers is a real choice: the last one put on the stack resolves first, and
+     * that can change the result. Identical triggers (two landfall creatures of one kind) collapse through the
+     * ID-free dedup in {@link #pick}, so they add no choice.
+     */
     @Override
     public List<SpellAbility> orderSimultaneousSa(List<SpellAbility> activePlayerSAs) {
-        if (activePlayerSAs.size() > 1) throw new Unsupported("orderSimultaneousSa");
-        return activePlayerSAs;
+        if (activePlayerSAs.size() < 2) return activePlayerSAs;
+        return pick("trigger_order", permutations(activePlayerSAs), p -> {
+            JsonArray a = new JsonArray();
+            p.forEach(sa -> {
+                JsonObject o = new JsonObject();
+                o.addProperty("card", sa.getHostCard().getId());
+                o.addProperty("text", sa.toString());
+                a.add(o);
+            });
+            return label("order", a);
+        });
     }
 
     @Override

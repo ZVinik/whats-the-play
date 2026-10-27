@@ -127,6 +127,8 @@ which no graph node shows, since the expert gets no priority between that step s
 - `exert` and `enlist`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do.
 - `confirm` (yes/no) for an attack cost (`payCombatCost`: a tax such as Propaganda, or the chosen exert or
   enlist cost; no removes the attacker) and for optional rules (`confirmStaticApplication`).
+- `trigger_order`, label `{"order":[{"card":id,"text":trigger text}, ...]}`: the order of the expert's
+  simultaneous triggers, one option per permutation. Identical triggers (same text, alike host cards) are one option.
 
 ### Position
 

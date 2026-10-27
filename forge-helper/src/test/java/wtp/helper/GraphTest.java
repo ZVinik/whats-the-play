@@ -274,6 +274,33 @@ public class GraphTest extends ForgeTest {
         assertNoBackEdges(g);
     }
 
+    private static boolean hasTriggerOrder(JsonObject g, int options) {
+        return nodes(g).stream().anyMatch(n -> n.get("kind").getAsString().equals("trigger_order")
+                && n.getAsJsonArray("options").size() == options);
+    }
+
+    private static String landfallBoard(String first, String second) {
+        return "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"" + first + "\"},{\"id\":2,\"name\":\""
+                + second + "\"}],\"hand\":[{\"id\":3,\"name\":\"Forest\"}]},\"opponent\":{}}";
+    }
+
+    /** A Forest makes both landfall triggers fire at once; which resolves first changes what they can do. */
+    @Test
+    public void twoDifferentTriggersGiveAnOrderChoice() {
+        JsonObject g = build(landfallBoard("Steppe Lynx", "Plated Geopede"), 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        assertTrue(hasTriggerOrder(g, 2), "no two-option trigger_order node");
+    }
+
+    /** Only while the Lynxes are alike: after one attacks and taps, the same Forest in MAIN2 is a real order choice. */
+    @Test
+    public void twoIdenticalTriggersGiveNoOrderChoice() {
+        JsonObject g = build(landfallBoard("Steppe Lynx", "Steppe Lynx"), 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        assertTrue(nodes(g).stream().noneMatch(n -> n.get("kind").getAsString().equals("trigger_order")
+                && n.get("phase").getAsString().equals("MAIN1")));
+    }
+
     @Test
     public void bearsGraphHasNoBackEdges() {
         assertNoBackEdges(build(RunnerTest.BEARS, 5000));
