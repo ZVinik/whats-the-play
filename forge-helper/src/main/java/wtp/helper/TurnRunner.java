@@ -28,7 +28,8 @@ public final class TurnRunner {
     /** {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. */
     public record AtChoice(JsonObject view, Choice choice, List<Integer> path) implements Outcome {}
 
-    public record AtEnd(JsonObject view) implements Outcome {}
+    /** {@code mergeKey}: View.mergeKey of the end, so ends that differ only in which lands paid share it. */
+    public record AtEnd(JsonObject view, String mergeKey) implements Outcome {}
 
     public record Rejected(String reason) implements Outcome {}
 
@@ -73,6 +74,18 @@ public final class TurnRunner {
     }
 
     /**
+     * Replay mode: both players enumerated on one Chooser, each under its allow-list ({@code allow} has
+     * "expert" and "opponent"), so the path holds both players' decisions in the order Forge asks them.
+     */
+    static Outcome replay(Position p, long seed, List<Integer> prefix, Map<String, List<String>> allow) {
+        Games.Loaded l = Games.load(p, seed);
+        Chooser chooser = new Chooser(prefix);
+        l.expert().dangerouslySetController(new EnumeratingController(l, l.expert(), chooser, allow.get("expert")));
+        l.opponent().dangerouslySetController(new EnumeratingController(l, l.opponent(), chooser, allow.get("opponent")));
+        return drive(l, chooser, seed, prefix.size());
+    }
+
+    /**
      * Steps a loaded game with its controllers installed; separate from run so a test can install its own.
      * The state loader leaves the priority flag unset. A MAIN1 load sets it, or the first step would skip MAIN1
      * straight to combat (Forge's own AI tests do the same after loading a state). An UNTAP load (the other
@@ -89,7 +102,7 @@ public final class TurnRunner {
                     if (chooser.consumed().size() < prefixLength) {
                         throw new BadRequest("path continues past the end of the turn");
                     }
-                    return new AtEnd(view);
+                    return new AtEnd(view, View.mergeKey(l, view));
                 }
                 // Reseeding from the position at each step, not from the path, gives the opponent the same
                 // reply wherever a step starts from the same position. Within a step the stream still follows

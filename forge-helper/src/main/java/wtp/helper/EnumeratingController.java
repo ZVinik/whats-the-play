@@ -6,7 +6,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-import forge.LobbyPlayer;
 import forge.ai.ComputerUtilAbility;
 import forge.ai.ComputerUtilMana;
 import forge.ai.PlayerControllerAi;
@@ -82,6 +81,13 @@ import org.apache.commons.lang3.tuple.Pair;
  * Spells and abilities are played through Forge's controller-neutral {@link PlaySpellAbility} rather than
  * the AI's own path, because the AI's path picks targets, modes and costs inside its planning instead of
  * asking the controller.
+ *
+ * Replay mode (an allow-list, plan 3b) gives both players this controller on one Chooser, to rebuild a
+ * recorded turn. A player is offered only the plays its list still holds, and its priority is a node in
+ * every step where it gets it, not only in the steps Decision 4 keeps. A puzzle's phase rules say where the
+ * expert's choices are interesting; in a replay, the record says what happened, and a recorded instant can
+ * have been cast in any step. The list bounds the branching instead: once it is used up, pass is the only
+ * option, which is no node.
  */
 public class EnumeratingController extends PlayerControllerAi {
     /** Decisions that choose nothing on the expert's turn: notifications, UI pacing, and pre-game setup. */
@@ -106,22 +112,45 @@ public class EnumeratingController extends PlayerControllerAi {
     /** Card lists that are sets, not sequences: {Bears A, Giant} and {Giant, Bears B} are one attack. */
     private static final Set<String> UNORDERED = Set.of("attackers");
 
+    private static final Set<String> PLAYERS = Set.of("expert", "opponent");
+
     /** Decision 4: with the main phases and the end step, the steps where the expert's priority is a node. */
     private static final Set<PhaseType> COMBAT_STEPS = Set.of(
             PhaseType.COMBAT_DECLARE_ATTACKERS, PhaseType.COMBAT_DECLARE_BLOCKERS, PhaseType.COMBAT_FIRST_STRIKE_DAMAGE);
 
     private final Chooser chooser;
 
+    /** Whom labels call "expert": players are named absolutely, whichever player this controller decides for. */
+    private final Player expert;
+
+    /** Replay mode's allow-list, a multiset of play names (one copy used per play); null in 3a mode. */
+    private final List<String> allow;
+
+    /** Unseen cards (Wastes placeholders) are never a recorded play, whatever the list holds. */
+    private final Set<Integer> hidden;
+
     /** Set while a chosen payment activates a filter: the colors its own mana cost is to be paid with. */
     private List<Byte> filterPayment;
 
     public EnumeratingController(Game game, Player expert, Chooser chooser) {
-        this(game, expert, expert.getController().getLobbyPlayer(), chooser);
+        this(game, expert, expert, chooser, null, Set.of());
     }
 
-    private EnumeratingController(Game game, Player expert, LobbyPlayer lobby, Chooser chooser) {
-        super(game, expert, lobby);
+    /** Replay mode: decides for {@code self}, offering only the plays {@code allow} still holds. */
+    public EnumeratingController(Games.Loaded l, Player self, Chooser chooser, List<String> allow) {
+        this(l.game(), self, l.expert(), chooser, new ArrayList<>(allow), l.hiddenIds());
+    }
+
+    private EnumeratingController(Game game, Player self, Player expert, Chooser chooser, List<String> allow, Set<Integer> hidden) {
+        super(game, self, self.getController().getLobbyPlayer());
         this.chooser = chooser;
+        this.expert = expert;
+        this.allow = allow;
+        this.hidden = hidden;
+    }
+
+    private String who() {
+        return player == expert ? "expert" : "opponent";
     }
 
     // ---- choice plumbing ----
@@ -138,7 +167,7 @@ public class EnumeratingController extends PlayerControllerAi {
                 kept.add(v);
             }
         }
-        return kept.get(chooser.choose(new Choice(kind, options)));
+        return kept.get(chooser.choose(new Choice(kind, who(), options)));
     }
 
     /**
@@ -158,10 +187,10 @@ public class EnumeratingController extends PlayerControllerAi {
                 keys.forEach(a::add);
                 o.add(e.getKey(), a);
             } else if (e.getValue().isJsonObject()) {
-                // A damage split, card ID (or "opponent") to amount: which of two identical blockers takes what is no difference.
+                // A damage split, card ID (or the defending player) to amount: which of two identical blockers takes what is no difference.
                 List<String> parts = new ArrayList<>();
                 e.getValue().getAsJsonObject().entrySet().forEach(x -> parts.add(
-                        cardKey(x.getKey().equals("opponent") ? new JsonPrimitive(x.getKey())
+                        cardKey(PLAYERS.contains(x.getKey()) ? new JsonPrimitive(x.getKey())
                                 : new JsonPrimitive(Integer.parseInt(x.getKey())), placed) + "=" + x.getValue()));
                 parts.sort(null);
                 JsonArray a = new JsonArray();
@@ -186,14 +215,14 @@ public class EnumeratingController extends PlayerControllerAi {
         Card c = getGame().findById(id.getAsInt());
         JsonObject d = View.describe(c);
         d.addProperty("zone", String.valueOf(c.getZone() == null ? null : c.getZone().getZoneType()));
-        d.addProperty("controller", c.getController() == player ? "expert" : "opponent");
+        d.addProperty("controller", c.getController() == expert ? "expert" : "opponent");
         if (placed && c.isInZone(ZoneType.Library)) d.addProperty("place", c.getZone().getCards().indexOf(c));
         return d;
     }
 
     private JsonPrimitive entity(GameObject o) {
         if (o instanceof Card c) return new JsonPrimitive(c.getId());
-        if (o instanceof Player p) return new JsonPrimitive(p == player ? "expert" : "opponent");
+        if (o instanceof Player p) return new JsonPrimitive(p == expert ? "expert" : "opponent");
         throw new Unsupported("entity:" + o.getClass().getSimpleName());
     }
 
@@ -284,23 +313,35 @@ public class EnumeratingController extends PlayerControllerAi {
         // Forge gives priority in the declare-attackers step even when nobody attacked; with no attack it
         // reaches nothing the main phases don't, so only a real combat keeps its steps.
         boolean attack = game.getCombat() != null && !game.getCombat().getAttackers().isEmpty();
-        boolean kept = phase.isMain() || phase == PhaseType.END_OF_TURN || (attack && COMBAT_STEPS.contains(phase));
-        if (own || !kept) return null;
+        boolean kept = allow != null || phase.isMain() || phase == PhaseType.END_OF_TURN || (attack && COMBAT_STEPS.contains(phase));
+        if (own || !kept || (allow != null && allow.isEmpty())) return null;
         List<SpellAbility> playable = new ArrayList<>();
         Map<SpellAbility, String> texts = new HashMap<>();
         for (Card c : ComputerUtilAbility.getAvailableCards(game, player)) {
+            if (allow != null && hidden.contains(c.getId())) continue;
             List<SpellAbility> abilities = c.getAllPossibleAbilities(player, true);
             List<String> text = abilityTexts(abilities);
             for (int i = 0; i < abilities.size(); i++) {
                 SpellAbility sa = abilities.get(i);
                 texts.put(sa, text.get(i));
-                if (sa.isManaAbility()) continue;
+                if (sa.isManaAbility() || (allow != null && !allow.contains(playName(sa)))) continue;
                 if (sa.isLandAbility() || canPay(sa)) playable.add(sa);
             }
         }
         playable.add(null);
         SpellAbility sa = pick("priority", playable, a -> priorityLabel(a, texts.get(a)));
-        return sa == null ? null : new ArrayList<>(List.of(sa));
+        if (sa == null) return null;
+        if (allow != null) allow.remove(playName(sa));
+        return new ArrayList<>(List.of(sa));
+    }
+
+    /**
+     * The name a record gives a play: a cast's face (as the label's {@code face}), a land's face played, or
+     * the card an activated ability belongs to.
+     */
+    private static String playName(SpellAbility sa) {
+        Card host = sa.getHostCard();
+        return sa.isSpell() || sa.isLandAbility() ? host.getState(sa.getCardStateName()).getName() : host.getName();
     }
 
     /**
@@ -335,7 +376,7 @@ public class EnumeratingController extends PlayerControllerAi {
         if (options.isEmpty()) return false;
         List<Choice.Option> labels = new ArrayList<>();
         options.forEach(o -> labels.add(new Choice.Option(ManaPayments.label(o, sa))));
-        ManaPayments.Payment pay = options.get(chooser.choose(new Choice("payment", labels)));
+        ManaPayments.Payment pay = options.get(chooser.choose(new Choice("payment", who(), labels)));
         for (int i = 0; i < pay.acts().size(); i++) {
             ManaPayments.Act a = pay.acts().get(i);
             if (a.express() != null) a.ability().getManaPart().setExpressChoice(a.express());
@@ -360,7 +401,7 @@ public class EnumeratingController extends PlayerControllerAi {
         o.addProperty("card", sa.getHostCard().getId());
         // 17Lands names a cast by the face cast (an Adventure's creature or its adventure), and the pipeline
         // matches casts on this.
-        if (sa.isSpell()) o.addProperty("face", sa.getHostCard().getState(sa.getCardStateName()).getName());
+        if (sa.isSpell()) o.addProperty("face", playName(sa));
         o.addProperty("ability", text);
         return o;
     }
@@ -591,7 +632,7 @@ public class EnumeratingController extends PlayerControllerAi {
 
     /**
      * Every set of attackers Forge's own validation accepts, so creatures that must attack are in every one.
-     * All attack the opponent: phase-1 puzzles have no planeswalkers or battles, so where to attack isn't
+     * All attack the other player: phase-1 puzzles have no planeswalkers or battles, so where to attack isn't
      * enumerated. The trial sets are cleared before asking, so a stop here shows no attackers.
      */
     @Override
@@ -608,6 +649,17 @@ public class EnumeratingController extends PlayerControllerAi {
         }
         combat.clearAttackers();
         pick("attackers", legal, s -> label("attackers", entities(s))).forEach(c -> combat.addAttacker(c, defender));
+    }
+
+    /**
+     * Every legal block, labelled as the blocks command lists them. The expert never defends in a puzzle turn,
+     * but a replayed turn of the opponent's records the expert's blocks, so they are a choice like any other.
+     */
+    @Override
+    public void declareBlockers(Player defender, Combat combat) {
+        Game g = getGame();
+        var blocks = pick("blocks", wtp.helper.Combat.legalBlocks(g, defender), wtp.helper.Combat::label);
+        wtp.helper.Combat.apply(wtp.helper.Combat.label(blocks), g, defender);
     }
 
     /**
@@ -629,7 +681,7 @@ public class EnumeratingController extends PlayerControllerAi {
         int[] split = pick("damage", splits, s -> {
             JsonObject a = new JsonObject();
             for (int i = 0; i < bs.size(); i++) a.addProperty(String.valueOf(bs.get(i).getId()), s[i]);
-            if (trample) a.addProperty("opponent", damageDealt - Arrays.stream(s).sum());
+            if (trample) a.addProperty(entity(defender).getAsString(), damageDealt - Arrays.stream(s).sum());
             return label("assign", a);
         });
         Map<Card, Integer> out = new HashMap<>();
@@ -807,11 +859,6 @@ public class EnumeratingController extends PlayerControllerAi {
     private static <T> T only(Collection<T> options, String method) {
         if (options.size() != 1) throw new Unsupported(method);
         return options.iterator().next();
-    }
-
-    @Override
-    public void declareBlockers(Player defender, Combat combat) {
-        throw new Unsupported("declareBlockers");
     }
 
     @Override

@@ -18,6 +18,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -246,6 +247,26 @@ public final class View {
         // One level only: the referenced object's own references are dropped, so a cycle can't recurse.
         REFS.forEach(o::remove);
         return o;
+    }
+
+    /**
+     * The fingerprint with every land's {@code tapped} cleared. Which lands paid for a turn's plays multiplies
+     * its ends without changing anything a later turn starts from but instant-speed mana, so a history rebuild
+     * keeps one of them (plan 3b). The view has no card types, so the lands are looked up in the live game.
+     */
+    static String mergeKey(Games.Loaded l, JsonObject view) {
+        Set<Integer> lands = new HashSet<>();
+        // From the players, not the game: Forge drops a player who has lost from the game's list.
+        for (Player p : List.of(l.expert(), l.opponent())) p.getCardsIn(ZoneType.Battlefield).forEach(c -> {
+            if (c.isLand()) lands.add(c.getId());
+        });
+        JsonObject v = view.deepCopy();
+        for (String who : new String[] {"expert", "opponent"}) {
+            v.getAsJsonObject(who).getAsJsonArray("battlefield").forEach(e -> {
+                if (lands.contains(e.getAsJsonObject().get("id").getAsInt())) e.getAsJsonObject().remove("tapped");
+            });
+        }
+        return fingerprint(v);
     }
 
     public static String fingerprint(JsonObject view) {

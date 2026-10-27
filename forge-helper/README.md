@@ -62,6 +62,26 @@ Commands:
   "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
 - `graph {"position":<position>,"seed":1,"max_nodes":5000,"block_overrides":{...}}` -> the expert's whole
   turn as a graph (below). `max_nodes` (default 5000) and `block_overrides` are optional.
+- `step {"position":<position>,"seed":1,"path":[...],"allow":{...}}` -> where `path` (option indices, as in the
+  graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,"player":"expert"|"opponent",
+  "phase":<phase>,"state":<view>,"fingerprint":<hex>,"options":[labels]}`; extend the path with an option's
+  index to follow it. At the active player's cleanup: `{"kind":"end","state","fingerprint","merge_key"}`, where
+  `merge_key` is the fingerprint with every land's `tapped` cleared, so ends that differ only in which lands
+  paid share it. A path through a play Forge rolls back gives `{"kind":"rolled_back"}`; a run the helper can't
+  enumerate gives `{"kind":"rejected","reason":...}`. A path past the end is `bad_request`. Without `allow`,
+  the players are the graph's (the expert enumerated, Forge's AI for the opponent); with it, replay mode (below).
+
+### Replay mode
+
+`"allow":{"expert":[names],"opponent":[names]}` (both lists required) rebuilds a recorded turn: both players'
+decisions are enumerated on one path, in the order Forge asks them. Each list is a multiset of play names,
+one entry per play the record allows: a cast's `face`, a land's name, or the name of the card an activated
+ability belongs to. A player is offered `pass` plus only the plays whose name still has an unused entry, and
+making a play uses one. Unseen cards (`hidden`) are never offered. A player's priority is a decision in every
+step where it gets it (upkeep, draw, combat, ...), not only where the graph's are, since the record, not the
+puzzle's phase rules, says when a play happened; once its list is used up it is never one. The defending
+player's block declaration is a `blocks` choice with the `blocks` command's labels. Labels name players
+absolutely (`"expert"`, `"opponent"`), whoever decides.
 
 ### Graph
 
@@ -124,7 +144,8 @@ which no graph node shows, since the expert gets no priority between that step s
 
 - `attackers`, label `{"attackers":[ids]}`: every set of attackers Forge accepts, all at the opponent. If
   the opponent controls a planeswalker or battle the run rejects with `attack_target`.
-- `damage`, label `{"assign":{"<blockerId>":n, ...}}`, plus `"opponent":n` for a trampler: every split of
+- `damage`, label `{"assign":{"<blockerId>":n, ...}}`, plus the defending player (`"opponent":n` on the
+  expert's turn) for a trampler: every split of
   an attacker's damage among its blockers. Forge 2.0.15 plays the current rules, with no damage assignment
   order: the damage may be divided in any way, and a trampler's excess reaches the player only once every
   blocker has lethal damage.
