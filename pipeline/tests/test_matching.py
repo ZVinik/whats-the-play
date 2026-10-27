@@ -1,0 +1,266 @@
+from conftest import qualifying_row, write_replay
+from wtp.matching import EndState, Line, Recorded, end_state, match_lines, outcome, recorded_turn
+from wtp.replay import iter_games
+
+PASS = {"action": "pass"}
+
+
+def land(card: int) -> dict:
+    return {"action": "play_land", "card": card, "ability": ""}
+
+
+def cast(card: int, face: str) -> dict:
+    return {"action": "cast", "card": card, "ability": "", "face": face}
+
+
+def activate(card: int, ability: str = "pump") -> dict:
+    return {"action": "activate", "card": card, "ability": ability}
+
+
+def attack(*cards: int) -> dict:
+    return {"attackers": list(cards)}
+
+
+def card(id: int, name: str, tapped: bool = False, power: int = 0, **kw) -> dict:
+    return {"id": id, "name": name, "tapped": tapped, "counters": {}, "power": power,
+            "toughness": power, **kw}  # fmt: skip
+
+
+FOREST, FOREST2, SWAMP = card(3, "Forest"), card(4, "Forest"), card(9, "Swamp")
+HAWK = card(5, "Hawk", power=2)
+OPPO_BEAR = card(21, "Bear", power=2)
+
+
+def view(hand=(), bf=(FOREST, FOREST2, HAWK), obf=(OPPO_BEAR,), life=20, olife=20) -> dict:
+    return {
+        "expert": {"life": life, "hand": list(hand), "battlefield": list(bf)},
+        "opponent": {
+            "life": olife,
+            "hand": [{"id": 90, "hidden": True}, card(91, "Tapper")],
+            "battlefield": list(obf),
+        },
+    }
+
+
+START = view(hand=[card(1, "Forest"), card(2, "Bear")])
+
+
+class Graph:
+    """Hand-built turn graphs: options get indices in the order they are added."""
+
+    def __init__(self, state: dict = START, phase: str = "MAIN1"):
+        self.nodes: list[dict] = []
+        self.node(state=state, phase=phase)
+
+    def node(self, kind="priority", phase="MAIN1", state: dict = START) -> int:
+        self.nodes.append(
+            {"id": len(self.nodes), "kind": kind, "phase": phase, "state": state, "options": []}
+        )
+        return len(self.nodes) - 1
+
+    def end(self, state: dict) -> int:
+        return self.node("end", "CLEANUP", state)
+
+    def opt(self, parent: int, label: dict, child: int) -> int:
+        options = self.nodes[parent]["options"]
+        options.append({"label": label, "index": len(options), "child": child})
+        return child
+
+    def dict(self) -> dict:
+        return {"status": "complete", "root": 0, "nodes": self.nodes}
+
+
+def rec(end: dict, **lists: tuple[str, ...]) -> Recorded:
+    empty = ("lands", "creatures", "noncreatures", "spells", "attackers", "blocked", "blocking")
+    return Recorded(**{k: () for k in empty} | lists, end=end_state(end))  # type: ignore[arg-type]
+
+
+BEAR_DOWN = view(hand=[], bf=(FOREST, FOREST2, card(1, "Forest"), HAWK, card(2, "Bear")))
+
+
+def test_single_line_matches(lk):
+    g = Graph()
+    n1 = g.opt(0, land(1), g.node(state=view(hand=[card(2, "Bear")])))
+    g.opt(0, PASS, g.end(START))
+    n2 = g.opt(n1, cast(2, "Bear"), g.node(state=BEAR_DOWN))
+    g.opt(n2, PASS, g.end(BEAR_DOWN))
+    m = match_lines(g.dict(), rec(BEAR_DOWN, lands=("Forest",), creatures=("Bear",)), lk)
+    assert m.lines == (Line(outcome(BEAR_DOWN, lk), (0, 0, 0), None),)
+    assert m.checkpoints == ()
+
+
+def test_cast_out_of_recorded_order_is_pruned(lk):
+    both = view(bf=(FOREST, FOREST2, HAWK, card(2, "Bear"), card(6, "Hawk", power=2)))
+    g = Graph(view(hand=[card(2, "Bear"), card(6, "Hawk", power=2)]))
+    end = g.end(both)
+    g.opt(g.opt(0, cast(6, "Hawk"), g.node()), cast(2, "Bear"), end)
+    g.opt(g.opt(0, cast(2, "Bear"), g.node()), cast(6, "Hawk"), end)
+    m = match_lines(g.dict(), rec(both, creatures=("Bear", "Hawk")), lk)
+    assert [line.path for line in m.lines] == [(1, 0)]
+
+
+def test_adventure_half_matches_only_its_own_face(lk):
+    hero = view(bf=(FOREST, FOREST2, HAWK, card(7, "Hero", power=2)))
+    g = Graph(view(hand=[card(7, "Hero")]))
+    end = g.end(hero)
+    g.opt(g.opt(0, cast(7, "Hero"), g.node()), PASS, end)
+    g.opt(g.opt(0, cast(7, "Quest"), g.node()), cast(7, "Hero"), end)
+    m = match_lines(g.dict(), rec(hero, creatures=("Hero",), spells=("Quest",)), lk)
+    assert [line.path for line in m.lines] == [(1, 0)]
+
+
+def test_duplicate_names_compare_as_multisets(lk):
+    bears = view(bf=(FOREST, card(7, "Bear", power=2), card(8, "Bear", power=2)))
+    g = Graph(bears, phase="COMBAT_DECLARE_ATTACKERS")
+    g.nodes[0]["kind"] = "attackers"
+    end = g.end(bears)
+    g.opt(0, attack(7, 8), end)
+    g.opt(0, attack(7), end)
+    m = match_lines(g.dict(), rec(bears, attackers=("Bear",)), lk)
+    assert [line.path for line in m.lines] == [(1,)]
+    assert m.checkpoints == ((1,),)
+
+
+def test_no_attack_matches_empty_attackers_option(lk):
+    g = Graph()
+    a = g.opt(0, PASS, g.node("attackers", "COMBAT_DECLARE_ATTACKERS"))
+    end = g.end(START)
+    g.opt(a, attack(5), end)
+    g.opt(a, attack(), end)
+    m = match_lines(g.dict(), rec(START), lk)
+    assert m.lines == (Line(outcome(START, lk), (0, 1), None),)
+    assert m.checkpoints == ()
+
+
+def test_end_state_mismatch_gives_no_match(lk):
+    g = Graph()
+    g.opt(0, PASS, g.end(START))
+    assert match_lines(g.dict(), rec(view(olife=19)), lk).lines == ()
+
+
+def test_two_lines_two_outcomes_both_reported(lk):
+    pumped = {
+        **START,
+        "expert": {**START["expert"], "battlefield": [FOREST, FOREST2, card(5, "Hawk", power=3)]},
+    }
+    g = Graph()
+    g.opt(0, activate(5), g.end(pumped))
+    g.opt(0, PASS, g.end(START))
+    m = match_lines(g.dict(), rec(START), lk)
+    assert [(line.outcome, line.path) for line in m.lines] == [
+        (outcome(pumped, lk), (0,)),
+        (outcome(START, lk), (1,)),
+    ]
+
+
+def test_checkpoint_extends_through_declare_attackers_pass(lk):
+    g = Graph()
+    a = g.opt(0, PASS, g.node("attackers", "COMBAT_DECLARE_ATTACKERS"))
+    da = g.opt(a, attack(5), g.node(phase="COMBAT_DECLARE_ATTACKERS"))
+    g.opt(da, activate(5), g.node(phase="COMBAT_DECLARE_ATTACKERS"))  # dead end
+    m2 = g.opt(da, PASS, g.node(phase="MAIN2"))
+    g.opt(m2, PASS, g.end(START))
+    m = match_lines(g.dict(), rec(START, attackers=("Hawk",)), lk)
+    assert m.checkpoints == ((0, 0, 1),)
+    assert [(line.path, line.checkpoint) for line in m.lines] == [((0, 0, 1, 0), (0, 0, 1))]
+
+
+def test_checkpoint_waits_for_an_attack_trigger_target(lk):
+    g = Graph()
+    a = g.opt(0, PASS, g.node("attackers", "COMBAT_DECLARE_ATTACKERS"))
+    t = g.opt(a, attack(5), g.node("targets", "COMBAT_DECLARE_ATTACKERS"))
+    s = g.opt(t, {"targets": [21]}, g.node(phase="COMBAT_DECLARE_ATTACKERS"))
+    g.opt(s, PASS, g.end(START))
+    m = match_lines(g.dict(), rec(START, attackers=("Hawk",)), lk)
+    assert m.checkpoints == ((0, 0, 0, 0),)
+
+
+def test_payment_variants_share_one_outcome(lk):
+    hand = view(hand=[card(2, "Bear")], bf=(FOREST, FOREST2, SWAMP))
+
+    def paid(*tapped: int) -> dict:
+        lands = [{**c, "tapped": c["id"] in tapped} for c in (FOREST, FOREST2, SWAMP)]
+        return view(bf=(*lands, card(2, "Bear", power=2)))
+
+    g = Graph(hand)
+    p = g.opt(0, cast(2, "Bear"), g.node("payment"))
+    for tapped in [(3, 4), (3, 9)]:
+        n = g.opt(p, {"pay": list(tapped)}, g.node(state=paid(*tapped)))
+        g.nodes[n]["fingerprint"] = str(tapped)
+        g.opt(n, PASS, g.end(paid(*tapped)))
+    m = match_lines(g.dict(), rec(paid(3, 4), creatures=("Bear",)), lk)
+    assert [line.path for line in m.lines] == [(0, 0, 0)]
+
+
+def test_cast_before_blocks_gets_its_own_checkpoint(lk):
+    g = Graph(view(hand=[card(10, "Tapper")]))
+    a = g.opt(0, PASS, g.node("attackers", "COMBAT_DECLARE_ATTACKERS"))
+    da = g.opt(a, attack(5), g.node(phase="COMBAT_DECLARE_ATTACKERS"))
+    end = g.end(START)
+    t = g.opt(da, cast(10, "Tapper"), g.node("targets", "COMBAT_DECLARE_ATTACKERS"))
+    s = g.opt(t, {"targets": [21]}, g.node(phase="COMBAT_DECLARE_ATTACKERS"))
+    s2 = g.opt(s, PASS, g.node(phase="COMBAT_DECLARE_ATTACKERS"))
+    g.opt(g.opt(s2, PASS, g.node(phase="MAIN2")), PASS, end)
+    m2 = g.opt(da, PASS, g.node(phase="MAIN2"))
+    g.opt(m2, cast(10, "Tapper"), end)
+    m = match_lines(g.dict(), rec(START, attackers=("Hawk",), spells=("Tapper",)), lk)
+    assert m.checkpoints == ((0, 0, 0, 0, 0, 0), (0, 0, 1))
+    assert [line.checkpoint for line in m.lines] == list(m.checkpoints)
+
+
+def test_memo_keeps_a_diamond_graph_linear(lk):
+    g = Graph()
+    split = 0
+    for _ in range(30):
+        a, b, merge = g.node(), g.node(), g.node()
+        g.opt(split, activate(5, "a"), a)
+        g.opt(split, activate(5, "b"), b)
+        g.opt(a, PASS, merge)
+        g.opt(b, PASS, merge)
+        split = merge
+    g.opt(split, PASS, g.end(START))
+    assert len(match_lines(g.dict(), rec(START), lk).lines) == 1
+
+
+def test_end_state_names_faces_and_counts_hidden_cards():
+    v = view(hand=[card(7, "Quest")], bf=(card(8, "Night Wolf"), FOREST), olife=7)
+    assert end_state(v) == EndState(
+        user_hand=("Quest",),
+        user_battlefield=("Forest", "Night Wolf"),
+        oppo_battlefield=("Bear",),
+        user_life=20,
+        oppo_life=7,
+        oppo_hand_count=2,
+    )
+
+
+def test_recorded_turn_keeps_list_order_and_reads_the_end_board(lk, tmp_path):
+    row = qualifying_row(
+        user_turn_3_creatures_cast="11|10",
+        user_turn_3_user_instants_sorceries_cast="18|15",
+        user_turn_3_non_creatures_cast="17",
+        user_turn_3_creatures_attacked="11|10|10",
+        user_turn_3_creatures_blocked="10",
+        user_turn_3_creatures_blocking="10",
+        user_turn_3_eot_user_cards_in_hand="47",
+        user_turn_3_eot_user_creatures_in_play="11|10",
+        user_turn_3_eot_user_non_creatures_in_play="17",
+        user_turn_3_eot_oppo_life="17.0",
+    )
+    (g,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    r = recorded_turn(g, 3, lk)
+    assert (r.lands, r.creatures, r.noncreatures, r.spells) == (
+        ("Forest",),
+        ("Hawk", "Bear"),
+        ("Ice Aura",),
+        ("Quest", "Tapper"),
+    )
+    assert (r.attackers, r.blocked, r.blocking) == (("Bear", "Bear", "Hawk"), ("Bear",), ("Bear",))
+    assert r.end == EndState(
+        user_hand=("Hero",),
+        user_battlefield=("Bear", "Forest", "Forest", "Forest", "Hawk", "Ice Aura"),
+        oppo_battlefield=("Swamp", "Swamp", "Swamp"),
+        user_life=20,
+        oppo_life=17,
+        oppo_hand_count=4,
+    )
