@@ -14,6 +14,12 @@ def test_iter_games_parses_meta(tmp_path):
     assert g.opening_hand == (1, 10)
 
 
+def test_mulligans_are_parsed(tmp_path):
+    rows = [game_row(num_mulligans="1"), game_row(draft_id="d2")]  # d2's cell is empty
+    games = list(iter_games(write_replay(tmp_path / "r.csv.gz", rows)))
+    assert [g.meta.mulligans for g in games] == [1, 0]
+
+
 def test_parse_turn_lists_and_numbers(tmp_path):
     row = game_row(
         user_turn_3_creatures_cast="10|10",

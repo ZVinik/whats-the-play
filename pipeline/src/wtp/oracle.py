@@ -20,6 +20,8 @@ class OracleCard:
     type_line: str
     oracle_text: str
     keywords: tuple[str, ...]
+    layout: str
+    faces: tuple[str, ...]
 
 
 def _card(entry: dict) -> OracleCard:
@@ -32,13 +34,24 @@ def _card(entry: dict) -> OracleCard:
         type_line=entry.get("type_line", ""),
         oracle_text="\n".join(f.get("oracle_text", "") for f in faces),
         keywords=tuple(entry.get("keywords", ())),
+        layout=entry.get("layout", "normal"),
+        faces=tuple(f.get("name", entry["name"]) for f in faces),
     )
+
+
+# Scryfall entries that are not game cards. An art card or a Jumpstart theme card (front_card)
+# shares its names with real cards and can come before or after them in the file, so kept, it
+# would claim their names. Tokens stay, double-faced ones too: the filters read Treasure's text.
+# reversible_card stays: its faces are whole printed cards, so its "A // A" name could at worst
+# claim a face alias, which rejects the turn as an unverified layout rather than hiding the card.
+_NOT_GAME_CARDS = frozenset({"art_series", "front_card", "vanguard", "scheme", "planar", "emblem"})
 
 
 class OracleDb:
     def __init__(self, cards: list[OracleCard]):
         # Full names win over face aliases. 17Lands names a permanent by its front face but a cast
         # Adventure by its adventure half, so every face must resolve to the whole card.
+        cards = [c for c in cards if c.layout not in _NOT_GAME_CARDS]
         self._by_name = {c.name: c for c in cards}
         for c in cards:
             for face in c.name.split(" // "):

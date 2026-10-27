@@ -274,8 +274,53 @@ public class GraphTest extends ForgeTest {
         assertNoBackEdges(g);
     }
 
+    private static boolean hasTriggerOrder(JsonObject g, int options) {
+        return nodes(g).stream().anyMatch(n -> n.get("kind").getAsString().equals("trigger_order")
+                && n.getAsJsonArray("options").size() == options);
+    }
+
+    private static String landfallBoard(String first, String second) {
+        return "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"" + first + "\"},{\"id\":2,\"name\":\""
+                + second + "\"}],\"hand\":[{\"id\":3,\"name\":\"Forest\"}]},\"opponent\":{}}";
+    }
+
+    /** A Forest makes both landfall triggers fire at once; which resolves first changes what they can do. */
+    @Test
+    public void twoDifferentTriggersGiveAnOrderChoice() {
+        JsonObject g = build(landfallBoard("Steppe Lynx", "Plated Geopede"), 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        assertTrue(hasTriggerOrder(g, 2), "no two-option trigger_order node");
+    }
+
+    /** Only while the Lynxes are alike: after one attacks and taps, the same Forest in MAIN2 is a real order choice. */
+    @Test
+    public void twoIdenticalTriggersGiveNoOrderChoice() {
+        JsonObject g = build(landfallBoard("Steppe Lynx", "Steppe Lynx"), 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        assertTrue(nodes(g).stream().noneMatch(n -> n.get("kind").getAsString().equals("trigger_order")
+                && n.get("phase").getAsString().equals("MAIN1")));
+    }
+
     @Test
     public void bearsGraphHasNoBackEdges() {
         assertNoBackEdges(build(RunnerTest.BEARS, 5000));
+    }
+
+    static Set<String> castFaces(JsonObject node) {
+        Set<String> out = new HashSet<>();
+        for (JsonElement o : node.getAsJsonArray("options")) {
+            JsonObject label = o.getAsJsonObject().getAsJsonObject("label");
+            if (label.get("action").getAsString().equals("cast")) out.add(label.get("face").getAsString());
+        }
+        return out;
+    }
+
+    /** 17Lands names a cast by the face cast, so the pipeline matches casts on this field (plan 3a). */
+    @Test
+    public void castLabelNamesTheAdventureFace() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},"
+                + "{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Forest\"}],"
+                + "\"hand\":[{\"id\":4,\"name\":\"Lovestruck Beast\"},{\"id\":5,\"name\":\"Grizzly Bears\"}]}}", 5000);
+        assertEquals(castFaces(nodes(g).get(0)), Set.of("Lovestruck Beast", "Heart's Desire", "Grizzly Bears"));
     }
 }

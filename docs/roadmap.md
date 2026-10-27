@@ -7,9 +7,27 @@ The living plan and to-do list. The design itself lives in the [spec](superpower
 | # | Plan | Status | Built from (spec sections) |
 |---|---|---|---|
 | 1 | **Importer and candidate finder** (Python): download 17Lands and Scryfall data, find turns where the opponent is provably tapped out | **Done**: [plan](superpowers/plans/2026-10-23-plan-1-importer-and-candidates.md), merged 2026-10-26 (PR #1); [fixes](superpowers/plans/2026-10-26-plan-1-fixes.md) 2026-10-26. HOB: 24,229 candidates (6,733 simple), after dropping lost games (47,918 turns) | Replay data; Offline pipeline step 1; Puzzle selection 1, 2, 6 |
-| 2 | **Forge Java helper**: load a position, list legal actions, build the whole turn's graph, choose the opponent's blocks; JSON lines over stdin/stdout | **Done 2026-10-26; PR #2 awaiting merge** (final review, graph explorer and a Limited-grinder review of six stress graphs: no wrong lines or outcomes): [plan](superpowers/plans/2026-10-26-plan-2-forge-helper.md). HOB: 0 of 210 cards missing from Forge; a hand-built turn-3 position gave a complete 60-node graph (3.4 s to build, ~24 s verified across two processes) | Constraints (rules engine); Offline pipeline step 4 and the helper protocol; Puzzle selection 3; Opponent decisions; Risks (Forge nondeterminism); Left to the builder |
-| 3 | **History rebuild and expert-line matching**: replay each game from turn 1, sample hidden cards, find the expert's line and the opponent's real blocks, measure the real yield | Not started; needs plan 2 | Replay data (what can still be recovered); Offline pipeline steps 2, 3, 5; Puzzle selection 4, 7; Opponent decisions; Risks; the open questions at the end of the spec |
+| 2 | **Forge Java helper**: load a position, list legal actions, build the whole turn's graph, choose the opponent's blocks; JSON lines over stdin/stdout | **Done**, merged 2026-10-26 (PR #2) (final review, graph explorer and a Limited-grinder review of six stress graphs: no wrong lines or outcomes): [plan](superpowers/plans/2026-10-26-plan-2-forge-helper.md). HOB: 0 of 210 cards missing from Forge; a hand-built turn-3 position gave a complete 60-node graph (3.4 s to build, ~24 s verified across two processes) | Constraints (rules engine); Offline pipeline step 4 and the helper protocol; Puzzle selection 3; Opponent decisions; Risks (Forge nondeterminism); Left to the builder |
+| 3a | **Simple turns, end to end**: starting positions for simple candidates (library rule, seeded), simultaneous triggers in the helper, the expert's line and real blocks, the real yield on a sample | **Built, in review** (branch plan-3a): [plan](superpowers/plans/2026-10-26-plan-3a-simple-turns.md). HOB sample of 50 simple candidates (seed 1, 228 s): **11 pinned**; every turn that reached Forge was pinned except one `too_large`. Rejected before Forge: `hidden_zone` 22, `counters` 14, `exile_unknown` 2. As the only reason: `counters` 14, `hidden_zone` 7 | Offline pipeline steps 3–5; Puzzle selection 3, 7; Opponent decisions |
+| 3b | **History rebuild**: replay each game from turn 1 so the starting position has tokens, counters, Auras and Equipment and what they're on, Saga chapters, the Orc Army, graveyards and exile; extends 3a to the non-simple candidates | Outline below; plan written after 3a | Replay data (what can still be recovered); Offline pipeline step 2; Risks |
+| 3c | **Selection signals**: a real "real decision" signal, later turns as evidence, pairing removal spells with deaths | Outline below; plan written after 3a | Puzzle selection 4, 5; the open questions at the end of the spec |
 | 4 | **Puzzle file, annotation, and website**: puzzle format, difference notes, select and publish, the static site | Not started; needs plan 3 | Offline pipeline steps 6–8; Front end; Board and interaction; Reveal; Comparison; Costs |
+
+## Plan 3 outlines (agreed 2026-10-26)
+
+Plan 3 is split three ways. Each detailed plan is written just before it starts, because 3b and 3c build on 3a's position format and matcher and on its measured yield.
+
+- **3a** (planned): above. Ends with the yield on a HOB sample; the user decides the next sample size and which reject reason to work on first.
+- **3b, history rebuild.** Replay from turn 1 using each turn's casts, the ability log, deaths and board diffs. Check the rebuilt board against every recorded board, drop the game at the first mismatch, and drop it where two consistent histories give different positions. Covers 3a's position gaps too (mulligans, graveyards, exile, Adventures, mill) and the helper's Orcrist "choose a creature type". Decisions it needs from the user: the Saga question (start before the chapter trigger, or skip such turns); how much of a graveyard to rebuild. Waits on: 3a's yield, and which gaps cost the most.
+  - **Goal (user, 2026-10-27): win back as many of 3a's rejects as possible.** On 3a's 50-turn HOB sample, counters touch 29 turns (the only reason for 14), and hidden zones reject 22.
+  - **The 22 hidden-zone rejects, split three ways.** Turns can count in more than one group.
+    - **The expert's graveyard:** touches 18 turns and is the only reason for 5. 3b rebuilds the graveyard.
+    - **Mill:** touches 14. Two cases:
+      - The expert mills during the puzzle turn. That only mills sampled library cards, which are already labeled simulated, and the graveyard isn't compared. So it can probably be allowed once the graveyard is rebuilt.
+      - Mill on an earlier turn left unknown cards in the graveyard and an uncertain library. Recover what later evidence pins down, and reject the rest.
+    - **Reading the opponent's hand or library:** touches 5, the only reason for 3. Not 3b's job: the opponent's hidden cards are placeholders until phase 2 (spec, Phase 2 and beyond).
+  - **One card dominates.** Master's Councillors (a common that mills and counts graveyards) is on 11 of the 22, so the graveyard rebuild plus mill during the turn is the biggest single win.
+- **3c, selection signals.** A "real decision" signal from the graph (distinct sensible lines, Forge's AI against the expert); later turns as evidence for unrecorded choices; proving the killed lists' order, then pairing removal spells with deaths. Decisions it needs from the user: how strict "real decision" is, by hand-checking a sample; whether matching may span the next opponent turn. Waits on: 3a's matcher, and enough pinned turns to judge.
 
 ## To do
 
@@ -31,7 +49,7 @@ The living plan and to-do list. The design itself lives in the [spec](superpower
 - [ ] **User decision:** end states that differ only in which land is left untapped stay distinct (payments are real choices).
 - [ ] **Tuning note:** the client timeout (600 s, `pipeline/src/wtp/forge.py`) and `max_nodes` are coupled. At ~57 ms per node and growing with depth, a near-cap graph can time out as `helper_died` instead of `too_large`. Tune them together.
 - [ ] **Graph explorer:** the explorer must check `status` before reading `nodes[root]` (a rejected root gives `nodes: []`).
-- [ ] **Simultaneous triggers (must fix before real turns):** two of the expert's triggers at once (Dwalin, Weaponmaster with Nori, Teller of Tales) make the graph `unsupported: orderSimultaneousSa` (`EnumeratingController.orderSimultaneousSa`). Common in Limited, so plan 3 enumerates the orderings as choices.
+- [x] **Simultaneous triggers:** the helper enumerates the order of the expert's simultaneous triggers as a `trigger_order` choice (`EnumeratingController.orderSimultaneousSa`).
 - [ ] **Unsupported choice:** Orcrist's "choose a creature type" trigger is `unsupported`, so any graph where an equipped creature can hit the player fails. Add a named-choice handler.
 - [ ] **AI blocks in the graph:** the AI's blocks show in node state only when the expert has a play after blockers; otherwise they are visible only in the end state. Puzzles that explain combat need them recorded on the combat edge.
 - [ ] **Pointless options:** legal no-op choices (re-equipping onto the same creature, a kicked spell with no targets) inflate graphs. Puzzle selection should ignore them, or the helper drops them.
@@ -53,6 +71,10 @@ The living plan and to-do list. The design itself lives in the [spec](superpower
 - [ ] Code tidying: the `Funnel` wrapper, a duplicated `_REMINDER` pattern, the unpinned `setuptools` build requirement.
 
 ### Data
+- [ ] **Multi-face layouts to verify before trusting them** (plan 3a's `VERIFIED_LAYOUTS`, starting with Adventure only). For each one, check how 17Lands names each face in casts and on the battlefield, and pin Forge's side with a test, before adding it:
+  - *Secrets of Strixhaven* (SOS): prepare.
+  - *Marvel Super Heroes*: transforming cards with a creature on both sides. The face a permanent is on must be compared, never just the card.
+  - Split and modal double-faced cards, from whichever set first brings them.
 - [ ] Run the pipeline on Reality Fracture (FRA) as soon as 17Lands publishes its replay data (`python -m wtp fetch --set FRA` reports when it isn't out yet). Newer sets matter more to users than HOB.
 
 ## After phase 1 (spec, "Phase 2 and beyond")

@@ -136,10 +136,129 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Flash Bard", "mana_cost": "{2}{W}", "type_line": "Creature — Human",
      "oracle_text": "You may cast this spell as though it had flash if you control a Human.",
      "keywords": []},
-    {"name": "Hero // Quest", "type_line": "Creature — Human // Sorcery — Adventure",
-     "keywords": [],
+    # Scryfall lists an Adventure card's art-series card before the card itself.
+    {"name": "Hero // Hero", "layout": "art_series", "type_line": "Card // Card", "keywords": [],
+     "card_faces": [{"name": "Hero", "oracle_text": ""}, {"name": "Hero", "oracle_text": ""}]},
+    {"name": "Hero // Quest", "layout": "adventure",
+     "type_line": "Creature — Human // Sorcery — Adventure", "keywords": [],
      "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},
                     {"name": "Quest", "mana_cost": "{W}", "oracle_text": "Draw a card."}]},
+    {"name": "Day Wolf // Night Wolf", "layout": "transform",
+     "type_line": "Creature — Wolf // Creature — Werewolf", "keywords": [],
+     "card_faces": [{"name": "Day Wolf", "mana_cost": "{1}{G}", "oracle_text": ""},
+                    {"name": "Night Wolf", "mana_cost": "", "oracle_text": ""}]},
+    {"name": "Fire // Ice", "layout": "split", "type_line": "Instant // Instant", "keywords": [],
+     "card_faces": [{"name": "Fire", "mana_cost": "{1}{R}", "oracle_text": "Fire deals 2 damage."},
+                    {"name": "Ice", "mana_cost": "{1}{U}", "oracle_text": "Tap it."}]},
+    {"name": "Spell Side // Land Side", "layout": "modal_dfc", "type_line": "Sorcery // Land",
+     "keywords": [],
+     "card_faces": [{"name": "Spell Side", "mana_cost": "{1}{G}", "oracle_text": "Draw a card."},
+                    {"name": "Land Side", "mana_cost": "", "oracle_text": "{T}: Add {G}."}]},
+    {"name": "Grave Digger", "mana_cost": "{3}{B}", "type_line": "Creature — Zombie",
+     "oracle_text": "When this creature enters, return target creature card from your graveyard "
+                    "to your hand.", "keywords": []},
+    {"name": "Mill Spell", "mana_cost": "{U}", "type_line": "Sorcery",
+     "oracle_text": "Target player mills two cards.", "keywords": []},
+    {"name": "Jailer", "mana_cost": "{2}{W}", "type_line": "Creature — Human",
+     "oracle_text": "When this creature enters, exile target creature an opponent controls until "
+                    "this creature leaves the battlefield.", "keywords": []},
+    {"name": "Growth Pact", "mana_cost": "{G}", "type_line": "Sorcery",
+     "oracle_text": "Put two +1/+1 counters on target creature.", "keywords": []},
+    {"name": "Upkeep Imp", "mana_cost": "{B}", "type_line": "Creature — Imp",
+     "oracle_text": "At the beginning of your upkeep, you lose 1 life.", "keywords": []},
+    {"name": "Plunder", "mana_cost": "{1}{U}", "type_line": "Sorcery",
+     "oracle_text": "Draw a card. If this spell was cast from a graveyard, draw two cards "
+                    "instead.\nFlashback {3}{U} (You may cast this card from your graveyard for "
+                    "its flashback cost. Then exile it.)", "keywords": ["Flashback"]},
+    {"name": "Rescue Aura", "mana_cost": "{1}{W}", "type_line": "Enchantment — Aura",
+     "oracle_text": "Enchant creature\nEnchanted creature gets +2/+2 and has flying.\n"
+                    "{2}{W}{W}: Return this card from your graveyard to the battlefield attached "
+                    "to target creature you control. Activate only as a sorcery.", "keywords": []},
+    {"name": "Partings", "mana_cost": "{2}{U}", "type_line": "Instant",
+     "oracle_text": "Target creature's owner puts it on their choice of the top or bottom of "
+                    "their library.", "keywords": []},
+    {"name": "Hand Saga", "mana_cost": "{2}{B}", "type_line": "Enchantment — Saga",
+     "oracle_text": "(As this Saga enters and after your draw step, add a lore counter.)\n"
+                    "I — Target opponent reveals their hand. You choose a nonland card from it. "
+                    "That player discards that card.\nII — You gain 1 life.", "keywords": []},
+    {"name": "Late Saga", "mana_cost": "{2}{B}", "type_line": "Enchantment — Saga",
+     "oracle_text": "(As this Saga enters and after your draw step, add a lore counter.)\n"
+                    "I — You gain 1 life.\nII — Target opponent reveals their hand.\n"
+                    "III, IV — Return target creature card from your graveyard to your hand.",
+     "keywords": []},
+    {"name": "Inside Peek", "mana_cost": "{X}{U}", "type_line": "Sorcery",
+     "oracle_text": "Exile the top X cards of target opponent's library. You may play those "
+                    "cards this turn.", "keywords": []},
+    {"name": "Peek", "mana_cost": "{U}", "type_line": "Instant",
+     "oracle_text": "Look at target player's hand.\nDraw a card.", "keywords": []},
+    {"name": "Threshold Bird", "mana_cost": "{1}{U}", "type_line": "Creature — Bird",
+     "oracle_text": "Flying\nThreshold — This creature gets +1/+1 as long as there are seven or "
+                    "more cards in your graveyard.", "keywords": ["Flying", "Threshold"]},
+    # Graveyard cost reducers and a cast trigger: "this spell" comes before "graveyard", but the
+    # card reads the graveyard while still in hand.
+    {"name": "Terror", "mana_cost": "{6}{U}", "type_line": "Creature — Serpent",
+     "oracle_text": "This spell costs {1} less to cast for each instant and sorcery card in your "
+                    "graveyard.\nWard {2} (Whenever this creature becomes the target of a spell or "
+                    "ability an opponent controls, counter it unless that player pays {2}.)",
+     "keywords": ["Ward"]},
+    {"name": "Marauder", "mana_cost": "{6}{B}", "type_line": "Creature — Specter Rogue",
+     "oracle_text": "This spell costs {1} less to cast for each creature card in your graveyard.\n"
+                    "Flying\nWhen this creature enters, any number of target opponents each "
+                    "discard a card. For each of those opponents who didn't discard a card with "
+                    "mana value 4 or greater, draw a card.", "keywords": ["Flying"]},
+    {"name": "Cast Digger", "mana_cost": "{4}{B}", "type_line": "Creature — Zombie",
+     "oracle_text": "When you cast this spell, return target creature card from your graveyard to "
+                    "your hand.\nFlying", "keywords": ["Flying"]},
+    # Inflected verbs reading an opponent's library or hand.
+    {"name": "Parley", "mana_cost": "{4}{G}", "type_line": "Sorcery",
+     "oracle_text": "Parley — Each player reveals the top card of their library. For each nonland "
+                    "card revealed this way, you create a 3/3 green Elephant creature token. Then "
+                    "each player draws a card.", "keywords": ["Parley"]},
+    {"name": "Kanzashi", "mana_cost": "{1}{B}{R}", "type_line": "Legendary Artifact",
+     "oracle_text": "{2}, {T}: Target opponent exiles the top card of their library. You may play "
+                    "that card this turn.", "keywords": []},
+    {"name": "Cylix", "mana_cost": "{4}", "type_line": "Artifact",
+     "oracle_text": "{3}, {T}: Target player looks at the top three cards of their library, puts "
+                    "one of them back on top of their library, then exiles the rest.",
+     "keywords": []},
+    {"name": "Subcontract", "mana_cost": "{B}", "type_line": "Sorcery",
+     "oracle_text": "A person outside the game looks at target opponent's hand and chooses a "
+                    "nonland card from it. That player discards that card.", "keywords": []},
+    # Graveyard keywords whose only graveyard wording is reminder text.
+    {"name": "Forager", "mana_cost": "{1}{G}", "type_line": "Creature — Squirrel Warrior",
+     "oracle_text": "Offspring {2} (You may pay an additional {2} as you cast this spell. If you "
+                    "do, when this creature enters, create a 1/1 token copy of it.)\nWhen this "
+                    "creature enters, you may forage. If you do, put two +1/+1 counters on it. "
+                    "(To forage, exile three cards from your graveyard or sacrifice a Food.)",
+     "keywords": ["Offspring", "Forage"]},
+    {"name": "Inspector", "mana_cost": "{1}{G}", "type_line": "Creature — Elf Detective",
+     "oracle_text": "As an additional cost to cast this spell, you may collect evidence 6. (Exile "
+                    "cards with total mana value 6 or greater from your graveyard.)\nReach\nWhen "
+                    "this creature enters, if evidence was collected, put a +1/+1 counter on "
+                    "target creature and you gain 2 life.",
+     "keywords": ["Reach", "Collect evidence"]},
+    {"name": "Stonetree // Strider", "layout": "transform",
+     "type_line": "Artifact // Artifact Creature — Golem", "keywords": ["Craft"],
+     "card_faces": [
+         {"name": "Stonetree", "mana_cost": "{2}{G}",
+          "oracle_text": "When this artifact enters, look at the top six cards of your library. "
+                         "You may put a land card from among them onto the battlefield tapped. Put "
+                         "the rest on the bottom in a random order.\nCraft with Cave {5}{G} "
+                         "({5}{G}, Exile this artifact, Exile a Cave you control or a Cave card "
+                         "from your graveyard: Return this card transformed under its owner's "
+                         "control. Craft only as a sorcery.)"},
+         {"name": "Strider", "mana_cost": "", "oracle_text": ""}]},
+    {"name": "Rhythm", "mana_cost": "{X}{G}{G}", "type_line": "Sorcery",
+     "oracle_text": "Search your library for a creature card with mana value X or less, put it "
+                    "onto the battlefield, then shuffle.\nHarmonize {X}{G}{G}{G}{G} (You may cast "
+                    "this card from your graveyard for its harmonize cost. You may tap a creature "
+                    "you control to reduce that cost by an amount of generic mana equal to its "
+                    "power. Then exile this spell.)", "keywords": ["Harmonize"]},
+    {"name": "Snoop // Glimpse", "layout": "adventure",
+     "type_line": "Creature — Faerie // Instant — Adventure", "keywords": [],
+     "card_faces": [{"name": "Snoop", "mana_cost": "{1}{U}", "oracle_text": "Flying"},
+                    {"name": "Glimpse", "mana_cost": "{U}",
+                     "oracle_text": "Look at target player's hand.\nDraw a card."}]},
 ]  # fmt: skip
 
 
@@ -155,6 +274,7 @@ META_DEFAULTS: dict[str, Any] = {
     "num_turns": 4,
     "won": True,
     "deck": {},
+    "mulligans": 0,
 }
 
 
@@ -264,6 +384,34 @@ LOOKUP_CARDS = [
     (44, "TST", "Orrery", "rare", "Artifact", 5),
     (45, "TST", "Green Reducer", "uncommon", "Creature - Elf", 2),
     (46, "TST", "Flash Bard", "rare", "Creature - Human", 3),
+    (47, "TST", "Hero", "common", "Creature - Human", 2),
+    (49, "TST", "Night Wolf", "common", "Creature - Werewolf", 0),
+    (52, "TST", "Grave Digger", "common", "Creature - Zombie", 4),
+    (53, "TST", "Mill Spell", "common", "Sorcery", 1),
+    (54, "TST", "Jailer", "uncommon", "Creature - Human", 3),
+    (55, "TST", "Growth Pact", "common", "Sorcery", 1),
+    (56, "TST", "Upkeep Imp", "common", "Creature - Imp", 1),
+    (57, "TST", "Plunder", "common", "Sorcery", 2),
+    (58, "TST", "Rescue Aura", "common", "Enchantment - Aura", 2),
+    (59, "TST", "Partings", "common", "Instant", 3),
+    (60, "TST", "Hand Saga", "uncommon", "Enchantment - Saga", 3),
+    (61, "TST", "Late Saga", "uncommon", "Enchantment - Saga", 3),
+    (62, "TST", "Inside Peek", "rare", "Sorcery", 1),
+    (63, "TST", "Peek", "common", "Instant", 1),
+    (64, "TST", "Threshold Bird", "common", "Creature - Bird", 2),
+    (65, "TST", "Terror", "common", "Creature - Serpent", 7),
+    (66, "TST", "Marauder", "uncommon", "Creature - Specter Rogue", 7),
+    (67, "TST", "Cast Digger", "uncommon", "Creature - Zombie", 5),
+    (68, "TST", "Parley", "uncommon", "Sorcery", 5),
+    (69, "TST", "Kanzashi", "rare", "Legendary Artifact", 3),
+    (70, "TST", "Cylix", "rare", "Artifact", 4),
+    (71, "TST", "Subcontract", "common", "Sorcery", 1),
+    (72, "TST", "Forager", "common", "Creature - Squirrel Warrior", 2),
+    (73, "TST", "Inspector", "common", "Creature - Elf Detective", 2),
+    (74, "TST", "Stonetree", "rare", "Artifact", 3),
+    (75, "TST", "Rhythm", "rare", "Sorcery", 2),
+    (76, "TST", "Snoop", "common", "Creature - Faerie", 2),
+    (77, "TST", "Glimpse", "common", "Instant - Adventure", 1),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [

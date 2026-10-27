@@ -5,7 +5,14 @@ import time
 from pathlib import Path
 
 import pytest
-from wtp import cli
+from conftest import (
+    game_row,
+    write_abilities_csv,
+    write_cards_csv,
+    write_oracle_jsonl,
+    write_replay,
+)
+from wtp import cli, paths
 from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards
 
 FAKE = Path(__file__).with_name("fake_helper.py")
@@ -154,3 +161,116 @@ def test_real_graph_bears():
     expert = {"life": 20, "battlefield": forests, "hand": [{"id": 3, "name": "Grizzly Bears"}]}
     graph = build_graph({"turn": 3, "expert": expert, "opponent": {"life": 20}}, seed=1)
     assert (graph["status"], len(graph["nodes"]), graph["root_options"]) == ("complete", 4, 2)
+
+
+# Real card names, since the real helper loads them from Forge's card database.
+REAL_CARDS = [
+    (1, "TST", "Forest", "basic", "Land - Forest", 0),
+    (2, "TST", "Swamp", "basic", "Land - Swamp", 0),
+    (3, "TST", "Plains", "basic", "Land - Plains", 0),
+    (60, "TST", "Grizzly Bears", "common", "Creature - Bear", 2),
+    (61, "TST", "Attended Knight", "common", "Creature - Human Knight", 3),
+    (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
+]
+REAL_ORACLE = [
+    {"name": n, "mana_cost": "", "type_line": f"Basic Land — {n}", "oracle_text": "",
+     "keywords": []} for n in ("Forest", "Swamp", "Plains")
+] + [
+    {"name": "Grizzly Bears", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
+     "oracle_text": "", "keywords": []},
+    {"name": "Attended Knight", "mana_cost": "{2}{W}", "type_line": "Creature — Human Knight",
+     "oracle_text": "First strike\nWhen this creature enters, create a 1/1 white Soldier creature "
+                    "token.", "keywords": ["First strike"]},
+]  # fmt: skip
+
+
+def _eot(side: str, n: int, hand: str, lands: str, creatures: str = "", oppo_lands: str = "2|2",
+         olife: str = "20.0") -> dict[str, str]:  # fmt: skip
+    p = f"{side}_turn_{n}_eot_"
+    return {
+        p + "user_cards_in_hand": hand,
+        p + "user_lands_in_play": lands,
+        p + "user_creatures_in_play": creatures,
+        p + "oppo_lands_in_play": oppo_lands,
+        p + "oppo_cards_in_hand": "6.0",
+        p + "user_life": "20.0",
+        p + "oppo_life": olife,
+    }
+
+
+def _real_turn(tmp_path, land: int, creature: int, deck: dict[str, int], **turn3: str) -> dict:
+    """The expert's turn 3 on the play, through the expert-lines command and the real helper. They
+    played a `land` on each turn, cast a `creature` on turn 3 (and a Grizzly Bears on turn 2 if
+    `land` is a Forest); the opponent only played Swamps."""
+    old = "60" if land == 1 else ""
+    hand = f"{land}|{land}|{creature}" + (f"|{old}" if old else "")
+    cols = {
+        "opening_hand": f"{land}|{hand}",
+        **{f"deck_{k}": str(v) for k, v in deck.items()},
+        "user_turn_1_lands_played": str(land),
+        **_eot("user", 1, hand, str(land), oppo_lands=""),
+        "oppo_turn_1_lands_played": "2",
+        **_eot("oppo", 1, hand, str(land), oppo_lands="2"),
+        "user_turn_2_lands_played": str(land),
+        "user_turn_2_creatures_cast": old,
+        **_eot("user", 2, f"{land}|{creature}", f"{land}|{land}", old, oppo_lands="2"),
+        "oppo_turn_2_lands_played": "2",
+        **_eot("oppo", 2, f"{land}|{creature}", f"{land}|{land}", old),
+        "user_turn_3_lands_played": str(land),
+        "user_turn_3_creatures_cast": str(creature),
+        **turn3,
+    }
+    data = build_data_dir_real(tmp_path, [game_row(**cols)])
+    (paths.candidates_dir(data)).mkdir(parents=True)
+    row = {"game_key": "d1:1:1", "turn": 3, "rebuild_notes": []}
+    (paths.candidates_dir(data) / "TST.jsonl").write_text(json.dumps(row) + "\n", "utf-8")
+    assert cli.main(["expert-lines", "--set", "TST", "--data-dir", str(data)]) == 0
+    out = paths.expert_lines_dir(data) / "TST.jsonl"
+    (result,) = [json.loads(r) for r in out.read_text("utf-8").splitlines()]
+    return result
+
+
+def build_data_dir_real(tmp_path, rows: list[dict[str, str]]):
+    data = tmp_path / "data"
+    paths.raw_dir(data).mkdir(parents=True)
+    write_cards_csv(paths.cards_csv(data), REAL_CARDS)
+    write_abilities_csv(paths.abilities_csv(data), [])
+    write_oracle_jsonl(paths.oracle_file(data), REAL_ORACLE)
+    write_replay(paths.replay_file("TST", data), rows)
+    return data
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_pins_a_synthetic_turn(tmp_path):
+    r = _real_turn(
+        tmp_path,
+        land=1,
+        creature=60,
+        deck={"Forest": 9, "Grizzly Bears": 4},
+        user_turn_3_creatures_attacked="60",
+        user_turn_3_creatures_unblocked="60",
+        **_eot("user", 3, "", "1|1|1", "60|60", olife="18.0"),
+    )
+    assert r["reason"] == "pinned"
+    # Nothing could block: every block declaration the attacking lines reach is overridden empty.
+    assert r["block_overrides"] and all(o == {"blocks": {}} for o in r["block_overrides"].values())
+    assert sorted(p["name"] for p in r["position"]["expert"]["battlefield"]) == [
+        "Forest", "Forest", "Grizzly Bears",
+    ]  # fmt: skip
+    assert r["end"]["end"]["oppo_life"] == 18
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_token_names_match(tmp_path):
+    # 17Lands names the token by its card row ("Soldier"); Forge's view says "Soldier Token".
+    r = _real_turn(
+        tmp_path,
+        land=3,
+        creature=61,
+        deck={"Plains": 9, "Attended Knight": 4},
+        **_eot("user", 3, "", "3|3|3", "61|62"),
+    )
+    assert r["reason"] == "pinned"
+    assert r["end"]["end"]["user_battlefield"] == [
+        "Attended Knight", "Plains", "Plains", "Plains", "Soldier",
+    ]  # fmt: skip

@@ -1,13 +1,23 @@
 import json
+import random
 import re
 import sys
 from pathlib import Path
 
-from conftest import build_data_dir, qualifying_row, write_cards_csv
+import pytest
+from conftest import (
+    ORACLE_CARDS,
+    build_data_dir,
+    qualifying_row,
+    write_cards_csv,
+    write_oracle_jsonl,
+)
 from wtp import paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
-from wtp.forge import ForgeHelper
+from wtp.forge import ForgeHelper, HelperError
+from wtp.lines import Verdict
+from wtp.matching import EndState, Outcome
 
 
 def test_candidates_command_writes_outputs(tmp_path, capsys):
@@ -36,8 +46,12 @@ def test_forge_coverage_cli(tmp_path, monkeypatch, capsys):
         [
             (1, "TST", "Bear", "common", "Creature - Bear", 2),
             (2, "TST", "Forest", "basic", "Land", 0),
+            (3, "TST", "Hero", "common", "Creature - Human", 2),
+            (4, "TST", "Quest", "common", "Sorcery - Adventure", 1),
+            (5, "TST", "Day Wolf", "common", "Creature - Wolf", 2),
         ],
     )
+    write_oracle_jsonl(paths.oracle_file(data), ORACLE_CARDS)
     fake = Path(__file__).with_name("fake_helper.py")
     monkeypatch.setattr(
         "wtp.cli.ForgeHelper",
@@ -45,8 +59,171 @@ def test_forge_coverage_cli(tmp_path, monkeypatch, capsys):
     )
     assert main(["forge-coverage", "--set", "TST", "--data-dir", str(data)]) == 1
     out = capsys.readouterr().out
-    assert "1 of 2 cards missing from Forge" in out
+    assert "1 of 5 cards missing from Forge" in out
     assert "Bear" in out
+    # Both halves of the Adventure are one card; the transform card is flagged before any run.
+    assert "adventure: Hero // Quest\n" in out
+    assert "transform (unverified): Day Wolf // Night Wolf\n" in out
+
+
+DECK = {"deck_Forest": "16", "deck_Bear": "4", "deck_Hawk": "3"}
+PINNED_GRAPH = {"id": 4, "ok": True, "status": "complete", "nodes": [{}, {}, {}], "root_options": 2}
+END = Outcome(EndState(("Bear",), ("Forest",), (), 20, 18, 4), (), ())
+OVERRIDES = {"fp": {"blocks": {}}}
+
+
+class StubHelper:
+    """Stands in for ForgeHelper; `log` records each start and exit so a test sees restarts."""
+
+    def __init__(self, log: list):
+        self.log = log
+
+    def __enter__(self):
+        self.log.append("start")
+        return self
+
+    def __exit__(self, *exc):
+        self.log.append("exit")
+
+
+def write_candidates(data: Path, cands: list[dict]) -> None:
+    out = paths.candidates_dir(data) / "TST.jsonl"
+    out.parent.mkdir(parents=True)
+    out.write_text("".join(json.dumps(c) + "\n" for c in cands), encoding="utf-8")
+
+
+def expert_lines_data(tmp_path, games: int = 6) -> Path:
+    """`games` games whose turn 3 is a simple candidate (listed out of order), plus one candidate
+    that isn't simple."""
+    data = build_data_dir(
+        tmp_path, [qualifying_row(game_number=str(g), **DECK) for g in range(1, games + 1)]
+    )
+    cands = [{"game_key": f"d1:1:{g}", "turn": 3, "rebuild_notes": []} for g in range(games, 0, -1)]
+    write_candidates(data, [*cands, {"game_key": "d1:1:1", "turn": 2, "rebuild_notes": ["token"]}])
+    return data
+
+
+def stub_run(monkeypatch, line=None, verified: dict | HelperError = PINNED_GRAPH) -> list:
+    """Stubs the helper, expert_line (`line(k)` answers the k-th call) and the verifying
+    build_graph; returns the log of what they were asked."""
+    log: list = []
+
+    def fake_line(helper, position, rec, lk, seed, max_nodes):
+        log.append(("line", position["turn"], rec.lands, seed, max_nodes))
+        if line:
+            return line(sum(1 for c in log if c[0] == "line"))
+        return Verdict("pinned", END, (0, 1), OVERRIDES, 3, 2, PINNED_GRAPH)
+
+    def fake_build(position, seed, max_nodes, block_overrides=None, verify=True, **_):
+        log.append(("verify", seed, max_nodes, block_overrides, verify))
+        if isinstance(verified, HelperError):
+            raise verified
+        return {k: v for k, v in verified.items() if k not in ("id", "ok")}
+
+    monkeypatch.setattr("wtp.cli.ForgeHelper", lambda: StubHelper(log))
+    monkeypatch.setattr("wtp.cli.expert_line", fake_line)
+    monkeypatch.setattr("wtp.cli.build_graph", fake_build)
+    return log
+
+
+def run_expert_lines(data: Path, *extra: str) -> tuple[list[dict], dict]:
+    assert main(["expert-lines", "--set", "TST", "--data-dir", str(data), *extra]) == 0
+    out = paths.expert_lines_dir(data)
+    rows = [json.loads(r) for r in (out / "TST.jsonl").read_text("utf-8").splitlines()]
+    return rows, json.loads((out / "TST-funnel.json").read_text("utf-8"))
+
+
+def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monkeypatch, capsys):
+    data = expert_lines_data(tmp_path)
+    log = stub_run(monkeypatch)
+    args = ("--sample", "3", "--seed", "5", "--max-nodes", "77")
+    rows, funnel = run_expert_lines(data, *args)
+    keys = sorted((f"d1:1:{g}", 3) for g in range(1, 7))
+    assert [(r["game_key"], r["turn"]) for r in rows] == sorted(random.Random(5).sample(keys, 3))
+    r = rows[0]
+    assert set(r) == {
+        "game_key", "turn", "seed", "reason", "position", "block_overrides", "end", "path",
+        "nodes", "root_options", "seconds", "gaps", "observed_exceeds_recorded",
+    }  # fmt: skip
+    assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
+        "pinned", 5, [0, 1], 3, 2,
+    )  # fmt: skip
+    assert r["end"]["end"]["user_hand"] == ["Bear"] and r["block_overrides"] == OVERRIDES
+    assert r["position"]["turn"] == 6
+    # One long-lived helper for every turn; each pinned turn is rebuilt once, unverified, in a
+    # fresh process with the same seed, cap and overrides.
+    assert [e for e in log if isinstance(e, str)] == ["start", "exit"]
+    assert ("line", 6, ("Forest",), 5, 77) in log
+    assert log.count(("verify", 5, 77, OVERRIDES, False)) == 3
+    assert funnel["pinned"] == 3 and funnel["seconds"] >= 0
+    assert '"pinned": 3' in capsys.readouterr().out
+    again, _ = run_expert_lines(data, *args)
+    assert [{**a, "seconds": 0} for a in again] == [{**a, "seconds": 0} for a in rows]
+
+
+def test_expert_lines_defaults_take_every_simple_candidate_when_fewer(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=2)
+    stub_run(monkeypatch)
+    rows, funnel = run_expert_lines(data)
+    assert [(r["game_key"], r["seed"]) for r in rows] == [("d1:1:1", 1), ("d1:1:2", 1)]
+    assert set(funnel) == {"pinned", "seconds"}
+
+
+def test_unreproduced_graph_is_nondeterministic(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    stub_run(monkeypatch, verified=PINNED_GRAPH | {"root_options": 3})
+    (row,), funnel = run_expert_lines(data)
+    assert row["reason"] == "nondeterministic" and funnel["nondeterministic"] == 1
+
+
+def test_failed_verification_is_the_reason_and_the_batch_goes_on(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=2)
+    stub_run(monkeypatch, verified=HelperError("helper_died"))
+    rows, _ = run_expert_lines(data)
+    assert [r["reason"] for r in rows] == ["verify:helper_died"] * 2
+
+
+def test_position_gaps_and_errors_are_reasons(tmp_path, monkeypatch):
+    rows = [qualifying_row(**DECK), qualifying_row(game_number="2", num_mulligans="1", **DECK)]
+    data = build_data_dir(tmp_path, rows)
+    write_candidates(
+        data, [{"game_key": f"d1:1:{g}", "turn": 3, "rebuild_notes": []} for g in (1, 2)]
+    )
+    log = stub_run(monkeypatch)
+
+    def unbuildable(*_):
+        raise ValueError("no faithful position")
+
+    monkeypatch.setattr("wtp.cli.build_position", unbuildable)
+    out, _ = run_expert_lines(data)
+    assert [(r["reason"], r["position"], r["end"]) for r in out] == [
+        ("position_error", None, None),
+        ("mulligan", None, None),
+    ]
+    # Every gap and the library statistic are kept, so a report can count each reason alone.
+    assert [(r["gaps"], r["observed_exceeds_recorded"]) for r in out] == [
+        ([], True),
+        (["mulligan"], True),
+    ]
+    assert not [c for c in log if c[0] == "line"]
+
+
+def test_dead_helper_is_restarted(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=3)
+
+    def line(k: int) -> Verdict:
+        if k < 3:
+            raise HelperError(["helper_died", "unknown_card"][k - 1])
+        return Verdict("pinned", END, (0,), {}, 1, 1, PINNED_GRAPH)
+
+    log = stub_run(monkeypatch, line)
+    rows, _ = run_expert_lines(data)
+    assert [r["reason"] for r in rows] == ["helper_died", "unknown_card", "pinned"]
+    # Only the dead helper is replaced; one that answered with an error is still in step.
+    events = [e if isinstance(e, str) else e[0] for e in log]
+    assert events == ["start", "line", "exit", "start", "line", "line", "verify", "exit"]
+    # No overrides (no attack) means the verifying graph is built without any, as expert_line did.
+    assert log[-2] == ("verify", 1, 2000, None, False)
 
 
 def test_remove_worktree_command(tmp_path, monkeypatch):
@@ -61,3 +238,36 @@ def test_no_set_code_in_source():
     src = Path(__file__).parents[1] / "src" / "wtp"
     hits = [p.name for p in src.glob("*.py") if re.search(r"\b(?:HOB|FRA)\b", p.read_text("utf-8"))]
     assert hits == []
+
+
+def test_rows_before_a_crash_are_kept(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=3)
+
+    def line(k: int) -> Verdict:
+        if k == 2:
+            raise RuntimeError("a bug in turn 2")
+        return Verdict("pinned", END, (0,), {}, 1, 1, PINNED_GRAPH)
+
+    log = stub_run(monkeypatch, line)
+    with pytest.raises(RuntimeError):
+        main(["expert-lines", "--set", "TST", "--data-dir", str(data)])
+    out = paths.expert_lines_dir(data) / "TST.jsonl"
+    (row,) = [json.loads(r) for r in out.read_text("utf-8").splitlines()]
+    assert (row["game_key"], row["reason"]) == ("d1:1:1", "pinned")
+    assert log[-1] == "exit"
+
+
+def test_sampled_game_missing_from_the_replay_is_a_reason(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    cands = paths.candidates_dir(data) / "TST.jsonl"
+    gone = {"game_key": "d1:1:0", "turn": 3, "rebuild_notes": []}
+    cands.write_text(cands.read_text("utf-8") + json.dumps(gone) + "\n", encoding="utf-8")
+    stub_run(monkeypatch)
+    rows, funnel = run_expert_lines(data)
+    assert [(r["game_key"], r["reason"]) for r in rows] == [
+        ("d1:1:0", "not_in_replay"),
+        ("d1:1:1", "pinned"),
+    ]
+    assert set(rows[0]) == set(rows[1])
+    assert (rows[0]["gaps"], rows[0]["observed_exceeds_recorded"]) == ([], None)
+    assert (funnel["not_in_replay"], funnel["pinned"]) == (1, 1)

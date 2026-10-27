@@ -1,0 +1,239 @@
+import pytest
+from test_matching import (
+    FOREST,
+    FOREST2,
+    HAWK,
+    PASS,
+    START,
+    Graph,
+    activate,
+    attack,
+    card,
+    rec,
+    view,
+)
+from wtp.forge import HelperError
+from wtp.lines import MAX_HYPOTHESES, expert_line
+from wtp.matching import outcome
+
+POSITION = {"stub": True}
+BLOCKED = {"5": [21]}
+
+
+def hawk(**kw) -> dict:
+    return view(hand=START["expert"]["hand"], bf=(FOREST, FOREST2, {**HAWK, **kw}))
+
+
+# One end board, two outcomes: the end-of-turn record can't tell them apart, the puzzle can.
+AI_END, REAL_END, OTHER_END = hawk(), hawk(tapped=True), hawk(power=3)
+ATTACKED = rec(START, attackers=("Hawk",), blocked=("Hawk",), blocking=("Bear",))
+
+
+def done(g: Graph) -> dict:
+    return g.dict() | {"root_options": len(g.nodes[0]["options"])}
+
+
+def attacks(*ends: dict) -> dict:
+    """The Hawk attacks, then either passes straight to blocks (checkpoint (0, 0)) or acts in the
+    declare-attackers step first (checkpoint (0, 1, 0)), each line ending on its own board."""
+    g = Graph(phase="COMBAT_DECLARE_ATTACKERS")
+    g.nodes[0]["kind"] = "attackers"
+    x = g.opt(0, attack(5), g.node(phase="COMBAT_DECLARE_ATTACKERS"))
+    g.opt(x, PASS, g.end(ends[0]))
+    if len(ends) > 1:
+        y = g.opt(x, activate(5), g.node(phase="COMBAT_DECLARE_ATTACKERS"))
+        g.opt(y, PASS, g.end(ends[1]))
+    return done(g)
+
+
+def blocks(fp: str, *assignments: dict) -> dict:
+    return {"state": START, "fingerprint": fp, "assignments": [{"blocks": a} for a in assignments]}
+
+
+class Helper:
+    """Canned replies: `ai` for a graph without overrides, `real` for one with them, and `blocks`
+    by path."""
+
+    def __init__(self, ai: dict, blocks: dict | None = None, real: dict | None = None):
+        self.ai, self.blocks, self.real = ai, blocks or {}, real
+        self.calls: list[tuple[str, dict]] = []
+
+    def request(self, cmd: str, **fields) -> dict:
+        self.calls.append((cmd, fields))
+        if cmd == "blocks":
+            reply = self.blocks[tuple(fields["path"])]
+            if isinstance(reply, HelperError):
+                raise reply
+            return reply
+        graph = self.real if "block_overrides" in fields else self.ai
+        assert graph is not None
+        return graph
+
+    def overrides(self) -> list[dict]:
+        return [f["block_overrides"] for c, f in self.calls if "block_overrides" in f]
+
+
+def test_pinned_without_attack_makes_no_blocks_call(lk):
+    g = Graph()
+    g.opt(0, PASS, g.end(START))
+    h = Helper(done(g))
+    v = expert_line(h, POSITION, rec(START), lk, 7, 100)
+    assert (v.reason, v.outcome, v.path, v.block_overrides) == (
+        "pinned",
+        outcome(START, lk),
+        (0,),
+        {},
+    )
+    assert (v.nodes, v.root_options) == (2, 1)
+    assert v.graph == done(g)
+    assert h.calls == [("graph", {"position": POSITION, "seed": 7, "max_nodes": 100})]
+
+
+def test_pinned_with_attack_uses_the_consistent_block(lk):
+    h = Helper(attacks(AI_END), {(0, 0): blocks("fpA", {}, BLOCKED)}, attacks(REAL_END))
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert (v.reason, v.outcome, v.path) == ("pinned", outcome(REAL_END, lk), (0, 0))
+    assert v.block_overrides == {"fpA": {"blocks": BLOCKED}}
+    assert h.calls[1] == ("blocks", {"position": POSITION, "seed": 7, "path": [0, 0]})
+    assert h.overrides() == [v.block_overrides]
+    # The graph the line came from, so the caller can check a fresh process rebuilds it.
+    assert v.graph == attacks(REAL_END)
+
+
+def test_ambiguous_when_two_outcomes_match(lk):
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", BLOCKED)},
+        attacks(REAL_END, OTHER_END),
+    )
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert (v.reason, v.outcome) == ("ambiguous", None)
+
+
+def test_lines_with_unoverridden_blocks_do_not_count(lk):
+    # The acting line's blocks can't be the recorded ones, so its AI-blocked outcome is no evidence.
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", {})},
+        attacks(REAL_END, OTHER_END),
+    )
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert (v.reason, v.outcome) == ("pinned", outcome(REAL_END, lk))
+    assert h.overrides() == [{"fpA": {"blocks": BLOCKED}}]
+
+
+def bears(fp: str, *blockers: int) -> dict:
+    """Blockers all named Bear, as 17Lands would name them: each assignment is consistent."""
+    reply = blocks(fp, *({"5": [b]} for b in blockers))
+    reply["state"] = view(obf=[card(i, "Bear", power=2) for i in (21, 22, 23)])
+    return reply
+
+
+def test_hypotheses_zip_not_product(lk):
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): bears("fpA", 21, 22, 23), (0, 1, 0): bears("fpB", 21, 22, 23)},
+        attacks(REAL_END, REAL_END),
+    )
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == "pinned"
+    assert h.overrides() == [
+        {"fpA": {"blocks": {"5": [b]}}, "fpB": {"blocks": {"5": [b]}}} for b in (21, 22, 23)
+    ]
+
+
+def test_pinned_verdict_keeps_the_first_agreeing_hypothesis(lk):
+    # Every hypothesis reaches the same outcome; the verdict names the first, so a rerun of the
+    # batch replays the same overrides.
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): bears("fpA", 21, 22, 23), (0, 1, 0): bears("fpB", 21, 22, 23)},
+        attacks(REAL_END, REAL_END),
+    )
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert (v.reason, v.path) == ("pinned", (0, 0))
+    assert v.block_overrides == h.overrides()[0] != h.overrides()[1]
+
+
+def test_a_short_assignment_list_repeats_its_first(lk):
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): bears("fpA", 21, 22, 23), (0, 1, 0): bears("fpB", 21, 22)},
+        attacks(REAL_END, REAL_END),
+    )
+    expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert [o["fpB"]["blocks"]["5"] for o in h.overrides()] == [[21], [22], [21]]
+
+
+@pytest.mark.parametrize("code", ["not_at_blocks", "rejected"])
+def test_blocks_error_becomes_the_reason(lk, code):
+    h = Helper(attacks(AI_END), {(0, 0): HelperError(code, "detail")})
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == f"blocks:{code}"
+
+
+def test_dead_helper_is_not_a_turn_reason(lk):
+    h = Helper(attacks(AI_END), {(0, 0): HelperError("helper_died")})
+    with pytest.raises(HelperError, match="helper_died"):
+        expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+
+
+def test_attack_recorded_but_unreachable_is_no_match(lk):
+    g = Graph()
+    g.opt(0, PASS, g.end(START))
+    h = Helper(done(g))
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == "no_match"
+    assert [c for c, _ in h.calls] == ["graph"]
+
+
+def test_no_consistent_blocks(lk):
+    h = Helper(attacks(AI_END), {(0, 0): blocks("fpA", {}, {"5": [99]})})
+    h.blocks[(0, 0)]["state"] = view(obf=(card(21, "Bear"), card(99, "Hawk")))
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == "no_consistent_blocks"
+    assert h.overrides() == []
+
+
+def test_too_many_block_hypotheses(lk):
+    reply = blocks("fpA", *[BLOCKED] * (MAX_HYPOTHESES + 1))
+    h = Helper(attacks(AI_END), {(0, 0): reply})
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == "too_many_block_hypotheses"
+    assert h.overrides() == []
+
+
+@pytest.mark.parametrize(
+    ("status", "why", "reason"),
+    [
+        ("too_large", None, "too_large"),
+        ("unsupported", "chooseSomeType", "unsupported:chooseSomeType"),
+    ],
+)
+def test_graph_status_becomes_the_reason(lk, status, why, reason):
+    stopped = attacks(AI_END) | {"status": status, "reason": why}
+    assert expert_line(Helper(stopped), POSITION, ATTACKED, lk, 7, 100).reason == reason
+    h = Helper(attacks(AI_END), {(0, 0): blocks("fpA", BLOCKED)}, stopped)
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == reason
+
+
+def test_unfollowable_line_is_no_match(lk):
+    # The expert acts before blocks: the blocks come from that line's own checkpoint, and with the
+    # real blocks the line no longer reaches the recorded board.
+    h = Helper(
+        attacks(view(olife=1), AI_END),
+        {(0, 0): blocks("fpA", {}), (0, 1, 0): blocks("fpB", BLOCKED)},
+        attacks(view(olife=1), view(olife=2)),
+    )
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == "no_match"
+    assert [f["path"] for c, f in h.calls if c == "blocks"] == [[0, 0], [0, 1, 0]]
+
+
+def test_real_blocks_found_when_the_ai_blocks_miss_the_record(lk):
+    h = Helper(attacks(view(olife=1)), {(0, 0): blocks("fpA", {}, BLOCKED)}, attacks(REAL_END))
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert (v.reason, v.outcome) == ("pinned", outcome(REAL_END, lk))
+    assert v.block_overrides == {"fpA": {"blocks": BLOCKED}}
+
+
+def test_token_blocker_is_named_as_17lands_names_it(lk):
+    reply = blocks("fpA", BLOCKED)
+    reply["state"] = view(obf=(card(21, "Soldier Token", token=True),))
+    h = Helper(attacks(AI_END), {(0, 0): reply}, attacks(REAL_END))
+    soldier = rec(START, attackers=("Hawk",), blocked=("Hawk",), blocking=("Soldier",))
+    assert expert_line(h, POSITION, soldier, lk, 7, 100).reason == "pinned"

@@ -62,6 +62,8 @@ Spike results (2026-10-23, throwaway code, outputs in `data/spike/`): 15,676 gam
 
 Importer funnel (2026-10-25, plan 1 pipeline, same file): **15,676** expert games; **38,093** candidate turns with the opponent *provably* tapped out (Puzzle selection 2), every creature's tapped state proven, and at least two decisions; **10,628** of them simple (no tokens, noncreature permanents, counters, or amass to rebuild), the figure comparable to the spike's, which also required a simple board.
 
+Expert-line funnel (2026-10-27, plan 3a, seeded sample of 50 simple HOB candidates): **11 pinned** (expert's line and real blocks found, one outcome). Rejected before Forge: 22 for hidden zones (graveyards, the opponent's hand or library), 14 for counters, 2 for exile; 1 graph over 2,000 nodes. Every turn that reached Forge was pinned or too large: none was ambiguous or unmatched. Counters touch 29 of the 50 turns, so 3b's history rebuild is the main lever. 3.6 s per turn on average (20 s for a turn that reaches Forge).
+
 ## Approaches considered
 
 | | Approach | Trade-off | Decision |
