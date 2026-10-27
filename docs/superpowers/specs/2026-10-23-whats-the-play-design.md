@@ -50,8 +50,10 @@ One row per game, about 2,400 columns. Cards are Arena IDs (`|`-separated), mapp
 
 **Not recorded:** the order of actions across categories (land before or after a spell; spells before or after combat), targets, resolution choices, mana payment, counters, attachments, tapped state, and anything that leaves the battlefield without being "killed" (exile, tokens disappearing).
 
+**Order within each list (measured on HOB, 2026-10-26).** Each per-turn list is in game-log order, so the order *within* a category is recorded even though the order across categories is not. Ground truth: a card drawn mid-turn by a spell, then cast, comes after that spell. `cards_drawn`: the first card is the draw step's in 46,100 of 46,327 checkable turns (99.5%); `creatures_cast` 4,875 of 4,982 (98%); `user_instants_sorceries_cast` 1,332 of 1,340; `non_creatures_cast` 966 of 969. The killed lists are neither sorted by ID nor in battlefield order, so they are likely in log order too, but that is not yet proven.
+
 **What can still be recovered:**
-- **Removal targets** from board changes: compare each zone before and after the turn. Use the board diff, not the "killed" columns, which miss exile and tokens (spike example: Pinecone Strike exiled Front Porch Sentries, recorded as no kill).
+- **Removal targets** from board changes: compare each zone before and after the turn. Use the board diff, not the "killed" columns, which miss exile and tokens (spike example: Pinecone Strike exiled Front Porch Sentries, recorded as no kill). When several removal spells killed several creatures, the cast list's order paired with the killed list's order is evidence of which spell killed which, once the killed lists' order is proven (plan 3).
 - **Resolution choices that move cards to hand** from the user's end-of-turn hand (spike example: the card taken by Boughside Wanderers).
 - **Counters, tokens, Saga chapters, Treasures, Adventure cards in exile** by replaying the game's history from turn 1: the ability column logs triggers such as Ferocious (+1/+1 counter) and amass, so counts can be accumulated turn by turn.
 - **Everything else** by the Forge consistency check in the pipeline: only lines whose results match the recorded summary count as the expert's.

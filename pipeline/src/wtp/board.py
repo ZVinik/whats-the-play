@@ -43,14 +43,16 @@ def board_at_end(t: TurnSummary) -> Board:
 def start_board(game: Game, n: int) -> Board | None:
     """The board as user turn `n` reaches its first main phase.
 
-    `cards_drawn` covers the whole turn, so a card drawn later by an effect also lands in this
-    hand; the history rebuild (plan 3) is what tells the draw step apart from later draws."""
+    `cards_drawn` covers the whole turn in draw order, so only its first card, the draw step's, is
+    in hand yet; the rest are the library's known top. In the first set measured (2026-10-26), a
+    card that drew mid-turn and was itself drawn that turn was listed first in 46,100 of 46,327
+    turns. A draw before the main phase other than the draw step (an upkeep trigger) is missed."""
     prev = previous_turn(game.meta, "user", n)
     turn = game.turns.get(("user", n))
     if prev is None or prev not in game.turns or turn is None:
         return None
     b = board_at_end(game.turns[prev])
-    return Board(**{**vars(b), "user_hand": b.user_hand + turn.cards_drawn})
+    return Board(**{**vars(b), "user_hand": b.user_hand + turn.cards_drawn[:1]})
 
 
 @dataclass(frozen=True)

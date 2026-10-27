@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -53,3 +54,10 @@ def test_remove_worktree_command(tmp_path, monkeypatch):
     monkeypatch.setattr("wtp.cli.remove_worktree", lambda p: seen.append(p) or 1)
     assert main(["remove-worktree", str(tmp_path)]) == 1
     assert seen == [tmp_path]
+
+
+def test_no_set_code_in_source():
+    # CLAUDE.md: the pipeline is set-agnostic. These are the sets the project has touched so far.
+    src = Path(__file__).parents[1] / "src" / "wtp"
+    hits = [p.name for p in src.glob("*.py") if re.search(r"\b(?:HOB|FRA)\b", p.read_text("utf-8"))]
+    assert hits == []

@@ -4,6 +4,7 @@ import pytest
 from conftest import META_DEFAULTS, tapped_out_game
 from wtp.filters import (
     Check,
+    _unlogged,
     decision_count,
     is_expert,
     opponent_creature_tapped,
@@ -92,14 +93,68 @@ TREASURE_MAKER = {  # cast on opponent turn 3; its Treasure was made and spent t
     "oppo_turn_3_eot_oppo_creatures_in_play": "10|19",
 }
 
+TWO_MAKERS = {
+    "oppo_turn_3_creatures_cast": "19|19",
+    "oppo_turn_3_oppo_abilities": "302|302",
+    "oppo_turn_3_eot_oppo_creatures_in_play": "10|19|19",
+}
+
+
+@pytest.mark.parametrize(
+    "oracle",
+    [
+        "When Treasure Maker enters, create a Treasure token.",
+        "When Treasure enters, create a Treasure token.",  # a legend's short name
+        "When this creature enters, create a Treasure token. (It's an artifact with \"{T}, "
+        'Sacrifice this token: Add one mana of any color.")',
+    ],
+)
+def test_unlogged_skips_cards_whose_treasure_was_logged(oracle):
+    assert _unlogged([oracle], ["When CARDNAME enters, create a Treasure token."]) == []
+
+
+def test_unlogged_keeps_a_different_clause():
+    oracle = "When this creature enters, create two Treasure tokens."
+    assert _unlogged([oracle], ["When CARDNAME enters, create a Treasure token."]) == [oracle]
+
+
+def test_clause_starts_at_the_word_create():
+    oracle = "If a creature was created this turn, create a Treasure token."
+    assert _unlogged([oracle], ["If CARDNAME created a creature, create a Treasure token."]) == []
+
+
+def test_each_logged_text_covers_one_card():
+    oracle = "When this creature enters, create a Treasure token."
+    logged = ["When CARDNAME enters, create a Treasure token."]
+    assert _unlogged([oracle, oracle], logged) == [oracle]
+
 
 @pytest.mark.parametrize(
     "overrides,expected",
     [
-        # 3 spent, but up to 2 came from the Treasure (the trigger and the card text each count
-        # once), so as little as 1 came from the 3 lands.
+        # 3 spent, 1 of it from the Treasure (its logged trigger; the card's own text is the same
+        # Treasure), so as little as 2 came from the 3 lands.
         ({**TREASURE_MAKER}, Check(False, "mana_unspent")),
-        ({**TREASURE_MAKER, "oppo_turn_3_oppo_mana_spent": "5.0"}, Check(True, "ok")),
+        ({**TREASURE_MAKER, "oppo_turn_3_oppo_mana_spent": "4.0"}, Check(True, "ok")),
+        (  # two makers, two logged triggers: two Treasures
+            {**TWO_MAKERS, "oppo_turn_3_oppo_mana_spent": "5.0"},
+            Check(True, "ok"),
+        ),
+        ({**TWO_MAKERS, "oppo_turn_3_oppo_mana_spent": "4.0"}, Check(False, "mana_unspent")),
+        (  # two makers, one trigger logged: the other counts from its card text
+            {
+                **TWO_MAKERS,
+                "oppo_turn_3_oppo_abilities": "302",
+                "oppo_turn_3_oppo_mana_spent": "4.0",
+            },
+            Check(False, "mana_unspent"),
+        ),
+        # a logged Treasure from a permanent that wasn't cast this turn still counts
+        ({"oppo_turn_3_oppo_abilities": "302"}, Check(False, "mana_unspent")),
+        (
+            {"oppo_turn_3_oppo_abilities": "302", "oppo_turn_3_oppo_mana_spent": "4.0"},
+            Check(True, "ok"),
+        ),
         ({"oppo_turn_3_oppo_abilities": "303"}, Check(False, "mana_unspent")),  # add {R}{R}
         (
             {"oppo_turn_3_oppo_abilities": "303", "oppo_turn_3_oppo_mana_spent": "5.0"},
