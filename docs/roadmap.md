@@ -48,7 +48,7 @@ The living plan and to-do list. The design itself lives in the [spec](superpower
 - [ ] Duplicate Scryfall full names: the last entry wins.
 - [x] A Treasure is counted from both card text and its logged trigger, so the non-land mana bound runs high. Fixed in plan-1-fixes: the logged ability is the record when present.
 - [ ] A mana token (not a Treasure) created and gone within one turn would be missed.
-- [ ] Empty-hand opponents: any mention of drawing counts as a possible draw. Measured 2026-10-26: costs 194 of 24,423 HOB candidates (0.8%, 1 simple), so it stays.
+- [ ] Empty-hand opponents: any mention of drawing counts as a possible draw. Measured 2026-10-26: costs 194 of 24,423 HOB candidates (0.8%, 1 simple), so it stays (user decision 2026-10-26).
 - [ ] A lock from a permanent flashed in on the expert's previous turn is seen only through its logged trigger.
 - [ ] Code tidying: the `Funnel` wrapper, a duplicated `_REMINDER` pattern, the unpinned `setuptools` build requirement.
 
