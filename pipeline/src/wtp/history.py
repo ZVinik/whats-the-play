@@ -245,7 +245,7 @@ def _for_turn(p: dict, game: Game, side: Side, n: int, lk: Lookups) -> dict | st
     mine = side == "user"
     e = p["expert"]
     drawn, tutored = (t.cards_drawn, t.cards_tutored) if mine else ((), ())
-    explained = _named(e["hand"], lk) + _identities(drawn + tutored, lk)
+    explained = _explained(e["hand"], t, mine, lk)
     arrived = _identities(t.eot_user_cards_in_hand, lk) - explained
     discarded = _identities(t.cards_discarded, lk) - explained
     library, top = list(e["library"]), []
@@ -270,6 +270,12 @@ def _for_turn(p: dict, game: Game, side: Side, n: int, lk: Lookups) -> dict | st
     # On the expert's turn, a discard the expert's hand can't explain is the opponent's.
     theirs = discarded if mine else _identities(t.cards_discarded, lk)
     return p if _reveal(p["opponent"], t, not mine, theirs, lk) else "reveal_mismatch"
+
+
+def _explained(hand: list[dict], t: TurnSummary, mine: bool, lk: Lookups) -> Counter[str]:
+    """The expert's cards a turn's record can account for: the hand it starts with, and on the
+    expert's own turn its recorded draws and tutors."""
+    return _named(hand, lk) + _identities(t.cards_drawn + t.cards_tutored if mine else (), lk)
 
 
 def _identity(c: dict, lk: Lookups) -> str | None:
@@ -303,6 +309,9 @@ def _reveal(
     from_hand += sorted(discarded.elements())
     # A card that entered their battlefield unplayed (a searched-for basic) came from the
     # library, where a placeholder `Wastes` would otherwise be found and fail the board check.
+    # On the expert's turn the reveal stays in a puzzle position (no export hides the library
+    # again), at the bottom of the opponent's library: nothing the turn can do reads it unless
+    # a card reads their library, which the position's gaps reject.
     tutored = t.cards_tutored if their_turn else ()
     end = t.eot_oppo_lands_in_play + t.eot_oppo_creatures_in_play + t.eot_oppo_non_creatures_in_play
     start = _named([c for c in o["battlefield"] if not c.get("token")], lk)
@@ -380,7 +389,10 @@ def rebuild_game(
     helper: Any, game: Game, turns: Iterable[int], lk: Lookups, seed: int, max_steps: int
 ) -> dict[int, Rebuilt]:
     """Replays the game once, both sides, up to the last of the user turns `turns`, and gives
-    each its starting position: the common start of every history consistent with the record."""
+    each its starting position: the common start of every history consistent with the record.
+
+    The caller must already have proven `opponent_provably_tapped_out` for every turn in
+    `turns`: their positions tap every opponent land."""
     wanted = sorted(set(turns))
     out = {
         n: Rebuilt("no_start_board", None, 0, 0, 0) for n in wanted if ("user", n) not in game.turns
@@ -408,6 +420,8 @@ def rebuild_game(
             if k == 1
             else [next_position(e, game, side, n, lk, seed) for e in exports]
         )
+        # Only an inconsistency drops one history. Any other failure means a consistent
+        # history was never compared, so the rebuild ends there.
         reasons = [s for s in starts if isinstance(s, str)]
         roots: dict[str, tuple[dict, dict]] = {}
         for p in starts:
@@ -419,9 +433,11 @@ def rebuild_game(
             # between turns, in the turn's replay mode. Either way all histories share one mode.
             r = _root(helper, p, seed, None if requested else allow)
             if isinstance(r, str):
-                reasons.append(r)
-            else:
-                roots.setdefault(r["fingerprint"], (p, r["state"]))
+                dead = Rebuilt(f"{r}@{side}{n}", None, 0, played, steps)
+                break
+            roots.setdefault(r["fingerprint"], (p, r["state"]))
+        if dead:
+            break
         views = [v for _, v in roots.values()]
         if len(roots) > MAX_HISTORIES:
             dead = Rebuilt(
@@ -432,12 +448,19 @@ def rebuild_game(
             dead = Rebuilt(f"{reasons[0]}@{side}{n}", None, 0, played, steps)
             break
         if requested:
+            t = game.turns[(side, n)]
+            # A discard the expert's cards can't explain was revealed into the opponent's hand,
+            # and no export hides it again before the puzzle shows it.
+            unattributed = any(
+                _identities(t.cards_discarded, lk) - _explained(p["expert"]["hand"], t, True, lk)
+                for p, _ in roots.values()
+            )
             out[n] = (
-                Rebuilt(None, next(iter(roots.values()))[0], 1, played, steps)
-                if len(roots) == 1
-                else Rebuilt(
-                    "ambiguous_history", None, len(roots), played, steps, _differs(*views[:2])
-                )
+                Rebuilt("ambiguous_history", None, len(roots), played, steps, _differs(*views[:2]))
+                if len(roots) > 1
+                else Rebuilt("discard_unattributed", None, 1, played, steps)
+                if unattributed
+                else Rebuilt(None, next(iter(roots.values()))[0], 1, played, steps)
             )
             if n == todo[-1]:
                 break
@@ -446,15 +469,22 @@ def rebuild_game(
         for p, _ in roots.values():
             replayed = replay_turn(helper, p, rec, allow, lk, seed, max_steps)
             steps += replayed.steps
+            if replayed.reason not in (None, "no_match"):
+                dead = Rebuilt(f"{replayed.reason}@{side}{n}", None, 0, played + 1, steps)
+                break
             if replayed.reason:
                 reasons.append(replayed.reason)
             for _, path in replayed.ends:
                 x = _export(helper, p, seed, path, allow)
                 if isinstance(x, str):
-                    reasons.append(x)
-                else:
-                    exports.append(x)
+                    dead = Rebuilt(f"{x}@{side}{n}", None, 0, played + 1, steps)
+                    break
+                exports.append(x)
+            if dead:
+                break
         played += 1
+        if dead:
+            break
         if not exports:
             dead = Rebuilt(f"{reasons[0]}@{side}{n}", None, 0, played, steps)
             break

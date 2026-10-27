@@ -528,10 +528,10 @@ def _without_ids(x):
 
 class Forge:
     """The helper for whole-game tests. Each turn is one choice among `branches(start)`, the ends
-    it can reach (no choice for one end), and `export` gives the end chosen. Like Forge's, the
-    fingerprint leaves card IDs out."""
+    it can reach (no choice for one end), and `export` gives the end chosen, or raises the error
+    `export_error` names for it. Like Forge's, the fingerprint leaves card IDs out."""
 
-    def __init__(self, branches=lambda p: [p], export_error: str | None = None):
+    def __init__(self, branches=lambda p: [p], export_error=lambda end: None):
         self.branches, self.export_error = branches, export_error
         self.calls: list[tuple[str, int, tuple[int, ...], bool]] = []
 
@@ -540,8 +540,8 @@ class Forge:
         ends = self.branches(position)
         chosen = ends[path[0]] if path else ends[0]
         if cmd == "export":
-            if self.export_error:
-                raise HelperError(self.export_error)
+            if error := self.export_error(chosen):
+                raise HelperError(error)
             return {"position": copy.deepcopy(chosen)}
 
         def fp(p: dict) -> str:
@@ -660,8 +660,8 @@ def test_ambiguous_history(lk, tmp_path):
 @pytest.mark.parametrize(
     "columns, export_error, reason",
     [
-        ({"oppo_turn_1_eot_oppo_life": "19.0"}, None, "no_match@oppo1"),
-        ({}, "export_mismatch", "export_mismatch@user1"),
+        ({"oppo_turn_1_eot_oppo_life": "19.0"}, lambda end: None, "no_match@oppo1"),
+        ({}, lambda end: "export_mismatch", "export_mismatch@user1"),
     ],
 )
 def test_failure_reason_names_the_turn(lk, tmp_path, columns, export_error, reason):
@@ -669,3 +669,25 @@ def test_failure_reason_names_the_turn(lk, tmp_path, columns, export_error, reas
     out = rebuild_game(Forge(export_error=export_error), g, [1, 2, 3], lk, 5, 100)
     assert {n: r.reason for n, r in out.items()} == {1: None, 2: reason, 3: "no_start_board"}
     assert out[2].position is None
+
+
+def test_a_history_that_fails_to_export_ends_the_rebuild(lk, tmp_path):
+    # Both ends of user turn 1 fit the record; one can't be exported, so the histories were never
+    # all compared, and the other alone must not stand for the turn.
+    def banished(q: dict) -> None:
+        q["expert"]["graveyard"].append({"id": 600, "name": "Hawk"})
+
+    def error(end: dict) -> str | None:
+        return "export_unsupported:leaves_play" if end["expert"]["graveyard"] else None
+
+    forge = Forge(on_turn(1, lambda q: None, banished), export_error=error)
+    r = rebuild_game(forge, quiet_game(tmp_path), [2], lk, 5, 100)[2]
+    assert (r.reason, r.position) == ("export_unsupported:leaves_play@user1", None)
+
+
+@pytest.mark.parametrize("discarded, reason", [("13", "discard_unattributed"), ("1", None)])
+def test_unexplained_discard_on_the_puzzle_turn_rejects_it(lk, tmp_path, discarded, reason):
+    # A Mana Elf the expert never held would be revealed into the opponent's hand of the puzzle
+    # position, which no export hides again; a Forest from the expert's hand is theirs.
+    g = quiet_game(tmp_path, user_turn_2_cards_discarded=discarded)
+    assert rebuild_game(Forge(), g, [2], lk, 5, 100)[2].reason == reason
