@@ -110,6 +110,13 @@ public class ReplayTest extends ForgeTest {
         Set<String> labels = new HashSet<>();
         options(t).forEach(o -> labels.add(o.toString()));
         assertEquals(labels, Set.of("{\"targets\":[" + bears + "]}", "{\"targets\":[\"expert\"]}", "{\"targets\":[\"opponent\"]}"));
+        // The set alone would survive relative naming (the two player labels swapped); the outcome would not.
+        int expert = -1;
+        for (int i = 0; i < options(t).size(); i++) if (options(t).get(i).toString().equals("{\"targets\":[\"expert\"]}")) expert = i;
+        List<JsonObject> w = walk(OPPONENT_SHOCK, allow, List.of(cast, expert), x -> 0);
+        JsonObject end = w.get(w.size() - 1).getAsJsonObject("state");
+        assertEquals(end.getAsJsonObject("expert").get("life").getAsInt(), 18);
+        assertEquals(end.getAsJsonObject("opponent").get("life").getAsInt(), 20);
     }
 
     /** The opponent's unseen hand is Wastes placeholders; one is never its land drop, even if a Wastes was recorded. */
