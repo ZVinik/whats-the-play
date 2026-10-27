@@ -63,6 +63,10 @@ Plan 3 is split three ways. Each detailed plan is written just before it starts,
 - [ ] Code tidying: the `Funnel` wrapper, a duplicated `_REMINDER` pattern, the unpinned `setuptools` build requirement.
 
 ### Data
+- [ ] **Multi-face layouts to verify before trusting them** (plan 3a's `VERIFIED_LAYOUTS`, starting with Adventure only). For each one, check how 17Lands names each face in casts and on the battlefield, and pin Forge's side with a test, before adding it:
+  - *Secrets of Strixhaven* (SOS): prepare.
+  - *Marvel Super Heroes*: transforming cards with a creature on both sides. The face a permanent is on must be compared, never just the card.
+  - Split and modal double-faced cards, from whichever set first brings them.
 - [ ] Run the pipeline on Reality Fracture (FRA) as soon as 17Lands publishes its replay data (`python -m wtp fetch --set FRA` reports when it isn't out yet). Newer sets matter more to users than HOB.
 
 ## After phase 1 (spec, "Phase 2 and beyond")
