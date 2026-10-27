@@ -85,6 +85,7 @@ def test_pinned_without_attack_makes_no_blocks_call(lk):
         {},
     )
     assert (v.nodes, v.root_options) == (2, 1)
+    assert v.graph == done(g)
     assert h.calls == [("graph", {"position": POSITION, "seed": 7, "max_nodes": 100})]
 
 
@@ -95,6 +96,8 @@ def test_pinned_with_attack_uses_the_consistent_block(lk):
     assert v.block_overrides == {"fpA": {"blocks": BLOCKED}}
     assert h.calls[1] == ("blocks", {"position": POSITION, "seed": 7, "path": [0, 0]})
     assert h.overrides() == [v.block_overrides]
+    # The graph the line came from, so the caller can check a fresh process rebuilds it.
+    assert v.graph == attacks(REAL_END)
 
 
 def test_ambiguous_when_two_outcomes_match(lk):
@@ -213,3 +216,11 @@ def test_real_blocks_found_when_the_ai_blocks_miss_the_record(lk):
     v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
     assert (v.reason, v.outcome) == ("pinned", outcome(REAL_END, lk))
     assert v.block_overrides == {"fpA": {"blocks": BLOCKED}}
+
+
+def test_token_blocker_is_named_as_17lands_names_it(lk):
+    reply = blocks("fpA", BLOCKED)
+    reply["state"] = view(obf=(card(21, "Soldier Token", token=True),))
+    h = Helper(attacks(AI_END), {(0, 0): reply}, attacks(REAL_END))
+    soldier = rec(START, attackers=("Hawk",), blocked=("Hawk",), blocking=("Soldier",))
+    assert expert_line(h, POSITION, soldier, lk, 7, 100).reason == "pinned"

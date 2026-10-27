@@ -12,7 +12,7 @@ from typing import Any
 
 from wtp.filters import Lookups
 from wtp.forge import HelperError
-from wtp.matching import Line, Outcome, Recorded, match_lines
+from wtp.matching import Line, Outcome, Recorded, match_lines, view_name
 
 # Each hypothesis is one more graph; past this many the turn costs more than it is likely worth.
 MAX_HYPOTHESES = 16
@@ -26,6 +26,9 @@ class Verdict:
     block_overrides: dict
     nodes: int
     root_options: int
+    # The helper's reply the verdict came from: the batch rebuilds it in a fresh process to check
+    # Forge replays it identically.
+    graph: dict
 
 
 def _graph(helper: Any, position: dict, seed: int, max_nodes: int, **overrides: Any) -> dict:
@@ -42,6 +45,7 @@ def _verdict(
         overrides or {},
         len(graph["nodes"]),
         graph["root_options"],
+        graph,
     )
 
 
@@ -55,7 +59,7 @@ def _stopped(graph: dict) -> Verdict | None:
 def _consistent(reply: dict, rec: Recorded) -> list[dict]:
     view = reply["state"]
     names = {
-        c["id"]: c["name"] for side in ("expert", "opponent") for c in view[side]["battlefield"]
+        c["id"]: view_name(c) for side in ("expert", "opponent") for c in view[side]["battlefield"]
     }
     keep = []
     for a in reply["assignments"]:

@@ -49,6 +49,10 @@ def candidates_dir(data_dir: Path | None = None) -> Path:
     return _root(data_dir) / "candidates"
 
 
+def expert_lines_dir(data_dir: Path | None = None) -> Path:
+    return _root(data_dir) / "expert-lines"
+
+
 def replay_file(set_code: str, data_dir: Path | None = None) -> Path:
     return raw_dir(data_dir) / f"replay_data_public.{set_code}.PremierDraft.csv.gz"
 

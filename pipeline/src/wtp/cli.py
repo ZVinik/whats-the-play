@@ -1,13 +1,16 @@
-"""Command line: `python -m wtp fetch|candidates|show|forge-coverage --set SET`, and
+"""Command line: `python -m wtp fetch|candidates|show|forge-coverage|expert-lines --set SET`, and
 `python -m wtp graph POSITION_JSON --seed N`, and `python -m wtp remove-worktree PATH`. The set
 is always an argument; nothing here knows any particular set."""
 
 import argparse
 import io
 import json
+import random
 import sys
+import time
 from collections import Counter
 from contextlib import closing
+from dataclasses import asdict
 from itertools import islice
 from pathlib import Path
 
@@ -16,8 +19,12 @@ from wtp.candidates import Funnel, find_candidates, write_candidates
 from wtp.cards import AbilityDb, CardDb
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
 from wtp.filters import Lookups
-from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards
+from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards, without_envelope
+from wtp.lines import expert_line
+from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
+from wtp.position import VERIFIED_LAYOUTS, build_position, position_gap
+from wtp.replay import Game, iter_games
 from wtp.viewer import describe, sample_turns
 from wtp.worktree import remove_worktree
 
@@ -79,13 +86,105 @@ def _forge_coverage(args: argparse.Namespace) -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")  # card names like Fíli on Windows consoles
     cards = CardDb.from_csv(paths.cards_csv(args.data_dir)).set_cards(args.set)
+    oracle = OracleDb.from_jsonl_gz(paths.oracle_file(args.data_dir))
     names = sorted({c.name for c in cards})
     with ForgeHelper() as helper:
         missing = missing_cards(helper, names)
     print(f"{len(missing)} of {len(names)} cards missing from Forge")
     for name in missing:
         print(name)
+    # A set's new multi-face mechanic shows up here before a run rejects its turns by layout.
+    layouts: dict[str, set[str]] = {}
+    for name in names:
+        if (o := oracle.get(name)) is not None and len(o.faces) > 1:
+            layouts.setdefault(o.layout, set()).add(o.name)
+    print(f"{len(layouts)} multi-face layouts; turns with an unverified one are rejected")
+    for layout, cards_of in sorted(layouts.items()):
+        flag = "" if layout in VERIFIED_LAYOUTS else " (unverified)"
+        print(f"{layout}{flag}: {', '.join(sorted(cards_of))}")
     return 1 if missing else 0
+
+
+def _expert_turn(
+    helper: ForgeHelper, game: Game, n: int, lk: Lookups, args: argparse.Namespace
+) -> dict:
+    """One expert-lines row. A helper error is the turn's reason; the caller restarts a dead
+    helper."""
+    row = {"game_key": game.meta.key, "turn": n, "seed": args.seed, "position": None}
+    row |= {"block_overrides": {}, "end": None, "path": [], "nodes": 0, "root_options": 0}
+    if gap := position_gap(game, n, lk):
+        return row | {"reason": gap}
+    try:
+        position = build_position(game, n, lk, args.seed)
+    except ValueError:
+        return row | {"reason": "position_error"}
+    row["position"] = position
+    try:
+        v = expert_line(helper, position, recorded_turn(game, n, lk), lk, args.seed, args.max_nodes)
+    except HelperError as e:
+        return row | {"reason": e.code}
+    reason = v.reason
+    if reason == "pinned":
+        # The long-lived helper has played many games; a puzzle must replay from a cold start.
+        # No overrides means the graph was asked for without any, so ask the same way again.
+        try:
+            again = build_graph(
+                position,
+                args.seed,
+                args.max_nodes,
+                block_overrides=v.block_overrides or None,
+                verify=False,
+                helper_factory=ForgeHelper,
+            )
+            reason = "pinned" if again == without_envelope(v.graph) else "nondeterministic"
+        except HelperError as e:
+            reason = f"verify:{e.code}"
+    return row | {
+        "reason": reason,
+        "block_overrides": v.block_overrides,
+        "end": asdict(v.outcome) if v.outcome else None,
+        "path": list(v.path),
+        "nodes": v.nodes,
+        "root_options": v.root_options,
+    }
+
+
+def _expert_lines(args: argparse.Namespace) -> int:
+    d = args.data_dir
+    lk = _lookups(args)
+    with (paths.candidates_dir(d) / f"{args.set}.jsonl").open(encoding="utf-8") as f:
+        cands = [json.loads(line) for line in f]
+    simple = sorted((c["game_key"], c["turn"]) for c in cands if not c["rebuild_notes"])
+    picked = random.Random(args.seed).sample(simple, min(args.sample, len(simple)))
+    wanted: dict[str, list[int]] = {}
+    for key, n in sorted(picked):
+        wanted.setdefault(key, []).append(n)
+    rows = []
+    helper = ForgeHelper().__enter__()
+    try:
+        # Popping the game's turns means a game repeated in the file is run once.
+        for game in iter_games(paths.replay_file(args.set, d), keep=lambda m: m.key in wanted):
+            for n in wanted.pop(game.meta.key, []):
+                start = time.monotonic()
+                row = _expert_turn(helper, game, n, lk, args)
+                rows.append(row | {"seconds": round(time.monotonic() - start, 2)})
+                if row["reason"] == "helper_died":
+                    helper.__exit__()
+                    helper = ForgeHelper().__enter__()
+    finally:
+        helper.__exit__()
+    rows.sort(key=lambda r: (r["game_key"], r["turn"]))
+    out_dir = paths.expert_lines_dir(d)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / f"{args.set}.jsonl").open("w", encoding="utf-8") as f:
+        f.writelines(json.dumps(r) + "\n" for r in rows)
+    funnel = Counter(r["reason"] for r in rows)
+    report = json.dumps(
+        {**funnel, "seconds": round(sum(r["seconds"] for r in rows), 1)}, indent=2, sort_keys=True
+    )
+    (out_dir / f"{args.set}-funnel.json").write_text(report + "\n", encoding="utf-8")
+    print(report)
+    return 0
 
 
 def _graph(args: argparse.Namespace) -> int:
@@ -133,7 +232,12 @@ def main(argv: list[str] | None = None) -> int:
     show.set_defaults(run=_show)
     cover = sub.add_parser("forge-coverage", help="list the set's cards Forge doesn't know")
     cover.set_defaults(run=_forge_coverage)
-    for p in (fetch, cands, show, cover):
+    lines = sub.add_parser("expert-lines", help="find sampled simple candidates' lines via Forge")
+    lines.add_argument("--sample", type=int, default=50, help="how many simple candidates to run")
+    lines.add_argument("--seed", type=int, default=1, help="seeds the sample, libraries and blocks")
+    lines.add_argument("--max-nodes", type=int, default=2000, help="give up as too_large past N")
+    lines.set_defaults(run=_expert_lines)
+    for p in (fetch, cands, show, cover, lines):
         p.add_argument("--set", required=True, help="17Lands set code")
         p.add_argument("--data-dir", type=Path, default=None, help="defaults to the repo's data/")
     graph = sub.add_parser("graph", help="build the expert's turn graph for a position, via Forge")

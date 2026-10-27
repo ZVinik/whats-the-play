@@ -95,6 +95,11 @@ class ForgeHelper:
         return reply
 
 
+def without_envelope(reply: dict[str, Any]) -> dict[str, Any]:
+    """A reply minus `id` and `ok`, which differ between processes without the graph differing."""
+    return {k: v for k, v in reply.items() if k not in ("id", "ok")}
+
+
 def missing_cards(helper: ForgeHelper, names: list[str]) -> list[str]:
     return helper.request("check_cards", names=names)["missing"]
 
@@ -114,8 +119,7 @@ def build_graph(
 
     def run() -> dict[str, Any]:
         with helper_factory() as helper:
-            reply = helper.request("graph", **fields)
-        return {k: v for k, v in reply.items() if k not in ("id", "ok")}
+            return without_envelope(helper.request("graph", **fields))
 
     graph = run()
     # The spec's guard against Forge nondeterminism: a second, fresh JVM (started only after the

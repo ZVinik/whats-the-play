@@ -119,11 +119,17 @@ def recorded_turn(game: Game, n: int, lk: Lookups) -> Recorded:
     )
 
 
+def view_name(card: dict) -> str:
+    """A view card's name as 17Lands writes it: Forge calls a token "Soldier Token", 17Lands'
+    token row says "Soldier"."""
+    return card["name"].removesuffix(" Token") if card.get("token") else card["name"]
+
+
 def end_state(view: dict) -> EndState:
     e, o = view["expert"], view["opponent"]
 
     def bag(cards: list[dict]) -> Names:
-        return tuple(sorted(c["name"] for c in cards))
+        return tuple(sorted(map(view_name, cards)))
 
     return EndState(
         user_hand=bag(e["hand"]),
@@ -149,13 +155,13 @@ def outcome(view: dict, lk: Lookups) -> Outcome:
     """What a pinned line must agree on. Which lands paid isn't recorded, so lines that differ only
     in that reach different fingerprints but one Outcome; the view has no card types, hence `lk`."""
     sides = view["expert"]["battlefield"], view["opponent"]["battlefield"]
-    names = {c["id"]: c["name"] for side in sides for c in side}
+    names = {c["id"]: view_name(c) for side in sides for c in side}
 
     def permanents(cards: list[dict]) -> tuple[Permanent, ...]:
         return tuple(
             sorted(
                 Permanent(
-                    c["name"],
+                    view_name(c),
                     c["tapped"] and not _is_land(c["name"], lk),
                     tuple(sorted(c["counters"].items())),
                     names.get(c.get("attached_to"), ""),
@@ -208,7 +214,7 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
                 found.setdefault((line.outcome, checkpoint), line)
             continue
         names = {
-            c["id"]: c["name"]
+            c["id"]: view_name(c)
             for side in (state["expert"], state["opponent"])
             for zone in _ZONES
             for c in side.get(zone, ())

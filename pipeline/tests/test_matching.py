@@ -246,6 +246,17 @@ def test_end_state_names_faces_and_counts_hidden_cards():
     )
 
 
+def test_tokens_are_named_as_17lands_names_them(lk):
+    # Forge's view says "Soldier Token"; 17Lands' token row says "Soldier".
+    tokens = view(bf=(FOREST, card(6, "Soldier Token", power=1, token=True)))
+    assert end_state(tokens).user_battlefield == ("Forest", "Soldier")
+    assert [p.name for p in outcome(tokens, lk).user_permanents] == ["Forest", "Soldier"]
+    g = Graph(tokens, phase="COMBAT_DECLARE_ATTACKERS")
+    g.nodes[0]["kind"] = "attackers"
+    g.opt(0, attack(6), g.end(tokens))
+    assert len(match_lines(g.dict(), rec(tokens, attackers=("Soldier",)), lk).lines) == 1
+
+
 def test_recorded_turn_keeps_list_order_and_reads_the_end_board(lk, tmp_path):
     row = qualifying_row(
         user_turn_3_creatures_cast="11|10",
