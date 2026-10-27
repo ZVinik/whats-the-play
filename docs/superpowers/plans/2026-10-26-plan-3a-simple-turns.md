@@ -30,6 +30,8 @@
 6. **Multi-face cards:** an Adventure card's creature half and its adventure half never match each other's casts. A card on an adventure can be cast from exile. A card of an unverified layout (split, transform, modal double-faced, or anything a new set adds) rejects the turn by name.
 4. **The helper fails mid-batch** (`too_large`, `unsupported`, `helper_died`): the turn gets that reason, a dead helper is restarted, and the batch goes on.
 5. **Determinism:** the same seed gives the same position, and the known top of the library keeps the draw order.
+7. **Mana payment isn't recorded:** two lines that differ only in which lands paid reach different fingerprints but must not make the turn ambiguous.
+8. **The AI's blocks never reach a pinned line:** a line counts only if its block declaration got a block override consistent with the recorded blocks.
 
 ---
 
@@ -67,7 +69,13 @@
 - Produces:
   - `VERIFIED_LAYOUTS = frozenset({"adventure"})`.
   - `card_identity(name: str, lk: Lookups) -> str`: the whole card's Scryfall name for any face name, or the name itself when Scryfall doesn't know it (tokens).
-  - `library_contents(game: Game, n: int, lk: Lookups) -> Counter[str] | None`: the expert's library as user turn `n` begins, by card identity. This is the deck minus the opening hand, minus every `cards_drawn` and `cards_tutored` from turns before it, minus this turn's `cards_drawn[0]`. It is None if any count would go negative.
+  - `library_contents(game: Game, n: int, lk: Lookups) -> Counter[str] | None`: the expert's library as user turn `n` begins, by card identity: the deck minus the copies of each card known to have left the library. It is None if any count would go negative.
+    - The recorded draws miss cards. The opponent's turns have only a draw count, and a land fetched onto the battlefield (Wood Elves) isn't a tutor. The independent review measured it on HOB: 23% of turns start with a card that the opening hand plus the recorded draws and tutors don't explain.
+    - So the copies of a card out of the library are the larger of two counts:
+      - **recorded:** the opening hand, plus every `cards_drawn` and `cards_tutored` before this turn, plus this turn's `cards_drawn[0]`;
+      - **observed:** the most copies ever seen out of the library at once. For each earlier end-of-turn snapshot and this turn's start, that is the copies in hand plus on the battlefield, plus the copies cast as instants or sorceries up to then.
+    - Both are lower bounds, so the larger is the better one. A card that left unseen and was never seen again still counts as in the library. That only affects sampled draws and searches.
+    - `observed_exceeds_recorded(game, n, lk) -> bool` reports when the observed count wins, for Task 6's measurement.
   - `position_gap(game: Game, n: int, lk: Lookups) -> str | None`: why the position can't be built faithfully, or None.
   - `build_position(game: Game, n: int, lk: Lookups, seed: int) -> dict`: Position JSON as in `forge-helper/README.md`.
 
@@ -79,6 +87,9 @@
   - the oracle text of any card the expert can use this turn (start hand, known top, both battlefields) matches `graveyard|\bmill|(?:opponent's|player's|their) (?:hand|library)`;
   - or any card cast or played earlier in the game, by either side, mentions `\bmill`.
 - `exile_unknown`: a battlefield card's text has both `exile` and `until` (the exiled card's link to it isn't recorded; 3b).
+- `counters`: the oracle text of any card cast or played earlier in the game, by either side, or of any permanent on either battlefield, mentions `counter`. Spells that put counters are mostly not in the ability log (Troll Negotiations on HOB: 311 casts unlogged, 76 logged), so `rebuild_notes`' "simple" misses them, and the end state can't see counters. Over-rejecting is fine; 3b rebuilds counters.
+- `lingering_effect`: the text of any card cast or activated earlier in the game matches `next turn|exile the top card`. Impulse draws castable "until the end of your next turn" and "until your next turn" restrictions outlive their source, and the position can't show them.
+- `upkeep_trigger`: the text of any permanent on either battlefield matches `beginning of (?:your |each |each player's )?upkeep|draw step`. The position starts in the first main phase, so those triggers would never happen.
 
 `build_position` details:
 - `turn` is `turn_order(meta, "user", n)`. The expert's `life` and the opponent's `life` come from the previous turn's end. `lands_played` is 0.
@@ -100,6 +111,7 @@
   - `test_creature_tapped_states_carry_over`.
   - `test_opponent_lands_are_tapped`.
   - `test_gap_reasons`, parametrized over each reason, plus a clean game that returns None.
+  - `test_fetched_land_counts_as_out_of_library`: a Forest that enters the battlefield with no recorded draw or tutor isn't in the library.
   - `test_card_identity_resolves_every_face`: front, back, adventure half, split half, and an unknown token name.
   - `test_unverified_layout_rejects_by_name`: a TST `modal_dfc` card in the deck gives `layout:modal_dfc`.
   - `test_adventure_cast_earlier_waits_in_exile` and `test_adventure_later_cast_as_creature_leaves_exile`.
@@ -123,18 +135,20 @@
   - `EndState`, frozen: `user_hand`, `user_battlefield`, `oppo_battlefield` (sorted face-name tuples: a back-face permanent counts as its back face), `user_life`, `oppo_life`, `oppo_hand_count` (ints).
   - `recorded_turn(game: Game, n: int, lk: Lookups) -> Recorded`.
   - `end_state(view: dict, lk: Lookups) -> EndState`: from a helper view. Hidden opponent cards count toward `oppo_hand_count`.
-  - `Match`, frozen: `ends: dict[str, list[int]]` (end fingerprint → the first matching path found) and `checkpoints: tuple[tuple[int, ...], ...]` (paths that reach the opponent's block declaration with the recorded attackers).
+  - `Outcome`, frozen: what a pinned line must agree on, with the unrecorded mana payment left out. It is the `EndState`, plus each permanent's state other than a land's `tapped`: face name, `tapped` for non-lands, `counters`, the face name of what it's attached to, power and toughness. Lists are sorted multisets. `outcome(view: dict) -> Outcome`.
+  - `Line`, frozen: `outcome: Outcome`, `path: tuple[int, ...]`, `checkpoint: tuple[int, ...] | None` (the path to this line's block declaration).
+  - `Match`, frozen: `lines: tuple[Line, ...]` (the first path for each distinct `(outcome, checkpoint)`) and `checkpoints: tuple[tuple[int, ...], ...]`.
   - `match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match`.
 
 Algorithm (it is the part the tests don't fully determine):
-- Depth-first from the root, carrying a progress tuple: how far into `lands`, `creatures`, `noncreatures` and `spells` the line is, and whether the attack has happened. Memoize visited `(node id, progress)`.
+- Depth-first from the root, carrying a progress tuple: how far into `lands`, `creatures`, `noncreatures` and `spells` the line is, whether the attack has happened, and the line's checkpoint. Memoize visited `(node id, progress)`.
 - A `cast` option is named by its label's `face`; other options' card IDs are named from the node's `state` (the view names a permanent by its current face).
   - A `play_land` must be next in `lands`.
   - A `cast` must be next in exactly one of the three cast lists, which advances it. Otherwise the option is pruned.
   - An `attackers` option's names (as a sorted multiset) must equal `rec.attackers`.
   - `activate` and the other choice kinds are free.
 - At an `end` node, the line matches when every list is used up, the attack has happened (or `rec.attackers` is empty and the line had no attack), and `end_state(state) == rec.end`.
-- **Checkpoint:** a path on a consistent line that ends where the opponent declares blocks after a matching, non-empty attack. That is the `pass` option of a `priority` node in phase `COMBAT_DECLARE_ATTACKERS`, or the attackers option itself when its child is not such a node. The search goes on through casts in that step like anywhere else, so a line that casts a spell before blocks gets its own checkpoint (and its own fingerprint at the block declaration).
+- **Checkpoint:** after a matching, non-empty attack, the first option on the line whose child is past the declare-attackers step: a node whose `phase` is neither `COMBAT_DECLARE_ATTACKERS` nor earlier, or the `end`. The path through that option is the checkpoint. Attack triggers (a target, an exert confirm, a `trigger_order`), a pass with something still on the stack, and casts in that step all stay before it. So a line that casts a spell before blocks gets its own checkpoint (and its own fingerprint at the block declaration).
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_single_line_matches`.
@@ -143,8 +157,10 @@ Algorithm (it is the part the tests don't fully determine):
   - `test_duplicate_names_compare_as_multisets` (Review Focus 1).
   - `test_no_attack_matches_empty_attackers_option` (Review Focus 2).
   - `test_end_state_mismatch_gives_no_match`.
-  - `test_two_lines_two_ends_both_reported`.
+  - `test_two_lines_two_outcomes_both_reported`.
   - `test_checkpoint_extends_through_declare_attackers_pass`.
+  - `test_checkpoint_waits_for_an_attack_trigger_target`: a target choice after the attack, then pass, gives one checkpoint ending at that pass.
+  - `test_payment_variants_share_one_outcome` (Review Focus 7): two lines that tap different lands give two fingerprints but one `Outcome`.
   - `test_cast_before_blocks_gets_its_own_checkpoint` (Review Focus 3): an instant cast in the declare-attackers step, then pass, gives a second checkpoint whose path includes the cast.
   - `test_memo_keeps_a_diamond_graph_linear`: 30 stacked two-way splits that merge again finish fast, with one end.
 - [ ] **Step 2: Run; expect FAIL.**
@@ -162,24 +178,27 @@ Algorithm (it is the part the tests don't fully determine):
 - Consumes: `build_position`, `position_gap`, `recorded_turn`, `match_lines`, `ForgeHelper.request`, `HelperError`.
 - Produces:
   - `MAX_HYPOTHESES = 16`.
-  - `Verdict`, frozen: `reason` (`"pinned"` or a reject reason), `end` (fingerprint or None), `path`, `block_overrides: dict`, `nodes: int`, `root_options: int`.
+  - `Verdict`, frozen: `reason` (`"pinned"` or a reject reason), `outcome` (or None), `path`, `block_overrides: dict`, `nodes: int`, `root_options: int`. `path` is one representative line. The puzzle grades decisions against every line with that outcome, and unrecorded timing is labeled as such (spec, Timing), so the representative carries no weight.
   - `expert_line(helper, position: dict, rec: Recorded, seed: int, max_nodes: int) -> Verdict`.
 
 Steps inside `expert_line`:
 1. Build the graph with no overrides (the AI's blocks). If the status isn't `complete`, return `too_large`, or `unsupported:<reason>`.
-2. `match_lines`. If `rec.attackers` is empty, this graph is final: go to step 6.
-3. For each checkpoint, run `blocks` with its path. Keep the assignments whose blocked attackers and blockers, as name multisets, equal `rec.blocked` and `rec.blocking`. Group them by the reply's `fingerprint`. Drop fingerprints left with none. If none remain, return `no_consistent_blocks`.
-4. The hypotheses are the product of the per-fingerprint assignment lists. If there are more than `MAX_HYPOTHESES`, return `too_many_block_hypotheses`.
-5. For each hypothesis, build the graph with it as `block_overrides` and run `match_lines`.
-6. Gather the matching ends over all graphs:
+2. `match_lines`. If `rec.attackers` is empty, this graph is final: go to step 6. If no line has a checkpoint, return `no_match`.
+3. For each checkpoint, run `blocks` with its path. A `HelperError` there becomes the turn's reason, `blocks:<code>`. Keep the assignments whose blocked attackers and blockers, as name multisets, equal `rec.blocked` and `rec.blocking`. Group them by the reply's `fingerprint`, and remember each checkpoint's fingerprint. Drop fingerprints left with none. If none remain, return `no_consistent_blocks`.
+4. Hypotheses: a line passes through only one block declaration, so hypothesis k uses the k-th consistent assignment at every fingerprint at once (the first, when a fingerprint has fewer than k). That gives as many graphs as the longest list, not their product. If that is more than `MAX_HYPOTHESES`, return `too_many_block_hypotheses`.
+5. For each hypothesis, build the graph with it as `block_overrides` and run `match_lines`. A line counts only if its checkpoint's fingerprint has an override in that hypothesis (Review Focus 8). The step-1 graph's lines don't count: their blocks are the AI's.
+6. Gather the counted lines' outcomes:
    - none: `no_match`;
-   - two or more distinct fingerprints: `ambiguous`;
-   - exactly one: `pinned`, with that end, its first path, and the overrides of the graph it came from.
+   - two or more distinct outcomes: `ambiguous`;
+   - exactly one: `pinned`, with that outcome, one of its paths, and the overrides of the graph it came from.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_pinned_without_attack_makes_no_blocks_call`.
   - `test_pinned_with_attack_uses_the_consistent_block`.
-  - `test_ambiguous_when_two_ends_match`.
+  - `test_ambiguous_when_two_outcomes_match`.
+  - `test_lines_with_unoverridden_blocks_do_not_count` (Review Focus 8).
+  - `test_hypotheses_zip_not_product`: two fingerprints with 3 assignments each make 3 graphs.
+  - `test_blocks_error_becomes_the_reason` and `test_attack_recorded_but_unreachable_is_no_match`.
   - `test_no_consistent_blocks`.
   - `test_too_many_block_hypotheses`.
   - `test_graph_status_becomes_the_reason` (`too_large`, `unsupported:chooseSomeType`).
@@ -202,7 +221,7 @@ Steps inside `expert_line`:
   - Takes `random.Random(S).sample` of N of them, sorted by (game key, turn) first.
   - Streams the replay file once for those games.
   - Runs each turn through `position_gap`, then `expert_line`, with one long-lived `ForgeHelper`.
-  - Verifies each pinned turn's final graph with `build_graph(..., verify=True)` in fresh processes; a mismatch gives `nondeterministic`.
+  - Verifies each pinned turn's final graph in one fresh process: `build_graph(..., verify=False)` with the same seed, `max_nodes` and `block_overrides`, compared with the long-lived helper's graph. A mismatch gives `nondeterministic`.
   - Writes `data/expert-lines/SET.jsonl`: one row per turn, with `game_key`, `turn`, `seed`, `reason`, `position`, `block_overrides`, `end`, `path`, `nodes`, `root_options` and `seconds`.
   - Writes `data/expert-lines/SET-funnel.json`: counts per reason, plus total seconds.
   - Prints the funnel.
@@ -212,6 +231,7 @@ Steps inside `expert_line`:
   - `test_expert_lines_samples_simple_candidates_deterministically`: stubbed helper, TST data dir.
   - `test_dead_helper_is_restarted`.
   - `test_real_helper_pins_a_synthetic_turn` (`WTP_FORGE=1`): a TST game whose expert plays a Forest, casts Grizzly Bears and attacks with an older Grizzly Bears into an empty board. Its verdict is `pinned`.
+  - `test_real_helper_token_names_match` (`WTP_FORGE=1`): a turn that makes a token (the 17Lands token row's name against Forge's in-game token name) is `pinned`, not `no_match`.
 - [ ] **Step 2: Run; expect FAIL.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the full suite, and the `WTP_FORGE=1` test; expect PASS.**
@@ -225,7 +245,8 @@ Steps inside `expert_line`:
 - [ ] **Step 2: Stop and report to the user:**
   - the funnel;
   - the time a 500-turn run would take;
-  - the three largest reject reasons, with one example turn each (`wtp show` plus a graph-explorer file).
+  - the three largest reject reasons, with one example turn each (`wtp show` plus a graph-explorer file);
+  - how often `observed_exceeds_recorded` held, and how often `too_large` hit the 2,000-node cap.
 
   The user decides the next sample size, and which reason to work on first. Two thresholds force the stop regardless: `library_mismatch` above 1% means a data assumption is wrong, so stop and investigate; `unsupported` reasons are listed by name.
 - [ ] **Step 3:** Write the numbers into the roadmap's plan 3a row and the spec's Replay data section.
