@@ -259,6 +259,15 @@ ORACLE_CARDS: list[dict] = [
      "card_faces": [{"name": "Snoop", "mana_cost": "{1}{U}", "oracle_text": "Flying"},
                     {"name": "Glimpse", "mana_cost": "{U}",
                      "oracle_text": "Look at target player's hand.\nDraw a card."}]},
+    # A logged "put a +1/+1 counter" can't say whether it was the ability or the trigger.
+    {"name": "Counter Elf", "mana_cost": "{1}{G}", "type_line": "Creature — Elf",
+     "oracle_text": "{2}: Put a +1/+1 counter on target creature.\nWhen this creature enters, "
+                    "put a +1/+1 counter on target creature.", "keywords": []},
+    # Its trigger's text contains Pump Bear's pump, but its only activated ability is trample.
+    {"name": "Rage Bear", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
+     "oracle_text": "{1}: This creature gains trample until end of turn.\nWhenever this "
+                    "creature attacks, this creature gets +1/+1 until end of turn.",
+     "keywords": []},
 ]  # fmt: skip
 
 
@@ -412,6 +421,7 @@ LOOKUP_CARDS = [
     (75, "TST", "Rhythm", "rare", "Sorcery", 2),
     (76, "TST", "Snoop", "common", "Creature - Faerie", 2),
     (77, "TST", "Glimpse", "common", "Instant - Adventure", 1),
+    (78, "TST", "Counter Elf", "common", "Creature - Elf", 2),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -432,6 +442,7 @@ LOOKUP_ABILITIES = [
     ),
     (1003, "{oT}: Add {oB}."),  # Swamp's own mana ability, which 17Lands also logs
     (310, "CARDNAME gets +1/+1 until end of turn."),  # Pump Bear's pump, as 17Lands logs it
+    (311, "Put a +1/+1 counter on target creature."),  # Counter Elf's ability or its trigger
 ]
 
 

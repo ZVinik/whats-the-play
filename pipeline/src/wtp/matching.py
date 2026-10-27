@@ -72,7 +72,11 @@ class Recorded:
     normalised texts, sorted. `None` means not counted: an `activate` is free, as in 3a, which
     keeps 3a's hand-built records and their tests meaning what they did. `recorded_turn`, the
     only production source, always gives a tuple, possibly empty, so no real turn skips the
-    check."""
+    check.
+
+    `rejected` names why the record can't be replayed at all (`ambiguous_activation`: a logged
+    text is both an activation and a trigger). It lives here, not as an exception, so every
+    walker given the record reports it as its reason."""
 
     lands: Names
     creatures: Names
@@ -85,6 +89,7 @@ class Recorded:
     other_spells: Names = ()
     activations: Names | None = None
     other_activations: Names | None = None
+    rejected: str | None = None
 
 
 class Permanent(NamedTuple):
@@ -136,19 +141,31 @@ def normalise(text: str, card_name: str) -> str:
     return " ".join(t.split())
 
 
-def _activated(name: str, lk: Lookups) -> set[str]:
-    """Each non-mana activated ability, as its whole line and as its effect: 17Lands logs either.
-    Mana abilities are payment, never an option, so they never count."""
+_TRIGGER = re.compile(r"(?:[^—]*— )?(?:when|whenever|at)\b")
+
+
+def _abilities(name: str, lk: Lookups) -> tuple[set[str], set[str]]:
+    """(activated, triggered) normalised texts.
+
+    Each non-mana activated ability is kept as its whole line and as its effect, since 17Lands
+    logs either. Mana abilities are payment, never an option, so they never count.
+
+    Each trigger is kept as its whole line and as every tail after a comma. That covers its
+    effect however long the condition is. Extra tails can only reject a turn, never keep one."""
     o = lk.oracle.get(name)
-    out: set[str] = set()
+    activated: set[str] = set()
+    triggered: set[str] = set()
     for line in o.oracle_text.splitlines() if o else ():
         whole = normalise(line, name)
         cost, colon, effect = whole.partition(":")
         if colon and cost and '"' not in cost and not effect.strip().startswith("add"):
-            out |= {whole, effect.strip()}
+            activated |= {whole, effect.strip()}
         elif _ACTIVATED_KEYWORD.match(whole):
-            out.add(whole)
-    return out
+            activated.add(whole)
+        elif _TRIGGER.match(whole):
+            parts = whole.split(", ")
+            triggered |= {", ".join(parts[i:]) for i in range(len(parts))}
+    return activated, triggered
 
 
 def _cards_of(game: Game, side: Side, n: int, player: Side) -> set[int]:
@@ -172,18 +189,31 @@ def _cards_of(game: Game, side: Side, n: int, player: Side) -> set[int]:
     return ids
 
 
+def _player_names(game: Game, side: Side, n: int, player: Side, lk: Lookups) -> list[str]:
+    return sorted({m for i in _cards_of(game, side, n, player) if (m := lk.cards.name(i))})
+
+
 def logged_activations(
     game: Game, side: Side, n: int, player: Side, lk: Lookups
 ) -> list[tuple[str, list[str]]]:
     """`player`'s logged activations on turn `(side, n)`: each normalised text with the names of
     the cards it could belong to. abilities.csv has no card column, and a trigger's text can sit
     inside another card's ability, so a logged text counts only if it equals a whole ability."""
-    names = sorted({m for i in _cards_of(game, side, n, player) if (m := lk.cards.name(i))})
+    names = _player_names(game, side, n, player, lk)
     out = []
     for text in lk.ability_texts(getattr(game.turns[(side, n)], f"{player}_abilities")):
-        if owners := [m for m in names if normalise(text, m) in _activated(m, lk)]:
+        if owners := [m for m in names if normalise(text, m) in _abilities(m, lk)[0]]:
             out.append((normalise(text, owners[0]), owners))
     return out
+
+
+def _ambiguous(game: Game, side: Side, n: int, player: Side, lk: Lookups) -> bool:
+    """Whether a logged activation's text is also one of the player's triggers. Counting it would
+    force an activation the trigger may have stood for, and EndState can't catch the
+    difference (it has no counters)."""
+    names = _player_names(game, side, n, player, lk)
+    triggers = set().union(*(_abilities(m, lk)[1] for m in names))
+    return any(a in triggers for a, _ in logged_activations(game, side, n, player, lk))
 
 
 def recorded_turn(game: Game, n: int, lk: Lookups, side: Side = "user") -> Recorded:
@@ -216,6 +246,9 @@ def recorded_turn(game: Game, n: int, lk: Lookups, side: Side = "user") -> Recor
         other_spells=_names(getattr(t, f"{other}_instants_sorceries_cast"), lk),
         activations=activations(side),
         other_activations=activations(other),
+        rejected="ambiguous_activation"
+        if any(_ambiguous(game, side, n, p, lk) for p in (side, other))
+        else None,
     )
 
 
@@ -330,11 +363,10 @@ def option_progress(
         if logged is None:
             return progress
         used = progress.acts if mine else progress.other_acts
-        name = names.get(label["card"], "")
-        o = lk.oracle.get(name)
-        text = normalise(o.oracle_text, name) if o else ""
+        # Only the card's own activated abilities: its whole text could contain a trigger's.
+        own = _abilities(names.get(label["card"], ""), lk)[0]
         # Each use spends one logged activation, or 0, 1 or 2 pumps would all match one log line.
-        hit = next((a for a in sorted(Counter(logged) - Counter(used)) if a in text), None)
+        hit = next((a for a in sorted(Counter(logged) - Counter(used)) if a in own), None)
         if hit is None:
             return None
         acts = tuple(sorted((*used, hit)))

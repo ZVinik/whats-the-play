@@ -58,6 +58,8 @@ def replay_turn(
     seed: int,
     max_steps: int,
 ) -> TurnReplay:
+    if rec.rejected:
+        return TurnReplay(rec.rejected, (), 0)
     active = position.get("active", "expert")
     ends: dict[str, tuple[int, ...]] = {}
     seen: set[tuple] = set()
@@ -82,7 +84,9 @@ def replay_turn(
         if kind == "rejected":
             return TurnReplay(f"unsupported:{r['reason']}", (), steps)
         if kind in _MEMO_KINDS:
-            if (key := (kind, r["fingerprint"], used, attacked)) in seen:
+            # The view has no priority holder: after a pass that changes nothing, the other
+            # player's decision has the same fingerprint, so the player is part of the key.
+            if (key := (kind, r.get("player"), r["fingerprint"], used, attacked)) in seen:
                 continue
             seen.add(key)
         if kind == "end":

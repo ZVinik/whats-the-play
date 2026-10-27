@@ -7,6 +7,7 @@ from wtp.forge import HelperError
 from wtp.history import TurnReplay, allow_lists, replay_turn
 from wtp.matching import (
     Progress,
+    Recorded,
     match_lines,
     normalise,
     option_progress,
@@ -218,3 +219,48 @@ def test_replay_turn_reasons(lk, replies, max_steps, reason):
 def test_dead_helper_propagates(lk):
     with pytest.raises(HelperError):
         replay(Stub({(): HelperError("helper_died")}), rec(START), lk)
+
+
+def test_both_players_priority_on_one_view_are_two_decisions(lk):
+    # The view has no priority holder, so the opponent's pass leaves the expert a node with the
+    # opponent's fingerprint; it must still be walked.
+    r = rec(START, other_spells=("Bounce",))
+    stub = Stub(
+        {
+            (): decision(PASS, player="opponent", fp="same"),
+            (0,): decision(cast(7, "Bounce"), PASS, fp="same"),
+            (0, 0): end(START, "cast"),
+            (0, 1): end(START, "passed"),
+        }
+    )
+    assert replay(stub, r, lk, OPPONENT_TURN).ends == (("cast", (0, 0)),)
+
+
+def test_logged_text_that_is_also_a_trigger_rejects_the_turn(lk, tmp_path):
+    def logged(creature: str, ability: str) -> Recorded:
+        g = game(
+            tmp_path,
+            oppo_turn_2_eot_user_life="20.0",
+            oppo_turn_2_eot_oppo_life="20.0",
+            oppo_turn_2_eot_user_creatures_in_play=creature,
+            user_turn_3_user_abilities=ability,
+            user_turn_3_eot_user_life="20.0",
+            user_turn_3_eot_oppo_life="20.0",
+        )
+        return recorded_turn(g, 3, lk)
+
+    r = logged("78", "311")  # Counter Elf: its ability and its trigger read the same
+    assert r.rejected == "ambiguous_activation"
+    stub = Stub({})
+    assert replay(stub, r, lk) == TurnReplay("ambiguous_activation", (), 0)
+    assert stub.paths == []
+    assert logged("21", "310").rejected is None
+
+
+def test_a_trigger_containing_the_logged_text_spends_no_activation(lk):
+    r = rec(START, activations=(PUMP,))
+    names = {12: "Pump Bear", 13: "Rage Bear"}
+    assert option_progress(activate(13), "expert", "expert", names, Progress(), r, lk) is None
+    assert option_progress(activate(12), "expert", "expert", names, Progress(), r, lk) == Progress(
+        acts=(PUMP,)
+    )
