@@ -69,6 +69,9 @@ def examinable_turns(game: Game) -> list[int]:
 
 def examine(game: Game, n: int, lk: Lookups) -> Verdict:
     """Every filter, in funnel order; the funnel, the viewer, and the candidates all use it."""
+    if not game.meta.won:
+        # A losing expert's line is weak evidence of the right play (user decision 2026-10-26).
+        return Verdict("expert_lost")
     check = opponent_provably_tapped_out(game, n, lk)
     if not check.ok:
         return Verdict(check.reason)

@@ -2,7 +2,8 @@ import json
 from collections import Counter
 
 from conftest import qualifying_row, write_replay
-from wtp.candidates import Funnel, find_candidates, write_candidates
+from wtp.candidates import Funnel, Verdict, examine, find_candidates, write_candidates
+from wtp.replay import iter_games
 
 
 def test_one_qualifying_turn(lk, tmp_path):
@@ -47,3 +48,15 @@ def test_json_round_trip(lk, tmp_path):
     n = write_candidates([c], tmp_path / "out.jsonl")
     d = json.loads((tmp_path / "out.jsonl").read_text().splitlines()[0])
     assert n == 1 and d["game_key"] == "d1:1:1" and d["start"]["oppo_creatures"] == [10]
+
+
+def test_lost_games_are_rejected(lk, tmp_path):
+    (g,) = iter_games(write_replay(tmp_path / "r.csv.gz", [qualifying_row(won="False")]))
+    assert examine(g, 3, lk) == Verdict("expert_lost")
+
+
+def test_funnel_counts_every_turn_of_a_lost_game(lk, tmp_path):
+    funnel = Funnel(Counter())
+    path = write_replay(tmp_path / "r.csv.gz", [qualifying_row(won="False")])
+    assert list(find_candidates(path, "TST", lk, funnel)) == []
+    assert funnel.counts["reject:expert_lost"] == funnel.counts["turns_examined"] > 0
