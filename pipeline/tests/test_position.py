@@ -122,6 +122,47 @@ def test_gap_reasons(lk, tmp_path, overrides, reason):
     assert position_gap(game(tmp_path, **overrides), 3, lk) == reason
 
 
+def in_hand(card: str, arena_id: int, **overrides: str) -> dict:
+    """Overrides that put one copy of `card` in the expert's hand as turn 3 begins."""
+    return {
+        f"deck_{card}": "1",
+        "oppo_turn_3_eot_user_cards_in_hand": f"1|10|{arena_id}",
+    } | overrides
+
+
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [
+        # A card's own graveyard text can't matter while it is in hand.
+        (in_hand("Plunder", 57), None),
+        (in_hand("Rescue Aura", 58), None),
+        # Putting a card into a library reads nothing hidden.
+        (in_hand("Partings", 59), None),
+        # Casting a Saga triggers only chapter I.
+        (in_hand("Late Saga", 61), None),
+        (in_hand("Hand Saga", 60), "hidden_zone"),
+        (in_hand("Inside Peek", 62), "hidden_zone"),
+        (in_hand("Peek", 63), "hidden_zone"),
+        (in_hand("Threshold Bird", 64), "hidden_zone"),
+        (in_hand("Mill Spell", 53), "hidden_zone"),
+    ],
+)
+def test_hidden_zone_reads_only_hidden_cards(lk, tmp_path, overrides, reason):
+    assert position_gap(game(tmp_path, **overrides), 3, lk) == reason
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"deck_Echo Bolt": "1", "user_turn_2_user_instants_sorceries_cast": "22"},
+        {"deck_Plunder": "1", "user_turn_2_user_instants_sorceries_cast": "57"},
+        {"deck_Echo Bolt": "1", "opening_hand": "1|10|22", "user_turn_2_cards_discarded": "22"},
+    ],
+)
+def test_graveyard_card_that_uses_the_graveyard_rejects(lk, tmp_path, overrides):
+    assert position_gap(game(tmp_path, **overrides), 3, lk) == "hidden_zone"
+
+
 def test_fetched_land_counts_as_out_of_library(lk, tmp_path):
     g = game(tmp_path, oppo_turn_3_eot_user_lands_in_play="1|1|1")
     assert library_contents(g, 3, lk) == Counter(DECK) - Counter(Forest=4, Bear=1)

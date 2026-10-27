@@ -166,6 +166,34 @@ ORACLE_CARDS: list[dict] = [
      "oracle_text": "Put two +1/+1 counters on target creature.", "keywords": []},
     {"name": "Upkeep Imp", "mana_cost": "{B}", "type_line": "Creature — Imp",
      "oracle_text": "At the beginning of your upkeep, you lose 1 life.", "keywords": []},
+    {"name": "Plunder", "mana_cost": "{1}{U}", "type_line": "Sorcery",
+     "oracle_text": "Draw a card. If this spell was cast from a graveyard, draw two cards "
+                    "instead.\nFlashback {3}{U} (You may cast this card from your graveyard for "
+                    "its flashback cost. Then exile it.)", "keywords": ["Flashback"]},
+    {"name": "Rescue Aura", "mana_cost": "{1}{W}", "type_line": "Enchantment — Aura",
+     "oracle_text": "Enchant creature\nEnchanted creature gets +2/+2 and has flying.\n"
+                    "{2}{W}{W}: Return this card from your graveyard to the battlefield attached "
+                    "to target creature you control. Activate only as a sorcery.", "keywords": []},
+    {"name": "Partings", "mana_cost": "{2}{U}", "type_line": "Instant",
+     "oracle_text": "Target creature's owner puts it on their choice of the top or bottom of "
+                    "their library.", "keywords": []},
+    {"name": "Hand Saga", "mana_cost": "{2}{B}", "type_line": "Enchantment — Saga",
+     "oracle_text": "(As this Saga enters and after your draw step, add a lore counter.)\n"
+                    "I — Target opponent reveals their hand. You choose a nonland card from it. "
+                    "That player discards that card.\nII — You gain 1 life.", "keywords": []},
+    {"name": "Late Saga", "mana_cost": "{2}{B}", "type_line": "Enchantment — Saga",
+     "oracle_text": "(As this Saga enters and after your draw step, add a lore counter.)\n"
+                    "I — You gain 1 life.\nII — Target opponent reveals their hand.\n"
+                    "III, IV — Return target creature card from your graveyard to your hand.",
+     "keywords": []},
+    {"name": "Inside Peek", "mana_cost": "{X}{U}", "type_line": "Sorcery",
+     "oracle_text": "Exile the top X cards of target opponent's library. You may play those "
+                    "cards this turn.", "keywords": []},
+    {"name": "Peek", "mana_cost": "{U}", "type_line": "Instant",
+     "oracle_text": "Look at target player's hand.\nDraw a card.", "keywords": []},
+    {"name": "Threshold Bird", "mana_cost": "{1}{U}", "type_line": "Creature — Bird",
+     "oracle_text": "Flying\nThreshold — This creature gets +1/+1 as long as there are seven or "
+                    "more cards in your graveyard.", "keywords": ["Flying", "Threshold"]},
 ]  # fmt: skip
 
 
@@ -298,6 +326,14 @@ LOOKUP_CARDS = [
     (54, "TST", "Jailer", "uncommon", "Creature - Human", 3),
     (55, "TST", "Growth Pact", "common", "Sorcery", 1),
     (56, "TST", "Upkeep Imp", "common", "Creature - Imp", 1),
+    (57, "TST", "Plunder", "common", "Sorcery", 2),
+    (58, "TST", "Rescue Aura", "common", "Enchantment - Aura", 2),
+    (59, "TST", "Partings", "common", "Instant", 3),
+    (60, "TST", "Hand Saga", "uncommon", "Enchantment - Saga", 3),
+    (61, "TST", "Late Saga", "uncommon", "Enchantment - Saga", 3),
+    (62, "TST", "Inside Peek", "rare", "Sorcery", 1),
+    (63, "TST", "Peek", "common", "Instant", 1),
+    (64, "TST", "Threshold Bird", "common", "Creature - Bird", 2),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [

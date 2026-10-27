@@ -12,7 +12,8 @@ plan 3b rebuilds these zones:
   of the library are unknown.
 - `library_mismatch`: the deck can't account for the cards seen, so the library is wrong.
 - `hidden_zone`: graveyards are empty and the opponent's hand and library are placeholders, so a
-  card that reads them (or a mill that filled them) would see a different game.
+  card that reads them (or a mill that filled them) would see a different game, and a card that
+  may be in the graveyard and acts from there (flashback) would be missing.
 - `exile_unknown`: the card a battlefield permanent exiled "until" it leaves isn't recorded.
 - `counters`: counters are neither in the end-of-turn columns nor reliably in the ability log.
 - `lingering_effect`: an impulse draw or a "until your next turn" restriction outlives its
@@ -28,6 +29,7 @@ from itertools import count
 
 from wtp.board import Board, board_at_end, start_board
 from wtp.filters import Lookups, opponent_creature_tapped, permanents_of, user_creature_tapped
+from wtp.oracle import _REMINDER
 from wtp.replay import Game, Ids, Side, TurnSummary, turn_order
 
 # A layout joins only when a test pins its Forge side and real data confirms its 17Lands naming.
@@ -36,7 +38,26 @@ VERIFIED_LAYOUTS = frozenset({"adventure"})
 # rejects those.
 OPPONENT_LIBRARY = 20
 
-_HIDDEN = re.compile(r"graveyard|\bmill|(?:opponent's|player's|their) (?:hand|library)", re.I)
+# Text on a card the expert can use this turn that reads the empty graveyards or the opponent's
+# placeholder hand and library. Only the opponent's library: the expert's own is rebuilt.
+_HIDDEN = re.compile(
+    r"graveyard|\bmill|\b(?:delve|dredge)\b"
+    r"|\breveals? (?:their|his or her) hand|\blook at (?:target|an|each|that) \w+'s hand"
+    r"|\b(?:look at|reveal|exile)\b[^.]*\btop\b[^.]*\b(?:player's|opponent's|their) library",
+    re.I,
+)
+# A card's text about casting or returning itself from a graveyard matters only once it could be
+# there, and the graveyard check covers that.
+_SELF_GRAVEYARD = re.compile(r"\bthis (?:card|spell)\b[^.\n]*graveyard", re.I)
+# Casting a Saga triggers chapter I alone; a Saga already in play is a noncreature permanent,
+# which simple turns exclude.
+_LATER_CHAPTER = re.compile(r"^(?:II|III|IV|V|VI)\b.*$", re.M)
+# Text that acts from a graveyard. Keywords are named because their reminder text is dropped.
+_FROM_GRAVEYARD = re.compile(
+    r"graveyard|\b(?:flashback|escape|unearth|embalm|eternalize|disturb|retrace|jump-start"
+    r"|aftermath|scavenge|encore|dredge|delve)\b",
+    re.I,
+)
 _MILL = re.compile(r"\bmill", re.I)
 _LINGERING = re.compile(r"next turn|exile the top card", re.I)
 _UPKEEP = re.compile(r"beginning of (?:your |each |each player's )?upkeep|draw step", re.I)
@@ -61,6 +82,13 @@ def _front(name: str, lk: Lookups) -> str:
 def _text(name: str, lk: Lookups) -> str:
     o = lk.oracle.get(name)
     return o.oracle_text if o is not None else ""
+
+
+def _usable_text(text: str) -> str:
+    """The part of a card's text that can act while it is in hand, on the battlefield or on an
+    adventure, without reminder text."""
+    text = _LATER_CHAPTER.sub("", _REMINDER.sub("", text))
+    return ".".join(s for s in re.split(r"[.\n]", text) if not _SELF_GRAVEYARD.search(s))
 
 
 def _adventure_half(name: str, lk: Lookups) -> bool:
@@ -206,7 +234,14 @@ def position_gap(game: Game, n: int, lk: Lookups) -> str | None:
     usable = (
         texts(board.user_hand + turn.cards_drawn[1:]) + permanents + [_text(c, lk) for c in h[2]]
     )
-    if any(_HIDDEN.search(t) for t in usable) or any(_MILL.search(t) for t in cast):
+    # Every copy out of the library and not seen elsewhere may be in the graveyard: 17Lands
+    # records no graveyard, and a spell cast earlier or an unseen discard both end there.
+    graveyard = (h[0] | h[1]) - _identities(_expert_cards(board), lk) - h[2]
+    if (
+        any(_HIDDEN.search(_usable_text(t)) for t in usable)
+        or any(_MILL.search(t) for t in cast)
+        or any(_FROM_GRAVEYARD.search(_REMINDER.sub("", _text(c, lk))) for c in graveyard)
+    ):
         return "hidden_zone"
     if any(re.search("exile", t, re.I) and re.search("until", t, re.I) for t in permanents):
         return "exile_unknown"
