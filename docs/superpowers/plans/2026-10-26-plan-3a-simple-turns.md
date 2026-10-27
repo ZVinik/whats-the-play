@@ -1,0 +1,213 @@
+# Plan 3a: simple turns, end to end — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** For the importer's *simple* candidates (no tokens, noncreature permanents, counters or amass before the turn), build the Forge starting position, build the turn graph, find the expert's line and the opponent's real blocks, and measure the real yield on a seeded sample.
+
+**Architecture:** A new `position.py` turns a candidate turn into helper Position JSON (the library rule, seeded), and rejects turns whose position would hide a zone that matters. A new `matching.py` walks a graph (plain dicts, no Forge) and finds the lines consistent with the recorded turn. A new `lines.py` drives the helper: one graph with the AI's blocks to find where the real combat starts, the `blocks` command for the block assignments the data allows, a graph per block hypothesis, then the pinned-or-rejected verdict. The Java helper gains one choice: the order of the expert's simultaneous triggers.
+
+**Tech Stack:** Python 3 (stdlib only), pytest; Java 21 + Forge 2.0.15, TestNG.
+
+**Spec:** [docs/superpowers/specs/2026-10-23-whats-the-play-design.md](../specs/2026-10-23-whats-the-play-design.md): Offline pipeline steps 3–5, Puzzle selection 3 and 7, Opponent decisions. Roadmap: [docs/roadmap.md](../../roadmap.md), plan 3a.
+
+## Global Constraints
+
+- No set code in source (`test_no_set_code_in_source` enforces it). Tests use synthetic fixtures (set `TST`) and never read `data/`.
+- Anything random takes an explicit seed: the same game, turn and seed give a byte-identical position.
+- Use a turn only if it is very clear what happened: if consistent lines reach different end positions, reject the turn.
+- Library rule (user decision 2026-10-26): the expert's library contents are the decklist minus every card seen so far; this turn's draws after the draw-step card (`cards_drawn[1:]`) are the known top, in order; everything below is shuffled from a seeded random stream.
+- Forge runs only offline. Downloaded data is parsed, never executed.
+- The Java helper stays GPL-3.0-or-later with SPDX headers.
+- Reuse what exists: `start_board`, `board_at_end`, `zone_diff`, `user_creature_tapped`, `opponent_creature_tapped`, `rebuild_notes`, `Lookups`, `ForgeHelper.request`, `build_graph`.
+
+## Review Focus
+
+1. **Duplicate cards** (two Grizzly Bears, one attacked and one didn't): matching compares names as multisets, never sets.
+2. **A turn with no attack** while creatures could attack: the empty attackers option must match, and no `blocks` call is made.
+3. **A real line the matcher can't follow** (a spell cast in the declare-attackers step, an Adventure half): the turn is rejected with a reason, never a crash.
+4. **The helper fails mid-batch** (`too_large`, `unsupported`, `helper_died`): the turn gets that reason, a dead helper is restarted, and the batch goes on.
+5. **Determinism:** the same seed gives the same position, and the known top of the library keeps the draw order.
+
+---
+
+### Task 1: Enumerate the order of the expert's simultaneous triggers
+
+**Files:**
+- Modify: `forge-helper/src/main/java/wtp/helper/EnumeratingController.java` (`orderSimultaneousSa`, ~line 726)
+- Test: `forge-helper/src/test/java/wtp/helper/GraphTest.java`
+- Modify: `forge-helper/README.md` (Combat choices list → a "Trigger order" line), `docs/roadmap.md` (tick the simultaneous-triggers item)
+
+**Interfaces:**
+- Produces: choice kind `trigger_order`, label `{"order":[{"card":<id>,"text":<trigger text>}, ...]}`, one option per permutation; identical triggers collapse through `pick`'s ID-free dedup.
+
+- [ ] **Step 1: Write the failing tests** in `GraphTest`:
+  - `twoDifferentTriggersGiveAnOrderChoice`: expert has Steppe Lynx and Plated Geopede on the battlefield and a Forest in hand. The graph is `complete`, and some node has `kind` `trigger_order` with 2 options.
+  - `twoIdenticalTriggersGiveNoOrderChoice`: two Steppe Lynx instead. The graph is `complete`, and no node has `kind` `trigger_order`.
+- [ ] **Step 2: Run them; expect FAIL** (`unsupported`, reason `orderSimultaneousSa`).
+  Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test -Dtest=GraphTest`
+- [ ] **Step 3: Implement.** If `activePlayerSAs.size() > 1`, return `pick("trigger_order", permutations(activePlayerSAs), label)`, where the label lists each ability's host card ID and `toString()` text in order. Keep the one-trigger case as it is. Update the Javadoc to say why: the order is a real choice when it changes the result.
+- [ ] **Step 4: Run the whole helper suite; expect PASS** (`ControllerCoverageTest` included).
+- [ ] **Step 5: Commit** — `feat(helper): enumerate the order of the expert's simultaneous triggers`
+
+### Task 2: Build the starting position
+
+**Files:**
+- Create: `pipeline/src/wtp/position.py`
+- Modify: `pipeline/src/wtp/replay.py` (`GameMeta.mulligans: int` from `num_mulligans`; default `0` when the cell is empty)
+- Test: `pipeline/tests/test_position.py`, `pipeline/tests/test_replay.py`
+
+**Interfaces:**
+- Consumes: `start_board`, `user_creature_tapped`, `opponent_creature_tapped`, `turn_order`, `Lookups`.
+- Produces:
+  - `library_contents(game: Game, n: int, lk: Lookups) -> Counter[str] | None`: the expert's library as user turn `n` begins, by card name. This is the deck minus the opening hand, minus every `cards_drawn` and `cards_tutored` from turns before it, minus this turn's `cards_drawn[0]`. It is None if any count would go negative.
+  - `position_gap(game: Game, n: int, lk: Lookups) -> str | None`: why the position can't be built faithfully, or None.
+  - `build_position(game: Game, n: int, lk: Lookups, seed: int) -> dict`: Position JSON as in `forge-helper/README.md`.
+
+`position_gap` reasons, checked in this order:
+- `mulligan`: `game.meta.mulligans > 0`. The `opening_hand` column always holds 7 cards (measured on HOB: every mulligan game, 1,807 of 20,000 rows), so the cards put on the bottom are unknown.
+- `library_mismatch`: `library_contents` is None, or doesn't hold this turn's known top.
+- `hidden_zone`: the position starts with empty graveyards and placeholder opponent cards, so reject when either is in play:
+  - the oracle text of any card the expert can use this turn (start hand, known top, both battlefields) matches `graveyard|\bmill|(?:opponent's|player's|their) (?:hand|library)`;
+  - or any card cast or played earlier in the game, by either side, mentions `\bmill`.
+- `exile_unknown`: the expert cast an Adventure earlier in the game (`"Adventure"` in its oracle `type_line`), or a battlefield card's text has both `exile` and `until`.
+
+`build_position` details:
+- `turn` is `turn_order(meta, "user", n)`. The expert's `life` and the opponent's `life` come from the previous turn's end. `lands_played` is 0.
+- The expert's hand is `start_board().user_hand`.
+- The expert's battlefield is lands (untapped) and creatures, with `tapped` from `user_creature_tapped` and `sick` false.
+- The opponent's battlefield is lands (tapped) and creatures, with `tapped` from `opponent_creature_tapped`.
+- The opponent's `hand_count` is the previous turn's `eot_oppo_cards_in_hand`. Their `library_count` is 20 (placeholders, which only a card `hidden_zone` rejects could see).
+- The expert's library is the known top in draw order, then the rest of `library_contents` with the known top removed, `sorted` by name and shuffled by `random.Random(f"{seed}:{game.meta.key}:{n}")`.
+- Card `id`s count up from 1 in that order: hand, battlefield, library, then the opponent's cards.
+
+- [ ] **Step 1: Write the failing tests** with the conftest builders:
+  - `test_mulligans_are_parsed`.
+  - `test_library_is_deck_minus_seen_cards`.
+  - `test_library_mismatch_when_a_card_is_seen_twice_too_often`.
+  - `test_known_top_is_this_turns_later_draws_in_order`.
+  - `test_same_seed_same_position` and `test_other_seed_other_order` (Review Focus 5).
+  - `test_creature_tapped_states_carry_over`.
+  - `test_opponent_lands_are_tapped`.
+  - `test_gap_reasons`, parametrized over each reason, plus a clean game that returns None.
+- [ ] **Step 2: Run; expect FAIL** (`ModuleNotFoundError: wtp.position`).
+  Run: `.venv/Scripts/python -m pytest pipeline/tests/test_position.py pipeline/tests/test_replay.py -q`
+- [ ] **Step 3: Implement** `GameMeta.mulligans` and `position.py`. The module docstring says why each gap rejects rather than guesses (3b rebuilds these zones).
+- [ ] **Step 4: Run the full suite; expect PASS.**
+- [ ] **Step 5: Commit** — `feat(pipeline): build Forge starting positions for simple turns`
+
+### Task 3: Match graph lines against the recorded turn
+
+**Files:**
+- Create: `pipeline/src/wtp/matching.py`
+- Test: `pipeline/tests/test_matching.py` (hand-written graph dicts, no Forge)
+
+**Interfaces:**
+- Produces:
+  - `Recorded`, frozen: `lands`, `creatures`, `noncreatures`, `spells` (each `tuple[str, ...]` in list order), `attackers`, `blocked`, `blocking` (sorted name tuples), `end: EndState`.
+  - `EndState`, frozen: `user_hand`, `user_battlefield`, `oppo_battlefield` (sorted name tuples), `user_life`, `oppo_life`, `oppo_hand_count` (ints).
+  - `recorded_turn(game: Game, n: int, lk: Lookups) -> Recorded`.
+  - `end_state(view: dict) -> EndState`: from a helper view. Hidden opponent cards count toward `oppo_hand_count`.
+  - `Match`, frozen: `ends: dict[str, list[int]]` (end fingerprint → the first matching path found) and `checkpoints: tuple[tuple[int, ...], ...]` (paths that reach the opponent's block declaration with the recorded attackers).
+  - `match_lines(graph: dict, rec: Recorded) -> Match`.
+
+Algorithm (it is the part the tests don't fully determine):
+- Depth-first from the root, carrying a progress tuple: how far into `lands`, `creatures`, `noncreatures` and `spells` the line is, and whether the attack has happened. Memoize visited `(node id, progress)`.
+- An option's card ID is named from the node's `state`.
+  - A `play_land` must be next in `lands`.
+  - A `cast` must be next in exactly one of the three cast lists, which advances it. Otherwise the option is pruned.
+  - An `attackers` option's names (as a sorted multiset) must equal `rec.attackers`.
+  - `activate` and the other choice kinds are free.
+- At an `end` node, the line matches when every list is used up, the attack has happened (or `rec.attackers` is empty and the line had no attack), and `end_state(state) == rec.end`.
+- **Checkpoint:** a non-empty attackers option that matches. Its path is the path to that option; if the option's child is a `priority` node in phase `COMBAT_DECLARE_ATTACKERS`, the path is extended with that node's `pass` option.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_single_line_matches`.
+  - `test_cast_out_of_recorded_order_is_pruned`.
+  - `test_duplicate_names_compare_as_multisets` (Review Focus 1).
+  - `test_no_attack_matches_empty_attackers_option` (Review Focus 2).
+  - `test_end_state_mismatch_gives_no_match`.
+  - `test_two_lines_two_ends_both_reported`.
+  - `test_checkpoint_extends_through_declare_attackers_pass`.
+  - `test_memo_keeps_a_diamond_graph_linear`: 30 stacked two-way splits that merge again finish fast, with one end.
+- [ ] **Step 2: Run; expect FAIL.**
+- [ ] **Step 3: Implement `matching.py`.**
+- [ ] **Step 4: Run the full suite; expect PASS.**
+- [ ] **Step 5: Commit** — `feat(pipeline): match graph lines against the recorded turn`
+
+### Task 4: Find the expert's line and the real blocks
+
+**Files:**
+- Create: `pipeline/src/wtp/lines.py`
+- Test: `pipeline/tests/test_lines.py` (a stub object with `request(cmd, **fields)` returning canned replies)
+
+**Interfaces:**
+- Consumes: `build_position`, `position_gap`, `recorded_turn`, `match_lines`, `ForgeHelper.request`, `HelperError`.
+- Produces:
+  - `MAX_HYPOTHESES = 16`.
+  - `Verdict`, frozen: `reason` (`"pinned"` or a reject reason), `end` (fingerprint or None), `path`, `block_overrides: dict`, `nodes: int`, `root_options: int`.
+  - `expert_line(helper, position: dict, rec: Recorded, seed: int, max_nodes: int) -> Verdict`.
+
+Steps inside `expert_line`:
+1. Build the graph with no overrides (the AI's blocks). If the status isn't `complete`, return `too_large`, or `unsupported:<reason>`.
+2. `match_lines`. If `rec.attackers` is empty, this graph is final: go to step 6.
+3. For each checkpoint, run `blocks` with its path. Keep the assignments whose blocked attackers and blockers, as name multisets, equal `rec.blocked` and `rec.blocking`. Group them by the reply's `fingerprint`. Drop fingerprints left with none. If none remain, return `no_consistent_blocks`.
+4. The hypotheses are the product of the per-fingerprint assignment lists. If there are more than `MAX_HYPOTHESES`, return `too_many_block_hypotheses`.
+5. For each hypothesis, build the graph with it as `block_overrides` and run `match_lines`.
+6. Gather the matching ends over all graphs:
+   - none: `no_match`;
+   - two or more distinct fingerprints: `ambiguous`;
+   - exactly one: `pinned`, with that end, its first path, and the overrides of the graph it came from.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_pinned_without_attack_makes_no_blocks_call`.
+  - `test_pinned_with_attack_uses_the_consistent_block`.
+  - `test_ambiguous_when_two_ends_match`.
+  - `test_no_consistent_blocks`.
+  - `test_too_many_block_hypotheses`.
+  - `test_graph_status_becomes_the_reason` (`too_large`, `unsupported:chooseSomeType`).
+  - `test_unfollowable_line_is_no_match` (Review Focus 3).
+- [ ] **Step 2: Run; expect FAIL.**
+- [ ] **Step 3: Implement `lines.py`.**
+- [ ] **Step 4: Run the full suite; expect PASS.**
+- [ ] **Step 5: Commit** — `feat(pipeline): find the expert's line and the opponent's real blocks`
+
+### Task 5: The `expert-lines` command and its funnel
+
+**Files:**
+- Modify: `pipeline/src/wtp/cli.py`, `pipeline/src/wtp/paths.py` (`expert_lines_dir(data_dir)`)
+- Test: `pipeline/tests/test_cli.py`, `pipeline/tests/test_forge.py` (one `WTP_FORGE=1` end-to-end test)
+
+**Interfaces:**
+- Produces: `python -m wtp expert-lines --set SET --sample N --seed S --max-nodes M` (defaults: N 50, S 1, M 2000).
+  - Reads `data/candidates/SET.jsonl` and keeps the simple ones (`rebuild_notes` empty).
+  - Takes `random.Random(S).sample` of N of them, sorted by (game key, turn) first.
+  - Streams the replay file once for those games.
+  - Runs each turn through `position_gap`, then `expert_line`, with one long-lived `ForgeHelper`.
+  - Verifies each pinned turn's final graph with `build_graph(..., verify=True)` in fresh processes; a mismatch gives `nondeterministic`.
+  - Writes `data/expert-lines/SET.jsonl`: one row per turn, with `game_key`, `turn`, `seed`, `reason`, `position`, `block_overrides`, `end`, `path`, `nodes`, `root_options` and `seconds`.
+  - Writes `data/expert-lines/SET-funnel.json`: counts per reason, plus total seconds.
+  - Prints the funnel.
+- On `HelperError("helper_died")` the turn gets `helper_died`, a new helper starts, and the run goes on (Review Focus 4).
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_expert_lines_samples_simple_candidates_deterministically`: stubbed helper, TST data dir.
+  - `test_dead_helper_is_restarted`.
+  - `test_real_helper_pins_a_synthetic_turn` (`WTP_FORGE=1`): a TST game whose expert plays a Forest, casts Grizzly Bears and attacks with an older Grizzly Bears into an empty board. Its verdict is `pinned`.
+- [ ] **Step 2: Run; expect FAIL.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run the full suite, and the `WTP_FORGE=1` test; expect PASS.**
+- [ ] **Step 5: Commit** — `feat(pipeline): expert-lines command with a yield funnel`
+
+### Task 6: Measure the yield on HOB
+
+**Files:** `docs/roadmap.md`, the spec's Replay data section (the funnel line), memory.
+
+- [ ] **Step 1:** `python -m wtp expert-lines --set HOB --sample 50 --seed 1` (in the background). Record the funnel and the seconds per turn.
+- [ ] **Step 2: Stop and report to the user:**
+  - the funnel;
+  - the time a 500-turn run would take;
+  - the three largest reject reasons, with one example turn each (`wtp show` plus a graph-explorer file).
+
+  The user decides the next sample size, and which reason to work on first. Two thresholds force the stop regardless: `library_mismatch` above 1% means a data assumption is wrong, so stop and investigate; `unsupported` reasons are listed by name.
+- [ ] **Step 3:** Write the numbers into the roadmap's plan 3a row and the spec's Replay data section.
+- [ ] **Step 4: Commit** — `docs: plan 3a yield on HOB`
