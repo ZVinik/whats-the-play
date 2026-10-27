@@ -229,6 +229,19 @@ public class RunnerTest extends ForgeTest {
         opponentThrows(new StackOverflowError());
     }
 
+    /** Seven triggers have 7! orders; the guard must refuse before building them (or reading a trigger). */
+    @Test
+    public void sevenSimultaneousTriggersAreTooManyOptions() {
+        Games.Loaded l = Games.load(pos(BEARS), 1);
+        EnumeratingController c = new EnumeratingController(l.game(), l.expert(), new Chooser(List.of()));
+        try {
+            c.orderSimultaneousSa(java.util.Collections.nCopies(7, null));
+            throw new AssertionError("expected Unsupported");
+        } catch (Unsupported e) {
+            assertEquals(e.reason, "too_many_options");
+        }
+    }
+
     /** Forge reads null as "leave the roll alone", so even one roll is a yes/no the helper doesn't enumerate. */
     @Test
     public void singleOptionalRollRejects() {

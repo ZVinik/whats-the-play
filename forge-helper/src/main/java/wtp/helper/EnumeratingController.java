@@ -738,6 +738,8 @@ public class EnumeratingController extends PlayerControllerAi {
     @Override
     public List<SpellAbility> orderSimultaneousSa(List<SpellAbility> activePlayerSAs) {
         if (activePlayerSAs.size() < 2) return activePlayerSAs;
+        // 7! = 5040 orders pass MAX_OPTIONS; refuse before building them, as arrange does.
+        if (activePlayerSAs.size() > 6) throw new Unsupported("too_many_options");
         return pick("trigger_order", permutations(activePlayerSAs), p -> {
             JsonArray a = new JsonArray();
             p.forEach(sa -> {
