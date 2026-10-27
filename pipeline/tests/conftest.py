@@ -422,6 +422,7 @@ LOOKUP_CARDS = [
     (76, "TST", "Snoop", "common", "Creature - Faerie", 2),
     (77, "TST", "Glimpse", "common", "Instant - Adventure", 1),
     (78, "TST", "Counter Elf", "common", "Creature - Elf", 2),
+    (79, "TST", "Short Sword", "common", "Artifact - Equipment", 1),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [

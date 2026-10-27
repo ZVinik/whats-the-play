@@ -31,6 +31,7 @@ class GameMeta:
     won: bool
     deck: dict[str, int]
     mulligans: int
+    opp_mulligans: int = 0
 
     @property
     def key(self) -> str:
@@ -164,6 +165,7 @@ def _parse(row, col, deck_cols, turn_cols, keep) -> Game | None:
         won=get("won") == "True",
         deck={name: int(row[i]) for i, name in deck_cols if row[i] not in ("", "0")},
         mulligans=int(get("num_mulligans") or 0),
+        opp_mulligans=int(get("opp_num_mulligans") or 0),
     )
     if keep is not None and not keep(meta):
         return None

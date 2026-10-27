@@ -3,9 +3,20 @@
 
 The walk asks for one decision at a time from Python instead of a whole graph from Java. The record
 prunes nearly every option, so Forge only ever builds the nodes that are still consistent, and the
-matching rule stays in one place (`matching.option_progress`), shared with 3a's `match_lines`."""
+matching rule stays in one place (`matching.option_progress`), shared with 3a's `match_lines`.
 
+`rebuild_game` chains the turns. Each turn's end is exported as a position, and the next turn
+starts from it with what that turn's record proves put where the turn will look for it. Every
+consistent history is carried, up to MAX_HISTORIES; a puzzle turn is used only if all of them
+start it the same way. What the record can't say (library order, the opponent's hidden cards)
+is sampled or hidden, never guessed into a kept position: a wrong guess fails a later check."""
+
+import copy
+import random
+from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from itertools import count
 from typing import Any
 
 from wtp.filters import Lookups
@@ -13,12 +24,15 @@ from wtp.forge import HelperError
 from wtp.matching import (
     Progress,
     Recorded,
+    _is_land,
     card_names,
     end_matches,
     logged_activations,
     option_progress,
+    recorded_turn,
 )
-from wtp.replay import Game, Side
+from wtp.position import _front, _identities, _name, card_identity
+from wtp.replay import Game, Side, TurnSummary, turn_order
 
 # The kinds whose fingerprint fixes the future given the progress. Other decisions (targets,
 # payment) are left unmemoized: they are short and come between memoized nodes.
@@ -100,3 +114,351 @@ def replay_turn(
             if step is not None:
                 stack.append((path + (i,), step, attacked or "attackers" in label))
     return TurnReplay(None if ends else "no_match", tuple(ends.items()), steps)
+
+
+MAX_HISTORIES = 8
+# A 40-card deck minus a 7-card hand. Each opponent mulligan bottoms one more card.
+OPPONENT_LIBRARY = 33
+_ZONES = ("hand", "battlefield", "graveyard", "exile", "library")
+# What a hidden card keeps (forge-helper/README.md, Card flags): its state, never its identity.
+_HIDDEN_STATE = ("id", "tapped", "counters", "attached_to", "extra")
+
+
+@dataclass(frozen=True)
+class Rebuilt:
+    reason: str | None
+    position: dict | None
+    histories: int
+    turns: int
+    steps: int
+    # For ambiguous_history and too_many_histories: the first aspect in which the first two
+    # histories' root views differ, so the cap can be tuned on data.
+    differs: str | None = None
+
+
+def _named(cards: list[dict], lk: Lookups) -> Counter[str]:
+    return Counter(card_identity(c["name"], lk) for c in cards if "name" in c)
+
+
+def kept_hand(game: Game, lk: Lookups) -> Counter[str] | None:
+    on_play = game.meta.on_play
+    t = game.turns.get(("user" if on_play else "oppo", 1))
+    if t is None:
+        return None
+    hand = _identities(t.eot_user_cards_in_hand, lk)
+    if on_play:
+        # Turn 1 on the play has no draw step, so undoing its own record gives the kept hand.
+        used = t.lands_played + t.creatures_cast + t.non_creatures_cast
+        hand.update(_identities(used + t.user_instants_sorceries_cast + t.cards_discarded, lk))
+        hand.subtract(_identities(t.cards_drawn, lk))
+    consistent = all(k >= 0 for k in hand.values()) and hand <= _identities(game.opening_hand, lk)
+    return hand if consistent and hand.total() == 7 - game.meta.mulligans else None
+
+
+def opening_position(game: Game, lk: Lookups, seed: int) -> dict | str:
+    kept = kept_hand(game, lk)
+    if kept is None:
+        return "mulligan_unknown"
+    opening = _identities(game.opening_hand, lk)
+    deck = Counter[str]()
+    for name, k in game.meta.deck.items():
+        deck[card_identity(name, lk)] += k
+    # A deck that can't hold the opening hand is the wrong deck, and so is a library built on it.
+    if not opening <= deck:
+        return "library_mismatch"
+    rng = random.Random(f"{seed}:{game.meta.key}:library")
+    library = sorted((deck - opening).elements())
+    rng.shuffle(library)
+    bottom = sorted((opening - kept).elements())
+    rng.shuffle(bottom)
+    ids = count(1)
+
+    def card(name: str, **flags: bool) -> dict:
+        return {"id": next(ids), "name": _front(name, lk), **flags}
+
+    def hidden(k: int) -> list[dict]:
+        return [{"id": next(ids), "hidden": True} for _ in range(k)]
+
+    def player(hand: list[dict], library: list[dict]) -> dict:
+        return {"life": 20, "lands_played": 0, "hand": hand, "battlefield": [], "graveyard": [],
+                "exile": [], "library": library}  # fmt: skip
+
+    expert = player(
+        [card(c) for c in sorted(kept.elements())],
+        [card(c, sampled=True) for c in library + bottom],
+    )
+    om = game.meta.opp_mulligans
+    return {
+        "turn": 1,
+        "active": "expert" if game.meta.on_play else "opponent",
+        "phase": "UNTAP",
+        "expert": expert,
+        "opponent": player(hidden(7 - om), hidden(OPPONENT_LIBRARY + om)),
+    }
+
+
+def _next_card(c: dict, zone: str) -> dict:
+    # An UNTAP load skips the cleanup that removes marked damage (Task 1).
+    c = {k: v for k, v in c.items() if k != "damage"}
+    if c.get("sampled") and zone in ("graveyard", "exile"):
+        # It left the library unseen (a mill, a surveil), so its sampled name was never true.
+        return {k: v for k, v in c.items() if k in _HIDDEN_STATE} | {"hidden": True}
+    return c
+
+
+def _redraw(library: list[dict], rng: random.Random) -> list[dict]:
+    """The sampled cards dealt again into their own places, so histories that differ only in
+    cards nobody saw (a scry, a seeded shuffle) are one history. For the same reason the places
+    take the cards' IDs in sorted order."""
+    slots = [i for i, c in enumerate(library) if c.get("sampled")]
+    cards = sorted((library[i] for i in slots), key=lambda c: c["name"])
+    ids = sorted(c["id"] for c in cards)
+    rng.shuffle(cards)
+    out = list(library)
+    for i, c, id_ in zip(slots, cards, ids, strict=True):
+        out[i] = {**c, "id": id_}
+    return out
+
+
+def next_position(
+    export: dict, game: Game, side: Side, n: int, lk: Lookups, seed: int
+) -> dict | str:
+    """The position that starts turn `(side, n)`, from the previous turn's export."""
+    turn = turn_order(game.meta, side, n)
+    p = {**export, "turn": turn, "active": "expert" if side == "user" else "opponent",
+         "phase": "UNTAP"}  # fmt: skip
+    for who in ("expert", "opponent"):
+        player = {**export[who], "lands_played": 0}
+        for zone in _ZONES:
+            player[zone] = [_next_card(c, zone) for c in player.get(zone, [])]
+        p[who] = player
+    rng = random.Random(f"{seed}:{game.meta.key}:{turn}")
+    p["expert"]["library"] = _redraw(p["expert"]["library"], rng)
+    return _for_turn(p, game, side, n, lk)
+
+
+def _for_turn(p: dict, game: Game, side: Side, n: int, lk: Lookups) -> dict | str:
+    """Puts what the record of turn `(side, n)` proves where the turn will look for it: the
+    expert's known library top, and the opponent's cards in place of hidden ones. Changes the
+    cards of `p`, which must be the caller's own copy."""
+    t = game.turns[(side, n)]
+    mine = side == "user"
+    e = p["expert"]
+    drawn, tutored = (t.cards_drawn, t.cards_tutored) if mine else ((), ())
+    explained = _named(e["hand"], lk) + _identities(drawn + tutored, lk)
+    arrived = _identities(t.eot_user_cards_in_hand, lk) - explained
+    discarded = _identities(t.cards_discarded, lk) - explained
+    library, top = list(e["library"]), []
+
+    def take(name: str, known: bool) -> bool:
+        key = card_identity(name, lk)
+        i = next((i for i, c in enumerate(library) if _identity(c, lk) == key), None)
+        if i is None:
+            return False
+        c = library.pop(i)
+        top.append({k: v for k, v in c.items() if k != "sampled"} if known else c)
+        return True
+
+    if not all(take(_name(i, lk), True) for i in drawn):
+        return "library_mismatch"
+    # The record proves these reached the hand, not that they came from the library (a return
+    # from the graveyard, a bounce), so they stay sampled. A wrong guess fails a later check.
+    later = [*(_name(i, lk) for i in tutored), *sorted(arrived.elements())]
+    for name in later + sorted(discarded.elements()):
+        take(name, False)
+    e["library"] = top + library
+    # On the expert's turn, a discard the expert's hand can't explain is the opponent's.
+    theirs = discarded if mine else _identities(t.cards_discarded, lk)
+    return p if _reveal(p["opponent"], t, not mine, theirs, lk) else "reveal_mismatch"
+
+
+def _identity(c: dict, lk: Lookups) -> str | None:
+    return card_identity(c["name"], lk) if "name" in c else None
+
+
+def _flashback(name: str, lk: Lookups) -> bool:
+    o = lk.oracle.get(name)
+    return o is not None and "Flashback" in o.keywords
+
+
+def _reveal(
+    o: dict, t: TurnSummary, their_turn: bool, discarded: Counter[str], lk: Lookups
+) -> bool:
+    """Names one of the opponent's hidden cards for each card they use this turn. Hidden cards
+    are `Wastes` placeholders Forge never offers, so an unrevealed play could never be made."""
+    own = t.lands_played + t.creatures_cast + t.non_creatures_cast if their_turn else ()
+    # A copy they can cast from outside the hidden zones needs no reveal.
+    known = Counter(c["name"] for c in o["exile"] if c.get("on_adventure")) + Counter(
+        c["name"] for c in o["graveyard"] if "name" in c and _flashback(c["name"], lk)
+    )
+    from_hand = [_name(i, lk) for i in (t.lands_played if their_turn else ())]
+    casts = (t.creatures_cast + t.non_creatures_cast if their_turn else ()) + (
+        t.oppo_instants_sorceries_cast
+    )
+    for face in (_name(i, lk) for i in casts):
+        if known[face] > 0:
+            known[face] -= 1
+        else:
+            from_hand.append(face)
+    from_hand += sorted(discarded.elements())
+    # A card that entered their battlefield unplayed (a searched-for basic) came from the
+    # library, where a placeholder `Wastes` would otherwise be found and fail the board check.
+    tutored = t.cards_tutored if their_turn else ()
+    end = t.eot_oppo_lands_in_play + t.eot_oppo_creatures_in_play + t.eot_oppo_non_creatures_in_play
+    start = _named([c for c in o["battlefield"] if not c.get("token")], lk)
+    entered = _identities(end, lk) - start - _identities(own + tutored, lk)
+    from_library = [*(_name(i, lk) for i in tutored), *sorted(entered.elements())]
+    hand = [c for c in o["hand"] if c.get("hidden")]
+    library = [c for c in o["library"] if c.get("hidden")]
+    # A search looks through the whole library but a draw takes the top, so searched-for cards
+    # go at the bottom, out of reach of this turn's draws.
+    for names, pool in ((from_hand, hand + library), (from_library, library[::-1])):
+        for name in names:
+            c = next((c for c in pool if c.get("hidden")), None)
+            if c is None:
+                return False
+            del c["hidden"]
+            c["name"] = _front(name, lk)
+    return True
+
+
+def _root(helper: Any, p: dict, seed: int, allow: dict | None) -> dict | str:
+    fields = {} if allow is None else {"allow": allow}
+    try:
+        r = helper.request("step", position=p, seed=seed, path=[], **fields)
+    except HelperError as e:
+        if e.code == "helper_died":
+            raise
+        return f"step:{e.code}"
+    return f"unsupported:{r['reason']}" if r["kind"] == "rejected" else r
+
+
+def _export(helper: Any, p: dict, seed: int, path: tuple[int, ...], allow: dict) -> dict | str:
+    try:
+        r = helper.request("export", position=p, seed=seed, path=list(path), allow=allow)
+    except HelperError as e:
+        if e.code == "helper_died":
+            raise
+        named = e.code == "export_mismatch" or e.code.startswith("export_unsupported:")
+        return e.code if named else f"export:{e.code}"
+    return r["position"]
+
+
+def _lands_tapped(p: dict, lk: Lookups) -> dict:
+    """`opponent_provably_tapped_out` proved every opponent land tapped at a candidate turn, but
+    the payment representative a history kept can show a different land untapped."""
+    battlefield = [
+        {**c, "tapped": True} if "name" in c and _is_land(c["name"], lk) else c
+        for c in p["opponent"]["battlefield"]
+    ]
+    return {**p, "opponent": {**p["opponent"], "battlefield": battlefield}}
+
+
+def _differs(a: dict, b: dict) -> str:
+    def aspects(view: dict) -> dict[str, list]:
+        names = card_names(view)
+
+        def per(zone: str, key: Callable[[dict], Any] = lambda c: "") -> list:
+            return [
+                sorted((c.get("name", ""), key(c)) for c in view[who][zone])
+                for who in ("expert", "opponent")
+            ]
+
+        return {
+            "attachments": per("battlefield", lambda c: names.get(c.get("attached_to") or 0, "")),
+            "counters": per("battlefield", lambda c: sorted(c.get("counters", {}).items())),
+            "tapped": per("battlefield", lambda c: bool(c.get("tapped"))),
+            "graveyard": per("graveyard"),
+            "exile": per("exile"),
+        }
+
+    x, y = aspects(a), aspects(b)
+    return next((k for k in x if x[k] != y[k]), "other")
+
+
+def rebuild_game(
+    helper: Any, game: Game, turns: Iterable[int], lk: Lookups, seed: int, max_steps: int
+) -> dict[int, Rebuilt]:
+    """Replays the game once, both sides, up to the last of the user turns `turns`, and gives
+    each its starting position: the common start of every history consistent with the record."""
+    wanted = sorted(set(turns))
+    out = {
+        n: Rebuilt("no_start_board", None, 0, 0, 0) for n in wanted if ("user", n) not in game.turns
+    }
+    todo = [n for n in wanted if n not in out]
+    if not todo:
+        return out
+    opening = opening_position(game, lk, seed)
+    if isinstance(opening, str):
+        return {n: out.get(n) or Rebuilt(opening, None, 0, 0, 0) for n in wanted}
+    meta = game.meta
+    first, second = ("user", "oppo") if meta.on_play else ("oppo", "user")
+    exports: list[dict] = []
+    played = steps = 0
+    dead: Rebuilt | None = None
+    for k in range(1, turn_order(meta, "user", todo[-1]) + 1):
+        side, n = (first, (k + 1) // 2) if k % 2 else (second, k // 2)
+        if (side, n) not in game.turns:
+            dead = Rebuilt(f"no_record@{side}{n}", None, 0, played, steps)
+            break
+        requested = side == "user" and n in todo
+        allow = allow_lists(game, side, n, lk)
+        starts = (
+            [_for_turn(copy.deepcopy(opening), game, side, n, lk)]
+            if k == 1
+            else [next_position(e, game, side, n, lk, seed) for e in exports]
+        )
+        reasons = [s for s in starts if isinstance(s, str)]
+        roots: dict[str, tuple[dict, dict]] = {}
+        for p in starts:
+            if isinstance(p, str):
+                continue
+            if requested:
+                p = _lands_tapped(p, lk)
+            # At a requested turn the roots are compared in the mode the puzzle's graph runs in;
+            # between turns, in the turn's replay mode. Either way all histories share one mode.
+            r = _root(helper, p, seed, None if requested else allow)
+            if isinstance(r, str):
+                reasons.append(r)
+            else:
+                roots.setdefault(r["fingerprint"], (p, r["state"]))
+        views = [v for _, v in roots.values()]
+        if len(roots) > MAX_HISTORIES:
+            dead = Rebuilt(
+                "too_many_histories", None, len(roots), played, steps, _differs(*views[:2])
+            )
+            break
+        if not roots:
+            dead = Rebuilt(f"{reasons[0]}@{side}{n}", None, 0, played, steps)
+            break
+        if requested:
+            out[n] = (
+                Rebuilt(None, next(iter(roots.values()))[0], 1, played, steps)
+                if len(roots) == 1
+                else Rebuilt(
+                    "ambiguous_history", None, len(roots), played, steps, _differs(*views[:2])
+                )
+            )
+            if n == todo[-1]:
+                break
+        rec = recorded_turn(game, n, lk, side)
+        exports, reasons = [], []
+        for p, _ in roots.values():
+            replayed = replay_turn(helper, p, rec, allow, lk, seed, max_steps)
+            steps += replayed.steps
+            if replayed.reason:
+                reasons.append(replayed.reason)
+            for _, path in replayed.ends:
+                x = _export(helper, p, seed, path, allow)
+                if isinstance(x, str):
+                    reasons.append(x)
+                else:
+                    exports.append(x)
+        played += 1
+        if not exports:
+            dead = Rebuilt(f"{reasons[0]}@{side}{n}", None, 0, played, steps)
+            break
+    for n in todo:
+        if n not in out and dead is not None:
+            out[n] = dead
+    return {n: out[n] for n in wanted}

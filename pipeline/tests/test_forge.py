@@ -13,7 +13,12 @@ from conftest import (
     write_replay,
 )
 from wtp import cli, paths
+from wtp.cards import AbilityDb, CardDb
+from wtp.filters import Lookups
 from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards
+from wtp.history import rebuild_game
+from wtp.oracle import OracleDb
+from wtp.replay import iter_games
 
 FAKE = Path(__file__).with_name("fake_helper.py")
 
@@ -168,19 +173,23 @@ REAL_CARDS = [
     (1, "TST", "Forest", "basic", "Land - Forest", 0),
     (2, "TST", "Swamp", "basic", "Land - Swamp", 0),
     (3, "TST", "Plains", "basic", "Land - Plains", 0),
+    (4, "TST", "Mountain", "basic", "Land - Mountain", 0),
     (60, "TST", "Grizzly Bears", "common", "Creature - Bear", 2),
     (61, "TST", "Attended Knight", "common", "Creature - Human Knight", 3),
+    (63, "TST", "Battlegrowth", "common", "Instant", 1),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
     {"name": n, "mana_cost": "", "type_line": f"Basic Land — {n}", "oracle_text": "",
-     "keywords": []} for n in ("Forest", "Swamp", "Plains")
+     "keywords": []} for n in ("Forest", "Swamp", "Plains", "Mountain")
 ] + [
     {"name": "Grizzly Bears", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
      "oracle_text": "", "keywords": []},
     {"name": "Attended Knight", "mana_cost": "{2}{W}", "type_line": "Creature — Human Knight",
      "oracle_text": "First strike\nWhen this creature enters, create a 1/1 white Soldier creature "
                     "token.", "keywords": ["First strike"]},
+    {"name": "Battlegrowth", "mana_cost": "{G}", "type_line": "Instant",
+     "oracle_text": "Put a +1/+1 counter on target creature.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -274,3 +283,51 @@ def test_real_helper_token_names_match(tmp_path):
     assert r["end"]["end"]["user_battlefield"] == [
         "Attended Knight", "Plains", "Plains", "Plains", "Soldier",
     ]  # fmt: skip
+
+
+def _quiet(side: str, n: int, hand: str, forests: int, mountains: int, bears: str = "",
+           **plays: str) -> dict[str, str]:  # fmt: skip
+    p = f"{side}_turn_{n}_"
+    eot = {
+        "eot_user_cards_in_hand": hand,
+        "eot_user_lands_in_play": "|".join(["1"] * forests),
+        "eot_user_creatures_in_play": bears,
+        "eot_oppo_lands_in_play": "|".join(["4"] * mountains),
+        "eot_oppo_cards_in_hand": "7.0",
+        "eot_user_life": "20.0",
+        "eot_oppo_life": "20.0",
+    }
+    return {p + k: v for k, v in (eot | plays).items()}
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_rebuilds_a_counter(tmp_path):
+    """On the play: Forest; Forest and Grizzly Bears; Battlegrowth on the Bears. The opponent plays
+    a Mountain each turn. No 17Lands column records the counter; only the replay knows it."""
+    cols = {
+        "opening_hand": "1|1|1|1|1|60|63",
+        "deck_Forest": "16", "deck_Grizzly Bears": "2", "deck_Battlegrowth": "2",
+        **_quiet("user", 1, "1|1|1|1|60|63", 1, 0, lands_played="1"),
+        **_quiet("oppo", 1, "1|1|1|1|60|63", 1, 1, lands_played="4"),
+        **_quiet("user", 2, "1|1|1|1|63", 2, 1, "60", cards_drawn="1", lands_played="1",
+                 creatures_cast="60"),
+        **_quiet("oppo", 2, "1|1|1|1|63", 2, 2, "60", lands_played="4"),
+        **_quiet("user", 3, "1|1|1|1|1", 2, 2, "60", cards_drawn="1",
+                 user_instants_sorceries_cast="63"),
+        **_quiet("oppo", 3, "1|1|1|1|1", 2, 3, "60", lands_played="4"),
+        **_quiet("user", 4, "1|1|1|1|1", 3, 3, "60", cards_drawn="1", lands_played="1"),
+    }  # fmt: skip
+    data = build_data_dir_real(tmp_path, [game_row(**cols)])
+    lk = Lookups.load(
+        "TST",
+        CardDb.from_csv(paths.cards_csv(data)),
+        AbilityDb.from_csv(paths.abilities_csv(data)),
+        OracleDb.from_jsonl_gz(paths.oracle_file(data)),
+    )
+    (g,) = iter_games(paths.replay_file("TST", data))
+    with ForgeHelper() as h:
+        r = rebuild_game(h, g, [4], lk, 1, 3000)[4]
+    assert (r.reason, r.histories, r.turns) == (None, 1, 6)
+    assert r.position is not None
+    (bears,) = [c for c in r.position["expert"]["battlefield"] if c["name"] == "Grizzly Bears"]
+    assert bears.get("counters") == {"P1P1": 1} and not bears.get("sick")

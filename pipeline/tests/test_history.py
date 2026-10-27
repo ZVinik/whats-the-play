@@ -1,3 +1,6 @@
+import copy
+import json
+from collections import Counter
 from dataclasses import replace
 from itertools import count
 
@@ -6,7 +9,17 @@ from conftest import game_row, write_replay
 from test_lines import Helper
 from test_matching import PASS, START, Graph, activate, attack, card, cast, rec, view
 from wtp.forge import HelperError
-from wtp.history import TurnReplay, allow_lists, replay_turn
+from wtp.history import (
+    MAX_HISTORIES,
+    OPPONENT_LIBRARY,
+    TurnReplay,
+    allow_lists,
+    kept_hand,
+    next_position,
+    opening_position,
+    rebuild_game,
+    replay_turn,
+)
 from wtp.lines import expert_line
 from wtp.matching import (
     Progress,
@@ -274,3 +287,385 @@ def test_expert_line_rejects_an_ambiguous_record_before_any_graph(lk):
     h = Helper(ai={})
     v = expert_line(h, {}, replace(rec(START), rejected="ambiguous_activation"), lk, 7, 100)
     assert (v.reason, v.outcome, h.calls) == ("ambiguous_activation", None, [])
+
+
+# Forest x3, Bear x2, Hawk, Swamp.
+OPENING = "1|1|1|10|10|11|2"
+DECK = {"deck_Forest": "9", "deck_Bear": "4", "deck_Hawk": "2", "deck_Swamp": "3"}
+
+
+def at(tmp_path, side: str, n: int, **columns: str):
+    """A game with one turn record, `(side, n)`, from its column suffixes."""
+    cols = {"eot_user_life": "20.0", "eot_oppo_life": "20.0"} | columns
+    return game(tmp_path, **{f"{side}_turn_{n}_{k}": v for k, v in cols.items()})
+
+
+def export(hand=(), library=(), ohand=1, olibrary=3) -> dict:
+    """An exported cleanup: the expert's named cards (the library's sampled), the opponent's
+    hidden ones, IDs from 100 in that order."""
+    ids = count(100)
+
+    def cards(names, **flags) -> list[dict]:
+        return [{"id": next(ids), "name": n, **flags} for n in names]
+
+    def hidden(k: int) -> list[dict]:
+        return [{"id": next(ids), "hidden": True} for _ in range(k)]
+
+    def player(hand: list[dict], library: list[dict]) -> dict:
+        return {"life": 20, "lands_played": 1, "hand": hand, "battlefield": [], "graveyard": [],
+                "exile": [], "library": library}  # fmt: skip
+
+    expert = player(cards(hand), cards(library, sampled=True))
+    return {"turn": 2, "active": "opponent", "expert": expert,
+            "opponent": player(hidden(ohand), hidden(olibrary))}  # fmt: skip
+
+
+def named(cards: list[dict]) -> list[tuple[str | None, bool]]:
+    return [(c.get("name"), bool(c.get("sampled"))) for c in cards]
+
+
+def test_kept_hand_on_the_play_and_on_the_draw(lk, tmp_path):
+    # One mulligan; turn 1 plays a Forest and draws a Mana Elf, which stays in hand.
+    play = game(
+        tmp_path,
+        opening_hand=OPENING,
+        num_mulligans="1",
+        user_turn_1_lands_played="1",
+        user_turn_1_cards_drawn="13",
+        user_turn_1_eot_user_cards_in_hand="1|1|10|11|13|2",
+        user_turn_1_eot_user_life="20.0",
+    )
+    assert kept_hand(play, lk) == Counter(Forest=3, Bear=1, Hawk=1, Swamp=1)
+    draw = game(
+        tmp_path,
+        on_play="False",
+        opening_hand=OPENING,
+        oppo_turn_1_eot_user_cards_in_hand=OPENING,
+        oppo_turn_1_eot_user_life="20.0",
+    )
+    assert kept_hand(draw, lk) == Counter(Forest=3, Bear=2, Hawk=1, Swamp=1)
+
+
+TURN_1 = {"user_turn_1_eot_user_life": "20.0"}
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        TURN_1 | {"user_turn_1_eot_user_cards_in_hand": "1|1|1|10|10|11|13"},  # an Elf from nowhere
+        TURN_1 | {"user_turn_1_eot_user_cards_in_hand": OPENING, "num_mulligans": "1"},  # 7 kept
+        # A recorded draw the hand doesn't hold.
+        TURN_1
+        | {"user_turn_1_eot_user_cards_in_hand": "1|1|1|10|10|11", "user_turn_1_cards_drawn": "2"},
+        {"user_turn_2_eot_user_cards_in_hand": OPENING, "user_turn_2_eot_user_life": "20.0"},
+    ],
+)
+def test_kept_hand_unknown_rejects(lk, tmp_path, columns):
+    g = game(tmp_path, opening_hand=OPENING, **columns)
+    assert kept_hand(g, lk) is None
+    assert opening_position(g, lk, 1) == "mulligan_unknown"
+
+
+def test_opening_library_puts_bottomed_cards_last(lk, tmp_path):
+    g = game(
+        tmp_path,
+        opening_hand=OPENING,
+        num_mulligans="1",
+        opp_num_mulligans="1",
+        user_turn_1_eot_user_cards_in_hand="1|1|1|10|11|2",
+        user_turn_1_eot_user_life="20.0",
+        **DECK,
+    )
+    p = opening_position(g, lk, 3)
+    assert isinstance(p, dict) and p == opening_position(g, lk, 3)
+    assert (p["turn"], p["active"], p["phase"]) == (1, "expert", "UNTAP")
+    assert p["expert"]["life"] == p["opponent"]["life"] == 20
+    hand = ["Bear", "Forest", "Forest", "Forest", "Hawk", "Swamp"]
+    assert named(p["expert"]["hand"]) == [(n, False) for n in hand]
+    library = p["expert"]["library"]
+    assert all(c["sampled"] for c in library)
+    # The bottomed Bear goes under the deck's other eleven cards.
+    assert library[-1]["name"] == "Bear"
+    assert Counter(c["name"] for c in library[:-1]) == Counter(Forest=6, Bear=2, Hawk=1, Swamp=2)
+    o = p["opponent"]
+    assert len(o["hand"]) == 6 and len(o["library"]) == OPPONENT_LIBRARY + 1
+    assert all(c == {"id": c["id"], "hidden": True} for c in o["hand"] + o["library"])
+    ids = [
+        c["id"] for who in ("expert", "opponent") for z in ("hand", "library") for c in p[who][z]
+    ]
+    assert len(set(ids)) == len(ids)
+
+
+def test_known_draws_move_to_the_top_in_order(lk, tmp_path):
+    e = export(hand=["Forest"], library=["Forest", "Bear", "Hawk", "Bear"])
+    e["expert"]["battlefield"] = [{"id": 1, "name": "Bear", "tapped": True, "damage": 1}]
+    g = at(tmp_path, "user", 2, cards_drawn="10|11", eot_user_cards_in_hand="1|10|11")
+    p = next_position(e, g, "user", 2, lk, 7)
+    assert isinstance(p, dict)
+    assert (p["turn"], p["active"], p["phase"]) == (3, "expert", "UNTAP")
+    assert p["expert"]["lands_played"] == p["opponent"]["lands_played"] == 0
+    # An UNTAP load skips the cleanup that would remove marked damage.
+    assert p["expert"]["battlefield"] == [{"id": 1, "name": "Bear", "tapped": True}]
+    library = p["expert"]["library"]
+    assert named(library[:2]) == [("Bear", False), ("Hawk", False)]
+    assert sorted(named(library[2:])) == [("Bear", True), ("Forest", True)]
+    missing = at(tmp_path, "user", 2, cards_drawn="13", eot_user_cards_in_hand="1|13")
+    assert next_position(e, missing, "user", 2, lk, 7) == "library_mismatch"
+
+
+def test_unrecorded_hand_arrival_goes_on_top_still_sampled(lk, tmp_path):
+    # The expert drew on the opponent's turn, which records no card: the Bear in hand at its end
+    # is guessed to be the draw, and stays a guess.
+    e = export(hand=["Forest"], library=["Forest", "Hawk", "Bear"])
+    g = at(tmp_path, "oppo", 2, eot_user_cards_in_hand="1|10")
+    p = next_position(e, g, "oppo", 2, lk, 7)
+    assert isinstance(p, dict) and named(p["expert"]["library"][:1]) == [("Bear", True)]
+
+
+def test_tutored_and_unexplained_hand_cards_go_on_top_still_sampled(lk, tmp_path):
+    e = export(hand=["Forest"], library=["Bear", "Hawk", "Forest", "Swamp"])
+    g = at(tmp_path, "user", 2, cards_drawn="1", cards_tutored="11",
+           eot_user_cards_in_hand="1|1|11|10")  # fmt: skip
+    p = next_position(e, g, "user", 2, lk, 7)
+    assert isinstance(p, dict)
+    assert named(p["expert"]["library"]) == [
+        ("Forest", False), ("Hawk", True), ("Bear", True), ("Swamp", True),
+    ]  # fmt: skip
+
+
+def test_recruit_draw_then_discard_goes_on_top(lk, tmp_path):
+    e = export(hand=["Forest"], library=["Bear", "Forest", "Hawk"])
+    g = at(tmp_path, "oppo", 2, cards_discarded="11", eot_user_cards_in_hand="1")
+    p = next_position(e, g, "oppo", 2, lk, 7)
+    assert isinstance(p, dict) and named(p["expert"]["library"][:1]) == [("Hawk", True)]
+
+
+def test_opponent_reveals_replace_hidden_hand_then_library(lk, tmp_path):
+    e = export(ohand=2, olibrary=3)
+    g = at(tmp_path, "oppo", 2, lands_played="2", creatures_cast="10|10")
+    p = next_position(e, g, "oppo", 2, lk, 7)
+    assert isinstance(p, dict)
+    o = p["opponent"]
+    assert o["hand"] == [{"id": 100, "name": "Swamp"}, {"id": 101, "name": "Bear"}]
+    assert o["library"] == [{"id": 102, "name": "Bear"}, {"id": 103, "hidden": True},
+                            {"id": 104, "hidden": True}]  # fmt: skip
+    assert next_position(export(ohand=0, olibrary=2), g, "oppo", 2, lk, 7) == "reveal_mismatch"
+
+
+def test_opponent_fetched_land_is_revealed_from_the_library(lk, tmp_path):
+    e = export(ohand=1, olibrary=3)
+    e["opponent"]["battlefield"] = [{"id": 1, "name": "Swamp"}]
+    # A Swamp played, a Forest searched for, and a Treasure token, which no library holds.
+    g = at(tmp_path, "oppo", 2, lands_played="2", eot_oppo_lands_in_play="2|2|1",
+           eot_oppo_non_creatures_in_play="20")  # fmt: skip
+    p = next_position(e, g, "oppo", 2, lk, 7)
+    assert isinstance(p, dict)
+    o = p["opponent"]
+    assert o["hand"] == [{"id": 100, "name": "Swamp"}]
+    # From the bottom: the draw step takes the top, and the search still finds the card.
+    assert o["library"] == [{"id": 101, "hidden": True}, {"id": 102, "hidden": True},
+                            {"id": 103, "name": "Forest"}]  # fmt: skip
+
+
+def test_opponent_discard_on_the_experts_turn_is_revealed(lk, tmp_path):
+    # The expert discards their own Forest; the Bear can only be the opponent's.
+    e = export(hand=["Forest"], ohand=3)
+    g = at(tmp_path, "user", 2, cards_discarded="1|10", oppo_instants_sorceries_cast="15")
+    p = next_position(e, g, "user", 2, lk, 7)
+    assert isinstance(p, dict)
+    assert named(p["opponent"]["hand"]) == [("Tapper", False), ("Bear", False), (None, False)]
+
+
+def test_opponent_flashback_from_graveyard_reveals_nothing(lk, tmp_path):
+    e = export(ohand=2)
+    e["opponent"]["graveyard"] = [{"id": 1, "name": "Echo Bolt"}]
+    e["opponent"]["exile"] = [{"id": 2, "name": "Hero", "on_adventure": True}]
+    g = at(tmp_path, "oppo", 2, creatures_cast="47", oppo_instants_sorceries_cast="22")
+    p = next_position(e, g, "oppo", 2, lk, 7)
+    assert isinstance(p, dict) and named(p["opponent"]["hand"]) == [(None, False)] * 2
+    # Only one copy is known: a second cast came from their hand.
+    twice = at(tmp_path, "oppo", 2, oppo_instants_sorceries_cast="22|22")
+    p = next_position(e, twice, "oppo", 2, lk, 7)
+    assert isinstance(p, dict) and named(p["opponent"]["hand"]) == [("Echo Bolt", False),
+                                                                    (None, False)]  # fmt: skip
+
+
+def test_sampled_card_in_graveyard_becomes_hidden(lk, tmp_path):
+    e = export()
+    e["expert"]["graveyard"] = [
+        {"id": 1, "name": "Bear", "sampled": True},
+        {"id": 2, "name": "Hawk"},
+    ]
+    e["expert"]["exile"] = [{"id": 3, "name": "Forest", "sampled": True, "extra": "|ExiledWith:9"}]
+    p = next_position(e, at(tmp_path, "oppo", 2), "oppo", 2, lk, 7)
+    assert isinstance(p, dict)
+    assert p["expert"]["graveyard"] == [{"id": 1, "hidden": True}, {"id": 2, "name": "Hawk"}]
+    assert p["expert"]["exile"] == [{"id": 3, "extra": "|ExiledWith:9", "hidden": True}]
+
+
+def test_unknown_library_is_redrawn_from_the_seed(lk, tmp_path):
+    a = export(library=["Bear", "Hawk", "Forest", "Swamp", "Forest"])
+    a["expert"]["library"].insert(0, {"id": 1, "name": "Hawk"})  # a known top card stays first
+    b = copy.deepcopy(a)
+    b["expert"]["library"][1:] = b["expert"]["library"][:0:-1]
+    assert a != b
+    g = at(tmp_path, "oppo", 2)
+    p = next_position(a, g, "oppo", 2, lk, 7)
+    assert p == next_position(b, g, "oppo", 2, lk, 7)
+    assert isinstance(p, dict) and p["expert"]["library"][0] == {"id": 1, "name": "Hawk"}
+
+
+def _view(p: dict) -> dict:
+    return {who: {k: v for k, v in p[who].items() if k != "lands_played"}
+            for who in ("expert", "opponent")}  # fmt: skip
+
+
+def _without_ids(x):
+    if isinstance(x, dict):
+        return {k: _without_ids(v) for k, v in x.items() if k != "id"}
+    return [_without_ids(v) for v in x] if isinstance(x, list) else x
+
+
+class Forge:
+    """The helper for whole-game tests. Each turn is one choice among `branches(start)`, the ends
+    it can reach (no choice for one end), and `export` gives the end chosen. Like Forge's, the
+    fingerprint leaves card IDs out."""
+
+    def __init__(self, branches=lambda p: [p], export_error: str | None = None):
+        self.branches, self.export_error = branches, export_error
+        self.calls: list[tuple[str, int, tuple[int, ...], bool]] = []
+
+    def request(self, cmd: str, position: dict, seed: int, path: list[int], **allow) -> dict:
+        self.calls.append((cmd, position["turn"], tuple(path), "allow" in allow))
+        ends = self.branches(position)
+        chosen = ends[path[0]] if path else ends[0]
+        if cmd == "export":
+            if self.export_error:
+                raise HelperError(self.export_error)
+            return {"position": copy.deepcopy(chosen)}
+
+        def fp(p: dict) -> str:
+            return json.dumps(_without_ids(_view(p)), sort_keys=True)
+
+        if path or len(ends) == 1:
+            return end(_view(chosen), merge_key=str(path), fp=fp(chosen))
+        return decision(*[PASS] * len(ends), state=_view(position), fp=fp(position))
+
+
+QUIET = (("user", 1), ("oppo", 1), ("user", 2))
+
+
+def quiet_game(tmp_path, **columns: str):
+    """On the play: three turns where nothing happens, the expert holding the opening hand."""
+    eot = {"eot_user_cards_in_hand": OPENING, "eot_user_life": "20.0", "eot_oppo_life": "20.0",
+           "eot_oppo_cards_in_hand": "7.0"}  # fmt: skip
+    cols = {f"{s}_turn_{n}_{k}": v for s, n in QUIET for k, v in eot.items()}
+    return game(tmp_path, opening_hand=OPENING, **DECK, **(cols | columns))
+
+
+def on_turn(turn: int, *changes):
+    """Branches: each change applied to a copy of the start of game turn `turn`."""
+
+    def branches(p: dict) -> list[dict]:
+        if p["turn"] != turn:
+            return [p]
+        out = []
+        for change in changes:
+            q = copy.deepcopy(p)
+            change(q)
+            out.append(q)
+        return out
+
+    return branches
+
+
+def test_same_seed_same_rebuilt_position(lk, tmp_path):
+    g = quiet_game(tmp_path)
+
+    def run(seed: int) -> str:
+        r = rebuild_game(Forge(), g, [2], lk, seed, 100)[2]
+        assert r.reason is None
+        return json.dumps(r.position)
+
+    assert run(5) == run(5)
+    assert run(5) != run(6)
+
+
+def test_requested_turn_is_compared_without_allow_and_opponent_lands_tapped(lk, tmp_path):
+    lands = {"oppo_turn_1_eot_oppo_lands_in_play": "2", "user_turn_2_eot_oppo_lands_in_play": "2"}
+    swamp = on_turn(2, lambda q: q["opponent"]["battlefield"].append({"id": 900, "name": "Swamp"}))
+    forge = Forge(swamp)
+    r = rebuild_game(forge, quiet_game(tmp_path, **lands), [2], lk, 5, 100)[2]
+    assert r.reason is None and (r.turns, r.histories) == (2, 1)
+    assert r.position is not None
+    assert r.position["opponent"]["battlefield"] == [{"id": 900, "name": "Swamp", "tapped": True}]
+    roots = {(turn, allowed) for _, turn, path, allowed in forge.calls if not path}
+    assert roots == {(1, True), (2, True), (3, False)}
+
+
+def test_histories_with_one_root_fingerprint_merge(lk, tmp_path):
+    # Two ends of user turn 1 (a scry): their sampled library orders differ, which the redraw
+    # undoes, and so do their IDs, which the fingerprint leaves out.
+    def scried(q: dict) -> None:
+        q["expert"]["library"].reverse()
+        q["expert"]["hand"][0]["id"] = 999
+
+    forge = Forge(on_turn(1, lambda q: None, scried))
+    r = rebuild_game(forge, quiet_game(tmp_path), [2], lk, 5, 100)[2]
+    assert (r.reason, r.histories) == (None, 1)
+    # Both ends are exported, then one history plays the opponent's turn: the first kept.
+    assert [turn for cmd, turn, _, _ in forge.calls if cmd == "export"] == [1, 1, 2]
+    assert r.position is not None and r.position["expert"]["hand"][0]["id"] != 999
+
+
+def _bear(counters: int):
+    def change(q: dict) -> None:
+        bear = {"id": 500, "name": "Bear", "counters": {"P1P1": counters} if counters else {}}
+        q["expert"]["battlefield"].append(bear)
+
+    return change
+
+
+def test_too_many_histories(lk, tmp_path):
+    bears = {f"{s}_turn_{n}_eot_user_creatures_in_play": "10" for s, n in QUIET}
+    forge = Forge(on_turn(1, *map(_bear, range(MAX_HISTORIES + 1))))
+    r = rebuild_game(forge, quiet_game(tmp_path, **bears), [2], lk, 5, 100)[2]
+    assert (r.reason, r.position, r.histories, r.differs) == (
+        "too_many_histories", None, MAX_HISTORIES + 1, "counters",
+    )  # fmt: skip
+
+
+def test_ambiguous_history(lk, tmp_path):
+    def sword_on(host: int):
+        def change(q: dict) -> None:
+            q["expert"]["battlefield"] = [
+                {"id": 501, "name": "Bear"},
+                {"id": 502, "name": "Hawk"},
+                {"id": 503, "name": "Short Sword", "attached_to": host},
+            ]
+
+        return change
+
+    board = {}
+    for s, n in QUIET:
+        board[f"{s}_turn_{n}_eot_user_creatures_in_play"] = "10|11"
+        board[f"{s}_turn_{n}_eot_user_non_creatures_in_play"] = "79"
+    forge = Forge(on_turn(1, sword_on(501), sword_on(502)))
+    r = rebuild_game(forge, quiet_game(tmp_path, **board), [2], lk, 5, 100)[2]
+    assert (r.reason, r.position, r.histories, r.differs) == (
+        "ambiguous_history", None, 2, "attachments",
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "columns, export_error, reason",
+    [
+        ({"oppo_turn_1_eot_oppo_life": "19.0"}, None, "no_match@oppo1"),
+        ({}, "export_mismatch", "export_mismatch@user1"),
+    ],
+)
+def test_failure_reason_names_the_turn(lk, tmp_path, columns, export_error, reason):
+    g = quiet_game(tmp_path, **columns)
+    out = rebuild_game(Forge(export_error=export_error), g, [1, 2, 3], lk, 5, 100)
+    assert {n: r.reason for n, r in out.items()} == {1: None, 2: reason, 3: "no_start_board"}
+    assert out[2].position is None
