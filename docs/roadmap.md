@@ -47,7 +47,7 @@ The living plan and to-do list. The design itself lives in the [spec](superpower
 ### Deferred from plan 1 (safe, but they cost candidates or tidiness)
 - [ ] Free-spell check covers only cards whose expansion is the set code (not bonus-sheet cards).
 - [ ] Duplicate Scryfall full names: the last entry wins.
-- [ ] A Treasure is counted from both card text and its logged trigger, so the non-land mana bound runs high.
+- [x] A Treasure is counted from both card text and its logged trigger, so the non-land mana bound runs high. Fixed in plan-1-fixes: the logged ability is the record when present.
 - [ ] A mana token (not a Treasure) created and gone within one turn would be missed.
 - [ ] Empty-hand opponents: any mention of drawing counts as a possible draw.
 - [ ] A lock from a permanent flashed in on the expert's previous turn is seen only through its logged trigger.

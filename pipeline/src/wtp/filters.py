@@ -215,6 +215,31 @@ def _is_treasure(lk: Lookups, arena_id: int) -> bool:
     return lk.cards.name(arena_id) == "Treasure"
 
 
+def _treasure_clauses(text: str) -> list[str]:
+    """Each Treasure-making clause, from "create" to the end of its sentence. Self-references
+    differ between sources (17Lands logs CARDNAME, Scryfall writes "Dori" or "this creature"),
+    so the clause is what a logged ability and its card's text share."""
+    sentences = re.split(r"[.\n]", _REMINDER.sub("", text).lower())
+    found = (re.search(r"\bcreate\b.*treasure", s) for s in sentences)
+    return [m.string[m.start() :].strip() for m in found if m]
+
+
+def _unlogged(cards: list[str], logged: list[str]) -> list[str]:
+    """The texts of cast cards whose Treasures no logged ability records. 17Lands logs triggers
+    and resolved spells, so a logged ability is the record when present; each one covers one
+    card. A card whose own trigger went unlogged while another source with the same clause was
+    logged would be undercounted; resolved triggers are logged, so that is accepted."""
+    free = [c for t in logged for c in _treasure_clauses(t)]
+    out = []
+    for text in cards:
+        match = next((c for c in _treasure_clauses(text) if c in free), None)
+        if match is None:
+            out.append(text)
+        else:
+            free.remove(match)
+    return out
+
+
 def _other_mana(game: Game, prev_key: tuple[Side, int], lk: Lookups) -> int | None:
     """Upper bound on mana the opponent made on their turn from anything but lands."""
     prev, before = game.turns[prev_key], _board_before(game, prev_key)
@@ -230,9 +255,7 @@ def _other_mana(game: Game, prev_key: tuple[Side, int], lk: Lookups) -> int | No
     made = [mana_produced(t) for t in logged] + [
         mana_produced(o.oracle_text) for o in spells if o is not None
     ]
-    # Each Treasure is counted from both its creating card's text and the logged trigger:
-    # double counting only tightens the bound.
-    created = [treasures_created(t) for t in logged + cards]
+    created = [treasures_created(t) for t in logged + _unlogged(cards, logged)]
     if None in made or None in created:
         return None
     # A land untapped, or blinked back untapped, can make mana twice. Only what happened
