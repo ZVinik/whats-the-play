@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+import pytest
 from conftest import game_row, write_replay
 from wtp.board import Board, start_board, turn_diff, zone_diff
 from wtp.replay import iter_games
@@ -10,7 +11,17 @@ def test_zone_diff_multiset():
     assert d.entered == (12,) and d.left == (10, 11)
 
 
-def test_start_board_adds_drawn_cards(tmp_path):
+@pytest.mark.parametrize(
+    "drawn,hand",
+    [
+        ("12", [1, 10, 12]),
+        ("12|13", [1, 10, 12]),  # cards_drawn is in draw order: 13 came mid-turn
+        ("13|12", [1, 10, 13]),
+        ("12|12", [1, 10, 12]),
+        ("", [1, 10]),
+    ],
+)
+def test_start_board_adds_the_draw_step_card(tmp_path, drawn, hand):
     row = game_row(
         on_play="False",
         oppo_turn_3_eot_user_life="20.0",
@@ -19,12 +30,12 @@ def test_start_board_adds_drawn_cards(tmp_path):
         oppo_turn_3_eot_oppo_cards_in_hand="4.0",
         oppo_turn_3_eot_oppo_creatures_in_play="11",
         user_turn_3_eot_user_life="20.0",
-        user_turn_3_cards_drawn="12",
+        user_turn_3_cards_drawn=drawn,
     )
     (g,) = list(iter_games(write_replay(tmp_path / "r.csv.gz", [row])))
     b = start_board(g, 3)
     assert b is not None
-    assert sorted(b.user_hand) == [1, 10, 12]
+    assert sorted(b.user_hand) == hand
     assert b.oppo_creatures == (11,) and b.oppo_hand_count == 4 and b.oppo_life == 19
 
 
