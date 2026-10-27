@@ -14,7 +14,8 @@ plan 3b rebuilds these zones:
 - `hidden_zone`: graveyards are empty and the opponent's hand and library are placeholders, so a
   card that reads them (or a mill that filled them) would see a different game, and a card that
   may be in the graveyard and acts from there (flashback) would be missing.
-- `exile_unknown`: the card a battlefield permanent exiled "until" it leaves isn't recorded.
+- `exile_unknown`: the card a battlefield permanent exiled "until" it leaves isn't recorded,
+  nor is which copy stayed on an adventure when another copy of the card was cast as a creature.
 - `counters`: counters are neither in the end-of-turn columns nor reliably in the ability log.
 - `lingering_effect`: an impulse draw or a "until your next turn" restriction outlives its
   source, and the position has nowhere to put it.
@@ -26,6 +27,7 @@ import random
 import re
 from collections import Counter
 from itertools import count
+from typing import NamedTuple
 
 from wtp.board import Board, board_at_end, start_board
 from wtp.filters import Lookups, opponent_creature_tapped, permanents_of, user_creature_tapped
@@ -118,8 +120,13 @@ def _expert_cards(b: Board) -> Ids:
     return b.user_hand + b.user_lands + b.user_creatures + b.user_other
 
 
-# Copies of each card out of the library (recorded, observed), and the cards on an adventure.
-History = tuple[Counter[str], Counter[str], Counter[str]]
+class History(NamedTuple):
+    recorded: Counter[str]  # copies of each card out of the library, by the recorded draws
+    observed: Counter[str]  # the most copies seen out of the library at once
+    adventures: Counter[str]
+    # A creature cast while one copy was on an adventure and another in hand: 17Lands doesn't say
+    # which was cast, so which one is still in exile is unknown.
+    exile_unknown: bool
 
 
 def _history(game: Game, n: int, lk: Lookups) -> History | None:
@@ -134,6 +141,7 @@ def _history(game: Game, n: int, lk: Lookups) -> History | None:
     turn = game.turns[("user", n)]
     recorded = _identities(game.opening_hand + turn.cards_drawn[:1], lk)
     observed, spells, adventures = Counter[str](), Counter[str](), Counter[str]()
+    hand, exile_unknown = game.opening_hand, False
     for side, t in _earlier(game, n):
         recorded += _identities(t.cards_drawn + t.cards_tutored, lk)
         casts = [
@@ -143,9 +151,12 @@ def _history(game: Game, n: int, lk: Lookups) -> History | None:
         ]
         # A cast's order within a turn isn't recorded; adventures go first, since a card can go
         # on an adventure and come back as a creature in one turn.
-        adventures.update(card_identity(c, lk) for c in casts if _adventure_half(c, lk))
+        went = Counter(card_identity(c, lk) for c in casts if _adventure_half(c, lk))
+        adventures += went
+        in_hand = _identities(hand + t.cards_drawn + t.cards_tutored, lk) - went
         for c in casts:
             if not _adventure_half(c, lk) and adventures[k := card_identity(c, lk)] > 0:
+                exile_unknown |= in_hand[k] > 0
                 adventures[k] -= 1
         # An adventure is counted while in exile, not as a spell: the same card later shows on
         # the battlefield.
@@ -154,9 +165,11 @@ def _history(game: Game, n: int, lk: Lookups) -> History | None:
             for i in t.user_instants_sorceries_cast
             if not _adventure_half(c := _name(i, lk), lk)
         )
-        observed |= _identities(_expert_cards(board_at_end(t)), lk) + spells + adventures
+        end = board_at_end(t)
+        hand = end.user_hand
+        observed |= _identities(_expert_cards(end), lk) + spells + adventures
     observed |= _identities(_expert_cards(board), lk) + spells + adventures
-    return recorded, observed, +adventures
+    return History(recorded, observed, +adventures, exile_unknown)
 
 
 def library_contents(game: Game, n: int, lk: Lookups) -> Counter[str] | None:
@@ -168,7 +181,7 @@ def library_contents(game: Game, n: int, lk: Lookups) -> Counter[str] | None:
 
 
 def _library(game: Game, h: History, lk: Lookups) -> Counter[str] | None:
-    out = h[0] | h[1]
+    out = h.recorded | h.observed
     deck = Counter[str]()
     for name, k in game.meta.deck.items():
         deck[card_identity(name, lk)] += k
@@ -179,7 +192,7 @@ def _library(game: Game, h: History, lk: Lookups) -> Counter[str] | None:
 
 def observed_exceeds_recorded(game: Game, n: int, lk: Lookups) -> bool:
     h = _history(game, n, lk)
-    return h is not None and any(h[1][c] > h[0][c] for c in h[1])
+    return h is not None and any(h.observed[c] > h.recorded[c] for c in h.observed)
 
 
 def position_gap(game: Game, n: int, lk: Lookups) -> str | None:
@@ -232,18 +245,22 @@ def position_gap(game: Game, n: int, lk: Lookups) -> str | None:
     ]
     # Cards on an adventure are castable this turn too.
     usable = (
-        texts(board.user_hand + turn.cards_drawn[1:]) + permanents + [_text(c, lk) for c in h[2]]
+        texts(board.user_hand + turn.cards_drawn[1:])
+        + permanents
+        + [_text(c, lk) for c in h.adventures]
     )
     # Every copy out of the library and not seen elsewhere may be in the graveyard: 17Lands
     # records no graveyard, and a spell cast earlier or an unseen discard both end there.
-    graveyard = (h[0] | h[1]) - _identities(_expert_cards(board), lk) - h[2]
+    graveyard = (h.recorded | h.observed) - _identities(_expert_cards(board), lk) - h.adventures
     if (
         any(_HIDDEN.search(_usable_text(t)) for t in usable)
         or any(_MILL.search(t) for t in cast)
         or any(_FROM_GRAVEYARD.search(_REMINDER.sub("", _text(c, lk))) for c in graveyard)
     ):
         return "hidden_zone"
-    if any(re.search("exile", t, re.I) and re.search("until", t, re.I) for t in permanents):
+    if h.exile_unknown or any(
+        re.search("exile", t, re.I) and re.search("until", t, re.I) for t in permanents
+    ):
         return "exile_unknown"
     if any(re.search("counter", t, re.I) for t in cast + permanents):
         return "counters"
@@ -288,7 +305,7 @@ def build_position(game: Game, n: int, lk: Lookups, seed: int) -> dict:
     battlefield = [permanent(i, tapped=False) for i in board.user_lands] + [
         permanent(i, tapped=t, sick=False) for i, t in user_tapped
     ]
-    exile = [card(c, on_adventure=True) for c in sorted(h[2].elements())]
+    exile = [card(c, on_adventure=True) for c in sorted(h.adventures.elements())]
     top = [_name(i, lk) for i in game.turns[("user", n)].cards_drawn[1:]]
     rest = sorted((library - Counter(card_identity(c, lk) for c in top)).elements())
     random.Random(f"{seed}:{game.meta.key}:{n}").shuffle(rest)

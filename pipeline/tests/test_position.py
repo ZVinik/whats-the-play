@@ -212,6 +212,39 @@ def test_adventure_later_cast_as_creature_leaves_exile(lk, tmp_path):
     assert "Hero" in names(p["expert"]["battlefield"])
 
 
+@pytest.mark.parametrize(
+    ("deck", "overrides", "reason"),
+    [
+        # Hero in hand or drawn while the other is on an adventure: either could be the one cast.
+        (2, {"oppo_turn_2_eot_user_cards_in_hand": "47"}, "exile_unknown"),
+        (2, {"user_turn_2_cards_drawn": "47"}, "exile_unknown"),
+        # The only Hero in hand goes on an adventure and comes back in the same turn.
+        (
+            1,
+            {
+                "user_turn_1_user_instants_sorceries_cast": "",
+                "oppo_turn_2_eot_user_cards_in_hand": "47",
+                "user_turn_2_user_instants_sorceries_cast": "18",
+            },
+            None,
+        ),
+    ],
+)
+def test_creature_cast_beside_an_adventure_is_ambiguous(lk, tmp_path, deck, overrides, reason):
+    g = game(
+        tmp_path,
+        {**DECK, "Hero": deck},
+        **{
+            **TURN_1,
+            "user_turn_1_user_instants_sorceries_cast": "18",
+            "user_turn_2_creatures_cast": "47",
+            "oppo_turn_3_eot_user_creatures_in_play": "47",
+            **overrides,
+        },
+    )
+    assert position_gap(g, 3, lk) == reason
+
+
 def test_back_face_permanent_loads_on_its_back_face(lk, tmp_path):
     g = game(tmp_path, {**DECK, "Day Wolf": 1}, oppo_turn_3_eot_user_creatures_in_play="49")
     wolf = build_position(g, 3, lk, 1)["expert"]["battlefield"][-1]
