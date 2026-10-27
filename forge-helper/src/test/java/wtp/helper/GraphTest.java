@@ -84,10 +84,10 @@ public class GraphTest extends ForgeTest {
 
     @Test
     public void unsupportedStopsTheBuild() {
-        JsonObject g = build("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Cavern of Souls\"},"
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Thriving Heath\"},"
                 + "{\"id\":2,\"name\":\"Forest\"}]}}", 5000);
         assertEquals(g.get("status").getAsString(), "unsupported");
-        assertEquals(g.get("reason").getAsString(), "chooseSomeType");
+        assertEquals(g.get("reason").getAsString(), "chooseSingleReplacementEffect");
         assertTrue(nodes(g).size() >= 1, "the root built before the rejection is kept");
     }
 
@@ -395,5 +395,43 @@ public class GraphTest extends ForgeTest {
             }
         }
         assertEquals(sampled, 1);
+    }
+
+    private static List<String> typeOptions(JsonObject g) {
+        List<String> types = new ArrayList<>();
+        for (JsonObject n : nodes(g)) {
+            if (n.get("kind").getAsString().equals("type")) {
+                n.getAsJsonArray("options").forEach(o -> types.add(o.getAsJsonObject().getAsJsonObject("label").get("type").getAsString()));
+                break;
+            }
+        }
+        return types;
+    }
+
+    /** Orcrist asks for a type once the equipped attacker connects: the board's types (Bear, Goblin, Warrior) plus one absent type. */
+    @Test
+    public void orcristTypeChoiceIsEnumerated() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"Grizzly Bears\"},{\"id\":2,\"name\":\"Orcrist, Goblin-cleaver\",\"attached_to\":1},"
+                + "{\"id\":3,\"name\":\"Goblin Piker\"},{\"id\":4,\"name\":\"Goblin Piker\"}]},\"opponent\":{}}", 5000);
+        assertEquals(g.get("status").getAsString(), "complete", g.toString());
+        List<String> types = typeOptions(g);
+        List<String> sorted = new ArrayList<>(types);
+        sorted.sort(null);
+        assertEquals(types, sorted);
+        assertTrue(types.containsAll(List.of("Bear", "Goblin", "Warrior")), types.toString());
+        assertEquals(types.size(), 4, types.toString());
+    }
+
+    /** A sampled card's own types aren't real, so they don't count as present. */
+    @Test
+    public void sampledTypesDontCount() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"Grizzly Bears\"},{\"id\":2,\"name\":\"Orcrist, Goblin-cleaver\",\"attached_to\":1}],"
+                + "\"library\":[{\"id\":3,\"name\":\"Goblin Piker\",\"sampled\":true}]},\"opponent\":{\"library_count\":1}}", 5000);
+        assertEquals(g.get("status").getAsString(), "complete", g.toString());
+        List<String> types = typeOptions(g);
+        assertTrue(types.contains("Bear") && !types.contains("Goblin") && !types.contains("Warrior"), types.toString());
+        assertEquals(types.size(), 2, types.toString());
     }
 }

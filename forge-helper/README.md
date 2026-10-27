@@ -121,7 +121,7 @@ effects on it, and a library card's place (the top Forest and the third card are
 `root_options` is the number of options at the root (0 if the root is the end).
 
 `status` is `complete`, `too_large` (building another node would pass `max_nodes`), or `unsupported` (some
-line reaches a decision or card the helper can't enumerate; `reason` names it, e.g. `chooseSomeType`). A
+line reaches a decision or card the helper can't enumerate; `reason` names it, e.g. `chooseSingleReplacementEffect`). A
 graph that stops early still lists the nodes built so far, for debugging only: it is not a partial answer.
 
 ### Looking at a graph
@@ -159,6 +159,10 @@ which no graph node shows, since the expert gets no priority between that step s
   enlist cost; no removes the attacker) and for optional rules (`confirmStaticApplication`).
 - `trigger_order`, label `{"order":[{"card":id,"text":trigger text}, ...]}`: the order of the expert's
   simultaneous triggers, one option per permutation. Identical triggers (same text, alike host cards) are one option.
+- `type`, label `{"type":name}`: a named type, options sorted. For creature types: every type in the type line
+  or rules text (plural too) of a real card in any zone, plus the alphabetically first type no card shows, which
+  stands for all of them. Hidden and sampled cards' own types are not real and do not count. Other kinds list
+  all valid types if there are at most 20, else `unsupported`.
 
 ### Position
 

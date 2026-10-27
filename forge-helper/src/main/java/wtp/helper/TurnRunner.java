@@ -71,7 +71,7 @@ public final class TurnRunner {
     static Outcome run(Position p, long seed, List<Integer> prefix, Map<String, JsonObject> blockOverrides, boolean stopAtBlocks) {
         Games.Loaded l = Games.load(p, seed);
         Chooser chooser = new Chooser(prefix);
-        l.expert().dangerouslySetController(new EnumeratingController(l.game(), l.expert(), chooser));
+        l.expert().dangerouslySetController(new EnumeratingController(l, chooser));
         l.opponent().dangerouslySetController(new Combat.Opponent(l, seed, blockOverrides, stopAtBlocks ? chooser : null));
         return drive(l, chooser, seed, prefix.size());
     }

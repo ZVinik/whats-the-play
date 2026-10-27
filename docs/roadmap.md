@@ -55,7 +55,7 @@ Plan 3 is split three ways. Each detailed plan is written just before it starts,
 - [ ] **Tuning note:** the client timeout (600 s, `pipeline/src/wtp/forge.py`) and `max_nodes` are coupled. At ~57 ms per node and growing with depth, a near-cap graph can time out as `helper_died` instead of `too_large`. Tune them together.
 - [ ] **Graph explorer:** the explorer must check `status` before reading `nodes[root]` (a rejected root gives `nodes: []`).
 - [x] **Simultaneous triggers:** the helper enumerates the order of the expert's simultaneous triggers as a `trigger_order` choice (`EnumeratingController.orderSimultaneousSa`).
-- [ ] **Unsupported choice:** Orcrist's "choose a creature type" trigger is `unsupported`, so any graph where an equipped creature can hit the player fails. Add a named-choice handler.
+- [x] **Unsupported choice:** Orcrist's "choose a creature type" trigger is `unsupported`, so any graph where an equipped creature can hit the player fails. Add a named-choice handler.
 - [ ] **AI blocks in the graph:** the AI's blocks show in node state only when the expert has a play after blockers; otherwise they are visible only in the end state. Puzzles that explain combat need them recorded on the combat edge.
 - [ ] **Pointless options:** legal no-op choices (re-equipping onto the same creature, a kicked spell with no targets) inflate graphs. Puzzle selection should ignore them, or the helper drops them.
 - [ ] **Graph size:** pre-merge stress positions built 52–464 nodes in 20–46 s verified; one modal-heavy board hit `too_large` at 5000 nodes after 349 s.

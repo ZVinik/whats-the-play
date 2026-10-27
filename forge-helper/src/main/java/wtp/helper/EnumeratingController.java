@@ -9,6 +9,7 @@ import com.google.gson.JsonPrimitive;
 import forge.ai.ComputerUtilAbility;
 import forge.ai.ComputerUtilMana;
 import forge.ai.PlayerControllerAi;
+import forge.card.CardType;
 import forge.card.ColorSet;
 import forge.card.ICardFace;
 import forge.card.mana.ManaCost;
@@ -67,8 +68,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 
@@ -129,24 +132,34 @@ public class EnumeratingController extends PlayerControllerAi {
     /** Unseen cards (Wastes placeholders) are never a recorded play, whatever the list holds. */
     private final Set<Integer> hidden;
 
+    /** Sampled cards are a guess at a real hidden card, so (like hidden ones) their types say nothing about the game. */
+    private final Set<Integer> sampled;
+
     /** Set while a chosen payment activates a filter: the colors its own mana cost is to be paid with. */
     private List<Byte> filterPayment;
 
     public EnumeratingController(Game game, Player expert, Chooser chooser) {
-        this(game, expert, expert, chooser, null, Set.of());
+        this(game, expert, expert, chooser, null, Set.of(), Set.of());
+    }
+
+    /** The expert alone, with the position's hidden and sampled cards known (their types are not real). */
+    public EnumeratingController(Games.Loaded l, Chooser chooser) {
+        this(l.game(), l.expert(), l.expert(), chooser, null, l.hiddenIds(), l.sampledIds());
     }
 
     /** Replay mode: decides for {@code self}, offering only the plays {@code allow} still holds. */
     public EnumeratingController(Games.Loaded l, Player self, Chooser chooser, List<String> allow) {
-        this(l.game(), self, l.expert(), chooser, new ArrayList<>(allow), l.hiddenIds());
+        this(l.game(), self, l.expert(), chooser, new ArrayList<>(allow), l.hiddenIds(), l.sampledIds());
     }
 
-    private EnumeratingController(Game game, Player self, Player expert, Chooser chooser, List<String> allow, Set<Integer> hidden) {
+    private EnumeratingController(Game game, Player self, Player expert, Chooser chooser, List<String> allow,
+                                  Set<Integer> hidden, Set<Integer> sampled) {
         super(game, self, self.getController().getLobbyPlayer());
         this.chooser = chooser;
         this.expert = expert;
         this.allow = allow;
         this.hidden = hidden;
+        this.sampled = sampled;
     }
 
     private String who() {
@@ -967,11 +980,41 @@ public class EnumeratingController extends PlayerControllerAi {
         return only(manaChoices, "chooseManaFromPool");
     }
 
+
+    /**
+     * A creature type is a choice only through what it can match: a type some real card shows (in its type line
+     * or, plural or not, its rules text) or a type nothing shows. Types no card has all act alike, so one stands
+     * for them; that is exact while a choice only counts creatures now (Orcrist), not when the type lasts.
+     */
     @Override
     public String chooseSomeType(String kindOfType, SpellAbility sa, Collection<String> validTypes, boolean isOptional) {
         if (isOptional) throw new Unsupported("chooseSomeType");
-        return only(validTypes, "chooseSomeType");
+        List<String> types = new ArrayList<>(new TreeSet<>(validTypes));
+        if (!kindOfType.equals("Creature")) {
+            if (types.size() > 20) throw new Unsupported("chooseSomeType");
+            return pick("type", types, t -> label("type", new JsonPrimitive(t)));
+        }
+        List<String> options = new ArrayList<>();
+        boolean absentKept = false;
+        for (String t : types) {
+            if (shownByARealCard(t)) options.add(t);
+            else if (!absentKept) {
+                options.add(t);
+                absentKept = true;
+            }
+        }
+        return pick("type", options, t -> label("type", new JsonPrimitive(t)));
     }
+
+    private boolean shownByARealCard(String type) {
+        Pattern text = Pattern.compile("\b(" + Pattern.quote(type) + "|" + Pattern.quote(CardType.getPluralType(type)) + ")\b");
+        for (Card c : getGame().getCardsIn(Arrays.asList(ZoneType.values()))) {
+            if (hidden.contains(c.getId()) || sampled.contains(c.getId())) continue;
+            if (c.getType().hasSubtype(type) || text.matcher(c.getOracleText()).find()) return true;
+        }
+        return false;
+    }
+
 
     @Override
     public String chooseSector(Card assignee, String ai, List<String> sectors) {
