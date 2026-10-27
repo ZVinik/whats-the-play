@@ -39,10 +39,17 @@ def _card(entry: dict) -> OracleCard:
     )
 
 
+# Scryfall entries that are not game cards. An art card shares its names with the real card and
+# can come first in the file, so kept, it would claim the face names. Tokens stay: the filters
+# read Treasure's text.
+_NOT_GAME_CARDS = frozenset({"art_series", "vanguard", "scheme", "planar", "emblem"})
+
+
 class OracleDb:
     def __init__(self, cards: list[OracleCard]):
         # Full names win over face aliases. 17Lands names a permanent by its front face but a cast
         # Adventure by its adventure half, so every face must resolve to the whole card.
+        cards = [c for c in cards if c.layout not in _NOT_GAME_CARDS]
         self._by_name = {c.name: c for c in cards}
         for c in cards:
             for face in c.name.split(" // "):

@@ -136,6 +136,9 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Flash Bard", "mana_cost": "{2}{W}", "type_line": "Creature — Human",
      "oracle_text": "You may cast this spell as though it had flash if you control a Human.",
      "keywords": []},
+    # Scryfall lists an Adventure card's art-series card before the card itself.
+    {"name": "Hero // Hero", "layout": "art_series", "type_line": "Card // Card", "keywords": [],
+     "card_faces": [{"name": "Hero", "oracle_text": ""}, {"name": "Hero", "oracle_text": ""}]},
     {"name": "Hero // Quest", "layout": "adventure",
      "type_line": "Creature — Human // Sorcery — Adventure", "keywords": [],
      "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},

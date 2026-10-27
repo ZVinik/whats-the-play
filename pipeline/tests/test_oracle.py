@@ -31,6 +31,16 @@ def test_lookup_full_and_front_face(tmp_path):
     assert d.db.get("Nope") is None
 
 
+def test_art_cards_are_not_cards(tmp_path):
+    # The art-series entry comes first in the fixture, as in Scryfall's file; it must neither
+    # claim the face name nor be found at all.
+    d = Db(tmp_path)
+    assert d("Hero").layout == "adventure"
+    assert d.db.get("Hero // Hero") is None
+    treasure = OracleCard("Treasure", "", "Token Artifact", "", (), "token", ("Treasure",))
+    assert OracleDb([treasure]).get("Treasure") == treasure
+
+
 def test_lookup_by_back_face(tmp_path):
     # 17Lands names an Adventure cast by its adventure half.
     assert Db(tmp_path)("Quest").name == "Hero // Quest"
