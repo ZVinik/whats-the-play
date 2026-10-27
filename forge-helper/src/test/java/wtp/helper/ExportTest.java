@@ -147,6 +147,35 @@ public class ExportTest extends ForgeTest {
         assertFalse(hand.get(0).getAsJsonObject().has("name"));
     }
 
+    /** Unseen is only the identity: a hidden card's tap and its ExiledWith link survive export and reload. */
+    @Test
+    public void hiddenCardStateSurvives() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Banisher Priest\",\"sick\":true}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":2,\"hidden\":true,\"tapped\":true}],"
+                + "\"exile\":[{\"id\":3,\"hidden\":true,\"extra\":\"|ExiledWith:1\"}]}}";
+        JsonObject pos = exported(board, NONE, List.of());
+        int priest = card(pos, "expert", "battlefield", "Banisher Priest").get("id").getAsInt();
+        JsonObject tapped = pos.getAsJsonObject("opponent").getAsJsonArray("battlefield").get(0).getAsJsonObject();
+        assertTrue(tapped.get("hidden").getAsBoolean() && tapped.get("tapped").getAsBoolean(), tapped.toString());
+        assertFalse(tapped.has("name"));
+        JsonObject exiled = pos.getAsJsonObject("opponent").getAsJsonArray("exile").get(0).getAsJsonObject();
+        assertEquals(exiled.get("extra").getAsString(), "|ExiledWith:" + priest, exiled.toString());
+        Games.Loaded l = Games.load(Position.fromJson(pos), 1);
+        assertEquals(l.opponent().getCardsIn(forge.game.zone.ZoneType.Exile).get(0).getExiledWith().getName(), "Banisher Priest");
+        JsonObject v = View.of(l);
+        assertTrue(PositionTest.zone(v, "opponent", "battlefield").get(0).getAsJsonObject().get("tapped").getAsBoolean(),
+                "the view shows a hidden card's tap, so the round trip compares it");
+    }
+
+    /** Forge keeps "this turn" delayed triggers until the next turn starts; they end with this one, so they export. */
+    @Test
+    public void unfiredThisTurnDelayedTriggerExports() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},"
+                + "{\"id\":2,\"name\":\"Grizzly Bears\",\"sick\":true}],\"hand\":[{\"id\":3,\"name\":\"Blessed Defiance\"}]}}";
+        String allow = "{\"expert\":[\"Blessed Defiance\"],\"opponent\":[]}";
+        card(exported(board, allow, castThrough(board, allow)), "expert", "graveyard", "Blessed Defiance");
+    }
+
     @Test
     public void exportOffTheEndIsNotAtEnd() {
         String allow = "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}";

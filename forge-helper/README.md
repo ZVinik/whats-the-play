@@ -186,7 +186,8 @@ all happen, and any choice in them is part of the graph. A run ends at the activ
 graph's `end` nodes are that player's.
 
 Card flags: `"hidden":true` is an unseen card (any zone, either player; `name` may be left out), loaded as a
-`Wastes` placeholder. `"sampled":true` marks the expert's card whose identity was drawn from the seeded
+`Wastes` placeholder that keeps the card's state (`tapped`, `counters`, `attached_to`, `damage`, `extra`; not `back_face`).
+`"sampled":true` marks the expert's card whose identity was drawn from the seeded
 library rather than seen. `"extra":"|ExiledWith:7|ChosenType:Goblin"` is appended verbatim to the card's
 Forge state text, for state fields the position doesn't model; it must start with `|` and hold no `;` or
 newline, or the request gets `bad_request`. Forge numbers cards itself, so the flags are carried onto Forge's
@@ -203,12 +204,14 @@ that would remove it). Cards come from Forge's own state saver (GameState): `id`
 `attached_to` and `extra` references use), `name` (the front face), the modelled fields (written only when
 not empty, false or 0), and every other field GameState writes in `extra`, in its order. Every zone is
 listed, with no counts. The opponent's hand and library are all `hidden`, even a card the view named there
-(a bounce), and so is every card the run had as hidden; `sampled` cards keep their flag. Tokens are exported
+(a bounce), and so is every card the run had as hidden; a hidden card loses only its `name` and flags, keeping its
+state (a tap, an `ExiledWith` link in `extra`). `sampled` cards keep their flag. The name and any `Id:` in each card
+string are checked against the Forge card it is read for, so a misaligned string fails loudly. Tokens are exported
 by token script, since GameState's own token text keeps no abilities (a Treasure couldn't be sacrificed).
 
 State GameState doesn't save is refused as `export_unsupported:<what>`, `detail` saying where: `leaves_play`
 and `change_controller` (a card with a command for when it leaves play or changes control, e.g. Banisher
-Priest's "until it leaves" return), `delayed_trigger`, `until` (an effect that ends at a later step),
+Priest's "until it leaves" return), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
 `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
 copy), `card_text` (a card GameState skips) and `game_over`. The export is then checked by reloading it as
 the next turn's UNTAP start and comparing fingerprints, phase and active left out, with the export's hiding
@@ -225,7 +228,8 @@ applied to the live view; any difference is `export_mismatch`, `detail` naming t
 
 View cards are `{"id","name","tapped","sick","counters","attached_to","damage","power","toughness","token",
 "keywords"}`, `keywords` sorted and including those granted this turn (Jump's flying, a hidden "can't
-block"); a hidden card (a placeholder or `"hidden"` in the position) is `{"id":14,"hidden":true}`, and a
+block"); a hidden card (a placeholder or `"hidden"` in the position) is `{"id":14,"hidden":true}` plus any of `tapped`, `counters`, `attached_to`, `damage` not at
+their fresh value (its state, never its identity), and a
 sampled card adds `"sampled":true`. `abilities` is the card's spell and activated abilities, triggers and statics as
 rules text, sorted, so a card that lost one (a Treasure without its mana ability) is a different card. View
 `id`s are Forge's, not the position's.

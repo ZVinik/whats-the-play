@@ -15,6 +15,7 @@ import forge.game.trigger.TriggerHandler;
 import forge.game.zone.ZoneType;
 import forge.item.PaperToken;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -75,7 +76,11 @@ final class Export {
         if (g.getMonarch() != null) throw unsupported("monarch", who(l, g.getMonarch()));
         if (g.getHasInitiative() != null) throw unsupported("initiative", who(l, g.getHasInitiative()));
         TriggerHandler th = g.getTriggerHandler();
-        if (!isEmpty(field(TriggerHandler.class, "delayedTriggers", th))
+        // Forge keeps a "this turn" delayed trigger in the same list until the next turn starts (handleNextTurn, after
+        // this export point), so only the others outlive the turn.
+        List<Object> later = new ArrayList<>((Collection<?>) field(TriggerHandler.class, "delayedTriggers", th));
+        later.removeAll((Collection<?>) field(TriggerHandler.class, "thisTurnDelayedTriggers", th));
+        if (!later.isEmpty()
                 || !isEmpty(field(TriggerHandler.class, "playerDefinedDelayedTriggers", th))) {
             throw unsupported("delayed_trigger", "a delayed trigger is pending");
         }
@@ -137,7 +142,7 @@ final class Export {
                 JsonArray zone = new JsonArray();
                 for (int i = 0; i < parts.length; i++) {
                     Card c = cards.get(i);
-                    zone.add(unseen || l.hiddenIds().contains(c.getId()) ? hidden(c.getId()) : card(c, parts[i], l.sampledIds().contains(c.getId())));
+                    zone.add(card(c, parts[i], unseen || l.hiddenIds().contains(c.getId()), l.sampledIds().contains(c.getId())));
                 }
                 pp.add(ZONES[z], zone);
             }
@@ -146,24 +151,29 @@ final class Export {
         return pos;
     }
 
-    private static JsonObject hidden(int id) {
-        JsonObject o = new JsonObject();
-        o.addProperty("id", id);
-        o.addProperty("hidden", true);
-        return o;
-    }
-
-    private static JsonObject card(Card c, String text, boolean sampled) {
+    /**
+     * A hidden card keeps its state (a tap, an ExiledWith link) and loses only its identity: its name and flags.
+     * The head and any ID in the text are checked against {@code c}, so a misaligned string fails rather than giving
+     * a card another card's state.
+     */
+    private static JsonObject card(Card c, String text, boolean hidden, boolean sampled) {
         // A token's head is TokenInfo's text, which can itself hold '|' (its image name), so it is cut off whole.
         String head = c.isToken() ? "t:" + new TokenInfo(c) : text.split("\\|", 2)[0];
         if (!text.startsWith(head)) throw new IllegalStateException("card text " + text + " doesn't start with " + head);
+        Card printed = c.hasMergedCard() ? c.getTopMergedCard() : c;
+        if (!c.isToken() && !head.equals(printed.getPaperCard().getName() + (printed.hasPaperFoil() ? "+" : ""))) {
+            throw new IllegalStateException("card text " + text + " is not card " + c);
+        }
         JsonObject o = new JsonObject();
         o.addProperty("id", c.getId());
-        o.addProperty("name", c.isToken() ? script(c) : head);
+        if (hidden) o.addProperty("hidden", true);
+        else o.addProperty("name", c.isToken() ? script(c) : head);
         JsonObject counters = new JsonObject();
         StringBuilder extra = new StringBuilder();
         for (String f : text.substring(head.length()).split("\\|")) {
-            if (f.isEmpty() || f.startsWith("Id:") || f.startsWith("Set:") || f.startsWith("Art:")) {
+            if (f.startsWith("Id:") && Integer.parseInt(f.substring(3)) != c.getId()) {
+                throw new IllegalStateException("card text " + text + " is not card " + c);
+            } else if (f.isEmpty() || f.startsWith("Id:") || f.startsWith("Set:") || f.startsWith("Art:")) {
                 continue; // the Position's own ID, and the printing, which the name stands for
             } else if (f.equals("Tapped")) {
                 o.addProperty("tapped", true);
@@ -187,8 +197,8 @@ final class Export {
                 extra.append('|').append(f);
             }
         }
-        if (c.isToken()) o.addProperty("token", true);
-        if (sampled) o.addProperty("sampled", true);
+        if (c.isToken() && !hidden) o.addProperty("token", true);
+        if (sampled && !hidden) o.addProperty("sampled", true);
         if (extra.length() > 0) o.addProperty("extra", extra.toString());
         return o;
     }
@@ -229,7 +239,7 @@ final class Export {
                 JsonArray cards = a.getAsJsonObject(who).getAsJsonArray(z);
                 for (int i = 0; i < cards.size(); i++) {
                     int id = cards.get(i).getAsJsonObject().get("id").getAsInt();
-                    if (hide.contains(id)) cards.set(i, hidden(id));
+                    if (hide.contains(id)) cards.set(i, View.hide(cards.get(i).getAsJsonObject()));
                 }
             }
         }

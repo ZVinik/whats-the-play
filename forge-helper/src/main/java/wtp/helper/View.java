@@ -91,10 +91,7 @@ public final class View {
             JsonArray zone = new JsonArray();
             for (Card c : p.getCardsIn(ZONE_TYPES[i])) {
                 if (l.hiddenIds().contains(c.getId())) {
-                    JsonObject h = new JsonObject();
-                    h.addProperty("id", c.getId());
-                    h.addProperty("hidden", true);
-                    zone.add(h);
+                    zone.add(hide(card(c)));
                 } else {
                     JsonObject known = card(c);
                     known.add("abilities", abilities(c));
@@ -252,14 +249,25 @@ public final class View {
     /** Fields holding IDs of other objects; the fingerprint replaces each ID with that object's description. */
     private static final Set<String> REFS = Set.of("attached_to", "affects", "targets");
 
+    /** All a hidden card shows: whether it is there and its state, never what it is. */
+    private static final Set<String> HIDDEN_STATE = Set.of("hidden", "tapped", "counters", "attached_to", "damage");
+
+    /** A view card as unseen: its state where it differs from a fresh card, so one in hand or library is {id, hidden}. */
+    static JsonObject hide(JsonObject card) {
+        JsonObject h = new JsonObject();
+        h.add("id", card.get("id"));
+        h.addProperty("hidden", true);
+        card.entrySet().forEach(e -> {
+            if (HIDDEN_STATE.contains(e.getKey()) && !List.of("false", "0", "{}").contains(e.getValue().toString())) h.add(e.getKey(), e.getValue());
+        });
+        return h;
+    }
+
     private static JsonObject strip(JsonObject card, Map<Integer, JsonObject> byId) {
         JsonObject o = new JsonObject();
-        if (card.has("hidden")) {
-            o.addProperty("hidden", true);
-            return o;
-        }
+        boolean hidden = card.has("hidden");
         card.entrySet().forEach(e -> {
-            if (e.getKey().equals("id")) return;
+            if (e.getKey().equals("id") || hidden && !HIDDEN_STATE.contains(e.getKey())) return;
             if (!REFS.contains(e.getKey())) {
                 o.add(e.getKey(), e.getValue());
             } else if (e.getValue().isJsonArray()) {

@@ -146,10 +146,11 @@ public record Position(int turn, String active, String phase, PlayerPos expert, 
     }
 
     private static String text(CardPos c) {
-        if (c.hidden) return PLACEHOLDER + "|Id:" + c.id() + (c.extra == null ? "" : c.extra);
         // A token's name is a Forge token script (file name under res/tokenscripts), not a card name;
-        // GameState's "T:" prefix resolves it through the token database.
-        StringBuilder sb = new StringBuilder(c.token ? "T:" : "").append(c.name()).append("|Id:").append(c.id());
+        // GameState's "T:" prefix resolves it through the token database. A hidden card is unseen only in its
+        // identity: its state (a tap, counters, an ExiledWith link) is loaded onto the placeholder.
+        String head = c.hidden ? PLACEHOLDER : (c.token ? "T:" : "") + c.name();
+        StringBuilder sb = new StringBuilder(head).append("|Id:").append(c.id());
         if (c.tapped) sb.append("|Tapped");
         if (c.sick) sb.append("|SummonSick");
         if (!c.counters.isEmpty()) {
@@ -161,7 +162,7 @@ public record Position(int turn, String active, String phase, PlayerPos expert, 
         if (c.attachedTo != null) sb.append("|AttachedTo:").append(c.attachedTo);
         if (c.damage > 0) sb.append("|Damage:").append(c.damage);
         // Forge's loader reads both flags alike; this writes the one its own state saver would.
-        if (c.backFace) sb.append(isModal(c.name) ? "|Modal" : "|Transformed");
+        if (c.backFace && !c.hidden) sb.append(isModal(c.name) ? "|Modal" : "|Transformed");
         if (c.onAdventure) sb.append("|OnAdventure");
         if (c.extra != null) sb.append(c.extra);
         return sb.toString();
