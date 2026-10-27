@@ -20,6 +20,8 @@ class OracleCard:
     type_line: str
     oracle_text: str
     keywords: tuple[str, ...]
+    layout: str
+    faces: tuple[str, ...]
 
 
 def _card(entry: dict) -> OracleCard:
@@ -32,6 +34,8 @@ def _card(entry: dict) -> OracleCard:
         type_line=entry.get("type_line", ""),
         oracle_text="\n".join(f.get("oracle_text", "") for f in faces),
         keywords=tuple(entry.get("keywords", ())),
+        layout=entry.get("layout", "normal"),
+        faces=tuple(f.get("name", entry["name"]) for f in faces),
     )
 
 

@@ -5,6 +5,9 @@ import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
+import forge.StaticData;
+import forge.card.CardSplitType;
+import forge.item.PaperCard;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -50,7 +53,9 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
             Map<String, Integer> counters,
             Integer attachedTo,
             int damage,
-            boolean token) {
+            boolean token,
+            boolean backFace,
+            boolean onAdventure) {
         public CardPos {
             counters = counters == null ? Map.of() : counters;
         }
@@ -126,6 +131,14 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
         }
         if (c.attachedTo != null) sb.append("|AttachedTo:").append(c.attachedTo);
         if (c.damage > 0) sb.append("|Damage:").append(c.damage);
+        // Forge's loader reads both flags alike; this writes the one its own state saver would.
+        if (c.backFace) sb.append(isModal(c.name) ? "|Modal" : "|Transformed");
+        if (c.onAdventure) sb.append("|OnAdventure");
         return sb.toString();
+    }
+
+    private static boolean isModal(String name) {
+        PaperCard pc = StaticData.instance().getCommonCards().getCard(name);
+        return pc != null && pc.getRules().getSplitType() == CardSplitType.Modal;
     }
 }

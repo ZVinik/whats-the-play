@@ -358,6 +358,9 @@ public class EnumeratingController extends PlayerControllerAi {
         }
         o.addProperty("action", sa.isLandAbility() ? "play_land" : sa.isSpell() ? "cast" : "activate");
         o.addProperty("card", sa.getHostCard().getId());
+        // 17Lands names a cast by the face cast (an Adventure's creature or its adventure), and the pipeline
+        // matches casts on this.
+        if (sa.isSpell()) o.addProperty("face", sa.getHostCard().getState(sa.getCardStateName()).getName());
         o.addProperty("ability", text);
         return o;
     }

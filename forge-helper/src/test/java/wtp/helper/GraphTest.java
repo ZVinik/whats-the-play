@@ -305,4 +305,22 @@ public class GraphTest extends ForgeTest {
     public void bearsGraphHasNoBackEdges() {
         assertNoBackEdges(build(RunnerTest.BEARS, 5000));
     }
+
+    static Set<String> castFaces(JsonObject node) {
+        Set<String> out = new HashSet<>();
+        for (JsonElement o : node.getAsJsonArray("options")) {
+            JsonObject label = o.getAsJsonObject().getAsJsonObject("label");
+            if (label.get("action").getAsString().equals("cast")) out.add(label.get("face").getAsString());
+        }
+        return out;
+    }
+
+    /** 17Lands names a cast by the face cast, so the pipeline matches casts on this field (plan 3a). */
+    @Test
+    public void castLabelNamesTheAdventureFace() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},"
+                + "{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Forest\"}],"
+                + "\"hand\":[{\"id\":4,\"name\":\"Lovestruck Beast\"},{\"id\":5,\"name\":\"Grizzly Bears\"}]}}", 5000);
+        assertEquals(castFaces(nodes(g).get(0)), Set.of("Lovestruck Beast", "Heart's Desire", "Grizzly Bears"));
+    }
 }

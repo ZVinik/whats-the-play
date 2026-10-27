@@ -475,7 +475,7 @@ def _side_tapped(
     last_key = previous_turn(game.meta, *prev_key)
     last = game.turns.get(last_key, TurnSummary()) if last_key else TurnSummary()
     mine = board.oppo_creatures if side == "oppo" else board.user_creatures
-    known = {i: lk.oracle_of(i) for i in _battlefield(board)}
+    known = {i: lk.oracle_of(i) for i in permanents_of(board)}
     if None in known.values():
         return None
     oracle: dict[int, OracleCard] = {i: o for i, o in known.items() if o is not None}
@@ -603,7 +603,7 @@ def decision_count(t: TurnSummary) -> int:
     )
 
 
-def _battlefield(b: Board) -> tuple[int, ...]:
+def permanents_of(b: Board) -> tuple[int, ...]:
     return (
         b.user_lands
         + b.user_creatures
@@ -620,7 +620,7 @@ def rebuild_notes(game: Game, n: int, lk: Lookups) -> tuple[str, ...]:
     if board is None:
         return ()
     notes = set()
-    if any((c := lk.cards.get(i)) is not None and c.is_token for i in _battlefield(board)):
+    if any((c := lk.cards.get(i)) is not None and c.is_token for i in permanents_of(board)):
         notes.add("token")
     if board.user_other or board.oppo_other:
         notes.add("noncreature_permanent")

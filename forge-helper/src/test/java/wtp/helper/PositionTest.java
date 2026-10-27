@@ -15,6 +15,7 @@ import forge.game.card.Card;
 import forge.game.combat.CombatUtil;
 import forge.game.zone.ZoneType;
 import java.util.List;
+import java.util.Set;
 import org.testng.annotations.Test;
 
 public class PositionTest extends ForgeTest {
@@ -370,6 +371,31 @@ public class PositionTest extends ForgeTest {
         assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"expert\":{\"life\":5,"
                         + "\"hand\":[{\"name\":\"Shock\"}]},\"opponent\":{\"life\":5}}}")
                 .contains("id"));
+    }
+
+    static final String BEAST_IN_EXILE = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},"
+            + "{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Forest\"}],"
+            + "\"exile\":[{\"id\":4,\"name\":\"Lovestruck Beast\"%s}]}}";
+
+    @Test
+    public void onAdventureCardIsCastableFromExile() {
+        JsonObject root = GraphTest.nodes(GraphTest.build(String.format(BEAST_IN_EXILE, ",\"on_adventure\":true"), 5000)).get(0);
+        assertEquals(GraphTest.castFaces(root), Set.of("Lovestruck Beast"));
+        JsonObject plain = GraphTest.nodes(GraphTest.build(String.format(BEAST_IN_EXILE, ""), 5000)).get(0);
+        assertTrue(GraphTest.castFaces(plain).isEmpty());
+    }
+
+    @Test
+    public void backFaceFlagTransformsTheCard() {
+        String json = "{\"turn\":3,\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"Delver of Secrets\",\"back_face\":true},"
+                + "{\"id\":2,\"name\":\"Agadeem's Awakening\",\"back_face\":true}]}}";
+        // Forge's loader treats both flags alike; Java writes the one Forge's own state saver would.
+        List<String> lines = pos(json).toStateLines();
+        assertTrue(lines.contains("p0battlefield=Delver of Secrets|Id:1|Transformed;Agadeem's Awakening|Id:2|Modal"), lines.toString());
+        JsonArray bf = zone(View.of(Games.load(pos(json), 1)), "expert", "battlefield");
+        named(bf, "Insectile Aberration");
+        named(bf, "Agadeem, the Undercrypt");
     }
 
     @Test

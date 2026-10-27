@@ -136,10 +136,33 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Flash Bard", "mana_cost": "{2}{W}", "type_line": "Creature — Human",
      "oracle_text": "You may cast this spell as though it had flash if you control a Human.",
      "keywords": []},
-    {"name": "Hero // Quest", "type_line": "Creature — Human // Sorcery — Adventure",
-     "keywords": [],
+    {"name": "Hero // Quest", "layout": "adventure",
+     "type_line": "Creature — Human // Sorcery — Adventure", "keywords": [],
      "card_faces": [{"name": "Hero", "mana_cost": "{1}{W}", "oracle_text": "Lifelink"},
                     {"name": "Quest", "mana_cost": "{W}", "oracle_text": "Draw a card."}]},
+    {"name": "Day Wolf // Night Wolf", "layout": "transform",
+     "type_line": "Creature — Wolf // Creature — Werewolf", "keywords": [],
+     "card_faces": [{"name": "Day Wolf", "mana_cost": "{1}{G}", "oracle_text": ""},
+                    {"name": "Night Wolf", "mana_cost": "", "oracle_text": ""}]},
+    {"name": "Fire // Ice", "layout": "split", "type_line": "Instant // Instant", "keywords": [],
+     "card_faces": [{"name": "Fire", "mana_cost": "{1}{R}", "oracle_text": "Fire deals 2 damage."},
+                    {"name": "Ice", "mana_cost": "{1}{U}", "oracle_text": "Tap it."}]},
+    {"name": "Spell Side // Land Side", "layout": "modal_dfc", "type_line": "Sorcery // Land",
+     "keywords": [],
+     "card_faces": [{"name": "Spell Side", "mana_cost": "{1}{G}", "oracle_text": "Draw a card."},
+                    {"name": "Land Side", "mana_cost": "", "oracle_text": "{T}: Add {G}."}]},
+    {"name": "Grave Digger", "mana_cost": "{3}{B}", "type_line": "Creature — Zombie",
+     "oracle_text": "When this creature enters, return target creature card from your graveyard "
+                    "to your hand.", "keywords": []},
+    {"name": "Mill Spell", "mana_cost": "{U}", "type_line": "Sorcery",
+     "oracle_text": "Target player mills two cards.", "keywords": []},
+    {"name": "Jailer", "mana_cost": "{2}{W}", "type_line": "Creature — Human",
+     "oracle_text": "When this creature enters, exile target creature an opponent controls until "
+                    "this creature leaves the battlefield.", "keywords": []},
+    {"name": "Growth Pact", "mana_cost": "{G}", "type_line": "Sorcery",
+     "oracle_text": "Put two +1/+1 counters on target creature.", "keywords": []},
+    {"name": "Upkeep Imp", "mana_cost": "{B}", "type_line": "Creature — Imp",
+     "oracle_text": "At the beginning of your upkeep, you lose 1 life.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -155,6 +178,7 @@ META_DEFAULTS: dict[str, Any] = {
     "num_turns": 4,
     "won": True,
     "deck": {},
+    "mulligans": 0,
 }
 
 
@@ -264,6 +288,13 @@ LOOKUP_CARDS = [
     (44, "TST", "Orrery", "rare", "Artifact", 5),
     (45, "TST", "Green Reducer", "uncommon", "Creature - Elf", 2),
     (46, "TST", "Flash Bard", "rare", "Creature - Human", 3),
+    (47, "TST", "Hero", "common", "Creature - Human", 2),
+    (49, "TST", "Night Wolf", "common", "Creature - Werewolf", 0),
+    (52, "TST", "Grave Digger", "common", "Creature - Zombie", 4),
+    (53, "TST", "Mill Spell", "common", "Sorcery", 1),
+    (54, "TST", "Jailer", "uncommon", "Creature - Human", 3),
+    (55, "TST", "Growth Pact", "common", "Sorcery", 1),
+    (56, "TST", "Upkeep Imp", "common", "Creature - Imp", 1),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [

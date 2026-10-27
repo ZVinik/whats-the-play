@@ -1,0 +1,178 @@
+import json
+from collections import Counter
+
+import pytest
+from conftest import qualifying_row, write_replay
+from wtp.filters import opponent_creature_tapped
+from wtp.position import (
+    build_position,
+    card_identity,
+    library_contents,
+    observed_exceeds_recorded,
+    position_gap,
+)
+from wtp.replay import Game, iter_games
+
+# qualifying_row's expert turn 3 (on the draw) starts with Forest and Bear in hand and two Forests
+# on the battlefield, against a tapped Bear and three Swamps.
+DECK = {"Forest": 16, "Bear": 4, "Hawk": 3, "Tapper": 2, "Pinger": 2, "Mana Elf": 2, "Sac Imp": 2}
+
+
+def game(tmp_path, deck: dict[str, int] = DECK, **overrides: str) -> Game:
+    cols = {f"deck_{name}": str(k) for name, k in deck.items()}
+    (g,) = iter_games(
+        write_replay(tmp_path / "g.csv.gz", [qualifying_row(**{**cols, **overrides})])
+    )
+    return g
+
+
+def names(cards: list[dict]) -> list[str]:
+    return [c["name"] for c in cards]
+
+
+def test_library_is_deck_minus_seen_cards(lk, tmp_path):
+    # Hawk was drawn on turn 2 and is gone (recorded); the third Forest only shows on the
+    # battlefield (observed).
+    g = game(tmp_path, user_turn_2_cards_drawn="11")
+    assert library_contents(g, 3, lk) == Counter(DECK) - Counter(Forest=3, Bear=1, Hawk=1)
+
+
+def test_library_mismatch_when_a_card_is_seen_twice_too_often(lk, tmp_path):
+    g = game(tmp_path, {**DECK, "Bear": 1}, oppo_turn_3_eot_user_creatures_in_play="10")
+    assert library_contents(g, 3, lk) is None
+    assert position_gap(g, 3, lk) == "library_mismatch"
+
+
+def test_known_top_is_this_turns_later_draws_in_order(lk, tmp_path):
+    g = game(tmp_path, user_turn_3_cards_drawn="11|15|10")
+    p = build_position(g, 3, lk, seed=1)
+    assert sorted(names(p["expert"]["hand"])) == ["Bear", "Forest", "Hawk"]
+    assert names(p["expert"]["library"])[:2] == ["Tapper", "Bear"]
+    left = Counter(DECK) - Counter(Forest=3, Bear=1, Hawk=1)
+    assert Counter(names(p["expert"]["library"])) == left
+
+
+def test_same_seed_same_position(lk, tmp_path):
+    g = game(tmp_path)
+    assert json.dumps(build_position(g, 3, lk, 1)) == json.dumps(build_position(g, 3, lk, 1))
+
+
+def test_other_seed_other_order(lk, tmp_path):
+    g = game(tmp_path, user_turn_3_cards_drawn="11|15")
+    a, b = build_position(g, 3, lk, 1), build_position(g, 3, lk, 2)
+    assert names(a["expert"]["library"]) != names(b["expert"]["library"])
+    assert names(a["expert"]["library"])[0] == names(b["expert"]["library"])[0] == "Tapper"
+    assert sorted(names(a["expert"]["library"])) == sorted(names(b["expert"]["library"]))
+
+
+def test_creature_tapped_states_carry_over(lk, tmp_path):
+    g = game(tmp_path, oppo_turn_3_eot_user_creatures_in_play="11")
+    p = build_position(g, 3, lk, 1)
+    hawk = next(c for c in p["expert"]["battlefield"] if c["name"] == "Hawk")
+    assert hawk["tapped"] is False and hawk["sick"] is False
+    bear = next(c for c in p["opponent"]["battlefield"] if c["name"] == "Bear")
+    assert opponent_creature_tapped(g, 3, lk) == ((10, True),)
+    assert bear["tapped"] is True
+
+
+def test_opponent_lands_are_tapped(lk, tmp_path):
+    p = build_position(game(tmp_path), 3, lk, 1)
+    expert_lands = [c for c in p["expert"]["battlefield"] if c["name"] == "Forest"]
+    assert len(expert_lands) == 2 and not any(c["tapped"] for c in expert_lands)
+    oppo_lands = [c for c in p["opponent"]["battlefield"] if c["name"] == "Swamp"]
+    assert len(oppo_lands) == 3 and all(c["tapped"] for c in oppo_lands)
+
+
+def test_position_shape(lk, tmp_path):
+    p = build_position(game(tmp_path), 3, lk, 1)
+    assert p["turn"] == 6  # the expert's third turn, on the draw
+    assert p["expert"]["life"] == 20 and p["expert"]["lands_played"] == 0
+    assert p["opponent"] == {
+        "life": 20,
+        "hand_count": 4,
+        "library_count": 20,
+        "battlefield": p["opponent"]["battlefield"],
+    }
+    e = p["expert"]
+    ordered = e["hand"] + e["battlefield"] + e["exile"] + e["library"]
+    ordered += p["opponent"]["battlefield"]
+    assert [c["id"] for c in ordered] == list(range(1, len(ordered) + 1))
+
+
+@pytest.mark.parametrize(
+    ("overrides", "reason"),
+    [
+        ({"deck_Day Wolf": "1"}, "layout:transform"),
+        ({"num_mulligans": "1"}, "mulligan"),
+        ({"deck_Bear": "0"}, "library_mismatch"),
+        ({"user_turn_3_cards_drawn": "1|46"}, "library_mismatch"),  # top card not in the deck
+        (
+            {"oppo_turn_3_eot_user_cards_in_hand": "1|10|52", "deck_Grave Digger": "1"},
+            "hidden_zone",
+        ),
+        ({"oppo_turn_3_oppo_instants_sorceries_cast": "53"}, "hidden_zone"),  # milled earlier
+        ({"oppo_turn_3_eot_oppo_creatures_in_play": "10|54"}, "exile_unknown"),
+        ({"oppo_turn_3_oppo_instants_sorceries_cast": "55"}, "counters"),
+        ({"oppo_turn_3_oppo_instants_sorceries_cast": "29"}, "lingering_effect"),
+        ({"oppo_turn_3_eot_oppo_creatures_in_play": "10|56"}, "upkeep_trigger"),
+        ({}, None),
+    ],
+)
+def test_gap_reasons(lk, tmp_path, overrides, reason):
+    assert position_gap(game(tmp_path, **overrides), 3, lk) == reason
+
+
+def test_fetched_land_counts_as_out_of_library(lk, tmp_path):
+    g = game(tmp_path, oppo_turn_3_eot_user_lands_in_play="1|1|1")
+    assert library_contents(g, 3, lk) == Counter(DECK) - Counter(Forest=4, Bear=1)
+    assert observed_exceeds_recorded(g, 3, lk)
+    drawn = game(tmp_path, opening_hand="1|1|1|10")
+    assert not observed_exceeds_recorded(drawn, 3, lk)
+
+
+def test_card_identity_resolves_every_face(lk):
+    assert card_identity("Day Wolf", lk) == "Day Wolf // Night Wolf"
+    assert card_identity("Night Wolf", lk) == "Day Wolf // Night Wolf"
+    assert card_identity("Hero", lk) == card_identity("Quest", lk) == "Hero // Quest"
+    assert card_identity("Ice", lk) == "Fire // Ice"
+    assert card_identity("Goblin Token", lk) == "Goblin Token"
+
+
+def test_unverified_layout_rejects_by_name(lk, tmp_path):
+    assert position_gap(game(tmp_path, {**DECK, "Spell Side": 1}), 3, lk) == "layout:modal_dfc"
+
+
+ADVENTURE = {**DECK, "Hero": 1}
+TURN_1 = {"user_turn_1_eot_user_life": "20.0", "user_turn_1_eot_oppo_life": "20.0"}
+
+
+def test_adventure_cast_earlier_waits_in_exile(lk, tmp_path):
+    g = game(tmp_path, ADVENTURE, user_turn_2_user_instants_sorceries_cast="18")
+    assert position_gap(g, 3, lk) is None
+    p = build_position(g, 3, lk, 1)
+    assert p["expert"]["exile"] == [{"id": 5, "name": "Hero", "on_adventure": True}]
+    assert "Hero" not in names(p["expert"]["library"])
+
+
+def test_adventure_later_cast_as_creature_leaves_exile(lk, tmp_path):
+    # Quest on turn 1, then Hero from exile on turn 2, still on the battlefield: one card, seen
+    # once out of the library, so a one-copy deck still fits.
+    g = game(
+        tmp_path,
+        ADVENTURE,
+        **TURN_1,
+        user_turn_1_user_instants_sorceries_cast="18",
+        user_turn_2_creatures_cast="47",
+        oppo_turn_3_eot_user_creatures_in_play="47",
+    )
+    assert position_gap(g, 3, lk) is None
+    p = build_position(g, 3, lk, 1)
+    assert p["expert"]["exile"] == []
+    assert "Hero" in names(p["expert"]["battlefield"])
+
+
+def test_back_face_permanent_loads_on_its_back_face(lk, tmp_path):
+    g = game(tmp_path, {**DECK, "Day Wolf": 1}, oppo_turn_3_eot_user_creatures_in_play="49")
+    wolf = build_position(g, 3, lk, 1)["expert"]["battlefield"][-1]
+    assert wolf == {"id": wolf["id"], "name": "Day Wolf", "tapped": False, "sick": False,
+                    "back_face": True}  # fmt: skip

@@ -71,6 +71,10 @@ Commands:
                           {"label":{"action":"pass"},"index":1,"child":3}]},
               ...]}
 
+A priority option's label is `{"action":"pass"}` or `{"action":"cast"|"play_land"|"activate","card":id,"ability":text}`; a `cast`
+label also has `face`, the name of the face cast (an Adventure card's creature or its adventure; for a
+one-faced card, its name).
+
 Each node is a decision of the expert's (`kind` is the choice kind: `priority`, `attackers`, `targets`,
 `payment`, `modes`, ...) or `end`, the expert's cleanup, which has no options. `path` is the option indices
 that lead from the root to the node (the first path found); `blocks` takes the same indices. An option's
@@ -141,6 +145,8 @@ Card: `{"id":1,"name":"Forest","tapped":true,"sick":false,"counters":{"P1P1":1},
 "damage":0,"token":false}`. Only `name` and a unique `id` are needed; omitted fields are empty, false or 0.
 With `"token":true`, `name` is a Forge token script (file name without `.txt` under
 `forge-gui/res/tokenscripts`, e.g. `c_a_treasure_sac`); the view shows the token's in-game name.
+`"back_face":true` loads a battlefield card on its back face (a transformed or modal double-faced card);
+`"on_adventure":true` puts an exiled card on an adventure, so its creature half can be cast from exile.
 `life` (both players) and every card `id` are required; life must be above 0 (Forge drops a dead player). A malformed request gets `bad_request`. `library` is listed top first. `hand_count` and
 `library_count` append that many `Wastes` placeholders after the listed cards. The expert is player 0 and
 the game starts in the expert's first main phase.
