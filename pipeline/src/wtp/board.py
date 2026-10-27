@@ -44,9 +44,9 @@ def start_board(game: Game, n: int) -> Board | None:
     """The board as user turn `n` reaches its first main phase.
 
     `cards_drawn` covers the whole turn in draw order, so only its first card, the draw step's, is
-    in hand yet; the rest are the library's known top. On HOB, a card that drew mid-turn and was
-    itself drawn that turn was listed first in 46,100 of 46,327 turns (2026-10-26). A draw before
-    the main phase other than the draw step (an upkeep trigger) is missed."""
+    in hand yet; the rest are the library's known top. In the first set measured (2026-10-26), a
+    card that drew mid-turn and was itself drawn that turn was listed first in 46,100 of 46,327
+    turns. A draw before the main phase other than the draw step (an upkeep trigger) is missed."""
     prev = previous_turn(game.meta, "user", n)
     turn = game.turns.get(("user", n))
     if prev is None or prev not in game.turns or turn is None:
