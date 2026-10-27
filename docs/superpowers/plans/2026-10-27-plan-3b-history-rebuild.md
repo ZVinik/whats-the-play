@@ -37,10 +37,10 @@
 
 ## Review Focus
 
-1. **Payment variants at a turn's end** (which lands paid) give many end fingerprints with one `Outcome`. They must collapse to one history, or every game with a few lands hits the cap. The kept representative's land taps only matter to instant-speed plays on the next turn, where a wrong pick can only drop a game.
+1. **Payment variants at a turn's end** (which lands paid) give many end fingerprints. They must collapse to one history (the `merge_key` ignores only lands' `tapped`), or every game with a few lands hits the cap. Every other difference (graveyard, exile, effects, chosen types) stays a separate history. The kept representative's land taps only matter to instant-speed plays on the next turn, where a wrong pick can only drop a game.
 2. **A spell cast on the other player's turn** (the expert's instant on the opponent's turn) must advance the non-active player's list (`other_spells`), never the active player's.
 3. **A card that leaves the expert's sampled library unseen** (mill, surveil, a scry to the graveyard) must be hidden in the next position, never kept under its sampled name.
-4. **The expert draws on the opponent's turn** (unrecorded): the card that arrives in hand is put on the library top for that turn. If the guess is wrong, the end-of-turn hand check drops the game; it never changes the position.
+4. **The expert draws on the opponent's turn** (unrecorded): the card that arrives in hand is put on the library top for that turn. If the guess is wrong, the end-of-turn hand check drops the game. The moved copy stays `sampled`, because the card may really have come back from the graveyard or a bounce, so the guess never becomes known.
 5. **Determinism:** the same seed gives the same rebuilt position bytes, even across a helper restart mid-game.
 
 ---
@@ -53,10 +53,16 @@
 
 **Interfaces:**
 - Produces, in Position JSON:
-  - `"active": "expert"|"opponent"` (default `"expert"`) and `"phase": "UNTAP"|"MAIN1"` (default `"MAIN1"`), written as GameState's `activeplayer=` and `activephase=`.
-  - Card `"hidden": true`: a placeholder (`Wastes`) in any zone of either player. Its ID joins `Loaded.hiddenIds`, and the view shows it as `{"id","hidden":true}`.
+  - `"active": "expert"|"opponent"` (default `"expert"`) and `"phase": "UNTAP"|"MAIN1"` (default `"MAIN1"`).
+    - `turn` is the game-wide turn number (`turn_order`), since Forge skips turn 1's draw by it.
+    - `MAIN1` loads as today.
+    - **`UNTAP` doesn't load at the untap step.** `devModeSet` never runs a phase's start (PhaseHandler.java:1205), so the untap, sickness and draw work would be skipped. Instead it loads the *other* player at `CLEANUP` of turn `turn - 1`, with the phase handler's `givePriorityToPlayer` false (the field TurnRunner already reads by reflection). Forge's own turn change then runs: `incrementTurn`, untap, clearing summoning sickness, the turn-1 draw skip, upkeep and draw.
+  - Card `"hidden": true`: a placeholder (`Wastes`) in any zone of either player.
+  - Card `"sampled": true`: the expert's card whose identity was drawn from the seeded library, not seen.
+  - **Forge numbers cards itself.** A position's `id` only links attachments (GameState's `Id:` fills a lookup table; RunnerTest.java:42), so neither flag can be tracked by ID across loads. At load, each Position card is mapped to the Forge card it became (in each zone, Forge keeps the listed order). Flagged cards go into `Loaded.hiddenIds` and `Loaded.sampledIds` as Forge cards, so the flags follow a card across zones within a run.
+  - The view shows a hidden card as `{"id","hidden":true}` and adds `"sampled": true` to a sampled card.
   - Card `"extra": "<text>"`: appended verbatim to the card's GameState text. For GameState fields the Position doesn't model, such as `|ExiledWith:7|ChosenType:Goblin`. It must start with `|` and contain no `;` or newline (`bad_request` otherwise).
-- A run ends at the *active* player's cleanup (it ended at the expert's).
+- A run ends at the Position's `active` player's cleanup (it ended at the expert's), not at the other player's cleanup that an `UNTAP` load starts from.
 
 - [ ] **Step 1: Write the failing tests:**
   - `untapStartUntapsAndDraws`: the expert is active at `UNTAP`, with a tapped Forest, a sick Grizzly Bears, library `[Mountain, Island]` and turn 3. The graph root is a `MAIN1` priority node; the Forest is untapped, the Bears isn't sick, and the Mountain is in hand.
@@ -64,12 +70,13 @@
   - `opponentActiveTurnEndsAtTheirCleanup`: the opponent is active at `UNTAP`, turn 4. The graph is `complete`, and its `end` node's view has `active` `"opponent"` and turn 4.
   - `sagaChapterTriggerIsTheFirstDecision`: a Forge Saga whose chapter II targets a creature, with one lore counter, plus a creature on each side, the expert active at `UNTAP`. The root node's phase is `MAIN1` and its kind is `targets`.
   - `hiddenCardsInAnyZone`: an expert graveyard card with `hidden` is `{"id":…,"hidden":true}` in the view.
+  - `sampledFlagFollowsTheCard`: a sampled library top card (Mountain), expert active at `UNTAP`. At the root, the Mountain in hand has `"sampled": true` and no other card does.
   - `extraIsValidated`: an `extra` without a leading `|`, or holding `;`, gets `bad_request`.
 - [ ] **Step 2: Run them; expect FAIL.**
   Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test -Dtest=PositionTest,GraphTest`
 - [ ] **Step 3: Implement.**
   - `TurnRunner.drive` ends at `ph.is(CLEANUP, active)`.
-  - If Forge doesn't run the untap and draw turn-based actions when a state is loaded at `UNTAP`, start the loop so that it does. Write down why in the Javadoc.
+  - The `UNTAP` load skips `drive`'s `onStackResolved()`, which would give priority in the step it loads at. Write down why in the Javadoc.
   - The README says the expert is still player 0, and documents the new fields.
 - [ ] **Step 4: Run the whole helper suite; expect PASS.**
 - [ ] **Step 5: Commit** — `feat(helper): start a turn at its untap step for either player; hidden cards in any zone`
@@ -81,15 +88,15 @@
 - Test: `forge-helper/src/test/java/wtp/helper/ReplayTest.java` (new), `MainTest.java`, `ControllerCoverageTest.java` (must still pass)
 
 **Interfaces:**
-- Request field `"allow": {"expert":[face names], "opponent":[face names]}`. When present, the run is in replay mode:
+- Request field `"allow": {"expert":[face names], "opponent":[face names]}`. Each list is a **multiset**: a name appears once per play the record allows. When present, the run is in replay mode:
   - Both players get an `EnumeratingController` on the shared `Chooser`.
-  - A player's priority options are `pass` plus only the plays whose face is in their list: a cast's `face`, a land's name, or the name of the card an activated ability belongs to.
-  - A player's priority is a decision in **every** step where they get it, not only the main phases, combat and end step. With an empty list it is never a node, since one option is no decision.
+  - A player's priority options are `pass` plus only the plays whose face still has an unused copy in their list: a cast's `face`, a land's name, or the name of the card an activated ability belongs to. Making a play uses one copy.
+  - A player's priority is a decision in **every** step where they get it, not only the main phases, combat and end step. Once their list is used up it is never a node, since one option is no decision. That bounds the non-active player's branching to the plays it still owes.
   - The defending player's block declaration is a choice of kind `blocks`, with `Combat.legalBlocks` labels (as in the `blocks` reply).
 - `Choice` gains `player` (`"expert"`/`"opponent"`). Labels name players absolutely: `entity()` and `cardKey`'s `controller` compare with the loaded expert, not with the controller's own player.
 - `step {"position","seed","path","allow"?}` replies with one of:
   - `{"kind","player","phase","state","fingerprint","options":[labels]}` at a decision;
-  - `{"kind":"end","state","fingerprint"}` at the active player's cleanup;
+  - `{"kind":"end","state","fingerprint","merge_key"}` at the active player's cleanup. `merge_key` is the fingerprint with every land's `tapped` cleared, so ends that differ only in which lands paid share it;
   - `{"kind":"rolled_back"}`;
   - `{"kind":"rejected","reason"}`.
 
@@ -101,6 +108,8 @@
   - `opponentDecisionsAreEnumerated`: the opponent is active with Shock in hand and a Mountain, `allow.opponent` `["Shock"]`. A step reaches a priority node with `player` `"opponent"` offering Shock. Its `targets` node offers the expert's Bears, `"expert"` and `"opponent"`.
   - `defenderBlocksAreAChoice`: the opponent is active and attacks with Grizzly Bears into the expert's Grizzly Bears. After the opponent's `attackers` node comes a `blocks` node with `player` `"expert"` and 2 options.
   - `nonActivePlayerGetsEveryStep`: on the opponent's turn, the expert holds Giant Growth (allowed) and a Forest, with a creature in play. The phases of the expert's priority nodes include `UPKEEP` and `END_OF_TURN`.
+  - `usedUpAllowListEndsPriorityNodes`: the expert holds two Giant Growths and three Forests, with `allow.expert` `["Giant Growth"]`. After one is cast, no later expert priority node offers the second.
+  - `mergeKeyIgnoresLandTaps`: two ends that paid for Grizzly Bears with different Forests have different `fingerprint`s and one `merge_key`.
   - `MainTest.stepRepliesAtDecisionAndEnd`.
 - [ ] **Step 2: Run; expect FAIL.**
 - [ ] **Step 3: Implement.** Write down in `EnumeratingController`'s Javadoc why replay mode widens priority to every step: in a replay, the record, not the puzzle's phase rules, says what happened.
@@ -110,29 +119,40 @@
 ### Task 3: The `export` command
 
 **Files:**
-- Modify: `Main.java`, `Position.java`, `forge-helper/README.md`
+- Modify: `Main.java`, `Position.java`, `View.java`, `forge-helper/README.md`
 - Create: `forge-helper/src/main/java/wtp/helper/Export.java`
-- Test: `forge-helper/src/test/java/wtp/helper/ExportTest.java`
+- Test: `forge-helper/src/test/java/wtp/helper/ExportTest.java`, `PositionTest.java` (`goldenFingerprint` changes, below)
 
 **Interfaces:**
 - `export {"position","seed","path","allow"?}`: the path must reach the `end` (`not_at_end` otherwise). The reply is `{"position":<Position JSON>,"fingerprint":<hex>}`, the game at the active player's cleanup, with the same `turn` and `active`.
 - Exported card fields:
-  - `id` (Forge's), `name` (front face; a token's GameState `TokenInfo` text), `tapped`, `sick`, `counters`, `attached_to`, `damage`, `token`, `back_face`, `on_adventure`;
-  - `hidden` for every ID in `hiddenIds`, which follows the card across zones;
+  - `id` (Forge's), `name` (front face), `tapped`, `sick`, `counters`, `attached_to`, `damage`, `token`, `back_face`, `on_adventure`;
+  - `hidden` and `sampled` for the Forge cards in `hiddenIds` and `sampledIds` (Task 1). That is how Python learns which cards are which, since IDs don't survive a load;
   - `extra` for every other field GameState writes.
-- Every zone is exported, the opponent's hand and library as `hidden` cards. Position learns to load a token by `TokenInfo` text through GameState's `t:` prefix; a script name still loads through `T:`.
-- **Round trip:** `Export` reloads the exported position and compares `View.fingerprint` of the two views, with `phase` and `active` excluded. Any difference fails with `export_mismatch`, naming the first differing card in `detail`. So a state the Position can't carry (a lost effect, link or flag) is a named reject, never a silent loss.
+- **Tokens are exported by token script** (`T:`), since GameState's `TokenInfo` keeps only name, P/T, cost, colours, types and keywords (TokenInfo.java:47-62), so a reloaded Treasure would lose its sacrifice ability. A token with no script (a copy token) rejects `export_unsupported:token`.
+- Every zone is exported, the opponent's hand and library as `hidden` cards.
+- **State GameState doesn't save rejects by name** as `export_unsupported:<what>`, checked before the round trip:
+  - any card with leaves-play or change-controller commands (`getLeavesPlayCommands`: Banisher Priest's "until it leaves" return, SpellAbilityEffect.java:999-1005, isn't saved; only the `ExiledWith` link is);
+  - pending delayed triggers, or until-commands queued for a later untap step or end of turn;
+  - a monarch, initiative, player counters, the Ring's temptation count, or speed not at its default.
+- **The view gains ability text:** each view card gets `abilities`, the sorted descriptions of its spell abilities, triggers and statics. A lost ability then fails the round trip.
+  - This changes every fingerprint. `goldenFingerprint` is updated, and the 3a `data/expert-lines` rows' block-override keys are stale; Task 9 reruns them.
+  - The opponent's hidden cards still show no identity.
+- **Round trip:** `Export` reloads the exported position and compares `View.fingerprint` of the two views, with `phase` and `active` excluded. The live view is compared with the export's hiding applied: a revealed card back in the opponent's hand counts as hidden in both. Any difference fails with `export_mismatch`, naming the first differing card in `detail`.
 
 Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split each on `|`. Fields the Position models go to their own keys, and everything else goes to `extra` in GameState's order.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `exportRoundTrips`: an expert Grizzly Bears with a `P1P1` counter and an equipped Short Sword, a Treasure token (`c_a_treasure_sac`), a Banisher Priest whose exiled opponent creature carries `extra` `|ExiledWith:<priest id>`, and two hidden opponent hand cards. `export` with the path to the end of a pass-only turn succeeds, and the export holds:
+  - `exportRoundTrips`: an expert Grizzly Bears with a `P1P1` counter and an equipped Short Sword, a Treasure token (`c_a_treasure_sac`), two hidden opponent hand cards and a sampled expert library card. `export` with the path to the end of a pass-only turn succeeds, and the export holds:
     - the counter;
     - `attached_to` on the Sword;
-    - a token;
-    - `ExiledWith` in the exiled card's `extra`;
-    - 2 hidden hand cards.
+    - a token named `c_a_treasure_sac`;
+    - 2 hidden hand cards;
+    - the sampled flag.
+  - `reloadedTreasureCanBeSacrificed`: loading the exported position offers the Treasure's mana ability to pay for a spell.
+  - `untilItLeavesRejectsByName`: Banisher Priest cast on an opponent's creature (path through the cast and target), then `export` gives `export_unsupported:leaves_play`.
   - `exportAfterAPlayKeepsItsEffects`: the expert casts Battlegrowth on its Bears (path through the cast and target). The export's Bears has `P1P1: 1`.
+  - `bouncedRevealedCardDoesNotMismatch`: a named card in the opponent's hand exports as hidden, without `export_mismatch`.
   - `exportOffTheEndIsNotAtEnd`.
 - [ ] **Step 2: Run; expect FAIL.**
 - [ ] **Step 3: Implement.**
@@ -171,27 +191,33 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
   - For `"oppo"`: `lands`, `creatures` and `noncreatures` are the opponent's (the unprefixed fields); `spells` is `oppo_instants_sorceries_cast`; `other_spells` is `user_instants_sorceries_cast`.
   - For `"user"`: `other_spells` is `oppo_instants_sorceries_cast`.
 - `blocks_consistent(label: dict, names: dict[int, str], rec: Recorded) -> bool`: 3a's rule, moved.
-- `option_progress(label: dict, player: str, active: str, names: dict[int, str], progress: Progress, rec: Recorded) -> Progress | None`: the one rule both walkers use.
-  - `Progress` covers five lists: lands, creatures, noncreatures, spells, other_spells.
+- `Recorded` also gains `activations: Names` and `other_activations: Names`: the active and the non-active player's logged activations, as normalised ability texts (below), sorted.
+- `option_progress(label: dict, player: str, active: str, names: dict[int, str], progress: Progress, rec: Recorded, lk) -> Progress | None`: the one rule both walkers use.
+  - `Progress` covers five lists in order (lands, creatures, noncreatures, spells, other_spells), plus two multisets of activations used (the active player's and the other player's).
   - A cast by the active player advances exactly one of creatures, noncreatures or spells. A cast by the other player advances `other_spells`.
+  - An `activate` uses one unused logged activation of its player whose text the activated card's normalised oracle text contains; with none it is pruned. Uncounted activations would let 0, 1 or 2 pumps all match.
   - Attackers and blocks are checked by name multisets. Anything else is free.
-  - `match_lines` uses it; a 3a graph node has no `player`, so its decisions are the active player's.
-- `allow_lists(game, side, n, lk) -> dict[str, list[str]]`, keys `"expert"` and `"opponent"`:
-  - each player's cast faces and land plays this turn;
-  - plus every card name that player has on the battlefield or in hand at the turn's start or end whose oracle text contains one of that player's logged ability texts this turn. 17Lands logs activations: on 3,000 HOB expert games, equip appears 4,509 times. An activation the log missed drops the game.
-- `TurnReplay`, frozen: `reason: str | None`, `ends: tuple[tuple[Outcome, tuple[int, ...]], ...]` (the first path for each distinct `Outcome`), `steps: int`.
+  - `match_lines` uses it, and an `end` also needs both activation multisets used up. A 3a graph node has no `player`, so its decisions are the active player's. In 3a's graphs `activations` is empty unless logged, which only tightens them.
+- **Logged activations:** 17Lands logs activations (on 3,000 HOB expert games, equip appears 4,509 times), alongside triggers and basic lands' mana abilities.
+  - A logged text counts as an activation when, normalised, it is contained in an activated ability of one of the player's cards this turn: a line with a cost colon, or an activated keyword such as Equip. The player's cards are those on the battlefield, in hand or in the graveyard at the turn's start or end, plus the turn's casts. Mana abilities are excluded, since they are payment, not options.
+  - `normalise(text, card_name)` lowercases the text, drops reminder text, and replaces `CARDNAME`, the card's name, "this creature", "this artifact", "this enchantment" and "this permanent" with one token. 17Lands writes `CARDNAME` where Scryfall writes the others (filters.py:221).
+  - An activation the log missed drops the game.
+- `allow_lists(game, side, n, lk) -> dict[str, list[str]]`, keys `"expert"` and `"opponent"`, each a multiset: each player's cast faces and land plays this turn, plus, for each logged activation, the name of every card it could belong to.
+- `TurnReplay`, frozen: `reason: str | None`, `ends: tuple[tuple[str, tuple[int, ...]], ...]` (the first path for each distinct end `merge_key`), `steps: int`.
 - `replay_turn(helper, position: dict, rec: Recorded, allow: dict, lk, seed: int, max_steps: int) -> TurnReplay`:
   - Depth-first over `step` replies, following only options `option_progress` accepts.
   - Memoized on `(kind, fingerprint, progress, attacked)` for `priority`, `attackers`, `blocks` and `end` nodes.
-  - An `end` matches as in `match_lines`: every list used up, the attack made (or none recorded), and `end_state == rec.end`.
-  - Ends that share an `Outcome` (it ignores which lands are tapped) are one end (Review Focus 1).
+  - An `end` matches as in `match_lines`: every list and activation used up, the attack made (or none recorded), and `end_state == rec.end`.
+  - Ends that share a `merge_key` are one end (Review Focus 1). Not `Outcome`: it ignores graveyards, exile, effects and chosen types (matching.py:204-228), so a surveil to the graveyard and a keep on top would merge.
   - `reason` is set in these cases: `no_match` (no end), `too_large` (`max_steps` reached), `unsupported:<reason>` (a `rejected` step). A `HelperError` other than `helper_died` gives `step:<code>`; `helper_died` propagates.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_recorded_opponent_turn_swaps_the_lists`.
   - `test_other_players_cast_advances_other_spells` (Review Focus 2): on an opponent turn, the expert's recorded instant matches only a cast whose node `player` is `"expert"`.
   - `test_match_lines_unchanged_on_3a_graphs`: the existing `test_matching.py` suite passes untouched.
-  - `test_allow_lists_take_casts_lands_and_logged_activations`: a TST Pump Bear on the battlefield with its pump ability logged is allowed; an unlogged one isn't.
+  - `test_allow_lists_take_casts_lands_and_logged_activations`: a TST Pump Bear on the battlefield with its pump ability logged (as `CARDNAME gets +1/+1 until end of turn.`) is allowed; an unlogged one isn't. A logged basic-land mana ability or a trigger is no activation.
+  - `test_activations_are_counted`: one logged pump, and a stub offering activate twice. A line with zero or two activations doesn't match; one does.
+  - `test_ends_differing_in_graveyard_stay_apart`: two matching ends with one `Outcome` but different `merge_key`s give two ends.
   - `test_replay_turn_follows_only_consistent_options`: a stub where the attackers node offers two sets. Only the recorded one is stepped into (the stub records requested paths).
   - `test_payment_variants_are_one_end` (Review Focus 1).
   - `test_blocks_node_filtered_by_record`.
@@ -209,30 +235,35 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
 - Test: `pipeline/tests/test_history.py`, `pipeline/tests/test_replay.py`, `pipeline/tests/test_forge.py` (`WTP_FORGE=1`)
 
 **Interfaces:**
-- `MAX_HISTORIES = 8`, `OPPONENT_LIBRARY = 33`.
+- `MAX_HISTORIES = 8`, `OPPONENT_LIBRARY = 33` (a 40-card deck minus a 7-card hand; the opponent's mulligans are added to it).
 - `kept_hand(game, lk) -> Counter[str] | None`: the hand kept after mulligans, by card identity.
   - On the play: the expert's hand at the end of their first turn, plus that turn's land plays, casts and discards, minus its draws.
   - On the draw: the hand at the end of the opponent's first turn.
   - It is None unless the result is a sub-multiset of `opening_hand` with `7 - mulligans` cards.
 - `opening_position(game, lk, seed) -> dict | str`: turn 1, `active` the player on the play, `phase` `UNTAP`, life 20 each.
   - The expert's hand is the kept hand.
-  - The expert's library is the deck minus `opening_hand`, `sorted` and shuffled by `random.Random(f"{seed}:{key}:library")`, then the bottomed cards (`opening_hand` minus the kept hand), sorted and shuffled by the same stream.
-  - The opponent has `7 - opp_mulligans` hidden hand cards and `OPPONENT_LIBRARY` hidden library cards.
+  - The expert's library is the deck minus `opening_hand`, `sorted` and shuffled by `random.Random(f"{seed}:{key}:library")`, then the bottomed cards (`opening_hand` minus the kept hand), sorted and shuffled by the same stream. Every library card is `sampled`.
+  - The opponent has `7 - opp_mulligans` hidden hand cards and `OPPONENT_LIBRARY + opp_mulligans` hidden library cards.
   - Returns `mulligan_unknown` if `kept_hand` is None.
-- `next_position(export: dict, game, side, n, lk, sampled: set[int]) -> dict | str`: the position that starts turn `(side, n)`, from the previous turn's export.
-  - `turn`, `active`, `phase` `UNTAP`, `lands_played` 0.
+- `next_position(export: dict, game, side, n, lk, seed: int) -> dict | str`: the position that starts turn `(side, n)`, from the previous turn's export. The `sampled` and `hidden` flags come from the export itself (Task 3), so each history carries its own.
+  - `turn` = `turn_order(meta, side, n)`, `active`, `phase` `UNTAP`, `lands_played` 0.
+  - **Sampled cards outside the library:** every `sampled` card now in a graveyard or exile becomes `hidden` (Review Focus 3).
+  - **The unknown library is redrawn:** the expert's library cards still `sampled`, below any known top, are sorted by name and shuffled by `random.Random(f"{seed}:{key}:{turn}")`. A scry or a seeded shuffle then can't leave histories that differ only in cards nobody has seen, and the order stays one the site labels simulated. A bottomed-card order is lost after turn 1; it was only an order among sampled cards.
   - **The expert's known library top**, moved to the top in this order:
-    - on the expert's turns, `cards_drawn` in order;
-    - on the opponent's turns, the cards that end in the expert's hand without being in it at the turn's start, if they are in the library, sorted by name (Review Focus 4).
+    - on the expert's turns, `cards_drawn` in order. These copies lose `sampled`;
+    - on the opponent's turns, the cards that end in the expert's hand without being in it at the turn's start, if they are in the library, sorted by name. These copies **stay** `sampled` (Review Focus 4).
 
-    The copies moved are the lowest IDs of that card, and they leave `sampled`. Returns `library_mismatch` if a recorded draw isn't in the library.
-  - **The opponent's reveals:** each card the opponent uses this turn takes the place of a hidden card, first in their hand, then at their library top. That covers land plays, casts and discards on their turn, and `oppo_instants_sorceries_cast` on either turn. Its `id` is kept and its name set. The exception is a creature-face cast of a card the opponent has on an adventure. Returns `reveal_mismatch` if they run out of hidden cards.
-  - **Sampled cards:** every ID in `sampled` that is now in a graveyard or exile becomes `hidden` (Review Focus 3).
+    The copy moved is the first in library order. Returns `library_mismatch` if a recorded draw isn't in the library.
+  - **The opponent's reveals:** each card the opponent uses this turn takes the place of a hidden card, first in their hand, then at their library top. Its `id` is kept, its name set and `hidden` dropped. That covers:
+    - land plays, casts and discards on their turn, and `oppo_instants_sorceries_cast` on either turn, except a creature-face cast of a card the opponent has on an adventure;
+    - cards that enter the opponent's battlefield or hand this turn without a cast or play (by the board diff, minus tokens): a search for a basic land would otherwise find a placeholder `Wastes` and fail the board check. These take a hidden *library* card.
+
+    Returns `reveal_mismatch` if they run out of hidden cards. The opponent discarding a placeholder instead of the named card is a separate end (Task 5's `merge_key`), so it ends as a dropped or ambiguous history, never a silent swap.
 - `Rebuilt`, frozen: `reason: str | None`, `position: dict | None`, `histories: int`, `turns: int`, `steps: int`.
 - `rebuild_game(helper, game, turns: Iterable[int], lk, seed: int, max_steps: int) -> dict[int, Rebuilt]`: replays the game once, up to the last requested user turn, and returns one `Rebuilt` per requested turn.
   - At the start of every turn, each history's next position gets `step []`. Histories with the same root fingerprint are one history, the first kept.
   - More than `MAX_HISTORIES` gives `too_many_histories`.
-  - Each history is replayed with `replay_turn` and each of its ends exported (`export`). An `export_mismatch` gives `export_mismatch`.
+  - Each history is replayed with `replay_turn` and each of its ends exported (`export`). An `export_mismatch` or `export_unsupported:<what>` error becomes that reason.
   - When no history survives a turn, the reason is `<replay reason>@<side><n>`, for example `no_match@oppo3`, and every later requested turn gets it too.
   - At a requested user turn, the position is the surviving histories' common start if their root fingerprints are all equal, and `ambiguous_history` otherwise. There, `step []` goes without `allow`, the mode the puzzle's graph runs in. Between turns it goes with that turn's `allow`, so every history in a comparison uses the same mode. Every opponent land is set tapped: `opponent_provably_tapped_out` proved it, and a payment representative could show otherwise.
   - A requested turn whose turn record is missing gets `no_start_board`.
@@ -242,9 +273,11 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
   - `test_kept_hand_on_the_play_and_on_the_draw`, and `test_kept_hand_unknown_rejects`.
   - `test_opening_library_puts_bottomed_cards_last`.
   - `test_same_seed_same_rebuilt_position` (Review Focus 5): two runs with fresh stub helpers give equal JSON bytes.
-  - `test_known_draws_move_to_the_top_in_order`, and `test_unrecorded_hand_arrival_goes_on_top` (Review Focus 4).
+  - `test_known_draws_move_to_the_top_in_order` (they lose `sampled`), and `test_unrecorded_hand_arrival_goes_on_top_still_sampled` (Review Focus 4).
   - `test_opponent_reveals_replace_hidden_hand_then_library`, including two copies of one card in a turn.
+  - `test_opponent_fetched_land_is_revealed_from_the_library`.
   - `test_sampled_card_in_graveyard_becomes_hidden` (Review Focus 3).
+  - `test_unknown_library_is_redrawn_from_the_seed`: two exports differing only in the order of sampled library cards give the same next position.
   - `test_histories_with_one_root_fingerprint_merge`, `test_too_many_histories`, `test_ambiguous_history`, `test_failure_reason_names_the_turn`.
   - `test_real_helper_rebuilds_a_counter` (`WTP_FORGE=1`): a TST game.
     - User turn 1: the expert plays a Forest.
@@ -280,7 +313,9 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
   - both funnels;
   - seconds per game and per turn of history;
   - the three largest reasons, each with one example (`wtp show`, and the turn where it failed);
-  - how often `too_many_histories` and `ambiguous_history` hit.
+  - how often `too_many_histories` and `ambiguous_history` hit;
+  - steps per turn replayed (median and worst), the input to tuning `max_steps`;
+  - how many `export_unsupported:<what>` rejects each kind caused.
 
   One threshold forces the stop whatever the numbers: under half of the simple-only sample rebuilding cleanly means a replay assumption is wrong, so investigate before Task 8. The user decides whether to tune `MAX_HISTORIES` or `max_steps` before going on.
 
@@ -299,7 +334,7 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
     - The expert's graveyard holds a hidden card while the expert's deck has a card matching `_FROM_GRAVEYARD`, with more copies than the position shows outside the library.
 
     `\bmill` alone no longer rejects.
-- `position.py` drops what the rebuild replaces: `position_gap`, `position_gaps`, `build_position`, `library_contents`, `observed_exceeds_recorded`, `_history`, `History`, and the `mulligan`, `library_mismatch`, `exile_unknown`, `counters`, `lingering_effect` and `upkeep_trigger` reasons. Its docstring is rewritten for what remains.
+- The 3a code the rebuild replaces stays until Task 9, because `cli.py` still imports it (cli.py:26-30, 125-128).
 - `expert_line` gains one reject, `upkeep_decision`: the first graph has a node whose phase is `UNTAP`, `UPKEEP` or `DRAW`. A decision before the main phase skips the turn (spec, Puzzle selection 1). A Saga's chapter trigger, in `MAIN1`, doesn't.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -311,14 +346,14 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
     - a clean position gives `()`.
   - `test_upkeep_decision_rejects` and `test_main_phase_trigger_is_allowed` (stub graphs).
 - [ ] **Step 2: Run; expect FAIL.**
-- [ ] **Step 3: Implement,** deleting the superseded code and its tests.
+- [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the full suite; expect PASS.**
 - [ ] **Step 5: Commit** — `feat(pipeline): gaps for rebuilt positions; reject decisions before the main phase`
 
 ### Task 9: `expert-lines` on rebuilt positions, and the yield
 
 **Files:**
-- Modify: `pipeline/src/wtp/cli.py`, `docs/roadmap.md`, the spec's Replay data section (the funnel line), memory
+- Modify: `pipeline/src/wtp/cli.py`, `pipeline/src/wtp/position.py` (deletions), `pipeline/tests/test_position.py`, `docs/roadmap.md`, the spec's Replay data section (the funnel line), memory
 - Test: `pipeline/tests/test_cli.py`, `pipeline/tests/test_forge.py` (`WTP_FORGE=1`)
 
 **Interfaces:**
@@ -326,6 +361,7 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
   - Per sampled game, it calls `rebuild_game` once, then `rebuilt_gaps`, then `expert_line` on each rebuilt position.
   - Rows gain `histories`, `history_turns` and `history_steps`. A rebuild reason becomes the row's `reason`.
   - The fresh-process verification of pinned turns stays.
+- `position.py` drops what the rebuild replaces, with its tests: `position_gap`, `position_gaps`, `build_position`, `library_contents`, `observed_exceeds_recorded`, `_history`, `History`, and the `mulligan`, `library_mismatch`, `exile_unknown`, `counters`, `lingering_effect` and `upkeep_trigger` reasons. Its docstring is rewritten for what remains.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_expert_lines_uses_rebuilt_positions` (stubbed `rebuild_game` and helper);
