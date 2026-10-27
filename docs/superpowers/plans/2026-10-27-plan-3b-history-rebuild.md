@@ -22,6 +22,7 @@
 - **Forge replays every turn, both sides,** from turn 1 (spec step 2). No Python bookkeeping of counters or tokens.
 - **Ambiguity:** keep up to `MAX_HISTORIES = 8` consistent histories, and let later turns before the puzzle turn kill the ones that stop fitting. Reject the turn (`ambiguous_history`) only if the survivors' starting positions differ.
 - **Sagas and other start-of-main-phase triggers:** the puzzle starts before the trigger. The position starts at the untap step, so the chapter trigger and its choice are part of the graph. A decision *before* the main phase (an upkeep trigger with a choice) still rejects the turn, as spec Puzzle selection 1 says.
+- **Decisions over sampled cards** (a look-at-top pick, a scry, a surveil, a "draw two, discard one" during the puzzle turn) keep the turn. Each such decision on the pinned line is marked *not compared*, for plan 4 to show as "not recorded: not compared", and the user is never graded on it. Whenever the record proves which card the expert took, that card is among the options: it is put where the effect looks (Task 6).
 - **Graveyards:** every recorded card that died, was cast, was discarded or was sacrificed is in the graveyard (Forge puts it there). A card milled from an unknown library on an earlier turn is a hidden card. A turn is rejected only if a card usable on it reads a graveyard that holds a hidden card. Mill *during* the puzzle turn is allowed: it mills sampled cards, which the site labels simulated.
 
 ## Global Constraints
@@ -131,6 +132,7 @@
   - `extra` for every other field GameState writes.
 - **Tokens are exported by token script** (`T:`), since GameState's `TokenInfo` keeps only name, P/T, cost, colours, types and keywords (TokenInfo.java:47-62), so a reloaded Treasure would lose its sacrifice ability. A token with no script (a copy token) rejects `export_unsupported:token`.
 - Every zone is exported, the opponent's hand and library as `hidden` cards.
+- **Storied:** each player's enduring story (`Player.hasEnduringStory`, which GameState doesn't write) is exported as `"enduring_story": true` on the player and restored at load with `setEnduringStory`. HOB's Storied Dwarves (Bifur, Bombur, Dáin, Óin, ...) would otherwise drop every game from the moment a player has the story.
 - **State GameState doesn't save rejects by name** as `export_unsupported:<what>`, checked before the round trip:
   - any card with leaves-play or change-controller commands (`getLeavesPlayCommands`: Banisher Priest's "until it leaves" return, SpellAbilityEffect.java:999-1005, isn't saved; only the `ExiledWith` link is);
   - pending delayed triggers, or until-commands queued for a later untap step or end of turn;
@@ -150,7 +152,8 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
     - 2 hidden hand cards;
     - the sampled flag.
   - `reloadedTreasureCanBeSacrificed`: loading the exported position offers the Treasure's mana ability to pay for a spell.
-  - `untilItLeavesRejectsByName`: Banisher Priest cast on an opponent's creature (path through the cast and target), then `export` gives `export_unsupported:leaves_play`.
+  - `untilItLeavesRejectsByName`: Banisher Priest cast on an opponent's creature (path through the cast and target), then `export` gives `export_unsupported:leaves_play`. Re-registering the return at load is deferred: Task 7 counts what this reject costs (Celebrate the Mountain-king in HOB), and the user decides.
+  - `enduringStoryRoundTrips`: an expert with the story exports `enduring_story`, and reloads with it.
   - `exportAfterAPlayKeepsItsEffects`: the expert casts Battlegrowth on its Bears (path through the cast and target). The export's Bears has `P1P1: 1`.
   - `bouncedRevealedCardDoesNotMismatch`: a named card in the opponent's hand exports as hidden, without `export_mismatch`.
   - `exportOffTheEndIsNotAtEnd`.
@@ -168,8 +171,10 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
 **Interfaces:**
 - Choice kind `type`, label `{"type":<name>}`.
 - For `kindOfType` `"Creature"`, the options are:
-  - every valid type that appears in the type line or rules text of a card in any zone, either player's;
-  - plus one representative of the rest (the alphabetically first valid type that appears nowhere), since types no card has all act alike.
+  - every valid type that appears in the type line or rules text of a card in any zone, either player's. Rules text is matched with plurals ("Dwarves", "Elves", "Goblins" from "Amass Goblins"). Hidden and sampled cards' own types don't count, since their identity isn't real;
+  - plus one representative of the rest (the alphabetically first valid type that appears nowhere), since types no known card has all act alike.
+
+  Orcrist's choice only changes how many Treasures the expert gets, so this is exact for it. A future card whose chosen type lasts (a lord that names a type) could care about types only hidden or sampled cards have. Its graph would show options the record can't check, which then match or not like any other choice.
 - Options are sorted. Any other `kindOfType` with at most 20 valid types enumerates them all; beyond that it stays `Unsupported("chooseSomeType")`.
 
 - [ ] **Step 1: Write the failing test** `orcristTypeChoiceIsEnumerated`: the expert has Orcrist, Goblin-cleaver equipped on an unblocked attacker, an empty opponent board, and two Goblins in play. The graph is `complete`, and some node has kind `type`, with options including `Goblin` and exactly one type absent from every card.
@@ -199,7 +204,8 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
   - Attackers and blocks are checked by name multisets. Anything else is free.
   - `match_lines` uses it, and an `end` also needs both activation multisets used up. A 3a graph node has no `player`, so its decisions are the active player's. In 3a's graphs `activations` is empty unless logged, which only tightens them.
 - **Logged activations:** 17Lands logs activations (on 3,000 HOB expert games, equip appears 4,509 times), alongside triggers and basic lands' mana abilities.
-  - A logged text counts as an activation when, normalised, it is contained in an activated ability of one of the player's cards this turn: a line with a cost colon, or an activated keyword such as Equip. The player's cards are those on the battlefield, in hand or in the graveyard at the turn's start or end, plus the turn's casts. Mana abilities are excluded, since they are payment, not options.
+  - A logged text counts as an activation when, normalised, it **equals** one whole activated ability of one of the player's cards this turn: a line with a cost colon, its effect after the colon, or an activated keyword such as Equip. Containment isn't enough, because a trigger's text ("put a +1/+1 counter on target creature") can sit inside another card's ability. 17Lands' `abilities.csv` has only `id,text`, so an ID can't be mapped to its card.
+  - The player's cards are those on the battlefield, in hand or in the graveyard at the turn's start or end, plus the turn's casts. Tokens are named as 17Lands names them ("Treasure", never Forge's script name). Mana abilities are excluded, since they are payment, not options.
   - `normalise(text, card_name)` lowercases the text, drops reminder text, and replaces `CARDNAME`, the card's name, "this creature", "this artifact", "this enchantment" and "this permanent" with one token. 17Lands writes `CARDNAME` where Scryfall writes the others (filters.py:221).
   - An activation the log missed drops the game.
 - `allow_lists(game, side, n, lk) -> dict[str, list[str]]`, keys `"expert"` and `"opponent"`, each a multiset: each player's cast faces and land plays this turn, plus, for each logged activation, the name of every card it could belong to.
@@ -251,15 +257,22 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
   - **The unknown library is redrawn:** the expert's library cards still `sampled`, below any known top, are sorted by name and shuffled by `random.Random(f"{seed}:{key}:{turn}")`. A scry or a seeded shuffle then can't leave histories that differ only in cards nobody has seen, and the order stays one the site labels simulated. A bottomed-card order is lost after turn 1; it was only an order among sampled cards.
   - **The expert's known library top**, moved to the top in this order:
     - on the expert's turns, `cards_drawn` in order. These copies lose `sampled`;
-    - on the opponent's turns, the cards that end in the expert's hand without being in it at the turn's start, if they are in the library, sorted by name. These copies **stay** `sampled` (Review Focus 4).
+    - then the cards that reached the expert's hand without a recorded draw, so a look-at-top pick or a tutor finds the card the expert really took (the user decision on sampled choices):
+      - `cards_tutored` in order;
+      - cards that end in the expert's hand and weren't in it at the turn's start, beyond what `cards_drawn` and `cards_tutored` explain;
+      - the expert's recorded discards that weren't in hand at the turn's start (a recruit's draw, then discard, on the opponent's turn).
+
+      The last two are sorted by name. These copies **stay** `sampled`, because the card may really have come back from the graveyard or a bounce (Review Focus 4). If the effect looked elsewhere than the top, or before a draw, no line matches and the game drops.
 
     The copy moved is the first in library order. Returns `library_mismatch` if a recorded draw isn't in the library.
   - **The opponent's reveals:** each card the opponent uses this turn takes the place of a hidden card, first in their hand, then at their library top. Its `id` is kept, its name set and `hidden` dropped. That covers:
-    - land plays, casts and discards on their turn, and `oppo_instants_sorceries_cast` on either turn, except a creature-face cast of a card the opponent has on an adventure;
-    - cards that enter the opponent's battlefield or hand this turn without a cast or play (by the board diff, minus tokens): a search for a basic land would otherwise find a placeholder `Wastes` and fail the board check. These take a hidden *library* card.
+    - land plays and casts on their turn, `oppo_instants_sorceries_cast` on either turn, and their discards on either turn (Down, Down to Goblin-town makes them discard on the expert's turn, and placeholders are all lands). The exception is a cast of a card they hold a castable known copy of outside the hidden zones: a creature face on an adventure, or a flashback card (Moment of Glory) in their graveyard;
+    - their `cards_tutored`, which take a hidden *library* card (a search into hand, e.g. Hobbit-hole's halflingcycling, can't find a placeholder);
+    - cards that enter the opponent's battlefield or hand this turn without a cast, play or tutor (by the board diff, minus tokens): a search for a basic land would otherwise find a placeholder `Wastes` and fail the board check. These take a hidden *library* card.
 
     Returns `reveal_mismatch` if they run out of hidden cards. The opponent discarding a placeholder instead of the named card is a separate end (Task 5's `merge_key`), so it ends as a dropped or ambiguous history, never a silent swap.
-- `Rebuilt`, frozen: `reason: str | None`, `position: dict | None`, `histories: int`, `turns: int`, `steps: int`.
+- `Rebuilt`, frozen: `reason: str | None`, `position: dict | None`, `histories: int`, `turns: int`, `steps: int`, `differs: str | None`.
+  - `differs`: for `ambiguous_history` and `too_many_histories`, what the first two differing histories differ in, from their root views. It is the first of `attachments`, `counters`, `tapped`, `graveyard`, `exile`, `other` whose comparison differs. This lets Task 7 tune the cap on data: two Equipment on three creatures is already 9 histories.
 - `rebuild_game(helper, game, turns: Iterable[int], lk, seed: int, max_steps: int) -> dict[int, Rebuilt]`: replays the game once, up to the last requested user turn, and returns one `Rebuilt` per requested turn.
   - At the start of every turn, each history's next position gets `step []`. Histories with the same root fingerprint are one history, the first kept.
   - More than `MAX_HISTORIES` gives `too_many_histories`.
@@ -275,10 +288,11 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
   - `test_same_seed_same_rebuilt_position` (Review Focus 5): two runs with fresh stub helpers give equal JSON bytes.
   - `test_known_draws_move_to_the_top_in_order` (they lose `sampled`), and `test_unrecorded_hand_arrival_goes_on_top_still_sampled` (Review Focus 4).
   - `test_opponent_reveals_replace_hidden_hand_then_library`, including two copies of one card in a turn.
-  - `test_opponent_fetched_land_is_revealed_from_the_library`.
+  - `test_opponent_fetched_land_is_revealed_from_the_library`, `test_opponent_discard_on_the_experts_turn_is_revealed`, and `test_opponent_flashback_from_graveyard_reveals_nothing`.
+  - `test_tutored_and_unexplained_hand_cards_go_on_top_still_sampled`, and `test_recruit_draw_then_discard_goes_on_top`.
   - `test_sampled_card_in_graveyard_becomes_hidden` (Review Focus 3).
   - `test_unknown_library_is_redrawn_from_the_seed`: two exports differing only in the order of sampled library cards give the same next position.
-  - `test_histories_with_one_root_fingerprint_merge`, `test_too_many_histories`, `test_ambiguous_history`, `test_failure_reason_names_the_turn`.
+  - `test_histories_with_one_root_fingerprint_merge`, `test_too_many_histories`, `test_ambiguous_history` (with `differs` `"attachments"` for two histories whose Equipment is on different creatures), `test_failure_reason_names_the_turn`.
   - `test_real_helper_rebuilds_a_counter` (`WTP_FORGE=1`): a TST game.
     - User turn 1: the expert plays a Forest.
     - User turn 2: the expert plays a Forest and casts Grizzly Bears.
@@ -313,9 +327,10 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
   - both funnels;
   - seconds per game and per turn of history;
   - the three largest reasons, each with one example (`wtp show`, and the turn where it failed);
-  - how often `too_many_histories` and `ambiguous_history` hit;
+  - how often `too_many_histories` and `ambiguous_history` hit, split by `differs`;
   - steps per turn replayed (median and worst), the input to tuning `max_steps`;
-  - how many `export_unsupported:<what>` rejects each kind caused.
+  - how many `export_unsupported:<what>` rejects each kind caused. `leaves_play` decides whether to build re-registering "exile until it leaves" at load;
+  - whether cycling (Hobbit-hole) shows in the ability log. If it doesn't, cycling games drop as unlogged activations.
 
   One threshold forces the stop whatever the numbers: under half of the simple-only sample rebuilding cleanly means a replay assumption is wrong, so investigate before Task 8. The user decides whether to tune `MAX_HISTORIES` or `max_steps` before going on.
 
@@ -328,23 +343,30 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
 **Interfaces:**
 - `rebuilt_gaps(game, n, position: dict, lk) -> tuple[str, ...]`: what a rebuilt position still can't show, in order.
   - `layout:<name>`: as in 3a.
-  - `hidden_zone`, in three cases. The usable cards are the expert's hand, battlefield, exile and this turn's `cards_drawn`, plus the opponent's battlefield.
-    - A usable card reads the opponent's hand or library: the opponent parts of 3a's `_HIDDEN`. Phase 2 owns those.
-    - A usable card reads graveyards (`graveyard|\b(?:delve|dredge|forage|collect evidence|craft)\b`, with 3a's `_usable_text` exclusions) while a graveyard in the position holds a hidden card.
+  - `hidden_zone`, in three cases. The usable cards are the expert's hand, battlefield and exile (hidden exiled cards included, since an exile link can let the expert play one), and this turn's `cards_drawn` and `cards_tutored`, plus the opponent's battlefield. A card drawn mid-turn from the sampled library isn't scanned, since it is sampled anyway.
+    - A usable card reads the opponent's hand or library: the opponent parts of 3a's `_HIDDEN`. Phase 2 owns those. That includes the opponent's own draw and discard triggers (Lake-town Lookout's recruit), since their placeholders are all lands and would always be the discard.
+    - A usable card reads graveyards (`graveyard|\b(?:delve|dredge|forage|collect evidence|craft)\b`, with 3a's `_usable_text` exclusions) while a graveyard in the position holds a hidden card. The exception is a card that only counts a graveyard's cards: every sentence that mentions a graveyard matches `\bcards? in (?:a|your|each|their|that player's) graveyards?\b|graveyards? with \w+ or more cards` and names no card type, quality or "from". Master's Councillors' "seven or more cards" doesn't care what the hidden cards are.
     - The expert's graveyard holds a hidden card while the expert's deck has a card matching `_FROM_GRAVEYARD`, with more copies than the position shows outside the library.
 
     `\bmill` alone no longer rejects.
 - The 3a code the rebuild replaces stays until Task 9, because `cli.py` still imports it (cli.py:26-30, 125-128).
 - `expert_line` gains one reject, `upkeep_decision`: the first graph has a node whose phase is `UNTAP`, `UPKEEP` or `DRAW`. A decision before the main phase skips the turn (spec, Puzzle selection 1). A Saga's chapter trigger, in `MAIN1`, doesn't.
+- **Decisions over sampled cards are marked, not rejected** (user decision).
+  - `Verdict` gains `uncompared: tuple[int, ...]`: the positions in `path` of the decisions whose options name a card the node's view flags `sampled` or `hidden`. The puzzle shows these decisions but never grades them.
+  - Lines that differ only at those decisions share an `Outcome` (the library isn't in it), so they never make a turn ambiguous.
+  - The card the record proves the expert took is among the options, because Task 6 put it on top.
+  - `expert-lines` rows gain `uncompared`.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_rebuilt_gaps`, parametrized:
     - a graveyard reader with a hidden graveyard card rejects; the same reader with only known graveyard cards doesn't;
     - a usable miller with no hidden cards doesn't reject;
     - a hidden expert graveyard card with an unaccounted-for flashback card in the deck rejects;
-    - an opponent-hand reader rejects;
+    - an opponent-hand reader rejects, and so does an opponent's creature that makes them draw and discard;
+    - a graveyard counter that only counts cards (TST "seven or more cards") with a hidden graveyard card doesn't reject; one that counts creature cards does;
     - a clean position gives `()`.
   - `test_upkeep_decision_rejects` and `test_main_phase_trigger_is_allowed` (stub graphs).
+  - `test_choice_over_sampled_cards_is_uncompared`: a stub graph whose pinned line passes a look-at-top choice listing one known card and two sampled ones. The verdict is `pinned` with that decision's index in `uncompared`, and the known card is one of its options.
 - [ ] **Step 2: Run; expect FAIL.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the full suite; expect PASS.**
@@ -373,6 +395,7 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
 - [ ] **Step 6: Stop and report to the user:**
   - both funnels next to 3a's;
   - which of 3a's 50 rejects were won back, by old reason;
+  - how many pinned turns have `uncompared` decisions, with one example;
   - the three largest remaining reasons, with one example each (`wtp show` plus a graph-explorer file);
   - the time a 500-turn run would take.
 
