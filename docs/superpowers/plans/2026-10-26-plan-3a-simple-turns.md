@@ -24,7 +24,7 @@
 
 1. **Duplicate cards** (two Grizzly Bears, one attacked and one didn't): matching compares names as multisets, never sets.
 2. **A turn with no attack** while creatures could attack: the empty attackers option must match, and no `blocks` call is made.
-3. **A real line the matcher can't follow** (a spell cast in the declare-attackers step, an Adventure half): the turn is rejected with a reason, never a crash.
+3. **The expert casts a spell in the declare-attackers step, before blocks** (a pump, or removal on a would-be blocker): the real blocks must still be found for that line. A line the matcher can't follow at all (an Adventure half, named differently by 17Lands and Forge) is rejected with a reason, never a crash.
 4. **The helper fails mid-batch** (`too_large`, `unsupported`, `helper_died`): the turn gets that reason, a dead helper is restarted, and the batch goes on.
 5. **Determinism:** the same seed gives the same position, and the known top of the library keeps the draw order.
 
@@ -118,7 +118,7 @@ Algorithm (it is the part the tests don't fully determine):
   - An `attackers` option's names (as a sorted multiset) must equal `rec.attackers`.
   - `activate` and the other choice kinds are free.
 - At an `end` node, the line matches when every list is used up, the attack has happened (or `rec.attackers` is empty and the line had no attack), and `end_state(state) == rec.end`.
-- **Checkpoint:** a non-empty attackers option that matches. Its path is the path to that option; if the option's child is a `priority` node in phase `COMBAT_DECLARE_ATTACKERS`, the path is extended with that node's `pass` option.
+- **Checkpoint:** a path on a consistent line that ends where the opponent declares blocks after a matching, non-empty attack. That is the `pass` option of a `priority` node in phase `COMBAT_DECLARE_ATTACKERS`, or the attackers option itself when its child is not such a node. The search goes on through casts in that step like anywhere else, so a line that casts a spell before blocks gets its own checkpoint (and its own fingerprint at the block declaration).
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_single_line_matches`.
@@ -128,6 +128,7 @@ Algorithm (it is the part the tests don't fully determine):
   - `test_end_state_mismatch_gives_no_match`.
   - `test_two_lines_two_ends_both_reported`.
   - `test_checkpoint_extends_through_declare_attackers_pass`.
+  - `test_cast_before_blocks_gets_its_own_checkpoint` (Review Focus 3): an instant cast in the declare-attackers step, then pass, gives a second checkpoint whose path includes the cast.
   - `test_memo_keeps_a_diamond_graph_linear`: 30 stacked two-way splits that merge again finish fast, with one end.
 - [ ] **Step 2: Run; expect FAIL.**
 - [ ] **Step 3: Implement `matching.py`.**
