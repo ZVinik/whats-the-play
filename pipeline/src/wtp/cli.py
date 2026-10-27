@@ -1,6 +1,6 @@
 """Command line: `python -m wtp fetch|candidates|show|forge-coverage --set SET`, and
-`python -m wtp graph POSITION_JSON --seed N`. The set is always an argument; nothing here knows any
-particular set."""
+`python -m wtp graph POSITION_JSON --seed N`, and `python -m wtp remove-worktree PATH`. The set
+is always an argument; nothing here knows any particular set."""
 
 import argparse
 import io
@@ -19,6 +19,7 @@ from wtp.filters import Lookups
 from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards
 from wtp.oracle import OracleDb
 from wtp.viewer import describe, sample_turns
+from wtp.worktree import remove_worktree
 
 
 def _fetch(args: argparse.Namespace) -> int:
@@ -144,5 +145,8 @@ def main(argv: list[str] | None = None) -> int:
         "--no-verify", dest="verify", action="store_false", help="skip the second-process check"
     )
     graph.set_defaults(run=_graph)
+    rm = sub.add_parser("remove-worktree", help="remove a git worktree, refusing if it holds links")
+    rm.add_argument("path", type=Path)
+    rm.set_defaults(run=lambda a: remove_worktree(a.path))
     args = parser.parse_args(argv)
     return args.run(args)

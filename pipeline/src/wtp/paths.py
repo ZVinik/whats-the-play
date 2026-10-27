@@ -1,13 +1,30 @@
 """Data directory layout. Every path takes a `data_dir` override so tests and other checkouts can
-point the pipeline elsewhere; data/ itself is gitignored and never committed."""
+point the pipeline elsewhere; data/ itself is gitignored and never committed.
+
+data/ always lives in the main checkout, and a linked worktree reads it from there. Never link
+data/ into a worktree instead: removing the worktree then deletes the real data through the link
+(it did, on 2026-10-26)."""
 
 from pathlib import Path
 
-DATA_DIR = Path(__file__).resolve().parents[3] / "data"
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def main_checkout(root: Path) -> Path:
+    """The main checkout of the repo at `root`. A linked worktree's `.git` is a file pointing at
+    `<main>/.git/worktrees/<name>`."""
+    git = root / ".git"
+    if not git.is_file():
+        return root
+    return (root / git.read_text().removeprefix("gitdir:").strip()).parents[2]
+
+
+DATA_DIR = main_checkout(_REPO_ROOT) / "data"
 
 
 def repo_root() -> Path:
-    return DATA_DIR.parent
+    """This checkout, where its own vendor/ and helper build live (unlike data/)."""
+    return _REPO_ROOT
 
 
 def forge_checkout() -> Path:
