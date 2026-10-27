@@ -27,6 +27,7 @@ plan 3b rebuilds these zones:
 import random
 import re
 from collections import Counter
+from collections.abc import Iterator
 from itertools import count
 from typing import NamedTuple
 
@@ -203,14 +204,26 @@ def _library(game: Game, h: History, lk: Lookups) -> Counter[str] | None:
     return deck - out
 
 
-def observed_exceeds_recorded(game: Game, n: int, lk: Lookups) -> bool:
+def observed_exceeds_recorded(game: Game, n: int, lk: Lookups) -> bool | None:
+    """Whether the copies seen out of the library outnumber the recorded draws; None without a
+    start board."""
     h = _history(game, n, lk)
-    return h is not None and any(h.observed[c] > h.recorded[c] for c in h.observed)
+    return None if h is None else any(h.observed[c] > h.recorded[c] for c in h.observed)
 
 
 def position_gap(game: Game, n: int, lk: Lookups) -> str | None:
-    """Why turn `n`'s position can't be built faithfully, or None. Reasons in the module
-    docstring; the first that applies names the reject."""
+    """Why turn `n`'s position can't be built faithfully, or None: the first of its gaps, which
+    names the reject."""
+    return next(_gaps(game, n, lk), None)
+
+
+def position_gaps(game: Game, n: int, lk: Lookups) -> tuple[str, ...]:
+    """Every reason (module docstring) turn `n`'s position can't be built faithfully, in order,
+    so a report can count how many turns each reason alone rejects."""
+    return tuple(dict.fromkeys(_gaps(game, n, lk)))
+
+
+def _gaps(game: Game, n: int, lk: Lookups) -> Iterator[str]:
     turn = game.turns.get(("user", n))
     upto = turn_order(game.meta, "user", n)
     # Turn n's own record counts too: its later draws and the board it ends on are matched.
@@ -224,17 +237,18 @@ def position_gap(game: Game, n: int, lk: Lookups) -> str | None:
     for name in [*game.meta.deck, *(_name(i, lk) for i in seen)]:
         o = lk.oracle.get(name)
         if o is not None and len(o.faces) > 1 and o.layout not in VERIFIED_LAYOUTS:
-            return f"layout:{o.layout}"
+            yield f"layout:{o.layout}"
     if game.meta.mulligans > 0:
-        return "mulligan"
+        yield "mulligan"
 
     board = start_board(game, n)
     h = _history(game, n, lk)
     library = None if h is None else _library(game, h, lk)
     if turn is None or board is None or h is None:
-        return "no_start_board"
+        yield "no_start_board"
+        return
     if library is None or not _identities(turn.cards_drawn[1:], lk) <= library:
-        return "library_mismatch"
+        yield "library_mismatch"
 
     def texts(ids: Ids) -> list[str]:
         return [_text(_name(i, lk), lk) for i in ids]
@@ -269,18 +283,17 @@ def position_gap(game: Game, n: int, lk: Lookups) -> str | None:
         or any(_MILL.search(t) for t in cast)
         or any(_FROM_GRAVEYARD.search(_REMINDER.sub("", _text(c, lk))) for c in graveyard)
     ):
-        return "hidden_zone"
+        yield "hidden_zone"
     if h.exile_unknown or any(
         re.search("exile", t, re.I) and re.search("until", t, re.I) for t in permanents
     ):
-        return "exile_unknown"
+        yield "exile_unknown"
     if any(re.search("counter", t, re.I) for t in cast + permanents):
-        return "counters"
+        yield "counters"
     if any(_LINGERING.search(t) for t in cast + activated):
-        return "lingering_effect"
+        yield "lingering_effect"
     if any(_UPKEEP.search(t) for t in permanents):
-        return "upkeep_trigger"
-    return None
+        yield "upkeep_trigger"
 
 
 def build_position(game: Game, n: int, lk: Lookups, seed: int) -> dict:

@@ -23,7 +23,12 @@ from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards, with
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
-from wtp.position import VERIFIED_LAYOUTS, build_position, position_gap
+from wtp.position import (
+    VERIFIED_LAYOUTS,
+    build_position,
+    observed_exceeds_recorded,
+    position_gaps,
+)
 from wtp.replay import Game, iter_games
 from wtp.viewer import describe, sample_turns
 from wtp.worktree import remove_worktree
@@ -108,6 +113,7 @@ def _forge_coverage(args: argparse.Namespace) -> int:
 def _blank_row(key: str, n: int, seed: int) -> dict:
     """An expert-lines row for a turn that never reached Forge; the caller adds the reason."""
     row = {"game_key": key, "turn": n, "seed": seed, "position": None, "block_overrides": {}}
+    row |= {"gaps": [], "observed_exceeds_recorded": None}
     return row | {"end": None, "path": [], "nodes": 0, "root_options": 0, "seconds": 0.0}
 
 
@@ -116,9 +122,13 @@ def _expert_turn(
 ) -> dict:
     """One expert-lines row, less its seconds. A helper error is the turn's reason; the caller
     restarts a dead helper."""
-    row = _blank_row(game.meta.key, n, args.seed)
-    if gap := position_gap(game, n, lk):
-        return row | {"reason": gap}
+    gaps = position_gaps(game, n, lk)
+    row = _blank_row(game.meta.key, n, args.seed) | {
+        "gaps": list(gaps),
+        "observed_exceeds_recorded": observed_exceeds_recorded(game, n, lk),
+    }
+    if gaps:
+        return row | {"reason": gaps[0]}
     try:
         position = build_position(game, n, lk, args.seed)
     except ValueError:

@@ -12,6 +12,7 @@ from wtp.position import (
     library_contents,
     observed_exceeds_recorded,
     position_gap,
+    position_gaps,
 )
 from wtp.replay import Game, TurnSummary, iter_games
 
@@ -275,3 +276,15 @@ def test_unsupported_permanents_raise(lk, tmp_path, overrides, match):
 def test_layout_scan_reads_every_card_field():
     ids = {f.name for f in fields(TurnSummary) if f.type is not float}
     assert set(_CARD_FIELDS) == ids - {"user_abilities", "oppo_abilities"}
+
+
+def test_every_gap_is_listed_in_order(lk, tmp_path):
+    g = game(tmp_path, num_mulligans="1", **in_hand("Grave Digger", 52))
+    assert position_gaps(g, 3, lk) == ("mulligan", "hidden_zone")
+    assert position_gap(g, 3, lk) == "mulligan"
+    assert position_gaps(game(tmp_path), 3, lk) == ()
+    assert position_gaps(game(tmp_path), 9, lk) == ("no_start_board",)
+
+
+def test_observed_exceeds_recorded_is_none_without_a_start_board(lk, tmp_path):
+    assert observed_exceeds_recorded(game(tmp_path), 9, lk) is None

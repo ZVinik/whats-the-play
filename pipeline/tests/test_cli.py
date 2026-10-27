@@ -143,7 +143,7 @@ def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monk
     r = rows[0]
     assert set(r) == {
         "game_key", "turn", "seed", "reason", "position", "block_overrides", "end", "path",
-        "nodes", "root_options", "seconds",
+        "nodes", "root_options", "seconds", "gaps", "observed_exceeds_recorded",
     }  # fmt: skip
     assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
         "pinned", 5, [0, 1], 3, 2,
@@ -199,6 +199,11 @@ def test_position_gaps_and_errors_are_reasons(tmp_path, monkeypatch):
     assert [(r["reason"], r["position"], r["end"]) for r in out] == [
         ("position_error", None, None),
         ("mulligan", None, None),
+    ]
+    # Every gap and the library statistic are kept, so a report can count each reason alone.
+    assert [(r["gaps"], r["observed_exceeds_recorded"]) for r in out] == [
+        ([], True),
+        (["mulligan"], True),
     ]
     assert not [c for c in log if c[0] == "line"]
 
@@ -264,4 +269,5 @@ def test_sampled_game_missing_from_the_replay_is_a_reason(tmp_path, monkeypatch)
         ("d1:1:1", "pinned"),
     ]
     assert set(rows[0]) == set(rows[1])
+    assert (rows[0]["gaps"], rows[0]["observed_exceeds_recorded"]) == ([], None)
     assert (funnel["not_in_replay"], funnel["pinned"]) == (1, 1)
