@@ -404,4 +404,27 @@ public class PositionTest extends ForgeTest {
         String b = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\",\"tapped\":true}]}}";
         assertEquals(fp(a), fp(b));
     }
+
+    @Test
+    public void hiddenCardsInAnyZone() {
+        JsonObject v = View.of(Games.load(pos("{\"turn\":3,\"expert\":{\"graveyard\":["
+                + "{\"id\":1,\"name\":\"Shock\"},{\"id\":2,\"hidden\":true}]}}"), 1));
+        JsonArray gy = zone(v, "expert", "graveyard");
+        assertEquals(gy.get(0).getAsJsonObject().get("name").getAsString(), "Shock");
+        JsonObject hidden = gy.get(1).getAsJsonObject();
+        assertEquals(hidden.keySet(), Set.of("id", "hidden"));
+        assertTrue(hidden.get("hidden").getAsBoolean());
+    }
+
+    static String withExtra(String extra) {
+        return "{\"turn\":3,\"expert\":{\"life\":20,\"hand\":[{\"id\":1,\"name\":\"Shock\",\"extra\":\"" + extra
+                + "\"}]},\"opponent\":{\"life\":20}}";
+    }
+
+    @Test
+    public void extraIsValidated() {
+        assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":" + withExtra("ChosenType:Goblin") + "}").contains("extra"));
+        assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":" + withExtra("|ChosenType:Goblin;Shock") + "}").contains("extra"));
+        assertTrue(pos(withExtra("|ChosenType:Goblin")).toStateLines().contains("p0hand=Shock|Id:1|ChosenType:Goblin"));
+    }
 }

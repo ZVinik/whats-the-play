@@ -76,7 +76,7 @@ label also has `face`, the name of the face cast (an Adventure card's creature o
 one-faced card, its name).
 
 Each node is a decision of the expert's (`kind` is the choice kind: `priority`, `attackers`, `targets`,
-`payment`, `modes`, ...) or `end`, the expert's cleanup, which has no options. `path` is the option indices
+`payment`, `modes`, ...) or `end`, the active player's cleanup, which has no options. `path` is the option indices
 that lead from the root to the node (the first path found); `blocks` takes the same indices. An option's
 `index` is its index in that sense: extend a node's path with it to follow the option. `state` is the
 node's view and the label IDs are that view's. Node IDs follow depth-first order with options in Forge's
@@ -148,8 +148,23 @@ With `"token":true`, `name` is a Forge token script (file name without `.txt` un
 `"back_face":true` loads a battlefield card on its back face (a transformed or modal double-faced card);
 `"on_adventure":true` puts an exiled card on an adventure, so its creature half can be cast from exile.
 `life` (both players) and every card `id` are required; life must be above 0 (Forge drops a dead player). A malformed request gets `bad_request`. `library` is listed top first. `hand_count` and
-`library_count` append that many `Wastes` placeholders after the listed cards. The expert is player 0 and
-the game starts in the expert's first main phase.
+`library_count` append that many `Wastes` placeholders after the listed cards. The expert is still player 0,
+whoever is active.
+
+`active` (`"expert"` or `"opponent"`, default `"expert"`) is whose turn it is, and `phase` (`"MAIN1"` or
+`"UNTAP"`, default `"MAIN1"`) where it starts. `turn` is the game-wide turn number (turn 1 is the first
+player's first turn, which skips its draw). `MAIN1` starts at that player's first main phase. `UNTAP` starts
+the whole turn: the helper loads the other player's cleanup of turn `turn - 1` and lets Forge change turns,
+so the untap, the end of summoning sickness, upkeep, draw and start-of-main-phase triggers (a Saga's chapter)
+all happen, and any choice in them is part of the graph. A run ends at the active player's cleanup, so the
+graph's `end` nodes are that player's.
+
+Card flags: `"hidden":true` is an unseen card (any zone, either player; `name` may be left out), loaded as a
+`Wastes` placeholder. `"sampled":true` marks the expert's card whose identity was drawn from the seeded
+library rather than seen. `"extra":"|ExiledWith:7|ChosenType:Goblin"` is appended verbatim to the card's
+Forge state text, for state fields the position doesn't model; it must start with `|` and hold no `;` or
+newline, or the request gets `bad_request`. Forge numbers cards itself, so the flags are carried onto Forge's
+cards at load by their place in each zone, and then follow the card wherever it moves during a run.
 
 ### View
 
@@ -162,7 +177,8 @@ the game starts in the expert's first main phase.
 
 View cards are `{"id","name","tapped","sick","counters","attached_to","damage","power","toughness","token",
 "keywords"}`, `keywords` sorted and including those granted this turn (Jump's flying, a hidden "can't
-block"); the opponent's placeholders are `{"id":14,"hidden":true}`. View `id`s are Forge's, not the position's.
+block"); a hidden card (a placeholder or `"hidden"` in the position) is `{"id":14,"hidden":true}`, and a
+sampled card adds `"sampled":true`. View `id`s are Forge's, not the position's.
 `pool` is the player's floating mana (`W U B R G C`), sorted; it empties at the end of each step.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
 can't block this turn", as `{"id","name","text":[...],"affects":[...]}` (`text` the effect's rules text,

@@ -93,7 +93,9 @@ public final class View {
                     h.addProperty("hidden", true);
                     zone.add(h);
                 } else {
-                    zone.add(card(c));
+                    JsonObject known = card(c);
+                    if (l.sampledIds().contains(c.getId())) known.addProperty("sampled", true);
+                    zone.add(known);
                 }
             }
             o.add(ZONES[i], zone);

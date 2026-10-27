@@ -36,9 +36,9 @@ public final class TurnRunner {
     public record RolledBack() implements Outcome {}
 
     /**
-     * Whether the phase handler will give priority on its next step. In the expert's cleanup, false means the
-     * step's turn-based actions are done and the next step hands the turn over (and untaps the opponent), so
-     * that is where the run ends. Forge exposes no getter; the field is pinned with the Forge version.
+     * Whether the phase handler will give priority on its next step. In the active player's cleanup, false
+     * means the step's turn-based actions are done and the next step hands the turn over (and untaps the other
+     * player), so that is where the run ends. Forge exposes no getter; the field is pinned with the Forge version.
      */
     private static final Field GIVE_PRIORITY;
 
@@ -72,16 +72,20 @@ public final class TurnRunner {
         return drive(l, chooser, seed, prefix.size());
     }
 
-    /** Steps a loaded game with its controllers installed; separate from run so a test can install its own. */
+    /**
+     * Steps a loaded game with its controllers installed; separate from run so a test can install its own.
+     * The state loader leaves the priority flag unset. A MAIN1 load sets it, or the first step would skip MAIN1
+     * straight to combat (Forge's own AI tests do the same after loading a state). An UNTAP load (the other
+     * player's cleanup, Position.toStateLines) must keep it unset: set, the first step would give priority in
+     * that cleanup instead of handing the turn over, and the run would no longer start at the untap step.
+     */
     static Outcome drive(Games.Loaded l, Chooser chooser, long seed, int prefixLength) {
         PhaseHandler ph = l.game().getPhaseHandler();
-        // The state loader leaves the priority flag unset, so the first step would skip MAIN1 straight to
-        // combat; Forge's own AI tests set it the same way after loading a state.
-        ph.onStackResolved();
+        if (ph.is(PhaseType.MAIN1)) ph.onStackResolved();
         try {
             for (int step = 0; step < MAX_STEPS; step++) {
                 JsonObject view = View.of(l);
-                if (l.game().isGameOver() || (ph.is(PhaseType.CLEANUP, l.expert()) && !givesPriority(ph))) {
+                if (l.game().isGameOver() || (ph.is(PhaseType.CLEANUP, l.active()) && !givesPriority(ph))) {
                     if (chooser.consumed().size() < prefixLength) {
                         throw new BadRequest("path continues past the end of the turn");
                     }

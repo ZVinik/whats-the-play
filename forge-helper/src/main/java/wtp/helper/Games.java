@@ -12,13 +12,15 @@ import forge.game.GameState;
 import forge.game.GameType;
 import forge.game.Match;
 import forge.game.card.Card;
-import forge.game.card.CardCollectionView;
 import forge.game.player.Player;
 import forge.game.player.RegisteredPlayer;
 import forge.game.zone.ZoneType;
 import forge.util.MyRandom;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
@@ -43,7 +45,11 @@ public final class Games {
         }
     }
 
-    public record Loaded(Game game, Player expert, Player opponent, Set<Integer> hiddenIds) {}
+    /**
+     * {@code active} is whose turn the position is; the run ends at that player's cleanup. The ID sets hold
+     * Forge card IDs, which a card keeps across zones, so a flag follows its card through a run.
+     */
+    public record Loaded(Game game, Player expert, Player opponent, Player active, Set<Integer> hiddenIds, Set<Integer> sampledIds) {}
 
     static boolean isKnown(String name) {
         StaticData data = StaticData.instance();
@@ -58,7 +64,7 @@ public final class Games {
     public static Loaded load(Position p, long seed) {
         if (!isKnown(Position.PLACEHOLDER)) throw new UnknownCard(Position.PLACEHOLDER);
         for (Position.CardPos c : p.allCards()) {
-            if (!(c.token() ? isKnownToken(c.name()) : isKnown(c.name()))) throw new UnknownCard(c.name());
+            if (!c.hidden() && !(c.token() ? isKnownToken(c.name()) : isKnown(c.name()))) throw new UnknownCard(c.name());
         }
         // Forge draws its randomness from one global; seeding it here is what makes a position replayable.
         MyRandom.setRandom(new Random(seed));
@@ -79,15 +85,35 @@ public final class Games {
 
         Player expert = game.getPlayers().get(0);
         Player opponent = game.getPlayers().get(1);
-        // Placeholders sit after the listed cards, so they are the last N of each zone.
         Set<Integer> hidden = new HashSet<>();
-        tail(opponent, ZoneType.Hand, p.opponent().handCount(), hidden);
-        tail(opponent, ZoneType.Library, p.opponent().libraryCount(), hidden);
-        return new Loaded(game, expert, opponent, hidden);
+        Set<Integer> sampled = new HashSet<>();
+        flag(expert, p.expert(), hidden, sampled);
+        flag(opponent, p.opponent(), hidden, sampled);
+        return new Loaded(game, expert, opponent, p.active().equals("expert") ? expert : opponent, hidden, sampled);
     }
 
-    private static void tail(Player pl, ZoneType zone, int n, Set<Integer> out) {
-        CardCollectionView cards = pl.getCardsIn(zone);
-        for (Card c : Lists.reverse(Lists.newArrayList(cards)).subList(0, n)) out.add(c.getId());
+    /**
+     * Forge numbers cards itself (a position's ids only link attachments), so the flags are moved onto Forge's
+     * cards by place: every zone keeps the listed order, the count placeholders after it, except that the
+     * loader puts a battlefield's tokens first. A size mismatch means that no longer holds, and the flags
+     * would land on the wrong cards.
+     */
+    private static void flag(Player pl, Position.PlayerPos pp, Set<Integer> hidden, Set<Integer> sampled) {
+        List<Position.CardPos> bf = new ArrayList<>(pp.battlefield());
+        bf.sort(Comparator.comparing(c -> !(c.token() && !c.hidden())));
+        Map<ZoneType, List<Position.CardPos>> listed = Map.of(
+                ZoneType.Hand, pp.hand(), ZoneType.Battlefield, bf, ZoneType.Graveyard, pp.graveyard(),
+                ZoneType.Exile, pp.exile(), ZoneType.Library, pp.library());
+        for (var e : listed.entrySet()) {
+            List<Card> cards = Lists.newArrayList(pl.getCardsIn(e.getKey()));
+            List<Position.CardPos> pos = e.getValue();
+            int placeholders = e.getKey() == ZoneType.Hand ? pp.handCount() : e.getKey() == ZoneType.Library ? pp.libraryCount() : 0;
+            if (cards.size() != pos.size() + placeholders) throw new IllegalStateException("loaded " + e.getKey() + " differs from the position");
+            for (int i = 0; i < cards.size(); i++) {
+                Position.CardPos c = i < pos.size() ? pos.get(i) : null;
+                if (c == null || c.hidden()) hidden.add(cards.get(i).getId());
+                else if (c.sampled()) sampled.add(cards.get(i).getId());
+            }
+        }
     }
 }

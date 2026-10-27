@@ -323,4 +323,77 @@ public class GraphTest extends ForgeTest {
                 + "\"hand\":[{\"id\":4,\"name\":\"Lovestruck Beast\"},{\"id\":5,\"name\":\"Grizzly Bears\"}]}}", 5000);
         assertEquals(castFaces(nodes(g).get(0)), Set.of("Lovestruck Beast", "Heart's Desire", "Grizzly Bears"));
     }
+
+    static TurnRunner.AtChoice root(String json) {
+        return (TurnRunner.AtChoice) TurnRunner.run(pos(json), 1, List.of());
+    }
+
+    static List<String> names(JsonObject view, String who, String zone) {
+        List<String> out = new ArrayList<>();
+        PositionTest.zone(view, who, zone).forEach(c -> out.add(c.getAsJsonObject().get("name").getAsString()));
+        return out;
+    }
+
+    @Test
+    public void untapStartUntapsAndDraws() {
+        TurnRunner.AtChoice r = root("{\"turn\":3,\"active\":\"expert\",\"phase\":\"UNTAP\",\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"Forest\",\"tapped\":true},{\"id\":2,\"name\":\"Grizzly Bears\",\"sick\":true}],"
+                + "\"library\":[{\"id\":3,\"name\":\"Mountain\"},{\"id\":4,\"name\":\"Island\"}]},\"opponent\":{\"library_count\":1}}");
+        assertEquals(r.choice().kind(), "priority");
+        assertEquals(r.view().get("phase").getAsString(), "MAIN1");
+        assertEquals(r.view().get("turn").getAsInt(), 3);
+        assertEquals(r.view().get("active").getAsString(), "expert");
+        var bf = PositionTest.zone(r.view(), "expert", "battlefield");
+        assertTrue(!PositionTest.named(bf, "Forest").get("tapped").getAsBoolean());
+        assertTrue(!PositionTest.named(bf, "Grizzly Bears").get("sick").getAsBoolean());
+        assertEquals(names(r.view(), "expert", "hand"), List.of("Mountain"));
+        assertEquals(names(r.view(), "expert", "library"), List.of("Island"));
+    }
+
+    @Test
+    public void firstTurnOnThePlaySkipsTheDraw() {
+        TurnRunner.AtChoice r = root("{\"turn\":1,\"phase\":\"UNTAP\",\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Forest\"}],"
+                + "\"library\":[{\"id\":2,\"name\":\"Mountain\"}]},\"opponent\":{\"library_count\":1}}");
+        assertEquals(r.view().get("turn").getAsInt(), 1);
+        assertEquals(r.view().get("phase").getAsString(), "MAIN1");
+        assertEquals(names(r.view(), "expert", "hand"), List.of("Forest"));
+    }
+
+    @Test
+    public void opponentActiveTurnEndsAtTheirCleanup() {
+        JsonObject g = build("{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\","
+                + "\"expert\":{\"library\":[{\"id\":1,\"name\":\"Island\"}]},\"opponent\":{\"library_count\":2}}", 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        JsonObject end = n(g, "end").getAsJsonObject("state");
+        assertEquals(end.get("active").getAsString(), "opponent");
+        assertEquals(end.get("turn").getAsInt(), 4);
+        assertEquals(end.get("phase").getAsString(), "CLEANUP");
+    }
+
+    /** Fall of the Impostor's chapter II puts a +1/+1 counter on up to one target creature. */
+    @Test
+    public void sagaChapterTriggerIsTheFirstDecision() {
+        TurnRunner.AtChoice r = root("{\"turn\":3,\"phase\":\"UNTAP\",\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"Fall of the Impostor\",\"counters\":{\"LORE\":1}},{\"id\":2,\"name\":\"Grizzly Bears\"}],"
+                + "\"library\":[{\"id\":3,\"name\":\"Island\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":4,\"name\":\"Hill Giant\"}],\"library_count\":1}}");
+        assertEquals(r.view().get("phase").getAsString(), "MAIN1");
+        assertEquals(r.choice().kind(), "targets");
+    }
+
+    @Test
+    public void sampledFlagFollowsTheCard() {
+        TurnRunner.AtChoice r = root("{\"turn\":3,\"phase\":\"UNTAP\",\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Forest\"}],"
+                + "\"library\":[{\"id\":2,\"name\":\"Mountain\",\"sampled\":true},{\"id\":3,\"name\":\"Island\"}]},"
+                + "\"opponent\":{\"library_count\":1}}");
+        var hand = PositionTest.zone(r.view(), "expert", "hand");
+        assertTrue(PositionTest.named(hand, "Mountain").get("sampled").getAsBoolean());
+        int sampled = 0;
+        for (String who : List.of("expert", "opponent")) {
+            for (String z : List.of("hand", "battlefield", "graveyard", "exile", "library")) {
+                for (JsonElement c : PositionTest.zone(r.view(), who, z)) if (c.getAsJsonObject().has("sampled")) sampled++;
+            }
+        }
+        assertEquals(sampled, 1);
+    }
 }
