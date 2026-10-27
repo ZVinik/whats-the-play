@@ -105,13 +105,18 @@ def _forge_coverage(args: argparse.Namespace) -> int:
     return 1 if missing else 0
 
 
+def _blank_row(key: str, n: int, seed: int) -> dict:
+    """An expert-lines row for a turn that never reached Forge; the caller adds the reason."""
+    row = {"game_key": key, "turn": n, "seed": seed, "position": None, "block_overrides": {}}
+    return row | {"end": None, "path": [], "nodes": 0, "root_options": 0, "seconds": 0.0}
+
+
 def _expert_turn(
     helper: ForgeHelper, game: Game, n: int, lk: Lookups, args: argparse.Namespace
 ) -> dict:
-    """One expert-lines row. A helper error is the turn's reason; the caller restarts a dead
-    helper."""
-    row = {"game_key": game.meta.key, "turn": n, "seed": args.seed, "position": None}
-    row |= {"block_overrides": {}, "end": None, "path": [], "nodes": 0, "root_options": 0}
+    """One expert-lines row, less its seconds. A helper error is the turn's reason; the caller
+    restarts a dead helper."""
+    row = _blank_row(game.meta.key, n, args.seed)
     if gap := position_gap(game, n, lk):
         return row | {"reason": gap}
     try:
@@ -159,25 +164,38 @@ def _expert_lines(args: argparse.Namespace) -> int:
     wanted: dict[str, list[int]] = {}
     for key, n in sorted(picked):
         wanted.setdefault(key, []).append(n)
-    rows = []
-    helper = ForgeHelper().__enter__()
-    try:
-        # Popping the game's turns means a game repeated in the file is run once.
-        for game in iter_games(paths.replay_file(args.set, d), keep=lambda m: m.key in wanted):
-            for n in wanted.pop(game.meta.key, []):
-                start = time.monotonic()
-                row = _expert_turn(helper, game, n, lk, args)
-                rows.append(row | {"seconds": round(time.monotonic() - start, 2)})
-                if row["reason"] == "helper_died":
-                    helper.__exit__()
-                    helper = ForgeHelper().__enter__()
-    finally:
-        helper.__exit__()
-    rows.sort(key=lambda r: (r["game_key"], r["turn"]))
     out_dir = paths.expert_lines_dir(d)
     out_dir.mkdir(parents=True, exist_ok=True)
-    with (out_dir / f"{args.set}.jsonl").open("w", encoding="utf-8") as f:
-        f.writelines(json.dumps(r) + "\n" for r in rows)
+    out = out_dir / f"{args.set}.jsonl"
+    rows = []
+    # A run takes hours, so each row goes to disk as soon as it exists: a crash or Ctrl-C keeps
+    # the turns already run. The file is rewritten in key order once the run completes.
+    with out.open("w", encoding="utf-8") as f:
+
+        def add(row: dict) -> None:
+            rows.append(row)
+            f.write(json.dumps(row) + "\n")
+            f.flush()
+
+        helper = ForgeHelper().__enter__()
+        try:
+            # Popping the game's turns means a game repeated in the file is run once.
+            for game in iter_games(paths.replay_file(args.set, d), keep=lambda m: m.key in wanted):
+                for n in wanted.pop(game.meta.key, []):
+                    start = time.monotonic()
+                    row = _expert_turn(helper, game, n, lk, args)
+                    add(row | {"seconds": round(time.monotonic() - start, 2)})
+                    if row["reason"] == "helper_died":
+                        helper.__exit__()
+                        helper = ForgeHelper().__enter__()
+        finally:
+            helper.__exit__()
+        # Every sampled turn gets a row, so the funnel adds up to the sample.
+        for key, ns in wanted.items():
+            for n in ns:
+                add(_blank_row(key, n, args.seed) | {"reason": "not_in_replay"})
+    rows.sort(key=lambda r: (r["game_key"], r["turn"]))
+    out.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     funnel = Counter(r["reason"] for r in rows)
     report = json.dumps(
         {**funnel, "seconds": round(sum(r["seconds"] for r in rows), 1)}, indent=2, sort_keys=True

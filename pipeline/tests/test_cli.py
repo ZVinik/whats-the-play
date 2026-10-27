@@ -4,6 +4,7 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
 from conftest import (
     ORACLE_CARDS,
     build_data_dir,
@@ -232,3 +233,35 @@ def test_no_set_code_in_source():
     src = Path(__file__).parents[1] / "src" / "wtp"
     hits = [p.name for p in src.glob("*.py") if re.search(r"\b(?:HOB|FRA)\b", p.read_text("utf-8"))]
     assert hits == []
+
+
+def test_rows_before_a_crash_are_kept(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=3)
+
+    def line(k: int) -> Verdict:
+        if k == 2:
+            raise RuntimeError("a bug in turn 2")
+        return Verdict("pinned", END, (0,), {}, 1, 1, PINNED_GRAPH)
+
+    log = stub_run(monkeypatch, line)
+    with pytest.raises(RuntimeError):
+        main(["expert-lines", "--set", "TST", "--data-dir", str(data)])
+    out = paths.expert_lines_dir(data) / "TST.jsonl"
+    (row,) = [json.loads(r) for r in out.read_text("utf-8").splitlines()]
+    assert (row["game_key"], row["reason"]) == ("d1:1:1", "pinned")
+    assert log[-1] == "exit"
+
+
+def test_sampled_game_missing_from_the_replay_is_a_reason(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    cands = paths.candidates_dir(data) / "TST.jsonl"
+    gone = {"game_key": "d1:1:0", "turn": 3, "rebuild_notes": []}
+    cands.write_text(cands.read_text("utf-8") + json.dumps(gone) + "\n", encoding="utf-8")
+    stub_run(monkeypatch)
+    rows, funnel = run_expert_lines(data)
+    assert [(r["game_key"], r["reason"]) for r in rows] == [
+        ("d1:1:0", "not_in_replay"),
+        ("d1:1:1", "pinned"),
+    ]
+    assert set(rows[0]) == set(rows[1])
+    assert (funnel["not_in_replay"], funnel["pinned"]) == (1, 1)
