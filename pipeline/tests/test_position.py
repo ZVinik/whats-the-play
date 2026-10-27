@@ -154,6 +154,21 @@ def in_hand(card: str, arena_id: int, **overrides: str) -> dict:
         (in_hand("Peek", 63), "hidden_zone"),
         (in_hand("Threshold Bird", 64), "hidden_zone"),
         (in_hand("Mill Spell", 53), "hidden_zone"),
+        # "This spell" before "graveyard" isn't the card acting on itself there: these read the
+        # graveyard from hand.
+        (in_hand("Terror", 65), "hidden_zone"),
+        (in_hand("Marauder", 66), "hidden_zone"),
+        (in_hand("Cast Digger", 67), "hidden_zone"),
+        # Inflected verbs: a player other than the reader reveals, exiles or looks.
+        (in_hand("Parley", 68), "hidden_zone"),
+        (in_hand("Kanzashi", 69), "hidden_zone"),
+        (in_hand("Cylix", 70), "hidden_zone"),
+        (in_hand("Subcontract", 71), "hidden_zone"),
+        # Keywords whose only graveyard wording is reminder text: forage and collect evidence
+        # spend the graveyard from hand; harmonize, like flashback, only matters once there.
+        (in_hand("Forager", 72), "hidden_zone"),
+        (in_hand("Inspector", 73), "hidden_zone"),
+        (in_hand("Rhythm", 75), None),
     ],
 )
 def test_hidden_zone_reads_only_hidden_cards(lk, tmp_path, overrides, reason):
@@ -166,10 +181,18 @@ def test_hidden_zone_reads_only_hidden_cards(lk, tmp_path, overrides, reason):
         {"deck_Echo Bolt": "1", "user_turn_2_user_instants_sorceries_cast": "22"},
         {"deck_Plunder": "1", "user_turn_2_user_instants_sorceries_cast": "57"},
         {"deck_Echo Bolt": "1", "opening_hand": "1|10|22", "user_turn_2_cards_discarded": "22"},
+        {"deck_Rhythm": "1", "user_turn_2_user_instants_sorceries_cast": "75"},
     ],
 )
 def test_graveyard_card_that_uses_the_graveyard_rejects(lk, tmp_path, overrides):
     assert position_gap(game(tmp_path, **overrides), 3, lk) == "hidden_zone"
+
+
+def test_craft_reads_the_graveyard(lk, tmp_path):
+    # Craft cards transform, so the layout rejects them first; the hidden zone must too, so the
+    # turn stays out when transform is verified.
+    g = game(tmp_path, **in_hand("Stonetree", 74))
+    assert position_gaps(g, 3, lk) == ("layout:transform", "hidden_zone")
 
 
 def test_fetched_land_counts_as_out_of_library(lk, tmp_path):

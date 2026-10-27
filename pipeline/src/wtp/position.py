@@ -44,22 +44,28 @@ OPPONENT_LIBRARY = 20
 
 # Text on a card the expert can use this turn that reads the empty graveyards or the opponent's
 # placeholder hand and library. Only the opponent's library: the expert's own is rebuilt.
+# Keywords that spend the graveyard are named because their reminder text is dropped.
 _HIDDEN = re.compile(
-    r"graveyard|\bmill|\b(?:delve|dredge)\b"
-    r"|\breveals? (?:their|his or her) hand|\blook at (?:target|an|each|that) \w+'s hand"
-    r"|\b(?:look at|reveal|exile)\b[^.]*\btop\b[^.]*\b(?:player's|opponent's|their) library",
+    r"graveyard|\bmill|\b(?:delve|dredge|forage|collect evidence|craft)\b"
+    r"|\breveals? (?:their|his or her) hand|\blooks? at (?:target|an|each|that) \w+'s hand"
+    r"|\b(?:looks? at|reveals?|exiles?)\b[^.]*\btop\b[^.]*\b(?:player's|opponent's|their) library",
     re.I,
 )
 # A card's text about casting or returning itself from a graveyard matters only once it could be
-# there, and the graveyard check covers that.
-_SELF_GRAVEYARD = re.compile(r"\bthis (?:card|spell)\b[^.\n]*graveyard", re.I)
+# there, and the graveyard check covers that. Only the card acting on itself there: a cost reducer
+# ("This spell costs {1} less ... in your graveyard") or a cast trigger reads it from hand.
+_SELF_GRAVEYARD = re.compile(
+    r"\b(?:cast|return|exile|put) this (?:card|spell) from (?:your|a) graveyard"
+    r"|\bif this spell was cast from a graveyard",
+    re.I,
+)
 # Casting a Saga triggers chapter I alone; a Saga already in play is a noncreature permanent,
 # which simple turns exclude.
 _LATER_CHAPTER = re.compile(r"^(?:II|III|IV|V|VI)\b.*$", re.M)
 # Text that acts from a graveyard. Keywords are named because their reminder text is dropped.
 _FROM_GRAVEYARD = re.compile(
     r"graveyard|\b(?:flashback|escape|unearth|embalm|eternalize|disturb|retrace|jump-start"
-    r"|aftermath|scavenge|encore|dredge|delve)\b",
+    r"|aftermath|scavenge|encore|dredge|delve|harmonize)\b",
     re.I,
 )
 _MILL = re.compile(r"\bmill", re.I)
