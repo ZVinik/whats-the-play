@@ -176,3 +176,15 @@ def test_back_face_permanent_loads_on_its_back_face(lk, tmp_path):
     wolf = build_position(g, 3, lk, 1)["expert"]["battlefield"][-1]
     assert wolf == {"id": wolf["id"], "name": "Day Wolf", "tapped": False, "sick": False,
                     "back_face": True}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("overrides", "match"),
+    [
+        ({"oppo_turn_3_eot_user_non_creatures_in_play": "44", "deck_Orrery": "1"}, "noncreature"),
+        ({"oppo_turn_3_eot_oppo_creatures_in_play": "10|20"}, "tokens"),
+    ],
+)
+def test_unsupported_permanents_raise(lk, tmp_path, overrides, match):
+    with pytest.raises(ValueError, match=match):
+        build_position(game(tmp_path, **overrides), 3, lk, 1)

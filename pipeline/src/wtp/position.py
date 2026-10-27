@@ -229,6 +229,12 @@ def build_position(game: Game, n: int, lk: Lookups, seed: int) -> dict:
     oppo_tapped = opponent_creature_tapped(game, n, lk)
     if board is None or h is None or library is None or user_tapped is None or oppo_tapped is None:
         raise ValueError(f"turn {n} of {game.meta.key} has no faithful position")
+    # Neither has a Position form yet: noncreature permanents would be dropped, and a token needs
+    # its Forge script name. Callers keep only turns rebuild_notes finds simple.
+    if board.user_other or board.oppo_other:
+        raise ValueError(f"turn {n} of {game.meta.key} has noncreature permanents")
+    if any((c := lk.cards.get(i)) is not None and c.is_token for i in permanents_of(board)):
+        raise ValueError(f"turn {n} of {game.meta.key} has tokens")
 
     ids = count(1)
 
