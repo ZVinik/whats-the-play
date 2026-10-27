@@ -7,16 +7,37 @@ The living plan and to-do list. The design itself lives in the [spec](superpower
 | # | Plan | Status | Built from (spec sections) |
 |---|---|---|---|
 | 1 | **Importer and candidate finder** (Python): download 17Lands and Scryfall data, find turns where the opponent is provably tapped out | **Done**: [plan](superpowers/plans/2026-10-23-plan-1-importer-and-candidates.md), merged 2026-10-26 (PR #1). HOB: 38,093 candidates | Replay data; Offline pipeline step 1; Puzzle selection 1, 2, 6 |
-| 2 | **Forge Java helper**: load a position, list legal actions, build the whole turn's graph, choose the opponent's blocks; JSON lines over stdin/stdout | **Next**: plan not yet written | Constraints (rules engine); Offline pipeline step 4 and the helper protocol; Puzzle selection 3; Opponent decisions; Risks (Forge nondeterminism); Left to the builder |
+| 2 | **Forge Java helper**: load a position, list legal actions, build the whole turn's graph, choose the opponent's blocks; JSON lines over stdin/stdout | **Done 2026-10-26; PR #2 awaiting merge** (final review, graph explorer and a Limited-grinder review of six stress graphs: no wrong lines or outcomes): [plan](superpowers/plans/2026-10-26-plan-2-forge-helper.md). HOB: 0 of 210 cards missing from Forge; a hand-built turn-3 position gave a complete 60-node graph (3.4 s to build, ~24 s verified across two processes) | Constraints (rules engine); Offline pipeline step 4 and the helper protocol; Puzzle selection 3; Opponent decisions; Risks (Forge nondeterminism); Left to the builder |
 | 3 | **History rebuild and expert-line matching**: replay each game from turn 1, sample hidden cards, find the expert's line and the opponent's real blocks, measure the real yield | Not started; needs plan 2 | Replay data (what can still be recovered); Offline pipeline steps 2, 3, 5; Puzzle selection 4, 7; Opponent decisions; Risks; the open questions at the end of the spec |
 | 4 | **Puzzle file, annotation, and website**: puzzle format, difference notes, select and publish, the static site | Not started; needs plan 3 | Offline pipeline steps 6–8; Front end; Board and interaction; Reveal; Comparison; Costs |
 
 ## To do
 
 ### Before or during plan 2
-- [ ] Write plan 2 and get it approved. Decide the executor: one subagent per task (suggested) or inline.
-- [ ] Set up Forge from the official Card-Forge repository at a pinned release, built from source (CLAUDE.md). Needs a JDK and Maven; ask before the large downloads.
+- [x] Write plan 2 and get it approved. Decide the executor: one subagent per task (suggested) or inline.
+- [x] Set up Forge from the official Card-Forge repository at a pinned release, built from source (CLAUDE.md). Needs a JDK and Maven; ask before the large downloads.
 - [ ] Check Forge's card coverage for FRA when its replay data is published.
+
+### After plan 2's last task, before merging it
+- [x] A rough local graph explorer for spot-checking real turns: one HTML page that reads the JSON from the `graph` command and shows the board as text, the options as clickable rows, back and forward, and why a turn was rejected. Text only (`textContent`, no images), never deployed, and not the start of plan 4's front end.
+
+### Plan 3's list (from plan 2)
+- [ ] Build `Position` JSON (forge-helper/README.md) from the rebuilt history; plan 2 only hand-wrote one. The expert's unknown library needs placeholder cards: an empty one loses the game to any draw (Recruit did, in the hand-check).
+- [ ] Use the `blocks` command and `block_overrides` for the opponent's real blocks. Forge's AI declined trades the real opponent made (Attercop blocking a 2/2), so its seeded blocks are only a default.
+- [ ] Tune `max_nodes` (default 5000). Measured: a 33-node test graph took ~0.5 s (~15 ms per replay, every node a full replay from the root); real HOB turn-3 positions took 3.4 s for 60 nodes and 4.7 s for 81. Starting the helper costs ~6.5 s per process, so batch many positions per process rather than calling `build_graph` once per position.
+- [ ] HOB cards missing from Forge: none (`python -m wtp forge-coverage --set HOB`: 0 of 210).
+- [ ] **Library rule (user decision 2026-10-26):** the expert's library order is fixed and identical on every line. The cards the expert really drew (17Lands `cards_drawn`) are the top cards, in order, and every line gets them whenever in the turn it draws. Only draws deeper than the expert's real ones are sampled, with an explicit seed, from decklist cards not yet seen, and the sample is identical across lines. If a turn drew several different cards and the history can't tell which one came from the draw step, skip the turn by default. The library's *contents* are known exactly: the decklist minus every card seen so far (hand, battlefield, graveyard, exile, cast). Only the order below the known top is sampled. Searches (Wood Elves, Troop of Ponies) need the real contents: plan 2's hand-checks used an all-`Wastes` library, so Wood Elves found no Forest there.
+- [ ] **Plan 1 bug:** `start_board` (pipeline/src/wtp/board.py) puts the whole turn's `cards_drawn` into the starting hand, which leaks mid-turn draws. Plan 3 puts only the draw-step card in the hand.
+- [ ] **Placeholders:** the `Wastes` placeholders used in plan 2's hand-check are playable lands for the expert. A draw before the land drop would give a fake "play Wastes" option, which is why the library rule above replaces them.
+- [ ] **Selection rule (user decision):** drop candidate turns from games the expert lost.
+- [ ] **User decision:** end states that differ only in which land is left untapped stay distinct (payments are real choices).
+- [ ] **Tuning note:** the client timeout (600 s, `pipeline/src/wtp/forge.py`) and `max_nodes` are coupled. At ~57 ms per node and growing with depth, a near-cap graph can time out as `helper_died` instead of `too_large`. Tune them together.
+- [ ] **Graph explorer:** the explorer must check `status` before reading `nodes[root]` (a rejected root gives `nodes: []`).
+- [ ] **Simultaneous triggers (must fix before real turns):** two of the expert's triggers at once (Dwalin, Weaponmaster with Nori, Teller of Tales) make the graph `unsupported: orderSimultaneousSa` (`EnumeratingController.orderSimultaneousSa`). Common in Limited, so plan 3 enumerates the orderings as choices.
+- [ ] **Unsupported choice:** Orcrist's "choose a creature type" trigger is `unsupported`, so any graph where an equipped creature can hit the player fails. Add a named-choice handler.
+- [ ] **AI blocks in the graph:** the AI's blocks show in node state only when the expert has a play after blockers; otherwise they are visible only in the end state. Puzzles that explain combat need them recorded on the combat edge.
+- [ ] **Pointless options:** legal no-op choices (re-equipping onto the same creature, a kicked spell with no targets) inflate graphs. Puzzle selection should ignore them, or the helper drops them.
+- [ ] **Graph size:** pre-merge stress positions built 52–464 nodes in 20–46 s verified; one modal-heavy board hit `too_large` at 5000 nodes after 349 s.
 
 ### Open questions plan 3 must settle (spec, end of "Left to the builder")
 - [ ] Use later turns as evidence for unrecorded choices (Aura targets, counter placement).

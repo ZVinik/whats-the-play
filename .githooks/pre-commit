@@ -18,3 +18,17 @@ fi
 "$PY" -m ruff format --check .
 "$PY" -m pyright
 "$PY" -m pytest pipeline/tests -q
+
+# The Java helper needs the Forge build from setup-forge.sh; its tests run only when helper files change.
+if git diff --cached --name-only | grep -q '^forge-helper/'; then
+  if [ ! -x vendor/maven/bin/mvn ]; then
+    echo "pre-commit: run forge-helper/setup-forge.sh first" >&2
+    exit 1
+  fi
+  vendor/maven/bin/mvn -q -f forge-helper/pom.xml test
+fi
+
+# The graph explorer is plain JS with no dependencies; its tests need only Node.
+if git diff --cached --name-only | grep -q '^tools/graph-explorer/'; then
+  node --test "tools/graph-explorer/*.test.mjs"
+fi

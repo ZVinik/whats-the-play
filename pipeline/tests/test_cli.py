@@ -1,8 +1,12 @@
 import json
+import sys
+from pathlib import Path
 
-from conftest import build_data_dir, qualifying_row
+from conftest import build_data_dir, qualifying_row, write_cards_csv
+from wtp import paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
+from wtp.forge import ForgeHelper
 
 
 def test_candidates_command_writes_outputs(tmp_path, capsys):
@@ -21,3 +25,24 @@ def test_fetch_command_not_published(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("wtp.cli.fetch_17lands", boom)
     assert main(["fetch", "--set", "TST", "--data-dir", str(tmp_path)]) == 1
     assert "hasn't published" in capsys.readouterr().err
+
+
+def test_forge_coverage_cli(tmp_path, monkeypatch, capsys):
+    data = tmp_path / "data"
+    paths.raw_dir(data).mkdir(parents=True)
+    write_cards_csv(
+        paths.cards_csv(data),
+        [
+            (1, "TST", "Bear", "common", "Creature - Bear", 2),
+            (2, "TST", "Forest", "basic", "Land", 0),
+        ],
+    )
+    fake = Path(__file__).with_name("fake_helper.py")
+    monkeypatch.setattr(
+        "wtp.cli.ForgeHelper",
+        lambda: ForgeHelper([sys.executable, "-I", str(fake), "echo", "Bear"], Path.cwd()),
+    )
+    assert main(["forge-coverage", "--set", "TST", "--data-dir", str(data)]) == 1
+    out = capsys.readouterr().out
+    assert "1 of 2 cards missing from Forge" in out
+    assert "Bear" in out

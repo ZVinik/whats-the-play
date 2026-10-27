@@ -28,3 +28,9 @@ Thumbs.db
 
 # Brainstorming mockups
 .superpowers/
+
+# Forge checkout and pinned Maven (forge-helper/setup-forge.sh); large and rebuilt from source
+vendor/
+
+# Maven output
+target/

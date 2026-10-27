@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package wtp.helper;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertTrue;
+import static wtp.helper.PositionTest.pos;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.testng.annotations.Test;
+
+public class GraphTest extends ForgeTest {
+    static final String SHOCK_COMBAT = String.format(CombatTest.GIANT_AND_SHOCK, "");
+
+    static JsonObject build(String json, int maxNodes) {
+        return GraphBuilder.build(pos(json), 1, maxNodes, Map.of());
+    }
+
+    static List<JsonObject> nodes(JsonObject g) {
+        List<JsonObject> out = new ArrayList<>();
+        g.getAsJsonArray("nodes").forEach(n -> out.add(n.getAsJsonObject()));
+        return out;
+    }
+
+    static List<Integer> children(JsonObject node) {
+        List<Integer> out = new ArrayList<>();
+        node.getAsJsonArray("options").forEach(o -> out.add(o.getAsJsonObject().get("child").getAsInt()));
+        return out;
+    }
+
+    static JsonObject option(JsonObject node, String action) {
+        for (JsonElement o : node.getAsJsonArray("options")) {
+            if (o.getAsJsonObject().getAsJsonObject("label").get("action").getAsString().equals(action)) {
+                return o.getAsJsonObject();
+            }
+        }
+        throw new AssertionError("no " + action + " at node " + node.get("id"));
+    }
+
+    @Test
+    public void castInEitherMainPhaseMergesTheEnd() {
+        JsonObject g = build(RunnerTest.BEARS, 5000);
+        assertEquals(g.get("status").getAsString(), "complete");
+        assertTrue(g.get("reason").isJsonNull());
+        List<JsonObject> n = nodes(g);
+        assertEquals(n.size(), 4);
+        JsonObject root = n.get(g.get("root").getAsInt());
+        assertEquals(root.get("kind").getAsString(), "priority");
+        assertEquals(root.get("phase").getAsString(), "MAIN1");
+        JsonObject main2 = n.get(option(root, "pass").get("child").getAsInt());
+        assertEquals(main2.get("kind").getAsString(), "priority");
+        assertEquals(main2.get("phase").getAsString(), "MAIN2");
+        assertEquals(main2.get("path").toString(), "[1]");
+        int castEnd = option(root, "cast").get("child").getAsInt();
+        assertEquals(option(main2, "cast").get("child").getAsInt(), castEnd);
+        int passEnd = option(main2, "pass").get("child").getAsInt();
+        assertTrue(castEnd != passEnd);
+        for (int e : List.of(castEnd, passEnd)) {
+            assertEquals(n.get(e).get("kind").getAsString(), "end");
+            assertEquals(n.get(e).getAsJsonArray("options").size(), 0);
+        }
+        for (int i = 0; i < n.size(); i++) assertEquals(n.get(i).get("id").getAsInt(), i);
+    }
+
+    @Test
+    public void rootOptionsCountsDistinctOptions() {
+        JsonObject g = build(RunnerTest.BEARS, 5000);
+        assertEquals(g.get("root_options").getAsInt(), 2);
+        assertEquals(g.get("seed").getAsLong(), 1);
+    }
+
+    @Test
+    public void capGivesTooLarge() {
+        JsonObject g = build(RunnerTest.BEARS, 2);
+        assertEquals(g.get("status").getAsString(), "too_large");
+        assertEquals(nodes(g).size(), 2);
+        for (JsonObject node : nodes(g)) for (int c : children(node)) assertTrue(c < 2, "dangling child " + c);
+    }
+
+    @Test
+    public void unsupportedStopsTheBuild() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Cavern of Souls\"},"
+                + "{\"id\":2,\"name\":\"Forest\"}]}}", 5000);
+        assertEquals(g.get("status").getAsString(), "unsupported");
+        assertEquals(g.get("reason").getAsString(), "chooseSomeType");
+        assertTrue(nodes(g).size() >= 1, "the root built before the rejection is kept");
+    }
+
+    @Test
+    public void sameInputSameBytes() {
+        assertEquals(build(SHOCK_COMBAT, 5000).toString(), build(SHOCK_COMBAT, 5000).toString());
+    }
+
+    /** A dangling attachment makes Forge's state loader throw before any run starts. */
+    @Test
+    public void forgeExceptionIsAnErrorReply() {
+        String bad = "{\"turn\":3,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Pacifism\",\"attached_to\":99}]},"
+                + "\"opponent\":{\"life\":20}}";
+        List<JsonObject> out = ServeTest.serve("{\"id\":1,\"cmd\":\"graph\",\"seed\":1,\"position\":" + bad + "}",
+                "{\"id\":2,\"cmd\":\"ping\"}");
+        assertEquals(out.get(0).get("ok").getAsBoolean(), false);
+        assertEquals(out.get(0).get("error").getAsString(), "forge_exception");
+        assertTrue(out.get(1).get("ok").getAsBoolean());
+    }
+
+    @Test
+    public void graphCommandRepliesWithTheGraph() {
+        String bears = "{\"turn\":3,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},"
+                + "{\"id\":2,\"name\":\"Forest\"}],\"hand\":[{\"id\":3,\"name\":\"Grizzly Bears\"}]},\"opponent\":{\"life\":20}}";
+        List<JsonObject> out = ServeTest.serve("{\"id\":1,\"cmd\":\"graph\",\"seed\":1,\"position\":" + bears + "}",
+                "{\"id\":2,\"cmd\":\"graph\",\"seed\":1,\"max_nodes\":0,\"position\":" + bears + "}");
+        assertTrue(out.get(0).get("ok").getAsBoolean(), out.get(0).toString());
+        assertEquals(out.get(0).getAsJsonArray("nodes").size(), 4);
+        assertEquals(out.get(1).get("error").getAsString(), "bad_request");
+    }
+
+    /** Shock before, during or after a Hill Giant attack into Bears and Elves: priority after blocks, targets, merges. */
+    @Test
+    public void everyPathEndsAtAnEndNode() {
+        JsonObject g = build(SHOCK_COMBAT, 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        List<JsonObject> n = nodes(g);
+        Set<String> kinds = new HashSet<>();
+        n.forEach(node -> kinds.add(node.get("kind").getAsString()));
+        assertTrue(kinds.contains("attackers"), kinds.toString());
+        for (JsonObject node : n) {
+            for (int c : children(node)) assertTrue(c >= 0 && c < n.size(), "dangling child " + c);
+            if (!node.get("kind").getAsString().equals("end")) assertTrue(children(node).size() >= 2, node.toString());
+        }
+        // Walk back from the end nodes: every node must be able to reach one.
+        Set<Integer> reachesEnd = new HashSet<>();
+        for (boolean grew = true; grew; ) {
+            grew = false;
+            for (JsonObject node : n) {
+                int id = node.get("id").getAsInt();
+                boolean ok = node.get("kind").getAsString().equals("end")
+                        || children(node).stream().anyMatch(reachesEnd::contains);
+                if (ok) grew |= reachesEnd.add(id);
+            }
+        }
+        assertEquals(reachesEnd.size(), n.size());
+        assertNoBackEdges(g);
+    }
+
+    static final Set<String> SETTLED = Set.of("priority", "attackers", "end");
+
+    /**
+     * Every child is built after its parent, or is a settled node reached again by another path; never one of the
+     * parent's own ancestors, which would make a line loop back on itself.
+     */
+    static void assertNoBackEdges(JsonObject g) {
+        List<JsonObject> n = nodes(g);
+        for (JsonObject node : n) {
+            int id = node.get("id").getAsInt();
+            for (int c : children(node)) {
+                if (c > id) continue;
+                assertTrue(SETTLED.contains(n.get(c).get("kind").getAsString()), "node " + id + " -> unsettled " + c);
+                assertTrue(!reaches(n, c, id), "node " + id + " -> its ancestor " + c);
+            }
+        }
+    }
+
+    static boolean reaches(List<JsonObject> n, int from, int to) {
+        Set<Integer> seen = new HashSet<>();
+        List<Integer> todo = new ArrayList<>(List.of(from));
+        while (!todo.isEmpty()) {
+            int x = todo.remove(todo.size() - 1);
+            if (x == to) return true;
+            if (seen.add(x)) todo.addAll(children(n.get(x)));
+        }
+        return false;
+    }
+
+    static JsonObject n(JsonObject g, String kind) {
+        for (JsonObject node : nodes(g)) if (node.get("kind").getAsString().equals(kind)) return node;
+        throw new AssertionError("no " + kind + " node");
+    }
+
+    /** Parents of each node, by the options that lead to it. */
+    static Map<Integer, Set<Integer>> parents(JsonObject g) {
+        Map<Integer, Set<Integer>> out = new java.util.HashMap<>();
+        for (JsonObject node : nodes(g)) {
+            for (int c : children(node)) out.computeIfAbsent(c, k -> new HashSet<>()).add(node.get("id").getAsInt());
+        }
+        return out;
+    }
+
+    static final String JUMP = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Island\"},"
+            + "{\"id\":2,\"name\":\"Grizzly Bears\"},{\"id\":3,\"name\":\"Hill Giant\"}],"
+            + "\"hand\":[{\"id\":4,\"name\":\"Jump\"},{\"id\":5,\"name\":\"Island\"}]}}";
+
+    /** Critical review finding: without keywords in the view, a flying Bears and a flying Giant were one position. */
+    @Test
+    public void jumpOnBearsOrGiantAreDistinctNodes() {
+        JsonObject g = build(JUMP, 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        List<JsonObject> n = nodes(g);
+        JsonObject targets = n.get(option(n.get(0), "cast").get("child").getAsInt());
+        assertEquals(targets.get("kind").getAsString(), "targets");
+        List<Integer> after = children(targets);
+        assertEquals(after.size(), 2);
+        assertTrue(!after.get(0).equals(after.get(1)), "both targets lead to node " + after.get(0));
+        for (int c : after) {
+            assertEquals(n.get(c).get("kind").getAsString(), "priority");
+            assertEquals(n.get(c).get("phase").getAsString(), "MAIN1");
+        }
+        assertNoBackEdges(g);
+    }
+
+    static String burst(int mountains) {
+        StringBuilder bf = new StringBuilder();
+        for (int i = 1; i <= mountains; i++) bf.append(i > 1 ? "," : "").append("{\"id\":").append(i).append(",\"name\":\"Mountain\"}");
+        return "{\"turn\":3,\"expert\":{\"battlefield\":[" + bf + "],\"hand\":[{\"id\":9,\"name\":\"Burst Lightning\"}]}}";
+    }
+
+    /**
+     * Kicked and unkicked Burst Lightning reach targets nodes with one view (the kick is inside the half-built
+     * spell); they must stay two nodes, each with its own single parent.
+     */
+    @Test
+    public void nonSettledNodesNeverMerge() {
+        JsonObject g = build(burst(5), 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        Map<String, Integer> sameView = new java.util.HashMap<>();
+        Map<Integer, Set<Integer>> parents = parents(g);
+        for (JsonObject node : nodes(g)) {
+            String kind = node.get("kind").getAsString();
+            if (SETTLED.contains(kind)) continue;
+            sameView.merge(kind + ":" + node.get("fingerprint").getAsString(), 1, Integer::sum);
+            int incoming = 0;
+            for (JsonObject p : nodes(g)) for (int c : children(p)) if (c == node.get("id").getAsInt()) incoming++;
+            assertEquals(incoming, 1, "node " + node.get("id"));
+            assertEquals(parents.get(node.get("id").getAsInt()).size(), 1);
+        }
+        assertTrue(sameView.values().stream().anyMatch(k -> k >= 2), "no two unsettled nodes share a view: " + sameView);
+        assertNoBackEdges(g);
+    }
+
+    /** Review finding: a kicked cast Forge rolls back for want of mana looped back to the root as a phantom option. */
+    @Test
+    public void unaffordableKickerIsNotOffered() {
+        JsonObject g = build(burst(1), 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        for (JsonObject node : nodes(g)) {
+            for (JsonElement o : node.getAsJsonArray("options")) {
+                assertTrue(!o.getAsJsonObject().get("label").toString().contains("icker"), "kicked option at " + node);
+            }
+        }
+        // Forge still asks whether to kick; the unkicked option is all that is left, at its own index.
+        JsonObject modes = n(g, "modes");
+        assertEquals(modes.getAsJsonArray("options").size(), 1);
+        assertEquals(modes.getAsJsonArray("options").get(0).getAsJsonObject().get("index").getAsInt(), 0);
+        assertNoBackEdges(g);
+    }
+
+    /** Casting Bears then Elves or Elves then Bears reaches one attack declaration: one node, two parents. */
+    @Test
+    public void combatNodeMergesAcrossPaths() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
+                + "{\"id\":3,\"name\":\"Forest\"},{\"id\":4,\"name\":\"Forest\"},{\"id\":5,\"name\":\"Hill Giant\"}],"
+                + "\"hand\":[{\"id\":6,\"name\":\"Grizzly Bears\"},{\"id\":7,\"name\":\"Llanowar Elves\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":8,\"name\":\"Grizzly Bears\"}]}}";
+        JsonObject g = build(board, 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        List<JsonObject> n = nodes(g);
+        boolean merged = parents(g).entrySet().stream().anyMatch(e -> e.getValue().size() >= 2
+                && n.get(e.getKey()).get("kind").getAsString().equals("attackers"));
+        assertTrue(merged, "no attack declaration reached from two parents");
+        assertNoBackEdges(g);
+    }
+
+    @Test
+    public void bearsGraphHasNoBackEdges() {
+        assertNoBackEdges(build(RunnerTest.BEARS, 5000));
+    }
+}

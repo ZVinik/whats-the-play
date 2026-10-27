@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Graph explorer (debug)</title>
+<style>body{font-family:monospace;margin:1em}#warning{color:#b00;font-weight:bold}#options button{display:block;margin:2px 0;text-align:left}#board{background:#f4f4f4;padding:.5em}</style>
+</head>
+<body>
+<p>Local debug tool. Pick a file written by <code>python -m wtp graph ... --out FILE</code>.</p>
+<input type="file" id="file" accept=".json,application/json">
+<p id="header"></p>
+<p id="warning"></p>
+<div id="main" hidden>
+  <p><button id="back">Back</button> <button id="forward">Forward</button> <button id="root">Root</button>
+  <form id="goto" style="display:inline"><input id="gotoId" size="6" placeholder="node id"> <button>Go</button></form></p>
+  <p id="node"></p>
+  <pre id="board"></pre>
+  <div id="options"></div>
+</div>
+<script src="explorer.js"></script>
+</body>
+</html>
