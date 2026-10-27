@@ -16,6 +16,7 @@
 - Published puzzle files contain no 17Lands identifiers (draft IDs, match or game numbers) or anything else that links a puzzle to a player. Use our own puzzle IDs, and never try to re-identify players.
 - No analytics, tracking cookies, or fingerprinting unless a decision to add them is recorded in [docs/compliance.md](docs/compliance.md).
 - Pin dependency versions. Add a dependency only when the standard library can't do the job. Get Forge only from the official Card-Forge repository at a pinned release, built from source; never use prebuilt engine bundles from third-party projects.
+- Worktrees: never symlink or junction `data/`, `vendor/` (or anything else) into a worktree; the pipeline, the pre-commit hook and Maven use the main checkout's `data/` and `vendor/` from any worktree. Remove worktrees only with `python -m wtp remove-worktree PATH`, never `git worktree remove --force` or `rm -rf`: a forced removal deletes through links, which lost both on 2026-10-26.
 - Destructive or outward-facing actions (force-pushing, deleting branches or data, changing repo visibility, deploying the site) need the user's explicit go-ahead each time.
 
 ## Hard rules: third-party terms

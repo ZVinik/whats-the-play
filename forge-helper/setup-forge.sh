@@ -1,9 +1,10 @@
 #!/bin/bash
 # Builds the pinned Forge release the helper links against. Everything lands in the gitignored
-# vendor/ (a junction to the main checkout's vendor/ in worktrees, so the build survives them).
+# vendor/ of the main checkout, even when run from a worktree: worktrees use that build directly.
+# Never link vendor/ into a worktree; removing the worktree deleted the build through the link once.
 # Forge is built from the official Card-Forge repository at a pinned commit, never from prebuilt bundles.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")"
 
 MAVEN_VERSION=3.9.11
 FORGE_TAG=forge-2.0.15

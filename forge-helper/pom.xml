@@ -12,6 +12,9 @@
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- The Forge build lives only in the main checkout; a worktree passes -Dforge.dir to it
+         (see .githooks/pre-commit) instead of linking vendor/ in. -->
+    <forge.dir>${project.basedir}/../vendor/forge</forge.dir>
   </properties>
 
   <dependencies>
@@ -43,7 +46,7 @@
         <version>3.5.2</version>
         <configuration>
           <!-- Forge resolves res/ relative to the working directory; same as the run contract. -->
-          <workingDirectory>${project.basedir}/../vendor/forge/forge-gui</workingDirectory>
+          <workingDirectory>${forge.dir}/forge-gui</workingDirectory>
           <argLine>-Djava.awt.headless=true</argLine>
         </configuration>
       </plugin>

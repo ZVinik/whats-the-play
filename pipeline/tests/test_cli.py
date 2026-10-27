@@ -46,3 +46,10 @@ def test_forge_coverage_cli(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "1 of 2 cards missing from Forge" in out
     assert "Bear" in out
+
+
+def test_remove_worktree_command(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr("wtp.cli.remove_worktree", lambda p: seen.append(p) or 1)
+    assert main(["remove-worktree", str(tmp_path)]) == 1
+    assert seen == [tmp_path]

@@ -20,12 +20,14 @@ fi
 "$PY" -m pytest pipeline/tests -q
 
 # The Java helper needs the Forge build from setup-forge.sh; its tests run only when helper files change.
+# vendor/ exists only in the main checkout, so a worktree uses that one rather than a link to it.
 if git diff --cached --name-only | grep -q '^forge-helper/'; then
-  if [ ! -x vendor/maven/bin/mvn ]; then
+  VENDOR="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/vendor"
+  if [ ! -x "$VENDOR/maven/bin/mvn" ]; then
     echo "pre-commit: run forge-helper/setup-forge.sh first" >&2
     exit 1
   fi
-  vendor/maven/bin/mvn -q -f forge-helper/pom.xml test
+  "$VENDOR/maven/bin/mvn" -q -f forge-helper/pom.xml -Dforge.dir="$VENDOR/forge" test
 fi
 
 # The graph explorer is plain JS with no dependencies; its tests need only Node.

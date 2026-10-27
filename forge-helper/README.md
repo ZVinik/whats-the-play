@@ -17,7 +17,9 @@ Needs JDK 21 and the repo's `.venv`. From the repo root:
 
 This installs a pinned Maven into `vendor/maven`, shallow-clones Forge `forge-2.0.15` (commit-checked)
 into `vendor/forge`, and builds it into `~/.m2`. It downloads several hundred MB and takes a while.
-`vendor/` is gitignored.
+`vendor/` is gitignored and lives only in the main checkout. Worktrees use that one (pass
+`-Dforge.dir=<main>/vendor/forge` to Maven); never link `vendor/` into a worktree, since removing the worktree
+then deletes the build through the link.
 
 ## Build, test, run
 
