@@ -20,15 +20,17 @@ def main_checkout(root: Path) -> Path:
 
 
 DATA_DIR = main_checkout(_REPO_ROOT) / "data"
+# Same for the Forge build: one per machine, in the main checkout, never linked into worktrees.
+VENDOR_DIR = main_checkout(_REPO_ROOT) / "vendor"
 
 
 def repo_root() -> Path:
-    """This checkout, where its own vendor/ and helper build live (unlike data/)."""
+    """This checkout, where its own helper build lives (unlike data/ and vendor/)."""
     return _REPO_ROOT
 
 
 def forge_checkout() -> Path:
-    return repo_root() / "vendor" / "forge"
+    return VENDOR_DIR / "forge"
 
 
 def helper_jar() -> Path:

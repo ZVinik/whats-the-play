@@ -57,3 +57,7 @@ def test_remove_runs_git_without_force(tmp_path, monkeypatch):
     monkeypatch.setattr(worktree.subprocess, "run", lambda args, **k: calls.append(args) or Done)
     assert worktree.remove_worktree(tmp_path) == 0
     assert calls == [["git", "worktree", "remove", str(tmp_path)]]
+
+
+def test_the_forge_build_lives_beside_data():
+    assert paths.forge_checkout() == paths.DATA_DIR.parent / "vendor" / "forge"
