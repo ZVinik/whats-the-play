@@ -360,3 +360,15 @@ def test_history_game_missing_from_the_replay_is_a_reason(tmp_path, monkeypatch)
     rows, funnel = run_history(data)
     assert (rows[0]["game_key"], rows[0]["reason"]) == ("d1:1:0", "not_in_replay")
     assert funnel["not_in_replay"] == 1
+
+
+def test_history_funnel_counts_a_reason_once_whatever_turn_it_failed_on(tmp_path, monkeypatch):
+    data = history_data(tmp_path)
+
+    def answer(k: int, turns):
+        return {n: Rebuilt(f"step:x@user{n}", None, 0, 1, 5) for n in turns}
+
+    stub_history(monkeypatch, answer)
+    rows, funnel = run_history(data)
+    assert {r["reason"] for r in rows} == {"step:x@user2", "step:x@user3", "step:x@user4"}
+    assert funnel["step:x"] == 5 and set(funnel) == {"step:x", "seconds"}

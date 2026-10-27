@@ -186,7 +186,9 @@ def _finish(rows: list[dict], out: Path, set_code: str) -> int:
     only `reason` and `seconds`, so every command whose rows carry both can share it."""
     rows.sort(key=lambda r: (r["game_key"], r["turn"]))
     out.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-    funnel = Counter(r["reason"] for r in rows)
+    # A rebuild reason ends `@<side><n>`, the turn it failed on; the rows keep it, but one cause
+    # must be one funnel bucket.
+    funnel = Counter(r["reason"].split("@")[0] for r in rows)
     report = json.dumps(
         {**funnel, "seconds": round(sum(r["seconds"] for r in rows), 1)}, indent=2, sort_keys=True
     )
@@ -259,20 +261,22 @@ def _history(args: argparse.Namespace) -> int:
                 paths.replay_file(args.set, args.data_dir), keep=lambda m: m.key in wanted
             ):
                 key, ns = game.meta.key, wanted.pop(game.meta.key, [])
+                if not ns:  # a game repeated in the replay file was already run
+                    continue
                 start = time.monotonic()
                 try:
                     results = rebuild_game(helper, game, ns, lk, args.seed, args.max_steps)
                 except HelperError as e:
                     if e.code != "helper_died":
                         raise
-                    results = {}
+                    dead = Rebuilt("helper_died", None, 0, 0, 0)
+                    results = {n: dead for n in ns}
                     helper.__exit__()
                     helper = ForgeHelper().__enter__()
                 # A game's wall time is split evenly over its rows, so the sum of a game's rows is
                 # its time and the sum of all rows is the run's.
-                each = round((time.monotonic() - start) / len(ns), 2) if ns else 0.0
-                dead = Rebuilt("helper_died", None, 0, 0, 0)
-                add([row_for(key, n, results.get(n, dead), each) for n in ns])
+                each = round((time.monotonic() - start) / len(ns), 2)
+                add([row_for(key, n, results[n], each) for n in ns])
         finally:
             helper.__exit__()
         # Every sampled turn gets a row, so the funnel adds up to the sample.
