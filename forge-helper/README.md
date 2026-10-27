@@ -205,7 +205,8 @@ The exported position is the active player's cleanup, after its turn-based actio
 from it, set `turn` to `turn + 1`, `active` to the other player and `phase` to `"UNTAP"`, which loads exactly
 that cleanup; marked `damage` is exported as Forge has it, so zero it first (an UNTAP load skips the cleanup
 that would remove it). Cards come from Forge's own state saver (GameState): `id` (Forge's, which the
-`attached_to` and `extra` references use), `name` (the front face), the modelled fields (written only when
+`attached_to` and `extra` references use), `name` (the front face), `on_adventure` when an Adventure's cast permission
+remembers the card (not GameState's `OnAdventure`, which it writes for every exiled Adventure card), the modelled fields (written only when
 not empty, false or 0), and every other field GameState writes in `extra`, in its order. Every zone is
 listed, with no counts. The opponent's hand and library are all `hidden`, even a card the view named there
 (a bounce), and so is every card the run had as hidden; a hidden card loses only its `name` and flags, keeping its
@@ -238,6 +239,9 @@ sampled card adds `"sampled":true`. `abilities` is the card's spell and activate
 rules text, sorted, so a card that lost one (a Treasure without its mana ability) is a different card. View
 `id`s are Forge's, not the position's.
 `pool` is the player's floating mana (`W U B R G C`), sorted; it empties at the end of each step.
+`sick` is shown only for battlefield cards (Forge leaves it set on a creature that died or was bounced). A card on
+an Adventure in exile has `"on_adventure":true`, and the effect that lets its creature be cast is left out of
+`command`: casting the adventure and loading an `on_adventure` card make that permission with different wording.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
 can't block this turn", as `{"id","name","text":[...],"affects":[...]}` (`text` the effect's rules text,
 `affects` the card IDs or `"expert"`/`"opponent"` it applies to). A stack object's `targets` are card IDs

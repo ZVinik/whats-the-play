@@ -12,6 +12,8 @@ import forge.game.player.Player;
 import forge.game.zone.ZoneType;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
+import forge.game.staticability.StaticAbility;
+import forge.game.trigger.Trigger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -79,7 +81,38 @@ public final class View {
         return v;
     }
 
+    /**
+     * An Adventure's "you may cast the creature from exile" effect. Casting the adventure makes one worded "You may
+     * cast EFFECTSOURCE." and loading an on_adventure card (GameState's OnAdventure) one worded "the card", so the
+     * view shows neither and marks the card on_adventure instead. Known by what it does, not its name: only
+     * may-play statics on the remembered card's non-Adventure face in exile, remembering only Adventure cards.
+     */
+    static boolean isAdventurePermission(Card e) {
+        // Its triggers are ForgetOnMoved's bookkeeping, with no rules text of their own.
+        if (e.getStaticAbilities().isEmpty() || !e.getReplacementEffects().isEmpty() || !e.getRemembered().iterator().hasNext()) return false;
+        for (Trigger t : e.getTriggers()) if (t.hasParam("TriggerDescription")) return false;
+        for (StaticAbility s : e.getStaticAbilities()) {
+            String affected = s.getParam("Affected");
+            if (!"True".equals(s.getParam("MayPlay")) || !"Exile".equals(s.getParam("AffectedZone"))
+                    || affected == null || !affected.matches("Card\\.IsRemembered\\+(!|non)Adventure")) return false;
+        }
+        for (Object r : e.getRemembered()) if (!(r instanceof Card c && c.isAdventureCard())) return false;
+        return true;
+    }
+
+    /** IDs of the cards on an adventure: those an adventure permission remembers. */
+    static Set<Integer> onAdventure(Games.Loaded l) {
+        Set<Integer> ids = new HashSet<>();
+        for (Player p : List.of(l.expert(), l.opponent())) {
+            for (Card e : p.getCardsIn(ZoneType.Command)) {
+                if (isAdventurePermission(e)) e.getRemembered().forEach(r -> ids.add(((Card) r).getId()));
+            }
+        }
+        return ids;
+    }
+
     private static JsonObject player(Games.Loaded l, Player p) {
+        Set<Integer> adventuring = onAdventure(l);
         JsonObject o = new JsonObject();
         o.addProperty("life", p.getLife());
         o.addProperty("lands_played", p.getLandsPlayedThisTurn());
@@ -94,6 +127,7 @@ public final class View {
                     zone.add(hide(card(c)));
                 } else {
                     JsonObject known = card(c);
+                    if (adventuring.contains(c.getId())) known.addProperty("on_adventure", true);
                     known.add("abilities", abilities(c));
                     if (l.sampledIds().contains(c.getId())) known.addProperty("sampled", true);
                     zone.add(known);
@@ -104,6 +138,7 @@ public final class View {
         // Forge makes "until end of turn" rules (can't block, the next damage is prevented) as effect cards here.
         JsonArray command = new JsonArray();
         for (Card e : p.getCardsIn(ZoneType.Command)) {
+            if (isAdventurePermission(e)) continue; // shown as the card's on_adventure
             JsonObject d = effect(e);
             d.addProperty("id", e.getId());
             JsonArray affects = new JsonArray();
@@ -188,7 +223,9 @@ public final class View {
         o.addProperty("id", c.getId());
         o.addProperty("name", c.getName());
         o.addProperty("tapped", c.isTapped());
-        o.addProperty("sick", c.isSick());
+        // Only a permanent can be summoning sick; Forge keeps the flag on a creature that died or was bounced, and
+        // it would split positions that are the same (and a reload clears it).
+        if (c.isInZone(ZoneType.Battlefield)) o.addProperty("sick", c.isSick());
         // Sorted keys keep the text, and so the fingerprint, independent of hash order.
         Map<String, Integer> counters = new TreeMap<>();
         c.getCounters().entrySet().forEach(e -> counters.put(e.getElement().toString(), e.getCount()));

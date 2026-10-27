@@ -176,6 +176,40 @@ public class ExportTest extends ForgeTest {
         card(exported(board, allow, castThrough(board, allow)), "expert", "graveyard", "Blessed Defiance");
     }
 
+    /** Sickness means nothing off the battlefield: the creature that entered and died this turn reloads unsick. */
+    @Test
+    public void creatureThatDiedThisTurnExports() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Swamp\"},{\"id\":2,\"name\":\"Swamp\"},"
+                + "{\"id\":3,\"name\":\"Grizzly Bears\",\"sick\":true}],\"hand\":[{\"id\":4,\"name\":\"Doom Blade\"}]}}";
+        String allow = "{\"expert\":[\"Doom Blade\"],\"opponent\":[]}";
+        JsonObject pos = exported(board, allow, castThrough(board, allow));
+        assertFalse(card(pos, "expert", "graveyard", "Grizzly Bears").has("sick"));
+    }
+
+    static final String FORESTS = "{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
+            + "{\"id\":3,\"name\":\"Forest\"},{\"id\":4,\"name\":\"Forest\"}";
+
+    /** The adventure's "you may cast the creature" effect is the card's on_adventure flag, and reloads as one. */
+    @Test
+    public void adventureCastThisTurnStaysCastable() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[" + FORESTS + "],\"hand\":[{\"id\":5,\"name\":\"Lovestruck Beast\"}]}}";
+        String allow = "{\"expert\":[\"Heart's Desire\"],\"opponent\":[]}";
+        JsonObject pos = exported(board, allow, castThrough(board, allow));
+        assertTrue(card(pos, "expert", "exile", "Lovestruck Beast").get("on_adventure").getAsBoolean(), pos.toString());
+        JsonObject root = ReplayTest.step(pos.toString(), "{\"expert\":[\"Lovestruck Beast\"],\"opponent\":[]}", List.of());
+        assertEquals(ReplayTest.options(root).get(ReplayTest.index(root, "cast")).get("face").getAsString(), "Lovestruck Beast");
+        assertTrue(card(root.getAsJsonObject("state"), "expert", "exile", "Lovestruck Beast").get("on_adventure").getAsBoolean());
+        assertEquals(root.getAsJsonObject("state").getAsJsonObject("expert").getAsJsonArray("command").size(), 0);
+    }
+
+    /** An adventure card exiled some other way (a removal's "exile it instead") is not on an adventure. */
+    @Test
+    public void adventureCardExiledOtherwiseIsNotOnAdventure() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[" + FORESTS + "],\"exile\":[{\"id\":5,\"name\":\"Lovestruck Beast\"}]}}";
+        JsonObject pos = exported(board, NONE, List.of());
+        assertFalse(card(pos, "expert", "exile", "Lovestruck Beast").has("on_adventure"), pos.toString());
+    }
+
     @Test
     public void exportOffTheEndIsNotAtEnd() {
         String allow = "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}";

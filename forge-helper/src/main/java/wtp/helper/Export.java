@@ -123,6 +123,7 @@ final class Export {
             int eq = line.indexOf('=');
             if (eq > 0) lines.put(line.substring(0, eq), line.substring(eq + 1));
         }
+        Set<Integer> adventuring = View.onAdventure(l);
         JsonObject pos = new JsonObject();
         pos.addProperty("turn", l.game().getPhaseHandler().getTurn());
         pos.addProperty("active", who(l, l.active()));
@@ -142,7 +143,9 @@ final class Export {
                 JsonArray zone = new JsonArray();
                 for (int i = 0; i < parts.length; i++) {
                     Card c = cards.get(i);
-                    zone.add(card(c, parts[i], unseen || l.hiddenIds().contains(c.getId()), l.sampledIds().contains(c.getId())));
+                    JsonObject o = card(c, parts[i], unseen || l.hiddenIds().contains(c.getId()), l.sampledIds().contains(c.getId()));
+                    if (adventuring.contains(c.getId())) o.addProperty("on_adventure", true);
+                    zone.add(o);
                 }
                 pp.add(ZONES[z], zone);
             }
@@ -192,7 +195,7 @@ final class Export {
             } else if (f.equals("Transformed") || f.equals("Modal")) {
                 o.addProperty("back_face", true);
             } else if (f.equals("OnAdventure")) {
-                o.addProperty("on_adventure", true);
+                continue; // GameState writes it for every exiled Adventure card; the live permission decides (position)
             } else {
                 extra.append('|').append(f);
             }
