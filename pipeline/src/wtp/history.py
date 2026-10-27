@@ -122,6 +122,8 @@ OPPONENT_LIBRARY = 33
 _ZONES = ("hand", "battlefield", "graveyard", "exile", "library")
 # What a hidden card keeps (forge-helper/README.md, Card flags): its state, never its identity.
 _HIDDEN_STATE = ("id", "tapped", "counters", "attached_to", "extra")
+# The zones `matching.end_state` compares by name.
+_PROVEN = ("hand", "battlefield")
 
 
 @dataclass(frozen=True)
@@ -200,7 +202,13 @@ def opening_position(game: Game, lk: Lookups, seed: int) -> dict | str:
 def _next_card(c: dict, zone: str) -> dict:
     # An UNTAP load skips the cleanup that removes marked damage (Task 1).
     c = {k: v for k, v in c.items() if k != "damage"}
-    if c.get("sampled") and zone in ("graveyard", "exile"):
+    if zone in _PROVEN:
+        # The export passed `end_matches`, which compares these zones by name, so the name is
+        # proven. Only its origin was guessed (the library top, Review Focus 4); a wrong guess
+        # leaves the sampled library one copy off, which can fail a later check, never invent
+        # a public fact.
+        c.pop("sampled", None)
+    elif c.get("sampled") and zone in ("graveyard", "exile"):
         # It left the library unseen (a mill, a surveil), so its sampled name was never true.
         return {k: v for k, v in c.items() if k in _HIDDEN_STATE} | {"hidden": True}
     return c

@@ -691,3 +691,19 @@ def test_unexplained_discard_on_the_puzzle_turn_rejects_it(lk, tmp_path, discard
     # position, which no export hides again; a Forest from the expert's hand is theirs.
     g = quiet_game(tmp_path, user_turn_2_cards_discarded=discarded)
     assert rebuild_game(Forge(), g, [2], lk, 5, 100)[2].reason == reason
+
+
+def test_proven_hand_card_loses_sampled(lk, tmp_path):
+    # The Bear and the Hawk reached hand and battlefield unrecorded, so they were sampled; the
+    # end-of-turn check compared both zones by name, which proves them.
+    e = export(hand=["Forest"])
+    e["expert"]["hand"].append({"id": 1, "name": "Bear", "sampled": True})
+    e["expert"]["battlefield"] = [{"id": 2, "name": "Hawk", "sampled": True}]
+    p = next_position(e, at(tmp_path, "user", 2, cards_discarded="10"), "user", 2, lk, 7)
+    assert isinstance(p, dict)
+    assert {"id": 1, "name": "Bear"} in p["expert"]["hand"]
+    assert p["expert"]["battlefield"] == [{"id": 2, "name": "Hawk"}]
+    # Discarded on that turn, it stays named in the graveyard.
+    p["expert"]["graveyard"] = [p["expert"]["hand"].pop()]
+    q = next_position(p, at(tmp_path, "oppo", 2), "oppo", 2, lk, 7)
+    assert isinstance(q, dict) and q["expert"]["graveyard"] == [{"id": 1, "name": "Bear"}]
