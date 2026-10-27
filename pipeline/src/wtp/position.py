@@ -10,6 +10,7 @@ plan 3b rebuilds these zones:
   could be matched against the wrong face.
 - `mulligan`: the opening hand column holds the seven cards drawn, so the ones put on the bottom
   of the library are unknown.
+- `no_start_board`: the replay has no board for the start of the turn.
 - `library_mismatch`: the deck can't account for the cards seen, so the library is wrong.
 - `hidden_zone`: graveyards are empty and the opponent's hand and library are placeholders, so a
   card that reads them (or a mill that filled them) would see a different game, and a card that
@@ -61,6 +62,18 @@ _FROM_GRAVEYARD = re.compile(
     re.I,
 )
 _MILL = re.compile(r"\bmill", re.I)
+# The TurnSummary fields that hold card IDs. Ability IDs share the number space, so reading those
+# fields too would name unrelated cards.
+_CARD_FIELDS = (
+    "cards_drawn", "cards_tutored", "cards_discarded", "lands_played", "creatures_cast",
+    "non_creatures_cast", "user_instants_sorceries_cast", "oppo_instants_sorceries_cast",
+    "creatures_attacked", "creatures_blocked", "creatures_unblocked", "creatures_blocking",
+    "user_creatures_killed_combat", "oppo_creatures_killed_combat",
+    "user_creatures_killed_non_combat", "oppo_creatures_killed_non_combat",
+    "eot_user_cards_in_hand", "eot_user_lands_in_play", "eot_oppo_lands_in_play",
+    "eot_user_creatures_in_play", "eot_oppo_creatures_in_play",
+    "eot_user_non_creatures_in_play", "eot_oppo_non_creatures_in_play",
+)  # fmt: skip
 _LINGERING = re.compile(r"next turn|exile the top card", re.I)
 _UPKEEP = re.compile(r"beginning of (?:your |each |each player's )?upkeep|draw step", re.I)
 
@@ -205,9 +218,8 @@ def position_gap(game: Game, n: int, lk: Lookups) -> str | None:
         i
         for (side, k), t in game.turns.items()
         if turn_order(game.meta, side, k) <= upto
-        for v in vars(t).values()
-        if isinstance(v, tuple)
-        for i in v
+        for f in _CARD_FIELDS
+        for i in getattr(t, f)
     )
     for name in [*game.meta.deck, *(_name(i, lk) for i in seen)]:
         o = lk.oracle.get(name)
@@ -219,9 +231,9 @@ def position_gap(game: Game, n: int, lk: Lookups) -> str | None:
     board = start_board(game, n)
     h = _history(game, n, lk)
     library = None if h is None else _library(game, h, lk)
-    if turn is None or board is None or h is None or library is None:
-        return "library_mismatch"
-    if not _identities(turn.cards_drawn[1:], lk) <= library:
+    if turn is None or board is None or h is None:
+        return "no_start_board"
+    if library is None or not _identities(turn.cards_drawn[1:], lk) <= library:
         return "library_mismatch"
 
     def texts(ids: Ids) -> list[str]:

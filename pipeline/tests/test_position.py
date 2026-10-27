@@ -1,17 +1,19 @@
 import json
 from collections import Counter
+from dataclasses import fields
 
 import pytest
 from conftest import qualifying_row, write_replay
 from wtp.filters import opponent_creature_tapped
 from wtp.position import (
+    _CARD_FIELDS,
     build_position,
     card_identity,
     library_contents,
     observed_exceeds_recorded,
     position_gap,
 )
-from wtp.replay import Game, iter_games
+from wtp.replay import Game, TurnSummary, iter_games
 
 # qualifying_row's expert turn 3 (on the draw) starts with Forest and Bear in hand and two Forests
 # on the battlefield, against a tapped Bear and three Swamps.
@@ -115,11 +117,17 @@ def test_position_shape(lk, tmp_path):
         ({"oppo_turn_3_oppo_instants_sorceries_cast": "55"}, "counters"),
         ({"oppo_turn_3_oppo_instants_sorceries_cast": "29"}, "lingering_effect"),
         ({"oppo_turn_3_eot_oppo_creatures_in_play": "10|56"}, "upkeep_trigger"),
+        # Ability IDs share a number space with cards; this one isn't Night Wolf.
+        ({"user_turn_2_user_abilities": "49", "oppo_turn_3_oppo_abilities": "49"}, None),
         ({}, None),
     ],
 )
 def test_gap_reasons(lk, tmp_path, overrides, reason):
     assert position_gap(game(tmp_path, **overrides), 3, lk) == reason
+
+
+def test_turn_without_a_start_board_has_its_own_reason(lk, tmp_path):
+    assert position_gap(game(tmp_path), 9, lk) == "no_start_board"
 
 
 def in_hand(card: str, arena_id: int, **overrides: str) -> dict:
@@ -262,3 +270,8 @@ def test_back_face_permanent_loads_on_its_back_face(lk, tmp_path):
 def test_unsupported_permanents_raise(lk, tmp_path, overrides, match):
     with pytest.raises(ValueError, match=match):
         build_position(game(tmp_path, **overrides), 3, lk, 1)
+
+
+def test_layout_scan_reads_every_card_field():
+    ids = {f.name for f in fields(TurnSummary) if f.type is not float}
+    assert set(_CARD_FIELDS) == ids - {"user_abilities", "oppo_abilities"}
