@@ -220,6 +220,33 @@ def test_cast_before_blocks_gets_its_own_checkpoint(lk):
     assert [line.checkpoint for line in m.lines] == list(m.checkpoints)
 
 
+def test_cast_whose_face_is_next_in_two_lists_is_pruned(lk):
+    # Which list the cast advances can't be told, so neither is guessed.
+    g = Graph(view(hand=[card(2, "Bear"), card(6, "Bear")]))
+    g.opt(g.opt(0, cast(2, "Bear"), g.node()), cast(6, "Bear"), g.end(START))
+    assert match_lines(g.dict(), rec(START, creatures=("Bear",), spells=("Bear",)), lk).lines == ()
+
+
+class Expansions:
+    """Counts the nodes match_lines expands (reads "options" of) and fails past `limit`, so a
+    lost memo fails fast instead of walking 2^30 paths."""
+
+    def __init__(self, limit: int):
+        self.n, self.limit = 0, limit
+
+    def wrap(self, node: dict) -> dict:
+        counter = self
+
+        class Node(dict):
+            def __getitem__(self, key):
+                if key == "options":
+                    counter.n += 1
+                    assert counter.n <= counter.limit, "memo lost: nodes expanded repeatedly"
+                return super().__getitem__(key)
+
+        return Node(node)
+
+
 def test_memo_keeps_a_diamond_graph_linear(lk):
     g = Graph()
     split = 0
@@ -231,7 +258,21 @@ def test_memo_keeps_a_diamond_graph_linear(lk):
         g.opt(b, PASS, merge)
         split = merge
     g.opt(split, PASS, g.end(START))
-    assert len(match_lines(g.dict(), rec(START), lk).lines) == 1
+    count = Expansions(limit=len(g.nodes))
+    graph = g.dict() | {"nodes": [count.wrap(n) for n in g.nodes]}
+    assert len(match_lines(graph, rec(START), lk).lines) == 1
+    assert count.n < len(g.nodes)  # every non-end node once
+
+
+def test_outcome_tells_creature_state_apart_but_not_paid_lands(lk):
+    def board(hawk: dict, forest: dict = FOREST) -> dict:
+        return view(bf=(forest, FOREST2, {**HAWK, **hawk}))
+
+    base = outcome(board({}), lk)
+    for hawk in ({"tapped": True}, {"counters": {"P1P1": 1}}, {"attached_to": 21}):
+        assert outcome(board(hawk), lk) != base, hawk
+    # The end-of-turn record can't say which lands paid.
+    assert outcome(board({}, {**FOREST, "tapped": True}), lk) == base
 
 
 def test_end_state_names_faces_and_counts_hidden_cards():

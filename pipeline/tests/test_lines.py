@@ -141,6 +141,19 @@ def test_hypotheses_zip_not_product(lk):
     ]
 
 
+def test_pinned_verdict_keeps_the_first_agreeing_hypothesis(lk):
+    # Every hypothesis reaches the same outcome; the verdict names the first, so a rerun of the
+    # batch replays the same overrides.
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): bears("fpA", 21, 22, 23), (0, 1, 0): bears("fpB", 21, 22, 23)},
+        attacks(REAL_END, REAL_END),
+    )
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert (v.reason, v.path) == ("pinned", (0, 0))
+    assert v.block_overrides == h.overrides()[0] != h.overrides()[1]
+
+
 def test_a_short_assignment_list_repeats_its_first(lk):
     h = Helper(
         attacks(AI_END, AI_END),
