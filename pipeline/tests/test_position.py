@@ -169,6 +169,9 @@ def in_hand(card: str, arena_id: int, **overrides: str) -> dict:
         (in_hand("Forager", 72), "hidden_zone"),
         (in_hand("Inspector", 73), "hidden_zone"),
         (in_hand("Rhythm", 75), None),
+        # Usable from outside the hand: a card on an adventure and the known top of the library.
+        ({"deck_Snoop": "1", "user_turn_2_user_instants_sorceries_cast": "77"}, "hidden_zone"),
+        ({"deck_Peek": "1", "user_turn_3_cards_drawn": "11|63"}, "hidden_zone"),
     ],
 )
 def test_hidden_zone_reads_only_hidden_cards(lk, tmp_path, overrides, reason):
@@ -213,6 +216,12 @@ def test_card_identity_resolves_every_face(lk):
 
 def test_unverified_layout_rejects_by_name(lk, tmp_path):
     assert position_gap(game(tmp_path, {**DECK, "Spell Side": 1}), 3, lk) == "layout:modal_dfc"
+
+
+def test_unverified_layout_seen_only_in_turn_records_rejects(lk, tmp_path):
+    # The opponent's cards are in no decklist; the turn records are the only place they show.
+    g = game(tmp_path, oppo_turn_3_eot_oppo_creatures_in_play="10|49")
+    assert position_gap(g, 3, lk) == "layout:transform"
 
 
 ADVENTURE = {**DECK, "Hero": 1}
@@ -282,6 +291,14 @@ def test_back_face_permanent_loads_on_its_back_face(lk, tmp_path):
     wolf = build_position(g, 3, lk, 1)["expert"]["battlefield"][-1]
     assert wolf == {"id": wolf["id"], "name": "Day Wolf", "tapped": False, "sick": False,
                     "back_face": True}  # fmt: skip
+
+
+def test_adventure_creature_is_not_a_back_face(lk, tmp_path):
+    # Adventure, the only verified layout, has no back face: its second face is a spell, never a
+    # permanent. The creature is its front face, though its card has two.
+    g = game(tmp_path, ADVENTURE, oppo_turn_3_eot_user_creatures_in_play="47")
+    hero = build_position(g, 3, lk, 1)["expert"]["battlefield"][-1]
+    assert hero == {"id": hero["id"], "name": "Hero", "tapped": False, "sick": False}
 
 
 @pytest.mark.parametrize(
