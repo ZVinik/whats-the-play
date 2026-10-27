@@ -201,8 +201,15 @@ def test_unfollowable_line_is_no_match(lk):
     # real blocks the line no longer reaches the recorded board.
     h = Helper(
         attacks(view(olife=1), AI_END),
-        {(0, 1, 0): blocks("fpB", BLOCKED)},
+        {(0, 0): blocks("fpA", {}), (0, 1, 0): blocks("fpB", BLOCKED)},
         attacks(view(olife=1), view(olife=2)),
     )
     assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == "no_match"
-    assert [f["path"] for c, f in h.calls if c == "blocks"] == [[0, 1, 0]]
+    assert [f["path"] for c, f in h.calls if c == "blocks"] == [[0, 0], [0, 1, 0]]
+
+
+def test_real_blocks_found_when_the_ai_blocks_miss_the_record(lk):
+    h = Helper(attacks(view(olife=1)), {(0, 0): blocks("fpA", {}, BLOCKED)}, attacks(REAL_END))
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert (v.reason, v.outcome) == ("pinned", outcome(REAL_END, lk))
+    assert v.block_overrides == {"fpA": {"blocks": BLOCKED}}

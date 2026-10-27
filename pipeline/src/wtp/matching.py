@@ -182,6 +182,10 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
         return used[:i] + (used[i] + 1,) + used[i + 1 :]
 
     found: dict[tuple[Outcome, tuple[int, ...] | None], Line] = {}
+    # Every consistent line that reaches a block declaration, whatever its end: the graph Task 4
+    # searches first has the AI's blocks, so the real line's end may only match once the real
+    # blocks are put in. The memo key includes the checkpoint, so none is skipped before it lands.
+    checkpoints: dict[tuple[int, ...], None] = {}
     seen: set[tuple] = set()
     # Depth-first with an explicit stack, options pushed in reverse so the first path found is
     # Forge's order. The memo key leaves out the path: a merged node with the same progress has
@@ -194,6 +198,8 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
         if (key := (nid, used, attacked, checkpoint)) in seen:
             continue
         seen.add(key)
+        if checkpoint is not None:
+            checkpoints.setdefault(checkpoint)
         node = nodes[nid]
         state = node["state"]
         if node["kind"] == "end":
@@ -231,6 +237,4 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
                 cp = p
             stack.append((o["child"], p, step, now, cp))
 
-    lines = tuple(found.values())
-    checkpoints = tuple(dict.fromkeys(ln.checkpoint for ln in lines if ln.checkpoint is not None))
-    return Match(lines, checkpoints)
+    return Match(tuple(found.values()), tuple(checkpoints))

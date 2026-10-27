@@ -165,6 +165,18 @@ def test_checkpoint_extends_through_declare_attackers_pass(lk):
     assert [(line.path, line.checkpoint) for line in m.lines] == [((0, 0, 1, 0), (0, 0, 1))]
 
 
+def test_checkpoints_kept_when_the_end_differs(lk):
+    # Step 1 builds the graph with the AI's blocks, so the real line's end can differ from the
+    # record; its block declaration is still where the real blocks must be asked for.
+    g = Graph()
+    a = g.opt(0, PASS, g.node("attackers", "COMBAT_DECLARE_ATTACKERS"))
+    g.opt(a, attack(5), g.end(view(olife=18)))
+    g.opt(a, attack(), g.end(START))
+    m = match_lines(g.dict(), rec(START, attackers=("Hawk",)), lk)
+    assert m.lines == ()
+    assert m.checkpoints == ((0, 0),)
+
+
 def test_checkpoint_waits_for_an_attack_trigger_target(lk):
     g = Graph()
     a = g.opt(0, PASS, g.node("attackers", "COMBAT_DECLARE_ATTACKERS"))
