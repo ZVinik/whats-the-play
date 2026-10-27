@@ -1,10 +1,13 @@
+from dataclasses import replace
 from itertools import count
 
 import pytest
 from conftest import game_row, write_replay
+from test_lines import Helper
 from test_matching import PASS, START, Graph, activate, attack, card, cast, rec, view
 from wtp.forge import HelperError
 from wtp.history import TurnReplay, allow_lists, replay_turn
+from wtp.lines import expert_line
 from wtp.matching import (
     Progress,
     Recorded,
@@ -264,3 +267,10 @@ def test_a_trigger_containing_the_logged_text_spends_no_activation(lk):
     assert option_progress(activate(12), "expert", "expert", names, Progress(), r, lk) == Progress(
         acts=(PUMP,)
     )
+
+
+def test_expert_line_rejects_an_ambiguous_record_before_any_graph(lk):
+
+    h = Helper(ai={})
+    v = expert_line(h, {}, replace(rec(START), rejected="ambiguous_activation"), lk, 7, 100)
+    assert (v.reason, v.outcome, h.calls) == ("ambiguous_activation", None, [])

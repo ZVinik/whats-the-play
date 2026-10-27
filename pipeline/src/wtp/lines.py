@@ -59,6 +59,10 @@ def _stopped(graph: dict) -> Verdict | None:
 def expert_line(
     helper: Any, position: dict, rec: Recorded, lk: Lookups, seed: int, max_nodes: int
 ) -> Verdict:
+    # A record that can't be replayed (an activation that may have been a trigger) could pin a
+    # wrong line, since the end board can't tell them apart; no graph is worth building for it.
+    if rec.rejected:
+        return _verdict(rec.rejected, {"nodes": [], "root_options": 0})
     ai = _graph(helper, position, seed, max_nodes)
     if stop := _stopped(ai):
         return stop
