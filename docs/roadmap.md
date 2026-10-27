@@ -19,6 +19,14 @@ Plan 3 is split three ways. Each detailed plan is written just before it starts,
 
 - **3a** (planned): above. Ends with the yield on a HOB sample; the user decides the next sample size and which reject reason to work on first.
 - **3b, history rebuild.** Replay from turn 1 using each turn's casts, the ability log, deaths and board diffs. Check the rebuilt board against every recorded board, drop the game at the first mismatch, and drop it where two consistent histories give different positions. Covers 3a's position gaps too (mulligans, graveyards, exile, Adventures, mill) and the helper's Orcrist "choose a creature type". Decisions it needs from the user: the Saga question (start before the chapter trigger, or skip such turns); how much of a graveyard to rebuild. Waits on: 3a's yield, and which gaps cost the most.
+  - **Goal (user, 2026-10-27): win back as many of 3a's rejects as possible.** On 3a's 50-turn HOB sample, counters touch 29 turns (the only reason for 14), and hidden zones reject 22.
+  - **The 22 hidden-zone rejects, split three ways.** Turns can count in more than one group.
+    - **The expert's graveyard:** touches 18 turns and is the only reason for 5. 3b rebuilds the graveyard.
+    - **Mill:** touches 14. Two cases:
+      - The expert mills during the puzzle turn. That only mills sampled library cards, which are already labeled simulated, and the graveyard isn't compared. So it can probably be allowed once the graveyard is rebuilt.
+      - Mill on an earlier turn left unknown cards in the graveyard and an uncertain library. Recover what later evidence pins down, and reject the rest.
+    - **Reading the opponent's hand or library:** touches 5, the only reason for 3. Not 3b's job: the opponent's hidden cards are placeholders until phase 2 (spec, Phase 2 and beyond).
+  - **One card dominates.** Master's Councillors (a common that mills and counts graveyards) is on 11 of the 22, so the graveyard rebuild plus mill during the turn is the biggest single win.
 - **3c, selection signals.** A "real decision" signal from the graph (distinct sensible lines, Forge's AI against the expert); later turns as evidence for unrecorded choices; proving the killed lists' order, then pairing removal spells with deaths. Decisions it needs from the user: how strict "real decision" is, by hand-checking a sample; whether matching may span the next opponent turn. Waits on: 3a's matcher, and enough pinned turns to judge.
 
 ## To do
