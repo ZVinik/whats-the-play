@@ -38,6 +38,7 @@ The living plan and to-do list. The design itself lives in the [spec](superpower
 - [ ] **Graph size:** pre-merge stress positions built 52–464 nodes in 20–46 s verified; one modal-heavy board hit `too_large` at 5000 nodes after 349 s.
 
 ### Open questions plan 3 must settle (spec, end of "Left to the builder")
+- [ ] **Order within each list (critical, measured 2026-10-26):** 17Lands' per-turn lists are in game-log order (spec, Replay data: 98–99.7% on HOB). Use it: the order of spells within a category (two creatures, two instants) is known, not "timing not recorded". Prove the killed lists' order (turns with several removal spells where only one spell–victim pairing is legal, such as a power restriction), then pair removal spells with deaths in list order to recover targets. Exile, bounce and non-lethal effects stay unrecorded.
 - [ ] Use later turns as evidence for unrecorded choices (Aura targets, counter placement).
 - [ ] A real "real decision" signal from Forge's turn graph; the importer's "two decisions" barely filters.
 - [ ] Decisions before the main phase (Saga chapter triggers) and unrecorded state (Equipment, counters, Aura attachments, graveyard contents).
