@@ -16,6 +16,7 @@ from wtp import paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
 from wtp.forge import ForgeHelper, HelperError
+from wtp.history import Rebuilt
 from wtp.lines import Verdict
 from wtp.matching import EndState, Outcome
 
@@ -271,3 +272,91 @@ def test_sampled_game_missing_from_the_replay_is_a_reason(tmp_path, monkeypatch)
     assert set(rows[0]) == set(rows[1])
     assert (rows[0]["gaps"], rows[0]["observed_exceeds_recorded"]) == ([], None)
     assert (funnel["not_in_replay"], funnel["pinned"]) == (1, 1)
+
+
+def history_data(tmp_path) -> Path:
+    """Two games with candidates at turns 2 and 3 (game 1 also at 3 with a rebuild note), so
+    `--simple-only` drops exactly one of the five."""
+    data = build_data_dir(tmp_path, [qualifying_row(game_number=str(g), **DECK) for g in (1, 2)])
+    cands = [
+        {"game_key": f"d1:1:{g}", "turn": n, "rebuild_notes": []} for g in (1, 2) for n in (2, 3)
+    ]
+    write_candidates(data, [*cands, {"game_key": "d1:1:1", "turn": 4, "rebuild_notes": ["token"]}])
+    return data
+
+
+def stub_history(monkeypatch, answer=None) -> list:
+    """Stubs the helper and `rebuild_game`; the log holds each start/exit and each call."""
+    log: list = []
+
+    def fake_rebuild(helper, game, turns, lk, seed, max_steps):
+        log.append(("rebuild", game.meta.key, list(turns), seed, max_steps))
+        if answer:
+            return answer(len([c for c in log if c[0] == "rebuild"]), turns)
+        return {n: Rebuilt(None, {"turn": n}, 1, 2, 10, "root") for n in turns}
+
+    monkeypatch.setattr("wtp.cli.ForgeHelper", lambda: StubHelper(log))
+    monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
+    return log
+
+
+def run_history(data: Path, *extra: str) -> tuple[list[dict], dict]:
+    assert main(["history", "--set", "TST", "--data-dir", str(data), *extra]) == 0
+    out = paths.history_dir(data)
+    rows = [json.loads(r) for r in (out / "TST.jsonl").read_text("utf-8").splitlines()]
+    return rows, json.loads((out / "TST-funnel.json").read_text("utf-8"))
+
+
+def test_history_command_rebuilds_each_game_once(tmp_path, monkeypatch, capsys):
+    data = history_data(tmp_path)
+    log = stub_history(monkeypatch)
+    rows, funnel = run_history(data, "--seed", "4", "--max-steps", "99")
+    # Every candidate is sampled, not just the simple one, and a game's turns share one replay.
+    calls = [c for c in log if c[0] == "rebuild"]
+    assert calls == [
+        ("rebuild", "d1:1:1", [2, 3, 4], 4, 99),
+        ("rebuild", "d1:1:2", [2, 3], 4, 99),
+    ]
+    assert [e for e in log if isinstance(e, str)] == ["start", "exit"]
+    assert set(rows[0]) == {
+        "game_key", "turn", "seed", "reason", "histories", "turns", "steps", "seconds", "differs",
+    }  # fmt: skip
+    assert (rows[0]["reason"], rows[0]["histories"], rows[0]["steps"], rows[0]["differs"]) == (
+        "ok", 1, 10, "root",
+    )  # fmt: skip
+    assert funnel["ok"] == 5 and funnel["seconds"] >= 0
+    assert '"ok": 5' in capsys.readouterr().out
+
+
+def test_history_simple_only_reproduces_the_expert_lines_sample(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path)
+    stub_history(monkeypatch)
+    rows, _ = run_history(data, "--sample", "3", "--seed", "5", "--simple-only")
+    keys = sorted((f"d1:1:{g}", 3) for g in range(1, 7))
+    assert [(r["game_key"], r["turn"]) for r in rows] == sorted(random.Random(5).sample(keys, 3))
+
+
+def test_history_dead_helper_is_restarted_and_game_rows_say_so(tmp_path, monkeypatch):
+    data = history_data(tmp_path)
+
+    def answer(k: int, turns):
+        if k == 1:
+            raise HelperError("helper_died")
+        return {n: Rebuilt("ambiguous_history", None, 2, 1, 5, "hand") for n in turns}
+
+    log = stub_history(monkeypatch, answer)
+    rows, funnel = run_history(data)
+    assert [r["reason"] for r in rows] == ["helper_died"] * 3 + ["ambiguous_history"] * 2
+    assert [e for e in log if isinstance(e, str)] == ["start", "exit", "start", "exit"]
+    assert funnel["helper_died"] == 3
+
+
+def test_history_game_missing_from_the_replay_is_a_reason(tmp_path, monkeypatch):
+    data = history_data(tmp_path)
+    cands = paths.candidates_dir(data) / "TST.jsonl"
+    gone = {"game_key": "d1:1:0", "turn": 3, "rebuild_notes": []}
+    cands.write_text(cands.read_text("utf-8") + json.dumps(gone) + "\n", encoding="utf-8")
+    stub_history(monkeypatch)
+    rows, funnel = run_history(data)
+    assert (rows[0]["game_key"], rows[0]["reason"]) == ("d1:1:0", "not_in_replay")
+    assert funnel["not_in_replay"] == 1
