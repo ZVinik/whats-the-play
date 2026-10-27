@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package wtp.helper;
+
+import com.google.common.collect.Multimap;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import forge.StaticData;
+import forge.game.Game;
+import forge.game.GameState;
+import forge.game.card.Card;
+import forge.game.card.token.TokenInfo;
+import forge.game.phase.Phase;
+import forge.game.player.Player;
+import forge.game.trigger.TriggerHandler;
+import forge.game.zone.ZoneType;
+import forge.item.PaperToken;
+import java.lang.reflect.Field;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The export command: a replayed turn's end as a Position, which history.py turns into the next turn's start.
+ * The cards come from GameState's own card strings, so every field Forge's state saver writes is carried, the
+ * ones the Position doesn't model verbatim in {@code extra}. What GameState can't save is rejected by name first,
+ * and the reload round trip catches the rest: anything lost shows as a view difference.
+ */
+final class Export {
+    private Export() {}
+
+    private static final String[] ZONES = {"hand", "battlefield", "graveyard", "exile", "library"};
+    private static final ZoneType[] ZONE_TYPES = {
+        ZoneType.Hand, ZoneType.Battlefield, ZoneType.Graveyard, ZoneType.Exile, ZoneType.Library
+    };
+
+    static JsonObject run(Position p, long seed, List<Integer> path, Map<String, List<String>> allow) {
+        TurnRunner.Outcome o = allow == null ? TurnRunner.run(p, seed, path) : TurnRunner.replay(p, seed, path, allow);
+        if (o instanceof TurnRunner.Rejected rj) throw new Main.Failure("rejected", rj.reason());
+        if (!(o instanceof TurnRunner.AtEnd end)) {
+            throw new Main.Failure("not_at_end", o instanceof TurnRunner.AtChoice c ? "stopped at a " + c.choice().kind()
+                    + " choice" : "a play on the path was rolled back");
+        }
+        Games.Loaded l = end.game();
+        if (l.game().isGameOver()) throw unsupported("game_over", "the game ended this turn");
+        checkSaved(l);
+        JsonObject pos = position(l);
+        roundTrip(end.view(), pos);
+        JsonObject r = new JsonObject();
+        r.add("position", pos);
+        r.addProperty("fingerprint", View.fingerprint(end.view()));
+        return r;
+    }
+
+    private static Main.Failure unsupported(String what, String detail) {
+        return new Main.Failure("export_unsupported:" + what, detail);
+    }
+
+    /** State GameState doesn't write, each a reason of its own so a later count can say what it costs. */
+    private static void checkSaved(Games.Loaded l) {
+        Game g = l.game();
+        for (Player p : List.of(l.expert(), l.opponent())) {
+            String who = who(l, p);
+            if (!p.getCounters().isEmpty()) throw unsupported("player_counters", who);
+            if (p.getNumRingTemptedYou() > 0) throw unsupported("ring", who);
+            if (p.getSpeed() != 0) throw unsupported("speed", who);
+            for (Card c : p.getCardsIn(ZoneType.Battlefield, false)) {
+                // A Banisher Priest's "until it leaves" return lives only here (SpellAbilityEffect.addUntilCommand).
+                if (!c.getLeavesPlayCommands().isEmpty()) throw unsupported("leaves_play", c.getName());
+                if (!isEmpty(field(Card.class, "changeControllerCommandList", c))) throw unsupported("change_controller", c.getName());
+            }
+        }
+        if (g.getMonarch() != null) throw unsupported("monarch", who(l, g.getMonarch()));
+        if (g.getHasInitiative() != null) throw unsupported("initiative", who(l, g.getHasInitiative()));
+        TriggerHandler th = g.getTriggerHandler();
+        if (!isEmpty(field(TriggerHandler.class, "delayedTriggers", th))
+                || !isEmpty(field(TriggerHandler.class, "playerDefinedDelayedTriggers", th))) {
+            throw unsupported("delayed_trigger", "a delayed trigger is pending");
+        }
+        for (Phase ph : List.of(g.getUntap(), g.getUpkeep(), g.getBeginOfCombat(), g.getEndOfCombat(), g.getEndOfTurn(), g.getCleanup())) {
+            for (String f : List.of("at", "until", "untilMap", "untilEndMap", "registerMap")) {
+                if (!isEmpty(field(Phase.class, f, ph))) throw unsupported("until", "an effect ends at a later step");
+            }
+        }
+    }
+
+    /** Forge keeps these lists private; the field names are pinned with the Forge version, as TurnRunner's are. */
+    private static Object field(Class<?> cls, String name, Object of) {
+        try {
+            Field f = cls.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(of);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static boolean isEmpty(Object o) {
+        return o instanceof Collection<?> c ? c.isEmpty() : ((Multimap<?, ?>) o).isEmpty();
+    }
+
+    private static String who(Games.Loaded l, Player p) {
+        return p == l.expert() ? "expert" : "opponent";
+    }
+
+    /**
+     * Each zone's string from GameState is split into its cards, which line up with the zone's cards in order
+     * (initFromGame walks the same lists). The opponent's hand and library are exported unseen whatever the view
+     * named, since a card revealed there once (a bounce) is known to the record, not to the next turn's player.
+     */
+    private static JsonObject position(Games.Loaded l) {
+        GameState gs = new GameState();
+        gs.initFromGame(l.game());
+        Map<String, String> lines = new HashMap<>();
+        for (String line : gs.toString().split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq > 0) lines.put(line.substring(0, eq), line.substring(eq + 1));
+        }
+        JsonObject pos = new JsonObject();
+        pos.addProperty("turn", l.game().getPhaseHandler().getTurn());
+        pos.addProperty("active", who(l, l.active()));
+        for (Player p : List.of(l.expert(), l.opponent())) {
+            JsonObject pp = new JsonObject();
+            pp.addProperty("life", p.getLife());
+            pp.addProperty("lands_played", p.getLandsPlayedThisTurn());
+            if (p.hasEnduringStory()) pp.addProperty("enduring_story", true);
+            String prefix = "p" + l.game().getPlayers().indexOf(p);
+            for (int z = 0; z < ZONES.length; z++) {
+                String text = lines.getOrDefault(prefix + ZONES[z], "");
+                String[] parts = text.isEmpty() ? new String[0] : text.split(";");
+                List<Card> cards = List.copyOf(p.getCardsIn(ZONE_TYPES[z], false));
+                // GameState skips a card with no printing (initFromGame's addCard); the strings would misalign.
+                if (parts.length != cards.size()) throw unsupported("card_text", who(l, p) + " " + ZONES[z]);
+                boolean unseen = p == l.opponent() && (ZONE_TYPES[z] == ZoneType.Hand || ZONE_TYPES[z] == ZoneType.Library);
+                JsonArray zone = new JsonArray();
+                for (int i = 0; i < parts.length; i++) {
+                    Card c = cards.get(i);
+                    zone.add(unseen || l.hiddenIds().contains(c.getId()) ? hidden(c.getId()) : card(c, parts[i], l.sampledIds().contains(c.getId())));
+                }
+                pp.add(ZONES[z], zone);
+            }
+            pos.add(who(l, p), pp);
+        }
+        return pos;
+    }
+
+    private static JsonObject hidden(int id) {
+        JsonObject o = new JsonObject();
+        o.addProperty("id", id);
+        o.addProperty("hidden", true);
+        return o;
+    }
+
+    private static JsonObject card(Card c, String text, boolean sampled) {
+        // A token's head is TokenInfo's text, which can itself hold '|' (its image name), so it is cut off whole.
+        String head = c.isToken() ? "t:" + new TokenInfo(c) : text.split("\\|", 2)[0];
+        if (!text.startsWith(head)) throw new IllegalStateException("card text " + text + " doesn't start with " + head);
+        JsonObject o = new JsonObject();
+        o.addProperty("id", c.getId());
+        o.addProperty("name", c.isToken() ? script(c) : head);
+        JsonObject counters = new JsonObject();
+        StringBuilder extra = new StringBuilder();
+        for (String f : text.substring(head.length()).split("\\|")) {
+            if (f.isEmpty() || f.startsWith("Id:") || f.startsWith("Set:") || f.startsWith("Art:")) {
+                continue; // the Position's own ID, and the printing, which the name stands for
+            } else if (f.equals("Tapped")) {
+                o.addProperty("tapped", true);
+            } else if (f.equals("SummonSick")) {
+                o.addProperty("sick", true);
+            } else if (f.startsWith("Counters:")) {
+                for (String kv : f.substring(9).split(",")) {
+                    String[] e = kv.split("=");
+                    counters.addProperty(e[0], Integer.parseInt(e[1]));
+                }
+                o.add("counters", counters);
+            } else if (f.startsWith("AttachedTo:")) {
+                o.addProperty("attached_to", Integer.parseInt(f.substring(11)));
+            } else if (f.startsWith("Damage:")) {
+                o.addProperty("damage", Integer.parseInt(f.substring(7)));
+            } else if (f.equals("Transformed") || f.equals("Modal")) {
+                o.addProperty("back_face", true);
+            } else if (f.equals("OnAdventure")) {
+                o.addProperty("on_adventure", true);
+            } else {
+                extra.append('|').append(f);
+            }
+        }
+        if (c.isToken()) o.addProperty("token", true);
+        if (sampled) o.addProperty("sampled", true);
+        if (extra.length() > 0) o.addProperty("extra", extra.toString());
+        return o;
+    }
+
+    /**
+     * The token script a token was made from. GameState's TokenInfo keeps only name, P/T, cost, colours, types and
+     * keywords, so a Treasure reloaded through it couldn't be sacrificed for mana. A token with no script of its
+     * own (a copy) can't be reloaded faithfully at all.
+     */
+    private static String script(Card c) {
+        if (c.getPaperCard() instanceof PaperToken pt) {
+            try {
+                String script = pt.getImageFilename(1).split("\\|")[0];
+                PaperToken t = StaticData.instance().getAllTokens().getToken(script);
+                if (t != null && t.getRules() == pt.getRules()) return script;
+            } catch (IndexOutOfBoundsException e) {
+                // no image name to read the script from
+            }
+        }
+        throw unsupported("token", c.getName());
+    }
+
+    /**
+     * Reloads the export as history.py will (the next turn's UNTAP start, which loads this cleanup) and compares
+     * views, with the export's hiding applied to the live one. Phase and active are left out, since the
+     * reload is not stepped.
+     */
+    private static void roundTrip(JsonObject live, JsonObject pos) {
+        Set<Integer> hide = new HashSet<>();
+        for (String who : List.of("expert", "opponent")) {
+            for (String z : ZONES) pos.getAsJsonObject(who).getAsJsonArray(z).forEach(e -> {
+                if (e.getAsJsonObject().has("hidden")) hide.add(e.getAsJsonObject().get("id").getAsInt());
+            });
+        }
+        JsonObject a = live.deepCopy();
+        for (String who : List.of("expert", "opponent")) {
+            for (String z : ZONES) {
+                JsonArray cards = a.getAsJsonObject(who).getAsJsonArray(z);
+                for (int i = 0; i < cards.size(); i++) {
+                    int id = cards.get(i).getAsJsonObject().get("id").getAsInt();
+                    if (hide.contains(id)) cards.set(i, hidden(id));
+                }
+            }
+        }
+        JsonObject next = pos.deepCopy();
+        next.addProperty("turn", pos.get("turn").getAsInt() + 1);
+        next.addProperty("active", pos.get("active").getAsString().equals("expert") ? "opponent" : "expert");
+        next.addProperty("phase", "UNTAP");
+        JsonObject b = View.of(Games.load(Position.fromJson(next), 0));
+        for (JsonObject v : List.of(a, b)) {
+            v.remove("phase");
+            v.remove("active");
+        }
+        String d = View.difference(View.canon(a), View.canon(b), "");
+        if (d != null) throw new Main.Failure("export_mismatch", d);
+    }
+}

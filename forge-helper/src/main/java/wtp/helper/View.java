@@ -22,8 +22,10 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * What the pipeline sees of a game, and the fingerprint of it. The fingerprint is computed from the view
@@ -95,6 +97,7 @@ public final class View {
                     zone.add(h);
                 } else {
                     JsonObject known = card(c);
+                    known.add("abilities", abilities(c));
                     if (l.sampledIds().contains(c.getId())) known.addProperty("sampled", true);
                     zone.add(known);
                 }
@@ -143,6 +146,40 @@ public final class View {
         o.addProperty("name", name);
         o.add("text", sorted(text));
         return o;
+    }
+
+    /**
+     * A card's spell and activated abilities, triggers and statics, as their rules text. Not in describe's labels,
+     * only the view: it is what lets an export's round trip see a lost ability (a Treasure reloaded without its
+     * mana ability, GameState's TokenInfo).
+     */
+    private static JsonArray abilities(Card c) {
+        List<JsonElement> text = new ArrayList<>();
+        c.getSpellAbilities().forEach(a -> text.add(new JsonPrimitive(a.toString())));
+        c.getTriggers().forEach(t -> text.add(new JsonPrimitive(t.toString())));
+        c.getStaticAbilities().forEach(s -> text.add(new JsonPrimitive(s.toString())));
+        return sorted(text);
+    }
+
+    /** The first place two canonical forms differ, as a path and both sides; a whole card where a card differs. */
+    static String difference(JsonElement a, JsonElement b, String path) {
+        if (Objects.equals(a, b)) return null;
+        if (a != null && b != null && a.isJsonObject() && b.isJsonObject()) {
+            Set<String> keys = new TreeSet<>(a.getAsJsonObject().keySet());
+            keys.addAll(b.getAsJsonObject().keySet());
+            for (String k : keys) {
+                String d = difference(a.getAsJsonObject().get(k), b.getAsJsonObject().get(k), path + "." + k);
+                if (d != null) return d;
+            }
+        }
+        if (a != null && b != null && a.isJsonArray() && b.isJsonArray()) {
+            JsonArray x = a.getAsJsonArray(), y = b.getAsJsonArray();
+            for (int i = 0; ; i++) {
+                JsonElement u = i < x.size() ? x.get(i) : null, v = i < y.size() ? y.get(i) : null;
+                if (!Objects.equals(u, v)) return path + "[" + i + "]: " + u + " vs " + v;
+            }
+        }
+        return path + ": " + a + " vs " + b;
     }
 
     private static JsonElement param(String s) {
@@ -270,6 +307,16 @@ public final class View {
     }
 
     public static String fingerprint(JsonObject view) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(canon(view).toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** What the fingerprint hashes: IDs replaced by descriptions, and every zone but the library sorted. */
+    static JsonObject canon(JsonObject view) {
         Map<Integer, JsonObject> byId = new HashMap<>();
         for (String who : new String[] {"expert", "opponent"}) {
             for (String z : ZONES) {
@@ -312,11 +359,6 @@ public final class View {
             combat.add(a);
         });
         canon.add("combat", sorted(combat));
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(canon.toString().getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return canon;
     }
 }

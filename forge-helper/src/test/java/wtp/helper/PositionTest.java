@@ -309,7 +309,20 @@ public class PositionTest extends ForgeTest {
         JsonObject v = effectOn(withKeyword(view(arr(fight(3, 5)),
                 arr(targeting(spell(8, "Shock"), new JsonPrimitive(4)))), 1, "Flying"), 2);
         v.getAsJsonObject("expert").add("pool", arr("R"));
-        assertEquals(View.fingerprint(v), "2afa1ebaee7e00655f80d1fea1037e239f1eb36c0c3593fe1fcebf53f088cfbd");
+        named(zone(v, "expert", "battlefield"), "Hill Giant").add("abilities", arr("{T}: Hill Giant deals 1 damage to any target."));
+        assertEquals(View.fingerprint(v), "9e451e8426dba794ed9c87cc2371fccdcb2e997cf952c6be3453a06551b74d2b");
+    }
+
+    /** A Treasure that lost its mana ability, or a Sword its bonus, must not look like the real one. */
+    @Test
+    public void viewShowsAbilities() {
+        JsonObject v = View.of(Games.load(pos("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Short Sword\"},"
+                + "{\"id\":2,\"name\":\"c_a_treasure_sac\",\"token\":true}]},\"opponent\":{\"hand_count\":1}}"), 1));
+        String sword = named(zone(v, "expert", "battlefield"), "Short Sword").getAsJsonArray("abilities").toString();
+        assertTrue(sword.contains("Equipped creature gets +1/+1.") && sword.contains("Equip"), sword);
+        String treasure = named(zone(v, "expert", "battlefield"), "Treasure Token").getAsJsonArray("abilities").toString();
+        assertTrue(treasure.contains("Sacrifice"), treasure);
+        assertFalse(zone(v, "opponent", "hand").get(0).getAsJsonObject().has("abilities"));
     }
 
     static JsonArray arr(JsonObject... os) {

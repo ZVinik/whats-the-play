@@ -113,6 +113,11 @@ public final class Main {
             }
             return r;
         });
+        register("export", req -> {
+            List<Integer> path = path(req);
+            return Export.run(Position.fromJson(req.getAsJsonObject("position")), req.get("seed").getAsLong(), path,
+                    req.has("allow") ? allow(req.get("allow")) : null);
+        });
     }
 
     /** Checks the fields a path-following command needs; returns the path. */

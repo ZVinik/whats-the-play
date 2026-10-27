@@ -28,8 +28,11 @@ public final class TurnRunner {
     /** {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. */
     public record AtChoice(JsonObject view, Choice choice, List<Integer> path) implements Outcome {}
 
-    /** {@code mergeKey}: View.mergeKey of the end, so ends that differ only in which lands paid share it. */
-    public record AtEnd(JsonObject view, String mergeKey) implements Outcome {}
+    /**
+     * {@code mergeKey}: View.mergeKey of the end, so ends that differ only in which lands paid share it. {@code game}
+     * is the live game there, which export reads.
+     */
+    public record AtEnd(JsonObject view, String mergeKey, Games.Loaded game) implements Outcome {}
 
     public record Rejected(String reason) implements Outcome {}
 
@@ -102,7 +105,7 @@ public final class TurnRunner {
                     if (chooser.consumed().size() < prefixLength) {
                         throw new BadRequest("path continues past the end of the turn");
                     }
-                    return new AtEnd(view, View.mergeKey(l, view));
+                    return new AtEnd(view, View.mergeKey(l, view), l);
                 }
                 // Reseeding from the position at each step, not from the path, gives the opponent the same
                 // reply wherever a step starts from the same position. Within a step the stream still follows

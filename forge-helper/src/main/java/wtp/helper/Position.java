@@ -40,7 +40,8 @@ public record Position(int turn, String active, String phase, PlayerPos expert, 
             List<CardPos> exile,
             List<CardPos> library,
             int handCount,
-            int libraryCount) {
+            int libraryCount,
+            boolean enduringStory) {
         public PlayerPos {
             hand = hand == null ? List.of() : hand;
             battlefield = battlefield == null ? List.of() : battlefield;

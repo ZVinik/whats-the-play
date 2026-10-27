@@ -39,7 +39,8 @@ Request: `{"id":1,"cmd":"ping"}`
 Success: `{"id":1,"ok":true, ...command fields}`
 
 Failure: `{"id":1,"ok":false,"error":<code>,"detail":<text>}` with `error` one of `bad_request`,
-`unknown_command`, `unknown_card`, `forge_exception`, `not_at_blocks`, `rejected`. A bad line never stops the server.
+`unknown_command`, `unknown_card`, `forge_exception`, `not_at_blocks`, `rejected`, `not_at_end`,
+`export_unsupported:<what>`, `export_mismatch`. A bad line never stops the server.
 
 Commands:
 
@@ -70,6 +71,10 @@ Commands:
   paid share it. A path through a play Forge rolls back gives `{"kind":"rolled_back"}`; a run the helper can't
   enumerate gives `{"kind":"rejected","reason":...}`. A path past the end is `bad_request`. Without `allow`,
   the players are the graph's (the expert enumerated, Forge's AI for the opponent); with it, replay mode (below).
+- `export {"position","seed","path","allow"}` -> `{"position":<position>,"fingerprint":<hex>}`: the game at the
+  `end` the path reaches (`step`'s fields, `allow` optional), as a position with the same `turn` and `active`,
+  for the next turn to start from (below). `fingerprint` is that end's, as `step` gives it. A path that stops
+  at a decision gets `not_at_end`, a rejected run `rejected`.
 
 ### Replay mode
 
@@ -187,6 +192,28 @@ Forge state text, for state fields the position doesn't model; it must start wit
 newline, or the request gets `bad_request`. Forge numbers cards itself, so the flags are carried onto Forge's
 cards at load by their place in each zone, and then follow the card wherever it moves during a run.
 
+`"enduring_story":true` on a player gives them the Storied enduring story at load (GameState doesn't save it).
+
+### Export
+
+The exported position is the active player's cleanup, after its turn-based actions. To start the next turn
+from it, set `turn` to `turn + 1`, `active` to the other player and `phase` to `"UNTAP"`, which loads exactly
+that cleanup; marked `damage` is exported as Forge has it, so zero it first (an UNTAP load skips the cleanup
+that would remove it). Cards come from Forge's own state saver (GameState): `id` (Forge's, which the
+`attached_to` and `extra` references use), `name` (the front face), the modelled fields (written only when
+not empty, false or 0), and every other field GameState writes in `extra`, in its order. Every zone is
+listed, with no counts. The opponent's hand and library are all `hidden`, even a card the view named there
+(a bounce), and so is every card the run had as hidden; `sampled` cards keep their flag. Tokens are exported
+by token script, since GameState's own token text keeps no abilities (a Treasure couldn't be sacrificed).
+
+State GameState doesn't save is refused as `export_unsupported:<what>`, `detail` saying where: `leaves_play`
+and `change_controller` (a card with a command for when it leaves play or changes control, e.g. Banisher
+Priest's "until it leaves" return), `delayed_trigger`, `until` (an effect that ends at a later step),
+`monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
+copy), `card_text` (a card GameState skips) and `game_over`. The export is then checked by reloading it as
+the next turn's UNTAP start and comparing fingerprints, phase and active left out, with the export's hiding
+applied to the live view; any difference is `export_mismatch`, `detail` naming the first differing card.
+
 ### View
 
     {"turn":3,"phase":"MAIN1","active":"expert",
@@ -199,7 +226,9 @@ cards at load by their place in each zone, and then follow the card wherever it 
 View cards are `{"id","name","tapped","sick","counters","attached_to","damage","power","toughness","token",
 "keywords"}`, `keywords` sorted and including those granted this turn (Jump's flying, a hidden "can't
 block"); a hidden card (a placeholder or `"hidden"` in the position) is `{"id":14,"hidden":true}`, and a
-sampled card adds `"sampled":true`. View `id`s are Forge's, not the position's.
+sampled card adds `"sampled":true`. `abilities` is the card's spell and activated abilities, triggers and statics as
+rules text, sorted, so a card that lost one (a Treasure without its mana ability) is a different card. View
+`id`s are Forge's, not the position's.
 `pool` is the player's floating mana (`W U B R G C`), sorted; it empties at the end of each step.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
 can't block this turn", as `{"id","name","text":[...],"affects":[...]}` (`text` the effect's rules text,

@@ -85,6 +85,9 @@ public final class Games {
 
         Player expert = game.getPlayers().get(0);
         Player opponent = game.getPlayers().get(1);
+        // GameState doesn't save the Storied story (an effect with no card behind it), so it is set here.
+        expert.setEnduringStory(p.expert().enduringStory(), null);
+        opponent.setEnduringStory(p.opponent().enduringStory(), null);
         Set<Integer> hidden = new HashSet<>();
         Set<Integer> sampled = new HashSet<>();
         flag(expert, p.expert(), hidden, sampled);
