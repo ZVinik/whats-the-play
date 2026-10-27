@@ -980,11 +980,12 @@ public class EnumeratingController extends PlayerControllerAi {
         return only(manaChoices, "chooseManaFromPool");
     }
 
-
     /**
-     * A creature type is a choice only through what it can match: a type some real card shows (in its type line
-     * or, plural or not, its rules text) or a type nothing shows. Types no card has all act alike, so one stands
-     * for them; that is exact while a choice only counts creatures now (Orcrist), not when the type lasts.
+     * A creature type is a choice only through what it can match: a type some real card shows or a type nothing
+     * shows. A card shows the types in its type line and those its rules text names, plural or not. Types no card
+     * shows all act alike, so one stands for them; that is exact while a choice only counts creatures now
+     * (Orcrist), not when the type lasts. A changeling's "every type" is deliberately ignored: it acts like the
+     * unmentioned types the representative already covers, and counting it would make every type an option.
      */
     @Override
     public String chooseSomeType(String kindOfType, SpellAbility sa, Collection<String> validTypes, boolean isOptional) {
@@ -994,10 +995,17 @@ public class EnumeratingController extends PlayerControllerAi {
             if (types.size() > 20) throw new Unsupported("chooseSomeType");
             return pick("type", types, t -> label("type", new JsonPrimitive(t)));
         }
+        Set<String> subtypes = new HashSet<>();
+        StringBuilder rules = new StringBuilder();
+        for (Card c : getGame().getCardsIn(Arrays.asList(ZoneType.values()))) {
+            if (hidden.contains(c.getId()) || sampled.contains(c.getId())) continue;
+            subtypes.addAll(c.getType().getSubtypes());
+            rules.append(c.getOracleText()).append('\n');        }
         List<String> options = new ArrayList<>();
         boolean absentKept = false;
         for (String t : types) {
-            if (shownByARealCard(t)) options.add(t);
+            Pattern named = Pattern.compile("\\b(" + Pattern.quote(t) + "|" + Pattern.quote(CardType.getPluralType(t)) + ")\\b");
+            if (subtypes.contains(t) || named.matcher(rules).find()) options.add(t);
             else if (!absentKept) {
                 options.add(t);
                 absentKept = true;
@@ -1005,16 +1013,6 @@ public class EnumeratingController extends PlayerControllerAi {
         }
         return pick("type", options, t -> label("type", new JsonPrimitive(t)));
     }
-
-    private boolean shownByARealCard(String type) {
-        Pattern text = Pattern.compile("\b(" + Pattern.quote(type) + "|" + Pattern.quote(CardType.getPluralType(type)) + ")\b");
-        for (Card c : getGame().getCardsIn(Arrays.asList(ZoneType.values()))) {
-            if (hidden.contains(c.getId()) || sampled.contains(c.getId())) continue;
-            if (c.getType().hasSubtype(type) || text.matcher(c.getOracleText()).find()) return true;
-        }
-        return false;
-    }
-
 
     @Override
     public String chooseSector(Card assignee, String ai, List<String> sectors) {

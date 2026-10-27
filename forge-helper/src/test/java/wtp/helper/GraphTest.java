@@ -434,4 +434,26 @@ public class GraphTest extends ForgeTest {
         assertTrue(types.contains("Bear") && !types.contains("Goblin") && !types.contains("Warrior"), types.toString());
         assertEquals(types.size(), 2, types.toString());
     }
+
+    private static final String BEARS_ORCRIST = "{\"id\":1,\"name\":\"Grizzly Bears\"},"
+            + "{\"id\":2,\"name\":\"Orcrist, Goblin-cleaver\",\"attached_to\":1}";
+
+    private static List<String> typesWith(String extraBattlefield) {
+        return typeOptions(build("{\"turn\":3,\"expert\":{\"battlefield\":[" + BEARS_ORCRIST + extraBattlefield
+                + "]},\"opponent\":{}}", 5000));
+    }
+
+    /** Rules text names types too, plural or not: "All Goblins are ... Zombies" shows Goblin and Zombie. */
+    @Test
+    public void typesNamedOnlyInRulesTextCount() {
+        List<String> types = typesWith(",{\"id\":3,\"name\":\"Dralnu's Crusade\"}");
+        assertEquals(types.toString(), "[Advisor, Bear, Goblin, Zombie]");
+    }
+
+    /** A changeling is every type, which acts like the unmentioned ones: it adds none and the one absent type stays. */
+    @Test
+    public void changelingAddsNoTypes() {
+        List<String> types = typesWith(",{\"id\":3,\"name\":\"Changeling Outcast\"}");
+        assertEquals(types, List.of("Advisor", "Bear", "Shapeshifter"));
+    }
 }
