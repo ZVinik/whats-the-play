@@ -18,7 +18,8 @@
 - Library rule (user decision 2026-10-26): the expert's library contents are the decklist minus every card seen so far; this turn's draws after the draw-step card (`cards_drawn[1:]`) are the known top, in order; everything below is shuffled from a seeded random stream.
 - Forge runs only offline. Downloaded data is parsed, never executed.
 - The Java helper stays GPL-3.0-or-later with SPDX headers.
-- **Cards are compared by identity, never by face name** (user decision 2026-10-26). 17Lands names a cast Adventure by its adventure half, a transformed permanent by its back face, a split card by the half cast, and other sets add more such mechanics. Every name, from 17Lands or Forge, goes through `card_identity` (the whole card's Scryfall name, via `OracleDb.get`, which already resolves any face) before it is compared. Which face was used is settled by the line's result, not by the name.
+- **Multi-face cards are matched by face, never guessed** (user decisions 2026-10-26). Multi-face mechanics recur in every set, so they are handled generally, never rejected wholesale. 17Lands gives each face its own card row (checked on HOB: all 17 Adventure cards have one row per half) and names a cast by the face cast. Forge's cast labels carry the face too (Task 2), so casts, land plays, attackers and the end-of-turn board compare face names directly. `card_identity` (the whole card, via `OracleDb.get`) is used only where a source doesn't record the face: the decklist, the library, and cards on an adventure.
+- **Only verified layouts are trusted.** A multi-face card whose Scryfall `layout` isn't in `VERIFIED_LAYOUTS` (`{"adventure"}` to start) rejects the turn as `layout:<name>`. A layout joins the set only when a test pins its Forge side and real data confirms its 17Lands naming. A new set's new mechanic is then rejected by name, never matched wrongly.
 - Reuse what exists: `start_board`, `board_at_end`, `zone_diff`, `user_creature_tapped`, `opponent_creature_tapped`, `rebuild_notes`, `Lookups`, `ForgeHelper.request`, `build_graph`.
 
 ## Review Focus
@@ -26,7 +27,7 @@
 1. **Duplicate cards** (two Grizzly Bears, one attacked and one didn't): matching compares names as multisets, never sets.
 2. **A turn with no attack** while creatures could attack: the empty attackers option must match, and no `blocks` call is made.
 3. **The expert casts a spell in the declare-attackers step, before blocks** (a pump, or removal on a would-be blocker): the real blocks must still be found for that line.
-6. **Multi-face cards** (Adventure, split, transform, modal double-faced): a cast by either face matches, a back-face permanent loads on its back face, and a card on an adventure can be cast from exile.
+6. **Multi-face cards:** an Adventure card's creature half and its adventure half never match each other's casts. A card on an adventure can be cast from exile. A card of an unverified layout (split, transform, modal double-faced, or anything a new set adds) rejects the turn by name.
 4. **The helper fails mid-batch** (`too_large`, `unsupported`, `helper_died`): the turn gets that reason, a dead helper is restarted, and the batch goes on.
 5. **Determinism:** the same seed gives the same position, and the known top of the library keeps the draw order.
 
@@ -56,18 +57,22 @@
 **Files:**
 - Create: `pipeline/src/wtp/position.py`
 - Modify: `pipeline/src/wtp/replay.py` (`GameMeta.mulligans: int` from `num_mulligans`; default `0` when the cell is empty)
+- Modify: `pipeline/src/wtp/oracle.py`: `OracleCard.layout` (Scryfall's `layout`) and `faces: tuple[str, ...]`.
+- Modify: `forge-helper/src/main/java/wtp/helper/EnumeratingController.java`: `cast` labels gain `"face"`, the name of the card state the spell is cast from (Forge's `sa.getCardStateName()`, resolved to that state's name). Test in `GraphTest`: `castLabelNamesTheAdventureFace`.
 - Modify: `forge-helper/src/main/java/wtp/helper/Position.java` and `forge-helper/README.md`: two card flags. `"back_face": true` loads a battlefield card on its back face (Forge's state line `|Transformed`, or `|Modal` for a modal double-faced card; Java picks it from the card). `"on_adventure": true` puts an exiled card on an adventure (`|OnAdventure`), so its creature half is castable.
 - Test: `pipeline/tests/test_position.py`, `pipeline/tests/test_replay.py`, `forge-helper/src/test/java/wtp/helper/PositionTest.java`
 
 **Interfaces:**
 - Consumes: `start_board`, `user_creature_tapped`, `opponent_creature_tapped`, `turn_order`, `Lookups`.
 - Produces:
+  - `VERIFIED_LAYOUTS = frozenset({"adventure"})`.
   - `card_identity(name: str, lk: Lookups) -> str`: the whole card's Scryfall name for any face name, or the name itself when Scryfall doesn't know it (tokens).
   - `library_contents(game: Game, n: int, lk: Lookups) -> Counter[str] | None`: the expert's library as user turn `n` begins, by card identity. This is the deck minus the opening hand, minus every `cards_drawn` and `cards_tutored` from turns before it, minus this turn's `cards_drawn[0]`. It is None if any count would go negative.
   - `position_gap(game: Game, n: int, lk: Lookups) -> str | None`: why the position can't be built faithfully, or None.
   - `build_position(game: Game, n: int, lk: Lookups, seed: int) -> dict`: Position JSON as in `forge-helper/README.md`.
 
 `position_gap` reasons, checked in this order:
+- `layout:<name>`: any card in the game so far, or in the expert's deck, has more than one face and a layout outside `VERIFIED_LAYOUTS`.
 - `mulligan`: `game.meta.mulligans > 0`. The `opening_hand` column always holds 7 cards (measured on HOB: every mulligan game, 1,807 of 20,000 rows), so the cards put on the bottom are unknown.
 - `library_mismatch`: `library_contents` is None, or doesn't hold this turn's known top.
 - `hidden_zone`: the position starts with empty graveyards and placeholder opponent cards, so reject when either is in play:
@@ -96,6 +101,7 @@
   - `test_opponent_lands_are_tapped`.
   - `test_gap_reasons`, parametrized over each reason, plus a clean game that returns None.
   - `test_card_identity_resolves_every_face`: front, back, adventure half, split half, and an unknown token name.
+  - `test_unverified_layout_rejects_by_name`: a TST `modal_dfc` card in the deck gives `layout:modal_dfc`.
   - `test_adventure_cast_earlier_waits_in_exile` and `test_adventure_later_cast_as_creature_leaves_exile`.
   - `test_back_face_permanent_loads_on_its_back_face`: Python sets the flag.
   - Java `PositionTest`: `onAdventureCardIsCastableFromExile` (the graph root offers casting it) and `backFaceFlagTransformsTheCard` (the view shows the back face's name).
@@ -113,8 +119,8 @@
 
 **Interfaces:**
 - Produces:
-  - `Recorded`, frozen: `lands`, `creatures`, `noncreatures`, `spells` (each `tuple[str, ...]` in list order), `attackers`, `blocked`, `blocking` (sorted identity tuples), `end: EndState`.
-  - `EndState`, frozen: `user_hand`, `user_battlefield`, `oppo_battlefield` (sorted identity tuples), `user_life`, `oppo_life`, `oppo_hand_count` (ints).
+  - `Recorded`, frozen: `lands`, `creatures`, `noncreatures`, `spells` (each `tuple[str, ...]` in list order), `attackers`, `blocked`, `blocking` (sorted face-name tuples), `end: EndState`.
+  - `EndState`, frozen: `user_hand`, `user_battlefield`, `oppo_battlefield` (sorted face-name tuples: a back-face permanent counts as its back face), `user_life`, `oppo_life`, `oppo_hand_count` (ints).
   - `recorded_turn(game: Game, n: int, lk: Lookups) -> Recorded`.
   - `end_state(view: dict, lk: Lookups) -> EndState`: from a helper view. Hidden opponent cards count toward `oppo_hand_count`.
   - `Match`, frozen: `ends: dict[str, list[int]]` (end fingerprint → the first matching path found) and `checkpoints: tuple[tuple[int, ...], ...]` (paths that reach the opponent's block declaration with the recorded attackers).
@@ -122,9 +128,9 @@
 
 Algorithm (it is the part the tests don't fully determine):
 - Depth-first from the root, carrying a progress tuple: how far into `lands`, `creatures`, `noncreatures` and `spells` the line is, and whether the attack has happened. Memoize visited `(node id, progress)`.
-- An option's card ID is named from the node's `state`, then mapped through `card_identity`.
+- A `cast` option is named by its label's `face`; other options' card IDs are named from the node's `state` (the view names a permanent by its current face).
   - A `play_land` must be next in `lands`.
-  - A `cast` must be next in one of the three cast lists. If it is next in more than one (an Adventure card whose creature and adventure halves are both still to come), each is a separate branch of the search, and the end state decides. If it is next in none, the option is pruned.
+  - A `cast` must be next in exactly one of the three cast lists, which advances it. Otherwise the option is pruned.
   - An `attackers` option's names (as a sorted multiset) must equal `rec.attackers`.
   - `activate` and the other choice kinds are free.
 - At an `end` node, the line matches when every list is used up, the attack has happened (or `rec.attackers` is empty and the line had no attack), and `end_state(state) == rec.end`.
@@ -133,7 +139,7 @@ Algorithm (it is the part the tests don't fully determine):
 - [ ] **Step 1: Write the failing tests:**
   - `test_single_line_matches`.
   - `test_cast_out_of_recorded_order_is_pruned`.
-  - `test_adventure_half_cast_matches_the_forge_card` and `test_creature_and_adventure_halves_both_pending_branch` (Review Focus 6).
+  - `test_adventure_half_matches_only_its_own_face` (Review Focus 6): with both halves still to come, casting the creature face advances only `creatures`, and casting the adventure face advances only `spells`.
   - `test_duplicate_names_compare_as_multisets` (Review Focus 1).
   - `test_no_attack_matches_empty_attackers_option` (Review Focus 2).
   - `test_end_state_mismatch_gives_no_match`.
@@ -190,6 +196,7 @@ Steps inside `expert_line`:
 - Test: `pipeline/tests/test_cli.py`, `pipeline/tests/test_forge.py` (one `WTP_FORGE=1` end-to-end test)
 
 **Interfaces:**
+- Modify: `forge-coverage` also lists the set's multi-face layouts and marks those outside `VERIFIED_LAYOUTS`, so a new set's new mechanic shows up before any run.
 - Produces: `python -m wtp expert-lines --set SET --sample N --seed S --max-nodes M` (defaults: N 50, S 1, M 2000).
   - Reads `data/candidates/SET.jsonl` and keeps the simple ones (`rebuild_notes` empty).
   - Takes `random.Random(S).sample` of N of them, sorted by (game key, turn) first.
