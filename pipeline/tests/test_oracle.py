@@ -41,6 +41,19 @@ def test_art_cards_are_not_cards(tmp_path):
     assert OracleDb([treasure]).get("Treasure") == treasure
 
 
+def test_jumpstart_front_cards_are_not_cards(tmp_path):
+    # Scryfall's Jumpstart theme cards reuse real names; listed after the real card, one would
+    # replace it by full name, and one named like a face would win over the face alias.
+    def front(name: str) -> dict:
+        return {"name": name, "layout": "front_card", "type_line": "Card",
+                "oracle_text": "(Theme color: {R})", "keywords": []}  # fmt: skip
+
+    cards = [*ORACLE_CARDS, front("Treasure"), front("Quest")]
+    db = OracleDb.from_jsonl_gz(write_oracle_jsonl(tmp_path / "o.jsonl.gz", cards))
+    # The fixture's Treasure token has no layout, so it reads as normal.
+    assert [c and c.layout for c in map(db.get, ["Treasure", "Quest"])] == ["normal", "adventure"]
+
+
 def test_lookup_by_back_face(tmp_path):
     # 17Lands names an Adventure cast by its adventure half.
     assert Db(tmp_path)("Quest").name == "Hero // Quest"

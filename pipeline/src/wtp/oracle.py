@@ -39,10 +39,12 @@ def _card(entry: dict) -> OracleCard:
     )
 
 
-# Scryfall entries that are not game cards. An art card shares its names with the real card and
-# can come first in the file, so kept, it would claim the face names. Tokens stay: the filters
-# read Treasure's text.
-_NOT_GAME_CARDS = frozenset({"art_series", "vanguard", "scheme", "planar", "emblem"})
+# Scryfall entries that are not game cards. An art card or a Jumpstart theme card (front_card)
+# shares its names with real cards and can come before or after them in the file, so kept, it
+# would claim their names. Tokens stay, double-faced ones too: the filters read Treasure's text.
+# reversible_card stays: its faces are whole printed cards, so its "A // A" name could at worst
+# claim a face alias, which rejects the turn as an unverified layout rather than hiding the card.
+_NOT_GAME_CARDS = frozenset({"art_series", "front_card", "vanguard", "scheme", "planar", "emblem"})
 
 
 class OracleDb:
