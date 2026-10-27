@@ -431,6 +431,7 @@ LOOKUP_ABILITIES = [
         "When CARDNAME enters, return target creature card from your graveyard to the battlefield.",
     ),
     (1003, "{oT}: Add {oB}."),  # Swamp's own mana ability, which 17Lands also logs
+    (310, "CARDNAME gets +1/+1 until end of turn."),  # Pump Bear's pump, as 17Lands logs it
 ]
 
 

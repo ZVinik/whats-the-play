@@ -12,7 +12,7 @@ from typing import Any
 
 from wtp.filters import Lookups
 from wtp.forge import HelperError
-from wtp.matching import Line, Outcome, Recorded, match_lines, view_name
+from wtp.matching import Line, Outcome, Recorded, blocks_consistent, card_names, match_lines
 
 # Each hypothesis is one more graph; past this many the turn costs more than it is likely worth.
 MAX_HYPOTHESES = 16
@@ -56,22 +56,6 @@ def _stopped(graph: dict) -> Verdict | None:
     return _verdict(why, graph)
 
 
-def _consistent(reply: dict, rec: Recorded) -> list[dict]:
-    view = reply["state"]
-    names = {
-        c["id"]: view_name(c) for side in ("expert", "opponent") for c in view[side]["battlefield"]
-    }
-    keep = []
-    for a in reply["assignments"]:
-        blocks = {int(k): v for k, v in a["blocks"].items() if v}
-        # One blocker can block several attackers; 17Lands lists it once.
-        blockers = dict.fromkeys(b for bs in blocks.values() for b in bs)
-        blocked = tuple(sorted(names[i] for i in blocks))
-        if blocked == rec.blocked and tuple(sorted(names[b] for b in blockers)) == rec.blocking:
-            keep.append(a)
-    return keep
-
-
 def expert_line(
     helper: Any, position: dict, rec: Recorded, lk: Lookups, seed: int, max_nodes: int
 ) -> Verdict:
@@ -97,7 +81,10 @@ def expert_line(
                 return _verdict(f"blocks:{e.code}", ai)
             fp = fingerprint[cp] = reply["fingerprint"]
             # Two lines reaching one declaration share it: same position, same assignments.
-            options.setdefault(fp, _consistent(reply, rec))
+            names = card_names(reply["state"])
+            options.setdefault(
+                fp, [a for a in reply["assignments"] if blocks_consistent(a, names, rec)]
+            )
         options = {fp: a for fp, a in options.items() if a}
         if not options:
             return _verdict("no_consistent_blocks", ai)
