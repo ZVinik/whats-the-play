@@ -12,6 +12,7 @@ start it the same way. What the record can't say (library order, the opponent's 
 is sampled or hidden, never guessed into a kept position: a wrong guess fails a later check."""
 
 import copy
+import json
 import random
 from collections import Counter
 from collections.abc import Callable, Iterable
@@ -37,6 +38,12 @@ from wtp.replay import Game, Side, TurnSummary, turn_order
 # The kinds whose fingerprint fixes the future given the progress. Other decisions (targets,
 # payment) are left unmemoized: they are short and come between memoized nodes.
 _MEMO_KINDS = frozenset({"priority", "attackers", "blocks", "end"})
+# Decisions inside a cast or resolution. Part of their state is the half-built spell, which the view
+# doesn't show (targets chosen before a sacrifice cost), so two branches reaching one fingerprint
+# can still differ, and Forge's per-card search asks again before the first pick moves. One is cut
+# only when it recurs on its own path with the same options: an optional search that found
+# nothing and declined to cancel asks again, which would otherwise loop until `too_large`.
+_LOOP_KINDS = frozenset({"cards", "confirm"})
 
 
 @dataclass(frozen=True)
@@ -78,12 +85,14 @@ def replay_turn(
     ends: dict[str, tuple[int, ...]] = {}
     seen: set[tuple] = set()
     # Depth-first, options pushed in reverse so the first path to each end is Forge's order.
-    stack: list[tuple[tuple[int, ...], Progress, bool]] = [((), Progress(), False)]
+    stack: list[tuple[tuple[int, ...], Progress, bool, frozenset]] = [
+        ((), Progress(), False, frozenset())
+    ]
     steps = 0
     while stack:
         if steps == max_steps:
             return TurnReplay("too_large", (), steps)
-        path, used, attacked = stack.pop()
+        path, used, attacked, loop = stack.pop()
         steps += 1
         try:
             r = helper.request("step", position=position, seed=seed, path=list(path), allow=allow)
@@ -103,6 +112,11 @@ def replay_turn(
             if (key := (kind, r.get("player"), r["fingerprint"], used, attacked)) in seen:
                 continue
             seen.add(key)
+        if kind in _LOOP_KINDS:
+            key = (kind, r["player"], r["fingerprint"], json.dumps(r["options"]), used, attacked)
+            if key in loop:
+                continue
+            loop |= {key}
         if kind == "end":
             if end_matches(r["state"], used, attacked, rec):
                 ends.setdefault(r["merge_key"], path)
@@ -112,7 +126,7 @@ def replay_turn(
             label = r["options"][i]
             step = option_progress(label, r["player"], active, names, used, rec, lk)
             if step is not None:
-                stack.append((path + (i,), step, attacked or "attackers" in label))
+                stack.append((path + (i,), step, attacked or "attackers" in label, loop))
     return TurnReplay(None if ends else "no_match", tuple(ends.items()), steps)
 
 
@@ -316,7 +330,7 @@ def _reveal(
             from_hand.append(face)
     from_hand += sorted(discarded.elements())
     # A card that entered their battlefield unplayed (a searched-for basic) came from the
-    # library, where a placeholder `Wastes` would otherwise be found and fail the board check.
+    # library, and in replay mode a search never finds a placeholder, so it must be named.
     # On the expert's turn the reveal stays in a puzzle position (no export hides the library
     # again), at the bottom of the opponent's library: nothing the turn can do reads it unless
     # a card reads their library, which the position's gaps reject.

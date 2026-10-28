@@ -268,6 +268,18 @@ ORACLE_CARDS: list[dict] = [
      "oracle_text": "{1}: This creature gains trample until end of turn.\nWhenever this "
                     "creature attacks, this creature gets +1/+1 until end of turn.",
      "keywords": []},
+    # Scryfall says "this land" where 17Lands logs "Sacrifice CARDNAME".
+    {"name": "Fetch Hole", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "{T}, Sacrifice this land: Search your library for a basic land card, put it "
+                    "onto the battlefield tapped, then shuffle.", "keywords": []},
+    {"name": "Halfling Scout", "mana_cost": "{3}{G}", "type_line": "Creature — Halfling",
+     "oracle_text": "Halflingcycling {2} ({2}, Discard this card: Search your library for a "
+                    "Halfling card, reveal it, put it into your hand, then shuffle.)",
+     "keywords": ["Halflingcycling"]},
+    {"name": "Land Seeker", "mana_cost": "{4}{G}", "type_line": "Creature — Beast",
+     "oracle_text": "Basic landcycling {1}{G} ({1}{G}, Discard this card: Search your library "
+                    "for a basic land card, reveal it, put it into your hand, then shuffle.)",
+     "keywords": ["Basic landcycling"]},
 ]  # fmt: skip
 
 
@@ -423,6 +435,9 @@ LOOKUP_CARDS = [
     (77, "TST", "Glimpse", "common", "Instant - Adventure", 1),
     (78, "TST", "Counter Elf", "common", "Creature - Elf", 2),
     (79, "TST", "Short Sword", "common", "Artifact - Equipment", 1),
+    (80, "TST", "Fetch Hole", "common", "Land", 0),
+    (81, "TST", "Halfling Scout", "common", "Creature - Halfling", 4),
+    (82, "TST", "Land Seeker", "common", "Creature - Beast", 5),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -444,6 +459,13 @@ LOOKUP_ABILITIES = [
     (1003, "{oT}: Add {oB}."),  # Swamp's own mana ability, which 17Lands also logs
     (310, "CARDNAME gets +1/+1 until end of turn."),  # Pump Bear's pump, as 17Lands logs it
     (311, "Put a +1/+1 counter on target creature."),  # Counter Elf's ability or its trigger
+    (
+        312,
+        "{oT}, Sacrifice CARDNAME: Search your library for a basic land card, put it onto the "
+        "battlefield tapped, then shuffle.",
+    ),
+    (313, "Halflingcycling {o2}"),
+    (314, "Basic landcycling {o1oG}"),
 ]
 
 

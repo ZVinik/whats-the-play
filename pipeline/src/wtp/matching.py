@@ -126,10 +126,12 @@ def _names(ids: Ids, lk: Lookups) -> Names:
 
 
 _REMINDER = re.compile(r"\([^)]*\)")
-_SELF = r"cardname|this (?:creature|artifact|enchantment|permanent)"
-# Keyword abilities that are activated, so their whole line is the logged text ("Crew 1").
+_SELF = r"cardname|this (?:creature|artifact|enchantment|land|permanent)"
+# Keyword abilities that are activated, so their whole line is the logged text ("Crew 1"). Typed
+# cycling ("Halflingcycling {2}", "Basic landcycling {1}{G}") is cycling too.
 _ACTIVATED_KEYWORD = re.compile(
-    r"(?:equip|crew|cycling|reconfigure|unearth|outlast|fortify|level up|ninjutsu|scavenge)\b"
+    r"(?:equip|crew|(?:basic )?\w*cycling|reconfigure|unearth|outlast|fortify|level up|ninjutsu"
+    r"|scavenge)\b"
 )
 
 
@@ -254,8 +256,10 @@ def recorded_turn(game: Game, n: int, lk: Lookups, side: Side = "user") -> Recor
 
 def view_name(card: dict) -> str:
     """A view card's name as 17Lands writes it: Forge calls a token "Soldier Token", 17Lands'
-    token row says "Soldier"."""
-    return card["name"].removesuffix(" Token") if card.get("token") else card["name"]
+    token row says "Soldier". A hidden card has none, and "" is no recorded name (those are names
+    or `arena:` IDs), so a placeholder that reached a zone compared by name is a mismatch."""
+    name = card.get("name", "")
+    return name.removesuffix(" Token") if card.get("token") else name
 
 
 def end_state(view: dict) -> EndState:

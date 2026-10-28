@@ -1,6 +1,7 @@
 import copy
 import json
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from itertools import count
 
@@ -235,6 +236,64 @@ def test_replay_turn_reasons(lk, replies, max_steps, reason):
 def test_dead_helper_propagates(lk):
     with pytest.raises(HelperError):
         replay(Stub({(): HelperError("helper_died")}), rec(START), lk)
+
+
+class Replies(dict):
+    def __init__(self, reply: Callable[[tuple[int, ...]], dict]):
+        super().__init__()
+        self.reply = reply
+
+    def __missing__(self, path: tuple[int, ...]) -> dict:
+        return self.reply(path)
+
+
+def test_optional_search_cycle_is_memoized(lk):
+    # Forge's optional search: finding nothing asks "cancel the search?", and "no" asks again.
+    def reply(path: tuple[int, ...]) -> dict:
+        while path[:2] == (0, 1):
+            path = path[2:]
+        return {
+            (): decision({"cards": []}, {"cards": [5]}, kind="cards", fp="search"),
+            (0,): decision({"yes": True}, {"yes": False}, kind="confirm", fp="cancel"),
+            (0, 0): end(START, "none"),
+            (1,): end(START, "found"),
+        }[path]
+
+    stub = Stub(Replies(reply))
+    t = replay(stub, rec(START), lk)
+    assert t == TurnReplay(None, (("none", (0, 0)), ("found", (1,))), 5)
+
+
+def test_a_search_repeated_with_fewer_options_is_walked(lk):
+    # Forge's two-card search asks once per card, and the first pick moves nothing yet.
+    stub = Stub(
+        {
+            (): decision({"cards": [5]}, {"cards": [6]}, kind="cards", fp="search"),
+            (0,): decision({"cards": [6]}, kind="cards", fp="search"),
+            (0, 0): end(START, "both"),
+            (1,): decision({"cards": [5]}, kind="cards", fp="search"),
+            (1, 0): end(START, "both"),
+        }
+    )
+    assert replay(stub, rec(START), lk).ends == (("both", (0, 0)),)
+
+
+def test_one_view_on_two_branches_is_two_searches(lk):
+    # Targets chosen before a sacrifice cost aren't in the view, so the two sacrifice choices
+    # share a fingerprint but not a future.
+    sac = ({"cards": [5]}, {"cards": [6]})
+    stub = Stub(
+        {
+            (): decision({"targets": [5]}, {"targets": [6]}, kind="targets"),
+            (0,): decision(*sac, kind="cards", fp="sacrifice"),
+            (0, 0): end(START, "a"),
+            (0, 1): end(START, "a"),
+            (1,): decision(*sac, kind="cards", fp="sacrifice"),
+            (1, 0): end(START, "b"),
+            (1, 1): end(START, "b"),
+        }
+    )
+    assert [k for k, _ in replay(stub, rec(START), lk).ends] == ["a", "b"]
 
 
 def test_both_players_priority_on_one_view_are_two_decisions(lk):

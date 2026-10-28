@@ -177,6 +177,7 @@ REAL_CARDS = [
     (60, "TST", "Grizzly Bears", "common", "Creature - Bear", 2),
     (61, "TST", "Attended Knight", "common", "Creature - Human Knight", 3),
     (63, "TST", "Battlegrowth", "common", "Instant", 1),
+    (64, "TST", "Evolving Wilds", "common", "Land", 0),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
@@ -190,6 +191,9 @@ REAL_ORACLE = [
                     "token.", "keywords": ["First strike"]},
     {"name": "Battlegrowth", "mana_cost": "{G}", "type_line": "Instant",
      "oracle_text": "Put a +1/+1 counter on target creature.", "keywords": []},
+    {"name": "Evolving Wilds", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "{T}, Sacrifice this land: Search your library for a basic land card, put it "
+                    "onto the battlefield tapped, then shuffle.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -239,11 +243,11 @@ def _real_turn(tmp_path, land: int, creature: int, deck: dict[str, int], **turn3
     return result
 
 
-def build_data_dir_real(tmp_path, rows: list[dict[str, str]]):
+def build_data_dir_real(tmp_path, rows: list[dict[str, str]], abilities=()):
     data = tmp_path / "data"
     paths.raw_dir(data).mkdir(parents=True)
     write_cards_csv(paths.cards_csv(data), REAL_CARDS)
-    write_abilities_csv(paths.abilities_csv(data), [])
+    write_abilities_csv(paths.abilities_csv(data), list(abilities))
     write_oracle_jsonl(paths.oracle_file(data), REAL_ORACLE)
     write_replay(paths.replay_file("TST", data), rows)
     return data
@@ -300,6 +304,19 @@ def _quiet(side: str, n: int, hand: str, forests: int, mountains: int, bears: st
     return {p + k: v for k, v in (eot | plays).items()}
 
 
+def _rebuild(tmp_path, cols: dict[str, str], turn: int, abilities=()):
+    data = build_data_dir_real(tmp_path, [game_row(**cols)], abilities)
+    lk = Lookups.load(
+        "TST",
+        CardDb.from_csv(paths.cards_csv(data)),
+        AbilityDb.from_csv(paths.abilities_csv(data)),
+        OracleDb.from_jsonl_gz(paths.oracle_file(data)),
+    )
+    (g,) = iter_games(paths.replay_file("TST", data))
+    with ForgeHelper() as h:
+        return rebuild_game(h, g, [turn], lk, 1, 3000)[turn]
+
+
 @pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
 def test_real_helper_rebuilds_a_counter(tmp_path):
     """On the play: Forest; Forest and Grizzly Bears; Battlegrowth on the Bears. The opponent plays
@@ -317,17 +334,29 @@ def test_real_helper_rebuilds_a_counter(tmp_path):
         **_quiet("oppo", 3, "1|1|1|1|1", 2, 3, "60", lands_played="4"),
         **_quiet("user", 4, "1|1|1|1|1", 3, 3, "60", cards_drawn="1", lands_played="1"),
     }  # fmt: skip
-    data = build_data_dir_real(tmp_path, [game_row(**cols)])
-    lk = Lookups.load(
-        "TST",
-        CardDb.from_csv(paths.cards_csv(data)),
-        AbilityDb.from_csv(paths.abilities_csv(data)),
-        OracleDb.from_jsonl_gz(paths.oracle_file(data)),
-    )
-    (g,) = iter_games(paths.replay_file("TST", data))
-    with ForgeHelper() as h:
-        r = rebuild_game(h, g, [4], lk, 1, 3000)[4]
+    r = _rebuild(tmp_path, cols, 4)
     assert (r.reason, r.histories, r.turns) == (None, 1, 6)
     assert r.position is not None
     (bears,) = [c for c in r.position["expert"]["battlefield"] if c["name"] == "Grizzly Bears"]
     assert bears.get("counters") == {"P1P1": 1} and not bears.get("sick")
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_rebuilds_an_opponent_fetch(tmp_path):
+    """The opponent plays Evolving Wilds and cracks it for the Mountain the record shows arriving.
+    Their library is placeholders, so the search can only find the Mountain the reveal names."""
+    crack = (
+        "{oT}, Sacrifice CARDNAME: Search your library for a basic land card, put it onto the "
+        "battlefield tapped, then shuffle."
+    )
+    cols = {
+        "opening_hand": "1|1|1|1|1|60|63",
+        "deck_Forest": "16", "deck_Grizzly Bears": "2", "deck_Battlegrowth": "2",
+        **_quiet("user", 1, "1|1|1|1|60|63", 1, 0, lands_played="1"),
+        **_quiet("oppo", 1, "1|1|1|1|60|63", 1, 1, lands_played="64", oppo_abilities="900"),
+        **_quiet("user", 2, "1|1|1|1|60|63", 2, 1, cards_drawn="1", lands_played="1"),
+    }  # fmt: skip
+    r = _rebuild(tmp_path, cols, 2, [(900, crack)])
+    assert (r.reason, r.histories, r.turns) == (None, 1, 2)
+    assert r.position is not None
+    assert [c.get("name") for c in r.position["opponent"]["battlefield"]] == ["Mountain"]

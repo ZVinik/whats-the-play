@@ -1,5 +1,16 @@
 from conftest import qualifying_row, write_replay
-from wtp.matching import EndState, Line, Recorded, end_state, match_lines, outcome, recorded_turn
+from wtp.matching import (
+    EndState,
+    Line,
+    Progress,
+    Recorded,
+    end_matches,
+    end_state,
+    logged_activations,
+    match_lines,
+    outcome,
+    recorded_turn,
+)
 from wtp.replay import iter_games
 
 PASS = {"action": "pass"}
@@ -328,3 +339,31 @@ def test_recorded_turn_keeps_list_order_and_reads_the_end_board(lk, tmp_path):
         oppo_life=17,
         oppo_hand_count=4,
     )
+
+
+def _logged(tmp_path, lk, abilities: str, **columns: str) -> list[tuple[str, list[str]]]:
+    row = qualifying_row(user_turn_3_user_abilities=abilities, **columns)
+    (g,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    return logged_activations(g, "user", 3, "user", lk)
+
+
+def test_this_land_activation_is_attributed(lk, tmp_path):
+    # Scryfall: "{T}, Sacrifice this land: ..."; 17Lands: "{oT}, Sacrifice CARDNAME: ...".
+    (logged,) = _logged(tmp_path, lk, "312", user_turn_3_lands_played="80")
+    assert logged[1] == ["Fetch Hole"]
+    assert logged[0].startswith("{t}, sacrifice ~: search your library")
+
+
+def test_typed_cycling_is_activated(lk, tmp_path):
+    logged = _logged(tmp_path, lk, "313|314", user_turn_3_cards_discarded="81|82")
+    assert logged == [
+        ("halflingcycling {2}", ["Halfling Scout"]),
+        ("basic landcycling {1}{g}", ["Land Seeker"]),
+    ]
+
+
+def test_nameless_card_is_a_mismatch():
+    # A placeholder that reached a zone compared by name can match no recorded name.
+    hidden = view(obf=(OPPO_BEAR, {"id": 30, "hidden": True, "tapped": False}))
+    r = rec(view(obf=(OPPO_BEAR, card(30, "Forest"))))
+    assert not end_matches(hidden, Progress(), False, r)

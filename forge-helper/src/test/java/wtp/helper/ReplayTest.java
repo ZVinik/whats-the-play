@@ -131,6 +131,25 @@ public class ReplayTest extends ForgeTest {
                 RunnerTest.id(r.getAsJsonObject("state"), "opponent", "hand", "Mountain"));
     }
 
+    /** The opponent's unseen library is Wastes placeholders, a basic land; a replay-mode search never finds one. */
+    @Test
+    public void replaySearchListsNoHiddenCard() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"MAIN1\","
+                + "\"opponent\":{\"battlefield\":[{\"id\":1,\"name\":\"Evolving Wilds\"}],"
+                + "\"library\":[{\"id\":2,\"hidden\":true},{\"id\":3,\"hidden\":true},{\"id\":4,\"name\":\"Forest\"}]}}";
+        String allow = "{\"expert\":[],\"opponent\":[\"Evolving Wilds\"]}";
+        JsonObject root = step(board, allow, List.of());
+        JsonObject search = step(board, allow, List.of(index(root, "activate")));
+        assertEquals(search.get("kind").getAsString(), "cards");
+        Set<String> labels = new HashSet<>();
+        options(search).forEach(o -> labels.add(o.toString()));
+        int forest = -1;
+        for (var c : PositionTest.zone(search.getAsJsonObject("state"), "opponent", "library")) {
+            if (c.getAsJsonObject().has("name")) forest = c.getAsJsonObject().get("id").getAsInt();
+        }
+        assertEquals(labels, Set.of("{\"cards\":[]}", "{\"cards\":[" + forest + "]}"));
+    }
+
     @Test
     public void defenderBlocksAreAChoice() {
         String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\","

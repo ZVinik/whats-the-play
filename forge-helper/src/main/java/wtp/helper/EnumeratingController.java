@@ -511,14 +511,27 @@ public class EnumeratingController extends PlayerControllerAi {
     @Override
     public Card chooseSingleCardForZoneChange(ZoneType destination, List<ZoneType> origin, SpellAbility sa,
             CardCollection fetchList, DelayedReveal delayedReveal, String selectPrompt, boolean isOptional, Player decider) {
-        List<Card> one = pickSubset("cards", new ArrayList<>(fetchList), isOptional ? 0 : 1, 1);
+        List<Card> one = pickSubset("cards", searchable(fetchList), isOptional ? 0 : 1, 1);
         return one.isEmpty() ? null : one.get(0);
     }
 
     @Override
     public List<Card> chooseCardsForZoneChange(ZoneType destination, List<ZoneType> origin, SpellAbility sa,
             CardCollection fetchList, int min, int max, DelayedReveal delayedReveal, String selectPrompt, Player decider) {
-        return pickSubset("cards", new ArrayList<>(fetchList), min, max);
+        return pickSubset("cards", searchable(fetchList), min, max);
+    }
+
+    /**
+     * Replay mode: a search never finds a hidden library card. The opponent's unseen library is Wastes
+     * placeholders, a basic land any basic-land search would take, leaving a nameless permanent. Python names
+     * the card the record shows arriving at the library bottom (history._reveal), so the search finds that one;
+     * where nothing named it, no option matches the record and the game drops. Only library cards: a hidden
+     * hand card is a real unknown card, which an effect may still move (a discard, a put-back).
+     */
+    private List<Card> searchable(CardCollection fetchList) {
+        List<Card> out = new ArrayList<>(fetchList);
+        if (allow != null) out.removeIf(c -> hidden.contains(c.getId()) && c.isInZone(ZoneType.Library));
+        return out;
     }
 
     private boolean yesNo() {
