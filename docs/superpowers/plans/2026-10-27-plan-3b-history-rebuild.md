@@ -441,6 +441,78 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
   The user picks examples for the joint review.
 - [ ] **Step 7:** Write the numbers into the roadmap's 3b row and the spec's Replay data section. Update the project memory. Commit — `docs: plan 3b yield on HOB`
 
+### Task 9a: Fixes from the yield measurement
+
+The user approved these on 2026-10-28, after Task 9's measurement. That measurement was on HOB with seed 1: simple-only pinned 28 of 50, and all candidates pinned 13 of 50.
+
+**Files:**
+- Modify: `pipeline/src/wtp/position.py`, `pipeline/src/wtp/cli.py`, `forge-helper/src/main/java/wtp/helper/EnumeratingController.java`, `forge-helper/README.md`
+- Test: `pipeline/tests/test_position.py`, `pipeline/tests/test_cli.py`, the helper's tests, `pipeline/tests/test_forge.py` (`WTP_FORGE=1`)
+
+**Interfaces:**
+- **(a) Opponent discards: reject only what the opponent's hidden hand would pay.** Today a bare `\bdiscard` on any opponent permanent gives `hidden_zone`. That cost 2 of 3a's 11 pinned turns: Stony-Voiced Goblins ("each opponent discards", which hits the expert) and Óin the Brave (a `{T}` loot while summoning sick).
+  The rules apply per sentence of `_usable_text` (it already splits each ability into sentences), in this order:
+  1. **The sick exemption comes first.** An activated ability whose cost (the text before ":") includes `{T}` is skipped while its permanent is `sick` in the position.
+     - `sick` is written only for creatures on the battlefield (View.java:228, Export.java:183-184).
+     - Forge clears sickness only for the active player's permanents, so the opponent's creature from their last turn is still sick on the expert's turn.
+     - A noncreature `{T}` ability, or a hasty creature's, gets no exemption. The permanent's other abilities are still checked.
+  2. **A reject case wins over a pass case.** A sentence rejects when **the opponent** would discard from their hand:
+     - a cost containing "Discard";
+     - "discard" or "discards" whose subject is "you" or "each player", including "you may discard";
+     - "draw …, then discard", including "target player draws two cards, then discards a card".
+  3. **Pass cases**, when the sentence has no other discard wording:
+     - "each opponent discards" and "target opponent discards" hit the expert's known hand.
+     - "target player discards": on the puzzle turn Forge's AI picks the target, and a wrong self-target changes `user_hand` or `oppo_hand_count`, which the end check compares. In a history, the target is enumerated.
+  4. **Any other "discard" rejects** (fail closed). Two wordings over-reject on purpose: "Ward—Discard a card" (the expert pays) and "Whenever you discard".
+- **(b) Alternative additional costs become a decision.** Example: Stir Up Trouble, "As an additional cost to cast this spell, sacrifice an artifact or creature or pay {4}". In the 50-turn all-candidates sample, `getAbilityToPlay` rejects 9 turns: 5 on the puzzle turn (at least 4 of them Stir Up Trouble) and 4 in histories.
+  - **Where several abilities come from:**
+    - In the normal cast path, priority already lists each face, and flashback and the normal cast, as separate abilities (EnumeratingController.java:344-352). There, more than one ability comes only from `AlternateAdditionalCost` (GameActionUtil.java:571-592).
+    - Casts made by an effect also call `getAbilityToPlay` (PlayEffect.java:323, DiscoverEffect.java:106, ChangeZoneEffect.java:1551), and they pass every face of the card.
+    - So it becomes a decision only when every offered ability has the same `playName`. Otherwise it stays `Unsupported("getAbilityToPlay")`.
+  - **The decision:** a new choice kind, `alt_cost`, for the casting player in both modes.
+    - One option per offered ability for which `canPay` holds. `getAdditionalCostSpell` filters only with `canPlay()`, and priority pays only the base cost.
+    - Label: `{"face": <face>, "cost": <the cost's toSimpleString>}`.
+    - A single payable option makes no node; with none, `Rollback`.
+  - **Typed sacrifice costs.** The sacrifice can't come through Task 7b's `cost` choice:
+    - `getCostDecisionMaker` (EnumeratingController.java:956-964) throws `cost:CostSacrifice` for a typed sacrifice.
+    - `AiCostDecision.visit(CostSacrifice)` would pick the card itself (AiCostDecision.java:492-508).
+
+    The fix:
+    - `getCostDecisionMaker` returns a subclass of `AiCostDecision` whose `visit(CostSacrifice)` enumerates the valid permanents with `pickSubset("cost", …)`.
+    - `choiceFree` and `RESOLVE_PAID` accept a typed `CostSacrifice`.
+
+    This opens every typed sacrifice cost on either side, including "Sacrifice a creature: …" abilities, which is intended: `cost:CostSacrifice` rejected 2 to 3 turns in Task 9's samples.
+  - The chosen cost's other choices go through the existing decisions. A choice the helper doesn't enumerate stays `unsupported:cost:<Part>`, by name.
+  - In a history, the record's end-of-turn board check keeps only the histories that fit.
+  - First, list the cards behind the 4 history rejects (`wtp history` rows) in the report. If any isn't an alternative-additional-cost card, report it rather than widening the fix.
+- **(c) `expert-lines --max-nodes` defaults to 1000** (was 2000). Every turn pinned in Task 9's samples had at most 816 nodes. A `too_large` turn cost about 100 s at 2000 nodes. test_cli.py:231 and :263 follow the default. The `graph` command's default stays 5000.
+
+- [ ] **Step 1: Write the failing tests:**
+  - (a) `test_rebuilt_gaps` cases:
+    - "each opponent discards a card" when it enters doesn't reject;
+    - "target player discards a card" doesn't reject;
+    - a sick creature with "{1}, {T}, Discard a card: Draw a card" doesn't reject;
+    - the same creature not sick rejects;
+    - a sick creature with another discard ability that has no `{T}` rejects;
+    - "each player discards" rejects;
+    - "you may discard" rejects;
+    - "target player draws two cards, then discards a card" rejects;
+    - an unknown discard wording rejects.
+  - (b) Helper tests:
+    - a TST alternative-cost spell gives an `alt_cost` decision with two options;
+    - paying {4} leaves the creature;
+    - sacrificing gives a `cost` choice when two creatures qualify;
+    - only one payable option gives no node;
+    - the opponent casts it in replay mode;
+    - an effect cast offering two faces still rejects as `getAbilityToPlay`;
+    - an activated "Sacrifice a creature: …" ability enumerates the creature.
+    - Plus a `WTP_FORGE=1` replay through the spell.
+  - (c) The expert-lines parser's default is 1000.
+- [ ] **Step 2: Run; expect FAIL.**
+- [ ] **Step 3: Implement.** Rebuild the jar.
+- [ ] **Step 4: Run the full suite and the `WTP_FORGE=1` tests; expect PASS.** Commit (a) and (c) as `fix(pipeline): …` and (b) as `feat(helper): …`.
+- [ ] **Step 5 (controller):** re-run both Task 9 measurements. Report the funnels next to Task 9's, the time, and any pinned turn that was lost.
+
 ### Task 10: "Exile until it leaves" survives a load
 
 Outline, detailed after Task 9's yield (user decision 2026-10-27). Task 3's export rejects `leaves_play`: GameState records `ExiledWith`, but not the effect that returns the card when its host leaves the battlefield. On HOB it costs 4 of 100 all-candidate rows, all Celebrate the Mountain-king, and most sets have an Oblivion Ring-style card. At load, re-register the return for each card exiled by an `UntilHostLeavesPlay` effect; the round trip then compares it, and destroying the host in the puzzle returns the card.
