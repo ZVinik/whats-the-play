@@ -79,6 +79,15 @@ Plan 3 is split three ways. Each detailed plan is written just before it starts,
 - [ ] A lock from a permanent flashed in on the expert's previous turn is seen only through its logged trigger.
 - [ ] Code tidying: the `Funnel` wrapper, a duplicated `_REMINDER` pattern, the unpinned `setuptools` build requirement.
 
+### From plan 3b's final review
+- [ ] Replay gives no player priority while their own spell or trigger is on the stack, so a true ordering (a response to one's own spell) can be unreachable and the game drops (forge-helper/README.md, Replay mode).
+- [ ] Random effects in replay (discard at random, coin flips) are decided by Forge's seeded RNG, a silent guess: reject them by name or enumerate them.
+- [ ] When several logged ability texts fit, the first-sorted one is taken; matching the label's `ability` text instead would win back yield.
+- [ ] RF3 vs RF4: a card sampled for an unproven origin is hidden on reaching the graveyard, which costs yield.
+- [ ] history.py imports private helpers (`_is_land`, `_front`, `_identities`, `_name`) and is large: make them public and split it when plan 4 touches these files.
+- [ ] A mandatory search whose only candidates are hidden placeholders finds nothing. Very rare, but the kept position can lack a card.
+- [ ] Opponent permanents that read their own library, and opponent-discard wordings beyond Task 9a's rules: phase 2.
+
 ### Data
 - [ ] **Multi-face layouts to verify before trusting them** (plan 3a's `VERIFIED_LAYOUTS`, starting with Adventure only). For each one, check how 17Lands names each face in casts and on the battlefield, and pin Forge's side with a test, before adding it:
   - *Secrets of Strixhaven* (SOS): prepare.

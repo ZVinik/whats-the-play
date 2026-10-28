@@ -360,6 +360,36 @@ def test_real_helper_rebuilds_a_counter(tmp_path):
 
 
 @pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_rebuild_is_deterministic_across_a_restart(tmp_path):
+    """A long-lived helper carries Forge's globals (card IDs, the RNG) from game to game; the
+    rebuilt position must come out byte-identical on a fresh one."""
+    later = {
+        **_quiet("oppo", 3, "1|1|1|1|1", 2, 3, "60", lands_played="4"),
+        **_quiet("user", 4, "1|1|1|1|1", 3, 3, "60", cards_drawn="1", lands_played="1"),
+    }
+    rows = [game_row(**COUNTER_GAME), game_row(game_number="2", **COUNTER_GAME, **later)]
+    data = build_data_dir_real(tmp_path, rows)
+    lk = Lookups.load(
+        "TST",
+        CardDb.from_csv(paths.cards_csv(data)),
+        AbilityDb.from_csv(paths.abilities_csv(data)),
+        OracleDb.from_jsonl_gz(paths.oracle_file(data)),
+    )
+    warm, g = iter_games(paths.replay_file("TST", data))
+
+    def position(h: ForgeHelper) -> bytes:
+        r = rebuild_game(h, g, [4], lk, 1, 3000)[4]
+        assert r.reason is None, r.reason
+        return json.dumps(r.position, sort_keys=True).encode()
+
+    with ForgeHelper() as h:
+        assert rebuild_game(h, warm, [3], lk, 1, 3000)[3].reason is None
+        used = position(h)
+    with ForgeHelper() as h:
+        assert position(h) == used
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
 def test_real_helper_pins_a_turn_with_a_counter(tmp_path):
     """3a rejected this turn for the counter. The opponent casts a Gray Ogre, which doesn't block
     the 3/3 Bears; only the counter makes the 3 damage."""
