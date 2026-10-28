@@ -89,6 +89,11 @@ Plan 3 is split three ways. Each detailed plan is written just before it starts,
 - [ ] Opponent permanents that read their own library, and opponent-discard wordings beyond Task 9a's rules: phase 2.
 - [ ] A dangling `exiled_with` link is dropped on reload, as Forge's own loader drops it. So the 4 Forge cards that read who exiled a card (Evelyn the Covetous, Gonti, Haldan, Shared Fate) would lose that silently. None is in HOB; reject them by name when a set brings one.
 - [ ] Phased-out battlefield cards are skipped by the export's checks (`checkSaved`, unsaved chosen state). A phased-out `exiled_with` host gives a mismatch (yield only).
+- [ ] Sampled cards milled during the puzzle turn can turn on card-type graveyard readers (delirium, descend: "card types among"). Count-only readers stay exact. Reject card-type readers in a line that mills sampled cards when a set with them arrives (user, 2026-10-28: keep mill simulated otherwise).
+- [ ] A forced choice before the main phase (echo, an upkeep "may" trigger, upkeep scry): when every line consistent with the record takes the same choice, treat it as already resolved (not graded; the puzzle starts at the first main-phase decision), otherwise reject it as ambiguous. It needs plan 4 to show the resolved step. HOB's samples show 0 `upkeep_decision` rejects.
+- [ ] "The Ring tempts you" rejects every later turn. Forge's GameState saves `numringtemptedyou` and `IsRingBearer`, so carry both in Position, test the round trip, and drop the reject in a Ring set.
+- [ ] Discard wordings that over-reject: "that player discards" and "defending player discards" on combat-damage triggers, and "whenever you cycle or discard" triggers.
+- [ ] `_uncompared` marks a whole decision if any option names a guessed card. Grade it when the record shows the chosen option names only known cards (e.g. Raise Dead with a known target).
 
 ### Data
 - [ ] **Multi-face layouts to verify before trusting them** (plan 3a's `VERIFIED_LAYOUTS`, starting with Adventure only). For each one, check how 17Lands names each face in casts and on the battlefield, and pin Forge's side with a test, before adding it:
