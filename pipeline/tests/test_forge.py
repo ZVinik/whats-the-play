@@ -186,6 +186,7 @@ REAL_CARDS = [
     (65, "TST", "Elven Passage", "common", "Land", 0),
     (66, "TST", "Llanowar Elves", "common", "Creature - Elf Druid", 1),
     (67, "TST", "Gray Ogre", "common", "Creature - Ogre", 3),
+    (68, "TST", "Stir Up Trouble", "common", "Sorcery", 1),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
@@ -208,6 +209,9 @@ REAL_ORACLE = [
      "oracle_text": "{T}: Add {G}.", "keywords": []},
     {"name": "Gray Ogre", "mana_cost": "{2}{R}", "type_line": "Creature — Ogre",
      "oracle_text": "", "keywords": []},
+    {"name": "Stir Up Trouble", "mana_cost": "{B}", "type_line": "Sorcery",
+     "oracle_text": "As an additional cost to cast this spell, sacrifice an artifact or creature "
+                    "or pay {4}.\nDestroy target creature.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -409,3 +413,41 @@ def test_real_helper_rebuilds_an_elven_passage_crack(tmp_path):
     assert r.position is not None
     assert [c.get("name") for c in r.position["expert"]["battlefield"]] == ["Forest"]
     assert r.position["expert"]["life"] == 19
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_rebuilds_an_alternative_additional_cost(tmp_path):
+    """On turn 4 the expert has five mana, Llanowar Elves and Grizzly Bears, and casts Stir Up
+    Trouble on the opponent's Gray Ogre. Paying {4} or sacrificing the Elves are histories too;
+    only sacrificing the Bears ends the turn as the record does."""
+    ogre = {"eot_oppo_creatures_in_play": "67", "eot_oppo_cards_in_hand": "6.0"}
+    six = {"eot_oppo_cards_in_hand": "6.0"}
+    cols = {
+        "opening_hand": "1|1|2|2|66|60|68", "num_turns": "5",
+        "deck_Forest": "8", "deck_Swamp": "8", "deck_Llanowar Elves": "1",
+        "deck_Grizzly Bears": "1", "deck_Stir Up Trouble": "1",
+        **_quiet("user", 1, "1|2|2|60|68", 1, 0, "66", lands_played="1", creatures_cast="66"),
+        **_quiet("oppo", 1, "1|2|2|60|68", 1, 1, "66", lands_played="4"),
+        **_quiet("user", 2, "2|2|2|68", 2, 1, "66|60", cards_drawn="2", lands_played="1",
+                 creatures_cast="60"),
+        **_quiet("oppo", 2, "2|2|2|68", 2, 2, "66|60", lands_played="4"),
+        **_quiet("user", 3, "2|2|2|68", 2, 2, "66|60", cards_drawn="2", lands_played="2",
+                 eot_user_lands_in_play="1|1|2"),
+        **_quiet("oppo", 3, "2|2|2|68", 2, 3, "66|60", lands_played="4", creatures_cast="67",
+                 eot_user_lands_in_play="1|1|2", **ogre),
+        **_quiet("user", 4, "2|2|2", 2, 3, "66", cards_drawn="2", lands_played="2",
+                 user_instants_sorceries_cast="68", eot_user_lands_in_play="1|1|2|2", **six),
+        **_quiet("oppo", 4, "2|2|2", 2, 4, "66", lands_played="4",
+                 eot_user_lands_in_play="1|1|2|2", **six),
+        **_quiet("user", 5, "2|2|2", 2, 4, "66", cards_drawn="2", lands_played="2",
+                 eot_user_lands_in_play="1|1|2|2|2", **six),
+    }  # fmt: skip
+    r = _rebuild(tmp_path, cols, 5)
+    assert (r.reason, r.histories, r.turns) == (None, 1, 8)
+    assert r.position is not None
+    e, o = r.position["expert"], r.position["opponent"]
+    assert sorted(c["name"] for c in e["battlefield"]) == [
+        "Forest", "Forest", "Llanowar Elves", "Swamp", "Swamp",
+    ]  # fmt: skip
+    assert sorted(c["name"] for c in e["graveyard"]) == ["Grizzly Bears", "Stir Up Trouble"]
+    assert [c["name"] for c in o["graveyard"]] == ["Gray Ogre"]

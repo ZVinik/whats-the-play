@@ -161,6 +161,19 @@ public class UnlessCostTest extends ForgeTest {
         assertEquals(w.get(w.size() - 1).get("reason").getAsString(), "cost:CostDiscard");
     }
 
+    /** Blood Funnel: "counter that spell unless you sacrifice a creature"; which creature is the payment's choice. */
+    @Test
+    public void typedSacrificeIsAChoice() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Blood Funnel\"},{\"id\":2,\"name\":\"Forest\"},"
+                + "{\"id\":3,\"name\":\"Grizzly Bears\"},{\"id\":4,\"name\":\"Llanowar Elves\"}],"
+                + "\"hand\":[{\"id\":5,\"name\":\"Giant Growth\"}]}}";
+        List<String> kinds = new ArrayList<>();
+        List<JsonObject> w = ReplayTest.walk(board, "{\"expert\":[\"Giant Growth\"],\"opponent\":[]}", List.of(), picker(true, kinds));
+        assertTrue(kinds.containsAll(List.of("confirm", "cost")), kinds.toString());
+        JsonObject s = w.get(w.size() - 1).getAsJsonObject("state");
+        assertEquals(PositionTest.zone(s, "expert", "graveyard").size(), 2, s.toString());
+    }
+
     /**
      * Unseen hand cards are Wastes placeholders, which never fit a typed reveal: the real card might have, so
      * the cost's payability is unknown and the run rejects rather than offer only "don't pay".
@@ -191,10 +204,10 @@ public class UnlessCostTest extends ForgeTest {
     public void unpaidPartsAreNamed() {
         assertEquals(EnumeratingController.unpaidPart(new Cost("T", true), true), "CostTap");
         assertEquals(EnumeratingController.unpaidPart(new Cost("Q", true), true), "CostUntap");
-        assertEquals(EnumeratingController.unpaidPart(new Cost("Sac<1/Creature>", true), true), "CostSacrifice");
+        assertEquals(EnumeratingController.unpaidPart(new Cost("Discard<1/Card>", true), true), "CostDiscard");
         assertEquals(EnumeratingController.unpaidPart(new Cost("Behold<1/Elf>", true), false), "CostBehold");
         assertEquals(EnumeratingController.unpaidPart(new Cost("Enlist<1/CARDNAME/creature>", true), true), "CostEnlist");
-        assertNull(EnumeratingController.unpaidPart(new Cost("2 PayLife<1> Sac<1/CARDNAME> Behold<1/Elf>", true), true));
+        assertNull(EnumeratingController.unpaidPart(new Cost("2 PayLife<1> Sac<1/CARDNAME> Sac<1/Creature> Behold<1/Elf>", true), true));
     }
 
     /** Graph mode asks the expert the same question. */

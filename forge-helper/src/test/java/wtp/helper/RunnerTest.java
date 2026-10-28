@@ -164,13 +164,18 @@ public class RunnerTest extends ForgeTest {
         }
     }
 
-    /** Drought adds "Sacrifice a Swamp" after the ability's own cost is built; the AI must not pick the Swamp. */
+    /**
+     * Drought adds "Sacrifice a Swamp" after the ability's own cost is built; the AI must not pick the Swamp.
+     * The mana is paid first, so a tapped Swamp and the untapped one are the two different choices.
+     */
     @Test
-    public void raisedCostWithAChoiceRejects() {
+    public void raisedCostWithAChoiceIsEnumerated() {
         String drought = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Swamp\"},{\"id\":2,\"name\":\"Swamp\"},"
                 + "{\"id\":3,\"name\":\"Swamp\"}],\"hand\":[{\"id\":4,\"name\":\"Walking Corpse\"}]},"
                 + "\"opponent\":{\"battlefield\":[{\"id\":5,\"name\":\"Drought\"}]}}";
-        assertEquals(run(drought, 0), new TurnRunner.Rejected("cost:CostSacrifice"));
+        Choice c = atChoice(run(drought, 0)).choice();
+        assertEquals(c.kind(), "cost");
+        assertEquals(c.options().size(), 2, c.toString());
     }
 
     /** Forge sorts the chosen modes in place, so the controller must hand back a mutable list. */

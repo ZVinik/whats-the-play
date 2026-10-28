@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import forge.ai.AiCostDecision;
 import forge.ai.ComputerUtilAbility;
 import forge.ai.ComputerUtilMana;
 import forge.ai.PlayerControllerAi;
@@ -22,6 +23,8 @@ import forge.game.ability.effects.RollDiceEffect;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.card.CardCollectionView;
+import forge.game.card.CardLists;
+import forge.game.card.CardPredicates;
 import forge.game.card.CardState;
 import forge.game.card.CounterType;
 import forge.game.combat.Combat;
@@ -45,6 +48,7 @@ import forge.game.cost.CostReveal;
 import forge.game.cost.CostSacrifice;
 import forge.game.cost.CostTap;
 import forge.game.cost.CostUntap;
+import forge.game.cost.PaymentDecision;
 import forge.game.keyword.Keyword;
 import forge.game.keyword.KeywordInterface;
 import forge.game.mana.Mana;
@@ -406,7 +410,7 @@ public class EnumeratingController extends PlayerControllerAi {
             ManaPayments.Act a = pay.acts().get(i);
             if (a.express() != null) a.ability().getManaPart().setExpressChoice(a.express());
             filterPayment = a.cost().isEmpty() ? null : pay.paidWith().get(i);
-            boolean played = PlaySpellAbility.playSpellAbility(this, player, a.ability());
+            boolean played = play(a.ability());
             if (!played || filterPayment != null) throw new Unsupported("mana_mismatch");
         }
         if (!ManaPayments.payFromPool(player, cost, sa, pay.spend()) || !ManaPayments.pool(player).equals(pay.left())) {
@@ -460,8 +464,21 @@ public class EnumeratingController extends PlayerControllerAi {
      */
     @Override
     public boolean playChosenSpellAbility(SpellAbility sa) {
-        if (!PlaySpellAbility.playSpellAbility(this, player, sa)) throw new Rollback();
+        if (!play(sa)) throw new Rollback();
         return true;
+    }
+
+    /** Set while this controller plays through PlaySpellAbility.playSpellAbility; see getAbilityToPlay. */
+    private boolean casting;
+
+    private boolean play(SpellAbility sa) {
+        boolean outer = casting;
+        casting = true;
+        try {
+            return PlaySpellAbility.playSpellAbility(this, player, sa);
+        } finally {
+            casting = outer;
+        }
     }
 
     @Override
@@ -766,8 +783,9 @@ public class EnumeratingController extends PlayerControllerAi {
     /**
      * An attack or block tax, or a chosen exert cost. Declining removes the attacker or blocker, and
      * so does a cost that can't be paid, without a question. Paying goes through Forge's controller-neutral
-     * payment, so mana comes back to payManaCost. No card choice is allowed here: getCostDecisionMaker checks
-     * this cost (Forge sets it as the fake ability's cost), so a typed part would reject after the yes anyway.
+     * payment, so mana comes back to payManaCost and a typed sacrifice's permanents to Sacrifices. No other card
+     * choice is allowed here: getCostDecisionMaker checks this cost (Forge sets it as the fake ability's cost),
+     * so another typed part would reject after the yes anyway.
      */
     @Override
     public boolean payCombatCost(Card card, Cost cost, SpellAbility sa, String prompt) {
@@ -860,11 +878,26 @@ public class EnumeratingController extends PlayerControllerAi {
 
     // ---- passed through, but routed so later decisions reach this controller ----
 
-    /** Forge asks this only when a spell offers alternative additional costs; that choice isn't enumerated yet. */
+    /**
+     * Inside playSpellAbility, several abilities are one play's alternative costs
+     * (PlaySpellAbility.chooseOptionalAdditionalCosts via GameActionUtil.getAdditionalCostSpell): a spell's
+     * "sacrifice an artifact or creature or pay {4}", or an activated ability's AlternateCost. Which to pay is
+     * the player's choice. Forge lists them by canPlay alone, and priority checked only the base cost, so only
+     * the payable ones are options; with none, null fails the play, which playChosenSpellAbility rolls back.
+     * An effect's cast (PlayEffect, Discover, ChangeZone) asks with every face and alternative cast of the card
+     * and replaces the cost only after the answer, so canPay can't judge its options: not enumerated yet.
+     */
     @Override
     public SpellAbility getAbilityToPlay(Card hostCard, List<SpellAbility> abilities, ITriggerEvent triggerEvent) {
-        if (abilities.size() > 1) throw new Unsupported("getAbilityToPlay");
-        return abilities.isEmpty() ? null : abilities.get(0);
+        if (abilities.size() <= 1) return abilities.isEmpty() ? null : abilities.get(0);
+        if (!casting) throw new Unsupported("getAbilityToPlay");
+        List<SpellAbility> payable = new ArrayList<>(abilities);
+        payable.removeIf(sa -> !canPay(sa));
+        return payable.isEmpty() ? null : pick("alt_cost", payable, sa -> {
+            JsonObject o = label("face", new JsonPrimitive(playName(sa)));
+            o.addProperty("cost", sa.getPayCosts().toSimpleString());
+            return o;
+        });
     }
 
     /** Forge's own default: an AI profile may stack the library on a shuffle, which no real shuffle does. */
@@ -901,7 +934,7 @@ public class EnumeratingController extends PlayerControllerAi {
 
     @Override
     public boolean playSaFromPlayEffect(SpellAbility tgtSA) {
-        return PlaySpellAbility.playSpellAbility(this, player, tgtSA);
+        return play(tgtSA);
     }
 
     /**
@@ -931,7 +964,7 @@ public class EnumeratingController extends PlayerControllerAi {
         for (SpellAbility sa : orderSimultaneousSa(activePlayerSAs)) {
             if (sa.isCopied()) throw new Unsupported("copy");
             if (sa.isTrigger()) {
-                PlaySpellAbility.playSpellAbility(this, player, sa);
+                play(sa);
             } else {
                 getGame().getStack().add(sa);
             }
@@ -948,7 +981,8 @@ public class EnumeratingController extends PlayerControllerAi {
 
     /**
      * The AI's cost decider picks which permanents to sacrifice, cards to discard, and so on by its own
-     * judgment. Only costs with nothing to pick are allowed through; mana goes to payManaCost. The check runs
+     * judgment. Only costs with nothing to pick are allowed through, and typed sacrifices, which Sacrifices
+     * enumerates; mana goes to payManaCost. The check runs
      * on the cost as CostPayment.payCost will adjust it, because raise-cost effects (Drought's "sacrifice a
      * Swamp") join only there. adjust works on a copy, so calling it here changes nothing.
      */
@@ -960,7 +994,31 @@ public class EnumeratingController extends PlayerControllerAi {
                 if (!choiceFree(part)) throw new Unsupported("cost:" + part.getClass().getSimpleName());
             }
         }
-        return super.getCostDecisionMaker(payer, ability, effect, prompt);
+        return new Sacrifices(payer, ability, effect);
+    }
+
+    /** The AI's cost decider, except that which permanents a typed sacrifice takes is the payer's choice. */
+    private final class Sacrifices extends AiCostDecision {
+        Sacrifices(Player payer, SpellAbility sa, boolean effect) {
+            super(payer, sa, effect);
+        }
+
+        /** The permanents HumanCostDecision.visit(CostSacrifice) offers. */
+        @Override
+        public PaymentDecision visit(CostSacrifice cost) {
+            if (!typedSacrifice(cost)) return super.visit(cost);
+            CardCollectionView valid = CardLists.getValidCards(
+                    CardLists.filter(player.getCardsIn(ZoneType.Battlefield), CardPredicates.canBeSacrificedBy(ability, isEffect())),
+                    cost.getType().split(";"), player, source, ability);
+            int n = cost.getAbilityAmount(ability);
+            return valid.size() < n ? null : PaymentDecision.card(pickSubset("cost", new ArrayList<>(valid), n, n));
+        }
+    }
+
+    /** "Sacrifice N <type>", which Sacrifices enumerates; "with different names" and X amounts are other choices. */
+    private static boolean typedSacrifice(CostSacrifice s) {
+        return !s.payCostFromSource() && !s.getType().equals("OriginalHost") && !s.getType().contains("WithDifferentNames")
+                && s.getAmount().matches("\\d+");
     }
 
     /**
@@ -990,8 +1048,10 @@ public class EnumeratingController extends PlayerControllerAi {
                 || part instanceof CostPayLife || part instanceof CostPayEnergy) {
             return true;
         }
-        // Costs paid with the source itself (sacrifice this, exile this, ...) have nothing to choose.
-        return "CARDNAME".equals(part.getType()) || "NICKNAME".equals(part.getType());
+        // Costs paid with the source itself (sacrifice this, exile this, ...) have nothing to choose; a typed
+        // sacrifice's choice comes back to this controller (Sacrifices).
+        return "CARDNAME".equals(part.getType()) || "NICKNAME".equals(part.getType())
+                || part instanceof CostSacrifice s && typedSacrifice(s);
     }
 
     // ---- unsupported: each would let the AI decide for the expert ----

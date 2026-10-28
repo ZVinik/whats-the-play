@@ -174,9 +174,17 @@ which no graph node shows, since the expert gets no priority between that step s
   which card to behold or reveal (a battlefield card and a hand card are different options). Forge's own
   "pay this part?" questions inside a payment already chosen are answered yes, never a node.
 - Both reject up front, as `cost:<part>`, a part whose choice the helper would leave to Forge's AI (discard a
-  card, sacrifice a creature: `cost:CostDiscard`) or that Forge's resolve-time payment has no branch for
+  card: `cost:CostDiscard`) or that Forge's resolve-time payment has no branch for
   (`cost:CostTap`). A reveal or behold whose payer has an unseen card (a `hidden` placeholder) in a zone it
   looks at rejects as `cost:hidden`: the placeholder never fits the type, but the real card might.
+- `cost`, label `{"cards":[ids]}`, is also which permanents a typed sacrifice takes ("sacrifice a creature"),
+  in any payment: a spell's or ability's own cost, a cost raised by another card, or a resolve-time one.
+  Sacrificing "with different names" or a variable number still rejects as `cost:CostSacrifice`.
+- `alt_cost`, label `{"face":<face cast>,"cost":<the whole cost, e.g. "{B}, Sacrifice an artifact or
+  creature">}`: which of a play's alternative costs to pay (Stir Up Trouble's "sacrifice an artifact or
+  creature or pay {4}", or an activated ability's alternate cost), for either player. Only payable costs are
+  options, so one payable cost is no node, and with none the play rolls back. A cast made by an effect
+  (Discover, "you may cast it") that offers several faces or casts still rejects as `getAbilityToPlay`.
 - `trigger_order`, label `{"order":[{"card":id,"text":trigger text}, ...]}`: the order of the expert's
   simultaneous triggers, one option per permutation. Identical triggers (same text, alike host cards) are one option.
 - `type`, label `{"type":name}`: a named type, options sorted. For creature types: every type in the type line
