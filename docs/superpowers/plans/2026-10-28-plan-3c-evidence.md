@@ -506,59 +506,73 @@ Kill attribution (Global Constraints (a)) needs the record field a dead hypothes
 ### Task 6c: Grade the mana left up only where the next turn proves it
 
 **Files:**
-- Modify: `forge-helper/src/main/java/wtp/helper/View.java` and `Main.java` (`mana_up` on `end`), `forge-helper/README.md`, `pipeline/src/wtp/history.py` (`settle_mana`), `pipeline/src/wtp/lines.py` (`Verdict`), `pipeline/src/wtp/cli.py`
-- Test: `forge-helper/src/test/java/wtp/helper/ReplayTest.java`, `pipeline/tests/test_history.py`, `pipeline/tests/test_cli.py`, `pipeline/tests/test_forge.py` (`WTP_FORGE=1`)
+- Modify: `forge-helper/src/main/java/wtp/helper/View.java` and `Main.java` (`mana_up` on `end`; the enumeration in a new `ManaUp.java`), `forge-helper/README.md`, `pipeline/src/wtp/history.py` (`settle_mana`), `pipeline/src/wtp/lines.py` (`Verdict`), `pipeline/src/wtp/cli.py`
+- Test: `forge-helper/src/test/java/wtp/helper/ManaUpTest.java` (new), `pipeline/tests/test_history.py`, `pipeline/tests/test_cli.py`, `pipeline/tests/test_forge.py` (`WTP_FORGE=1`)
 
 **Interfaces:**
 - Consumes: Task 6a's `fits_later` and `_choose`; Task 6a0's `failed`; Task 6b's settled pins.
-- **`mana_up` on the `step` `end` reply:** `{"expert":[...],"opponent":[...]}`, plus `"filters": {"expert": bool, "opponent": bool}`.
-  - **The entries:** one per mana that each untapped, non-summoning-sick source of a mana ability can make on the next turn, when the ability costs no mana. That includes {T}, a life payment (horizon lands), or sacrificing itself (a Treasure). A {C}{C} land is two entries.
-  - **Each entry** is the colours that mana could be, in alphabetical order from `BCGRUW`: a Forest is `"G"`, a dual land `"GU"`, a Treasure `"BGRUW"`. Restricted mana ("spend only on creature spells") counts toward the amount but names no colour, as the entry `"-"`. The README says so.
-  - **Filters:** sources whose mana ability costs mana (filters, Signets, {1},{T} rocks) make no entries. `filters` is true when one is untapped.
-  - The list is sorted. It is a multiset of colours and amount, never land identity, and it is not part of the fingerprint.
-- **The invariant:** ends with one Outcome never differ in the amount of `mana_up["expert"]`. Outcome holds every non-land permanent's tapped state and the battlefield, and the amount paid is fixed by what was cast. `settle_mana` checks it and gives `ungraded:amount_mismatch` if it fails.
+- **`mana_up` on the `step` `end` reply:** `{"expert": <profile>, "opponent": <profile>}`. A profile is the **set of maximal mana pools** the player's untapped mana sources can produce together on the next turn, or the string `"too_many_sources"` when more than 10 sources are untapped.
+  - **Sources:** every untapped, non-summoning-sick permanent with a mana ability. That includes:
+    - lands, horizon lands and Treasures;
+    - Signets, filters and {1},{T} rocks, whose activation cost may be paid by other sources' mana.
+
+    Each source is used at most once, through one of its mana abilities or not at all.
+  - **A pool** is a sorted list of mana symbols: alphabetical `B C G R U W`, with `"-"` for restricted mana ("spend only on creature spells"), which counts toward the amount but names no colour.
+  - **Special sources:**
+    - A Treasure is one mana of any colour, so it is one of `B G R U W`, giving one pool per colour.
+    - A {C}{C} land adds two symbols.
+    - A summoning-sick mana creature adds nothing.
+  - **Only maximal pools are kept:** a pool is dropped when another pool contains it as a multiset. The profile is the remaining pools, sorted.
+  - It is the mana left up, never land identity, and it is not part of the fingerprint.
+  - **It lives in Java.** Forge has each permanent's mana abilities, their costs, their restrictions and summoning sickness (`Card.getManaAbilities`, `canPlay`). Python would need all of that exported in `end`, and its oracle text doesn't say which abilities are mana abilities. The enumeration is brute force over at most 10 sources: each source unused or one of its abilities, costs paid from the other sources' output.
+- **No amount invariant.** Ends with one Outcome can differ in the total of their largest pool. Outcome ignores land taps, so leaving a {C}{C} land up instead of a Forest leaves more mana. That was already true without filters, so the old invariant check is dropped. Groups are compared only as whole profiles, and the opponent-turn replay kills them exactly as before.
 - **`settle_mana`:**
 
   ```
   settle_mana(helper, game, n: int, position: dict, pinned: Outcome, lk, seed, max_steps)
-      -> tuple[tuple[str, ...] | None, str]
+      -> tuple[tuple[tuple[str, ...], ...] | None, str]
   ```
 
-  It returns the graded profile or `None`, and a detail.
+  It returns the graded profile (the sorted pools) or `None`, and a detail.
   1. If the opponent's next turn records no expert play (empty `other_spells` and `other_activations` in `recorded_turn(game, m, lk, "oppo")`), return `(None, "ungraded:no_play")`.
   2. Replay user turn `n` in replay mode, and keep the ends whose `outcome` is `pinned`.
      - None kept gives `(None, "ungraded:mode_mismatch")`.
-     - Any kept end with `filters` gives `(None, "ungraded:mana_filter")`.
-     - Ends that differ in amount give `(None, "ungraded:amount_mismatch")`.
-     - Otherwise group the ends by `mana_up["expert"]`.
+     - Any kept end whose `mana_up["expert"]` is `"too_many_sources"` gives `(None, "ungraded:too_many_sources")`.
+     - Otherwise group the ends by their whole `mana_up["expert"]` profile.
   3. For each group: export its ends, then `fits_later(helper, game, exports, "oppo", m, 1, ...)`, the opponent's next turn only.
   4. `_choose(fits, lambda i, j: frozenset({"mana"}))`, with Global Constraints (a)-(c). The one surviving profile gives `(profile, "proven")`. Otherwise the result is `(None, f"ungraded:{detail}")`, as is a replay failure in step 2.
 
   A single group that fits is proven: the record agrees with the only mana the expert could have left up.
-- **`Verdict`** gains `mana_left_up: tuple[str, ...] | None = None` (`None` means ungraded) and `mana_detail: str | None = None`.
+- **`Verdict`** gains `mana_left_up: tuple[tuple[str, ...], ...] | None = None` (the proven pools; `None` means ungraded) and `mana_detail: str | None = None`.
   - `cli._expert_turn` runs `settle_mana` on every pinned verdict. On a pin whose `mana_left_up` is set, it re-runs on a fresh helper, as Task 6b's check does.
-  - Rows gain `mana_left_up` (a list, or `null`) and `mana_detail`. Plan 4 grades only what `mana_left_up` names, and treats every payment as ungraded.
+  - Rows gain `mana_left_up` (a list of pools, or `null`) and `mana_detail`. Plan 4 grades only what `mana_left_up` names, and treats every payment as ungraded.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `ReplayTest.endReplyHasManaUp`: an untapped Forest and Island, a sick Llanowar Elves, and a Treasure give `expert` `["BGRUW", "G", "U"]` and `filters` false.
-  - `ReplayTest.manaUpCountsTwoForAColourlessDoubleLand` (a {T}: Add {C}{C} land gives `["C", "C"]`), and `ReplayTest.manaUpFlagsAFilter` (an untapped Signet gives no entry and `filters` true).
-  - `test_mana_groups_within_one_outcome_share_an_amount`: two kept ends whose `mana_up` lengths differ give `(None, "ungraded:amount_mismatch")`. Groups that differ only in colours pass the check.
-  - `test_mana_left_up_ungraded_with_a_filter` (`ungraded:mana_filter`), and `test_mana_left_up_ungraded_when_no_end_has_the_pinned_outcome` (`ungraded:mode_mismatch`).
-  - `test_mana_left_up_is_graded_when_the_next_turn_proves_it` (stubbed `fits_later`): profiles `("G","U")` (Forest and Island up) and `("G","G")` (Forest and Forest up). The opponent's next turn records the expert's blue instant, and only `("G","U")` fits. The result is `(("G","U"), "proven")`.
+  - `ManaUpTest` (Java), with exact profiles for an untapped:
+    - Island + Forest: `{("G","U")}`;
+    - Island + Forest + an Azorius-Signet-style rock ({1},{T}: Add {W}{U}): `{("G","U","W"), ("U","U","W")}`, since the Signet can be paid with either land;
+    - Mountain + a filter land ({T}: Add {R}; {1},{T}: Add {R}{G}): `{("R","R"), ("G","R")}`;
+    - Treasure: `{("B",), ("G",), ("R",), ("U",), ("W",)}`;
+    - Forest + a summoning-sick Llanowar Elves: `{("G",)}`;
+    - Forest + a land whose mana is restricted to creature spells: `{("-","G")}`;
+    - 11 untapped lands: `"too_many_sources"`.
+  - `test_mana_left_up_ungraded_with_too_many_sources` (`ungraded:too_many_sources`), and `test_mana_left_up_ungraded_when_no_end_has_the_pinned_outcome` (`ungraded:mode_mismatch`).
+  - `test_mana_groups_of_different_amounts_are_compared_whole`: two groups, `{("C","C","G")}` and `{("G","G")}`; only the first fits. The result is proven `(("C","C","G"),)`.
+  - `test_mana_left_up_is_graded_when_the_next_turn_proves_it` (stubbed `fits_later`): profiles `{("G","U")}` (Forest and Island up) and `{("G","G")}` (Forest and Forest up). The opponent's next turn records the expert's blue instant, and only `{("G","U")}` fits. The result is `((("G","U"),), "proven")`.
   - `test_mana_left_up_ungraded_without_a_recorded_play`: `(None, "ungraded:no_play")`, and no replay is requested.
   - `test_mana_left_up_ungraded_when_two_profiles_fit`: `(None, "ungraded:several")`.
-  - `test_mana_kill_is_attributed_to_any_field`: the `("G","G")` group's kill field is `oppo_life`, and the result is still proven. `mana` allows every field, because the groups share one Outcome.
+  - `test_mana_kill_is_attributed_to_any_field`: the `{("G","G")}` group's kill field is `oppo_life`, and the result is still proven. `mana` allows every field, because the groups share one Outcome.
   - `test_mana_kill_on_the_final_turn_is_not_proof`: the kill is on the game's last recorded turn and the survivor's end isn't game over. The result is `(None, "ungraded:final_turn@oppo4")`.
   - `test_rows_carry_mana_left_up` (`test_cli.py`).
   - `test_real_helper_grades_the_mana_left_up` (`WTP_FORGE=1`), on the play:
     - user turns 1-4: Forest, Forest, Forest, Island; on turn 4 the expert casts Grizzly Bears, leaving Forest+Island or Forest+Forest up;
     - opponent turn 4: the expert casts the {U} instant on the Bears;
     - user turn 5: quiet, with `num_turns` 5, so the kill at opponent turn 4 isn't on the last recorded turn;
-    - user turn 4's row has `mana_left_up` `["G", "U"]` and `mana_detail` `proven`.
+    - user turn 4's row has `mana_left_up` `[["G", "U"]]` and `mana_detail` `proven`.
 
     The same game without the instant gives `null` and `ungraded:no_play`.
 
-    **A variant where the opponent attacks:** the opponent casts Gray Ogre on their turn 3, and it attacks on their turn 4, unblocked, before the instant. It still gives `["G", "U"]` and `proven`. This guards Task 6a0's rule that the blocks pruned on that combat don't become the kill's field.
+    **A variant where the opponent attacks:** the opponent casts Gray Ogre on their turn 3, and it attacks on their turn 4, unblocked, before the instant. It still gives `[["G", "U"]]` and `proven`. This guards Task 6a0's rule that the blocks pruned on that combat don't become the kill's field.
 - [ ] **Step 2: Run; expect FAIL.**
 - [ ] **Step 3: Implement.** Rebuild the jar. `settle_mana`'s docstring states the user's rule: payment is never graded; only the mana left up, and only when the next turn proves it.
 - [ ] **Step 4: Run the whole helper suite, the full Python suite and the `WTP_FORGE=1` tests; expect PASS.**
