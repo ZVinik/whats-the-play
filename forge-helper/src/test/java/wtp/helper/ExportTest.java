@@ -488,6 +488,67 @@ public class ExportTest extends ForgeTest {
         assertFalse(card(pos, "expert", "exile", "Lovestruck Beast").has("on_adventure"), pos.toString());
     }
 
+    /**
+     * The instant that exiled the Bears is a new object in the graveyard but keeps its ID, which is all GameState's
+     * loader resolves a link by: the link survives the reload, so the view keeps it.
+     */
+    @Test
+    public void exiledWithASpellNowInTheGraveyardExports() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"}],"
+                + "\"hand\":[{\"id\":2,\"name\":\"Swords to Plowshares\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":3,\"name\":\"Grizzly Bears\"}]}}";
+        String allow = "{\"expert\":[\"Swords to Plowshares\"],\"opponent\":[]}";
+        List<Integer> path = castThrough(board, allow);
+        JsonObject end = ReplayTest.step(board, allow, path).getAsJsonObject("state");
+        assertEquals(card(end, "opponent", "exile", "Grizzly Bears").get("exiled_with").getAsInt(),
+                card(end, "expert", "graveyard", "Swords to Plowshares").get("id").getAsInt(), end.toString());
+        JsonObject pos = exported(board, allow, path);
+        Games.Loaded l = Games.load(Position.fromJson(pos), 1);
+        assertEquals(l.opponent().getCardsIn(ZoneType.Exile).get(0).getExiledWith().getName(), "Swords to Plowshares");
+    }
+
+    /**
+     * The token holding the Bears ceased to exist, so the link names an ID no zone holds. GameState still writes it,
+     * its loader drops it, and a link to nothing does nothing, so the view leaves it out rather than mismatch.
+     */
+    @Test
+    public void danglingExiledWithExports() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"},"
+                + "{\"id\":2,\"name\":\"w_1_1_soldier\",\"token\":true}],\"hand\":[{\"id\":3,\"name\":\"Shock\"}]},"
+                + "\"opponent\":{\"exile\":[{\"id\":4,\"name\":\"Grizzly Bears\",\"extra\":\"|ExiledWith:2\"}]}}";
+        String allow = "{\"expert\":[\"Shock\"],\"opponent\":[]}";
+        JsonObject root = ReplayTest.step(board, allow, List.of()).getAsJsonObject("state");
+        assertTrue(card(root, "opponent", "exile", "Grizzly Bears").has("exiled_with"), "live host: " + root);
+        String soldier = "{\"targets\":[" + RunnerTest.id(root, "expert", "battlefield", "Soldier Token") + "]}";
+        List<Integer> path = castThrough(board, allow, r -> r.get("kind").getAsString().equals("targets") ? option(r, soldier) : payment(r));
+        JsonObject end = ReplayTest.step(board, allow, path).getAsJsonObject("state");
+        assertFalse(has(end, "expert", "battlefield", "Soldier Token"), end.toString());
+        assertFalse(card(end, "opponent", "exile", "Grizzly Bears").has("exiled_with"), end.toString());
+        card(exported(board, allow, path), "opponent", "exile", "Grizzly Bears");
+    }
+
+    /** Each card makes a choice this turn that GameState doesn't write: as it enters, or a "hasn't been chosen" mode. */
+    @DataProvider
+    static Object[][] unsavedChoices() {
+        String swamps = "{\"id\":1,\"name\":\"Swamp\"},{\"id\":2,\"name\":\"Swamp\"}";
+        return new Object[][] {
+            {swamps, "{\"id\":3,\"name\":\"Gollum, Riddle Master\"}]", "Gollum, Riddle Master", "Gollum, Riddle Master: even_odd"},
+            {swamps, "{\"id\":3,\"name\":\"Black Vise\"}]", "Black Vise", "Black Vise: player"},
+            // The Beads fire at the end step and draw (mode 0); nothing is cast.
+            {"{\"id\":3,\"name\":\"Kimoyo Beads\"}", "]", "", "Kimoyo Beads: modes"},
+        };
+    }
+
+    @Test(dataProvider = "unsavedChoices")
+    public void unsavedChoiceRejects(String battlefield, String hand, String cast, String detail) {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[" + battlefield + "],\"hand\":[" + hand + ","
+                + "\"library\":[{\"id\":8,\"name\":\"Forest\"},{\"id\":9,\"name\":\"Forest\"}]}}";
+        String allow = cast.isEmpty() ? NONE : "{\"expert\":[\"" + cast + "\"],\"opponent\":[]}";
+        JsonObject r = export(board, allow, castThrough(board, allow));
+        assertEquals(r.has("error") ? r.get("error").getAsString() : r.toString(), "export_unsupported:chosen", r.toString());
+        assertEquals(r.get("detail").getAsString(), detail, r.toString());
+    }
+
     @Test
     public void exportOffTheEndIsNotAtEnd() {
         String allow = "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}";

@@ -2,6 +2,7 @@
 package wtp.helper;
 
 import com.google.common.collect.Multimap;
+import com.google.common.collect.Table;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import forge.GameCommand;
@@ -85,6 +86,8 @@ final class Export {
                 if (bad != null) throw unsupported("leaves_play", c.getName() + ": " + bad);
                 if (!isEmpty(field(Card.class, "changeControllerCommandList", c))) throw unsupported("change_controller", c.getName());
                 for (String list : COMMAND_LISTS) if (!isEmpty(field(Card.class, list, c))) throw unsupported("command_list", list);
+                String choice = unsavedChoice(c);
+                if (choice != null) throw unsupported("chosen", c.getName() + ": " + choice);
             }
             // The reload trusts a link to a live host: a host that left without its command running (its object
             // gone, the link kept) would be matched by ID to whatever is there and handed a return.
@@ -145,6 +148,30 @@ final class Export {
         return null;
     }
 
+    /**
+     * Charm modes already chosen, kept where a restriction outlives the turn ("hasn't been chosen" this game, or in
+     * your last combat). The ThisTurn lists are cleared at cleanup (Card.onCleanupPhase), so they never reach a
+     * reload. Private, and keyed by the original ability, so getChosenModes can't list them.
+     */
+    private static final List<String> MODE_LISTS = List.of("chosenModesGame", "chosenModesGameStatic",
+            "chosenModesYourCombat", "chosenModesYourCombatStatic", "chosenModesYourLastCombat", "chosenModesYourLastCombatStatic");
+
+    /**
+     * The first choice {@code c} holds that GameState doesn't write, or null. The view doesn't show these either,
+     * so the round trip can't see one lost.
+     */
+    private static String unsavedChoice(Card c) {
+        if (c.hasChosenEvenOdd()) return "even_odd";
+        if (c.hasChosenPlayer()) return "player";
+        if (c.hasChosenNumber()) return "number";
+        if (c.getChosenDirection() != null) return "direction";
+        if (!c.getChosenMode().isEmpty()) return "mode";
+        if (c.getChosenSector() != null) return "sector";
+        if (!c.getChosenMap().isEmpty()) return "map";
+        for (String list : MODE_LISTS) if (!isEmpty(field(Card.class, list, c))) return "modes";
+        return null;
+    }
+
     /** Forge keeps these lists private; the field names are pinned with the Forge version, as TurnRunner's are. */
     private static Object field(Class<?> cls, String name, Object of) {
         try {
@@ -157,6 +184,8 @@ final class Export {
     }
 
     private static boolean isEmpty(Object o) {
+        if (o instanceof Map<?, ?> m) return m.isEmpty();
+        if (o instanceof Table<?, ?, ?> t) return t.isEmpty();
         return o instanceof Collection<?> c ? c.isEmpty() : ((Multimap<?, ?>) o).isEmpty();
     }
 

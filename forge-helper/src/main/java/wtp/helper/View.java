@@ -162,7 +162,8 @@ public final class View {
      * empty, so a view without such state fingerprints as before.
      */
     private static void links(Games.Loaded l, Card c, JsonObject shown) {
-        if (c.isInZone(ZoneType.Exile) && c.getExiledWith() != null) shown.addProperty("exiled_with", c.getExiledWith().getId());
+        Card host = c.getExiledWith();
+        if (c.isInZone(ZoneType.Exile) && host != null && inShownZone(l, host.getId())) shown.addProperty("exiled_with", host.getId());
         if (c.isFaceDown()) shown.addProperty("face_down", true);
         if (c.hasChosenType()) shown.addProperty("chosen_type", c.getChosenType());
         if (c.hasChosenType2()) shown.addProperty("chosen_type2", c.getChosenType2());
@@ -175,6 +176,18 @@ public final class View {
         refs(l, shown, "remembered", c.getRemembered());
         refs(l, shown, "imprinted", c.getImprintedCards());
         refs(l, shown, "chosen_cards", c.getChosenCards());
+    }
+
+    /**
+     * Whether an ExiledWith link survives a reload. GameState's loader resolves it by ID and drops it when no card
+     * has that ID, and an export carries an ID for each card in a shown zone; one moved between them (a resolved
+     * spell) keeps its ID. A host that ceased to exist (a token) leaves a link Forge only ever compares with a live
+     * card's ID, so nothing reads it. The other links are left shown: the loader keeps a dangling remembered card
+     * (as null), and an imprinted or chosen card is read for itself, so losing one must stay a mismatch.
+     */
+    private static boolean inShownZone(Games.Loaded l, int id) {
+        Card c = l.game().findById(id);
+        return c != null && c.getZone() != null && List.of(ZONE_TYPES).contains(c.getZone().getZoneType());
     }
 
     private static void refs(Games.Loaded l, JsonObject shown, String key, Iterable<?> of) {
