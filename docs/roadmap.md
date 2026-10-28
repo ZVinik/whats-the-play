@@ -107,7 +107,7 @@ Plan 3 is split three ways. Each detailed plan is written just before it starts,
 - AI "why" explanations, labeled as AI reasoning and checked against human-graded examples first.
 - More sets as 17Lands publishes replay data; importing a user's own Arena logs.
 - An optional on-demand Forge service, only if the graph size cap rejects too many good turns.
-- **Idea (user, 2026-10-28): puzzles from pro gameplay videos**, e.g. LSV's Vintage Cube videos. An expert line with commentary on why would make very good puzzles.
+- **Backlog idea (user, 2026-10-28): puzzles from pro gameplay videos**, e.g. LSV's Vintage Cube videos. An expert line with commentary on why would make very good puzzles. Parked until the website is live: a working site makes the pitch to the creator easier.
   - **Blocked on permission first.**
     - YouTube's terms forbid downloading or scraping videos except through its own features.
     - The videos are the creator's copyrighted work.
