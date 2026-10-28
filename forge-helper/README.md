@@ -162,6 +162,13 @@ which no graph node shows, since the expert gets no priority between that step s
 - `exert` and `enlist`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do.
 - `confirm` (yes/no) for an attack cost (`payCombatCost`: a tax such as Propaganda, or the chosen exert or
   enlist cost; no removes the attacker) and for optional rules (`confirmStaticApplication`).
+- `confirm` (yes: pay) for an "unless" cost a player may pay (`payCostToPreventEffect`): "sacrifice it unless
+  you pay {1}", or "you may behold an Elf; if you do, untap that land" (any behold quality). It is asked
+  only when Forge says the cost can be paid; otherwise it is no node and the cost goes unpaid. Paying asks
+  the payment's own choices: `payment` for mana, and `cost`, label `{"cards":[ids]}`, for which card to
+  behold or reveal (a battlefield card and a hand card are different options). A cost with a part whose
+  choice the helper would leave to Forge's AI (discard a card, sacrifice a creature) rejects with
+  `cost:<part>`, e.g. `cost:CostDiscard`.
 - `trigger_order`, label `{"order":[{"card":id,"text":trigger text}, ...]}`: the order of the expert's
   simultaneous triggers, one option per permutation. Identical triggers (same text, alike host cards) are one option.
 - `type`, label `{"type":name}`: a named type, options sorted. For creature types: every type in the type line

@@ -168,6 +168,11 @@ def test_real_graph_bears():
     assert (graph["status"], len(graph["nodes"]), graph["root_options"]) == ("complete", 4, 2)
 
 
+PASSAGE_TEXT = (
+    "{T}, Pay 1 life, Sacrifice this land: Search your library for a basic land card, put it onto "
+    "the battlefield tapped, then shuffle. You may behold an Elf. If you do, untap that land."
+)
+
 # Real card names, since the real helper loads them from Forge's card database.
 REAL_CARDS = [
     (1, "TST", "Forest", "basic", "Land - Forest", 0),
@@ -178,6 +183,8 @@ REAL_CARDS = [
     (61, "TST", "Attended Knight", "common", "Creature - Human Knight", 3),
     (63, "TST", "Battlegrowth", "common", "Instant", 1),
     (64, "TST", "Evolving Wilds", "common", "Land", 0),
+    (65, "TST", "Elven Passage", "common", "Land", 0),
+    (66, "TST", "Llanowar Elves", "common", "Creature - Elf Druid", 1),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
@@ -194,6 +201,10 @@ REAL_ORACLE = [
     {"name": "Evolving Wilds", "mana_cost": "", "type_line": "Land",
      "oracle_text": "{T}, Sacrifice this land: Search your library for a basic land card, put it "
                     "onto the battlefield tapped, then shuffle.", "keywords": []},
+    {"name": "Elven Passage", "mana_cost": "", "type_line": "Land",
+     "oracle_text": PASSAGE_TEXT, "keywords": []},
+    {"name": "Llanowar Elves", "mana_cost": "{G}", "type_line": "Creature — Elf Druid",
+     "oracle_text": "{T}: Add {G}.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -360,3 +371,25 @@ def test_real_helper_rebuilds_an_opponent_fetch(tmp_path):
     assert (r.reason, r.histories, r.turns) == (None, 1, 2)
     assert r.position is not None
     assert [c.get("name") for c in r.position["opponent"]["battlefield"]] == ["Mountain"]
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_rebuilds_an_elven_passage_crack(tmp_path):
+    """The expert cracks Elven Passage with an Elf in hand. Beholding it or not differs only in
+    whether the fetched Forest is untapped, which the merge key ignores: one history."""
+    crack = PASSAGE_TEXT.replace("{T}", "{oT}").replace("this land", "CARDNAME")
+    life = {"eot_user_life": "19.0"}
+    cols = {
+        "opening_hand": "65|66|1|1|1|60|63",
+        "deck_Forest": "16", "deck_Elven Passage": "1", "deck_Llanowar Elves": "2",
+        "deck_Grizzly Bears": "2", "deck_Battlegrowth": "2",
+        **_quiet("user", 1, "66|1|1|1|60|63", 1, 0, lands_played="65", user_abilities="900",
+                 **life),
+        **_quiet("oppo", 1, "66|1|1|1|60|63", 1, 1, lands_played="4", **life),
+        **_quiet("user", 2, "66|1|1|1|60|63", 2, 1, cards_drawn="1", lands_played="1", **life),
+    }  # fmt: skip
+    r = _rebuild(tmp_path, cols, 2, [(900, crack)])
+    assert (r.reason, r.histories, r.turns) == (None, 1, 2)
+    assert r.position is not None
+    assert [c.get("name") for c in r.position["expert"]["battlefield"]] == ["Forest"]
+    assert r.position["expert"]["life"] == 19

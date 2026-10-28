@@ -35,6 +35,7 @@ import forge.game.cost.CostPartWithList;
 import forge.game.cost.CostPayEnergy;
 import forge.game.cost.CostPayLife;
 import forge.game.cost.CostPayment;
+import forge.game.cost.CostReveal;
 import forge.game.cost.CostTap;
 import forge.game.cost.CostUntap;
 import forge.game.keyword.Keyword;
@@ -364,9 +365,12 @@ public class EnumeratingController extends PlayerControllerAi {
      * dislikes), and the mana by the same enumeration payManaCost offers, so every play offered has a payment.
      */
     private boolean canPay(SpellAbility sa) {
-        Cost cost = sa.getPayCosts();
-        return CostPayment.canPayAdditionalCosts(cost, sa, false, player)
-                && !ManaPayments.options(player, ComputerUtilMana.calculateManaCost(cost, sa, player, true, 0, false), sa).isEmpty();
+        return canPay(sa.getPayCosts(), sa, false);
+    }
+
+    private boolean canPay(Cost cost, SpellAbility sa, boolean effect) {
+        return CostPayment.canPayAdditionalCosts(cost, sa, effect, player)
+                && !ManaPayments.options(player, ComputerUtilMana.calculateManaCost(cost, sa, player, true, 0, effect), sa).isEmpty();
     }
 
     /**
@@ -751,7 +755,56 @@ public class EnumeratingController extends PlayerControllerAi {
      */
     @Override
     public boolean payCombatCost(Card card, Cost cost, SpellAbility sa, String prompt) {
-        return yesNo() && PlaySpellAbility.payCostDuringAbilityResolve(this, player, cost, sa, prompt);
+        return yesNo() && payChosen(cost, sa, prompt);
+    }
+
+    /**
+     * "Do X unless a player pays" and "you may pay; if you do": Forge asks every payer in turn
+     * (AbilityUtils.handleUnlessCost) and the answer is whether this one paid, whatever UnlessSwitched makes
+     * of it. Offered only when payable, so an unpayable cost is no node. Paying goes through the same
+     * resolve-time payment as payCombatCost, whose own choices (which mana, which card to behold or reveal)
+     * come back to this controller. Parts it would hand to the AI's cost decider reject by name instead.
+     * Whether another payer already paid is ignored: paying again is a legal (if pointless) answer.
+     */
+    @Override
+    public boolean payCostToPreventEffect(Cost cost, SpellAbility sa, boolean alreadyPaid, FCollectionView<Player> allPayers) {
+        if (!canPay(cost, sa, true)) return false;
+        for (CostPart part : cost.getCostParts()) {
+            if (!choiceFree(part) && !(part instanceof CostReveal)) throw new Unsupported("cost:" + part.getClass().getSimpleName());
+        }
+        return yesNo() && payChosen(cost, sa, null);
+    }
+
+    /** Set while a payment the player chose to make runs, so its own "pay this part?" asks are already answered. */
+    private boolean paying;
+
+    private boolean payChosen(Cost cost, SpellAbility sa, String prompt) {
+        paying = true;
+        try {
+            return PlaySpellAbility.payCostDuringAbilityResolve(this, player, cost, sa, prompt);
+        } finally {
+            paying = false;
+        }
+    }
+
+    /**
+     * Which cards pay a cost at resolution (the Elf to behold, a card to reveal). Forge asks for exactly
+     * {@code amount}; it lists cards in hand and on the battlefield, which the label's zone tells apart.
+     */
+    @Override
+    public CardCollectionView chooseCardsForCost(CardCollectionView optionList, SpellAbility sa, CostPartWithList cpl,
+            int amount, boolean isOptional, String prompt) {
+        return new CardCollection(pickSubset("cost", new ArrayList<>(optionList), amount, amount));
+    }
+
+    /**
+     * Forge asks this inside a resolve-time payment the player already chose to make; a part declined there
+     * would leave the cost half paid, so yes is the only answer. Outside one it would be a choice of its own.
+     */
+    @Override
+    public boolean confirmPayment(CostPart costPart, String string, SpellAbility sa) {
+        if (!paying) throw new Unsupported("confirmPayment");
+        return true;
     }
 
     /** Optional rules such as assigning damage as though unblocked. */
@@ -1151,18 +1204,8 @@ public class EnumeratingController extends PlayerControllerAi {
     }
 
     @Override
-    public boolean confirmPayment(CostPart costPart, String string, SpellAbility sa) {
-        throw new Unsupported("confirmPayment");
-    }
-
-    @Override
     public String chooseProtectionType(SpellAbility sa, List<String> choices) {
         return only(choices, "chooseProtectionType");
-    }
-
-    @Override
-    public boolean payCostToPreventEffect(Cost cost, SpellAbility sa, boolean alreadyPaid, FCollectionView<Player> allPayers) {
-        throw new Unsupported("payCostToPreventEffect");
     }
 
     @Override
@@ -1173,12 +1216,6 @@ public class EnumeratingController extends PlayerControllerAi {
     @Override
     public boolean applyManaToCost(ManaCostBeingPaid toPay, SpellAbility ability, String prompt, ManaConversionMatrix matrix, boolean effect) {
         throw new Unsupported("applyManaToCost");
-    }
-
-    @Override
-    public CardCollectionView chooseCardsForCost(CardCollectionView optionList, SpellAbility sa, CostPartWithList cpl,
-            int amount, boolean isOptional, String prompt) {
-        throw new Unsupported("chooseCardsForCost");
     }
 
     @Override
