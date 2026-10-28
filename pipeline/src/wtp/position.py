@@ -61,9 +61,6 @@ _SELF_GRAVEYARD = re.compile(
     r"|\bif this spell was cast from a graveyard",
     re.I,
 )
-# Casting a Saga triggers chapter I alone; a Saga already in play is a noncreature permanent,
-# which simple turns exclude.
-_LATER_CHAPTER = re.compile(r"^(?:II|III|IV|V|VI)\b.*$", re.M)
 # Text that acts from a graveyard. Keywords are named because their reminder text is dropped.
 _GRAVEYARD_KEYWORDS = (
     r"\b(?:flashback|escape|unearth|embalm|eternalize|disturb|retrace|jump-start"
@@ -110,8 +107,9 @@ def _text(name: str, lk: Lookups) -> str:
 
 def _usable_text(text: str) -> str:
     """The part of a card's text that can act while it is in hand, on the battlefield or on an
-    adventure, without reminder text."""
-    text = _LATER_CHAPTER.sub("", _REMINDER.sub("", text))
+    adventure, without reminder text. Every Saga chapter counts: a rebuilt position starts at
+    UNTAP, so a Saga in play can reach any of them this turn."""
+    text = _REMINDER.sub("", text)
     return ".".join(s for s in re.split(r"[.\n]", text) if not _SELF_GRAVEYARD.search(s))
 
 

@@ -31,7 +31,9 @@ def test_layout_scan_reads_every_card_field():
     assert set(_CARD_FIELDS) == ids - {"user_abilities", "oppo_abilities"}
 
 
-def rebuilt(hand=(), graveyard=(), oppo_graveyard=(), oppo_battlefield=()) -> dict:
+def rebuilt(
+    hand=(), graveyard=(), oppo_graveyard=(), oppo_battlefield=(), battlefield=("Forest",)
+) -> dict:
     """A rebuilt start position: names are cards, None is a hidden card."""
     ids = iter(range(1, 100))
 
@@ -46,7 +48,7 @@ def rebuilt(hand=(), graveyard=(), oppo_graveyard=(), oppo_battlefield=()) -> di
                 "graveyard": cards(graveyard), "exile": [], "library": []}  # fmt: skip
 
     return {
-        "expert": player(hand, graveyard, ("Forest",)),
+        "expert": player(hand, graveyard, battlefield),
         "opponent": player((None,), oppo_graveyard, oppo_battlefield),
     }
 
@@ -83,6 +85,9 @@ def rebuilt(hand=(), graveyard=(), oppo_graveyard=(), oppo_battlefield=()) -> di
             rebuilt(graveyard=(None,)),
             (),
         ),
+        # A rebuilt position starts at UNTAP, so a Saga in play can reach any chapter this turn:
+        # Late Saga's chapter I is harmless, but its chapter II reveals the opponent's hand.
+        ({}, rebuilt(battlefield=("Forest", "Late Saga")), ("hidden_zone",)),
         ({"deck_Day Wolf": "1"}, rebuilt(), ("layout:transform",)),
         ({"deck_Spell Side": "1"}, rebuilt(), ("layout:modal_dfc",)),
         # The opponent's cards are in no decklist; the turn records are the only place they show.
@@ -111,8 +116,8 @@ def test_rebuilt_gaps(lk, tmp_path, overrides, position, gaps):
         ("Rescue Aura", ()),
         # Putting a card into a library reads nothing hidden.
         ("Partings", ()),
-        # Casting a Saga triggers only chapter I.
-        ("Late Saga", ()),
+        # A Saga's later chapters count even from hand: the gaps don't ask where a card is.
+        ("Late Saga", ("hidden_zone",)),
         ("Hand Saga", ("hidden_zone",)),
         ("Inside Peek", ("hidden_zone",)),
         # "This spell" before "graveyard" isn't the card acting on itself there: these read the
