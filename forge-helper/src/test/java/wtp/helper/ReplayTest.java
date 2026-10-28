@@ -150,6 +150,23 @@ public class ReplayTest extends ForgeTest {
         assertEquals(labels, Set.of("{\"cards\":[]}", "{\"cards\":[" + forest + "]}"));
     }
 
+    /** Finding nothing ends the search: "cancel the search?" is answered, never a node that re-asks it forever. */
+    @Test
+    public void replaySearchThatFindsNothingEnds() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"MAIN1\","
+                + "\"opponent\":{\"battlefield\":[{\"id\":1,\"name\":\"Evolving Wilds\"}],"
+                + "\"library\":[{\"id\":2,\"name\":\"Forest\"}]}}";
+        String allow = "{\"expert\":[],\"opponent\":[\"Evolving Wilds\"]}";
+        List<Integer> path = new ArrayList<>(List.of(index(step(board, allow, List.of()), "activate")));
+        JsonObject search = step(board, allow, path);
+        int nothing = options(search).indexOf(JsonParser.parseString("{\"cards\":[]}").getAsJsonObject());
+        path.add(nothing);
+        List<JsonObject> rest = walk(board, allow, path, r -> 0);
+        for (JsonObject r : rest) assertNotEquals(r.get("kind").getAsString(), "confirm", r.toString());
+        JsonObject end = rest.get(rest.size() - 1).getAsJsonObject("state");
+        assertEquals(PositionTest.zone(end, "opponent", "library").size(), 1);
+    }
+
     @Test
     public void defenderBlocksAreAChoice() {
         String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\","

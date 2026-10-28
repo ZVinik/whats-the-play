@@ -12,7 +12,6 @@ start it the same way. What the record can't say (library order, the opponent's 
 is sampled or hidden, never guessed into a kept position: a wrong guess fails a later check."""
 
 import copy
-import json
 import random
 from collections import Counter
 from collections.abc import Callable, Iterable
@@ -35,15 +34,14 @@ from wtp.matching import (
 from wtp.position import _front, _identities, _name, card_identity
 from wtp.replay import Game, Side, TurnSummary, turn_order
 
-# The kinds whose fingerprint fixes the future given the progress. Other decisions (targets,
-# payment) are left unmemoized: they are short and come between memoized nodes.
+# The kinds whose fingerprint fixes the future given the progress. Decisions inside a cast or
+# resolution (targets, payment, cards, confirm) are never memoized: part of their state is the
+# half-built spell or the effect's own loop, which the view doesn't show, so one view can have
+# different futures (Forge's per-card search asks again before the first pick moves; an optional
+# effect asks once per target, and "no" changes nothing). They are short and come between
+# memoized nodes. The one same-view cycle, a search re-asked after finding nothing, the helper
+# never branches on (forge-helper/README.md, Replay mode).
 _MEMO_KINDS = frozenset({"priority", "attackers", "blocks", "end"})
-# Decisions inside a cast or resolution. Part of their state is the half-built spell, which the view
-# doesn't show (targets chosen before a sacrifice cost), so two branches reaching one fingerprint
-# can still differ, and Forge's per-card search asks again before the first pick moves. One is cut
-# only when it recurs on its own path with the same options: an optional search that found
-# nothing and declined to cancel asks again, which would otherwise loop until `too_large`.
-_LOOP_KINDS = frozenset({"cards", "confirm"})
 
 
 @dataclass(frozen=True)
@@ -85,14 +83,12 @@ def replay_turn(
     ends: dict[str, tuple[int, ...]] = {}
     seen: set[tuple] = set()
     # Depth-first, options pushed in reverse so the first path to each end is Forge's order.
-    stack: list[tuple[tuple[int, ...], Progress, bool, frozenset]] = [
-        ((), Progress(), False, frozenset())
-    ]
+    stack: list[tuple[tuple[int, ...], Progress, bool]] = [((), Progress(), False)]
     steps = 0
     while stack:
         if steps == max_steps:
             return TurnReplay("too_large", (), steps)
-        path, used, attacked, loop = stack.pop()
+        path, used, attacked = stack.pop()
         steps += 1
         try:
             r = helper.request("step", position=position, seed=seed, path=list(path), allow=allow)
@@ -112,11 +108,6 @@ def replay_turn(
             if (key := (kind, r.get("player"), r["fingerprint"], used, attacked)) in seen:
                 continue
             seen.add(key)
-        if kind in _LOOP_KINDS:
-            key = (kind, r["player"], r["fingerprint"], json.dumps(r["options"]), used, attacked)
-            if key in loop:
-                continue
-            loop |= {key}
         if kind == "end":
             if end_matches(r["state"], used, attacked, rec):
                 ends.setdefault(r["merge_key"], path)
@@ -126,7 +117,7 @@ def replay_turn(
             label = r["options"][i]
             step = option_progress(label, r["player"], active, names, used, rec, lk)
             if step is not None:
-                stack.append((path + (i,), step, attacked or "attackers" in label, loop))
+                stack.append((path + (i,), step, attacked or "attackers" in label))
     return TurnReplay(None if ends else "no_match", tuple(ends.items()), steps)
 
 

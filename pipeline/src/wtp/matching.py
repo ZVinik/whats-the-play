@@ -290,7 +290,8 @@ def _is_land(face: str, lk: Lookups) -> bool:
 
 def outcome(view: dict, lk: Lookups) -> Outcome:
     """What a pinned line must agree on. Which lands paid isn't recorded, so lines that differ only
-    in that reach different fingerprints but one Outcome; the view has no card types, hence `lk`."""
+    in that reach different fingerprints but one Outcome; the view has no card types, hence `lk`.
+    Only for views that passed `end_matches`, so no battlefield card is hidden (`c["name"]`)."""
     sides = view["expert"]["battlefield"], view["opponent"]["battlefield"]
     names = {c["id"]: view_name(c) for side in sides for c in side}
 

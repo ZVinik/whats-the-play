@@ -1,7 +1,6 @@
 import copy
 import json
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import replace
 from itertools import count
 
@@ -238,30 +237,27 @@ def test_dead_helper_propagates(lk):
         replay(Stub({(): HelperError("helper_died")}), rec(START), lk)
 
 
-class Replies(dict):
-    def __init__(self, reply: Callable[[tuple[int, ...]], dict]):
-        super().__init__()
-        self.reply = reply
-
-    def __missing__(self, path: tuple[int, ...]) -> dict:
-        return self.reply(path)
-
-
-def test_optional_search_cycle_is_memoized(lk):
-    # Forge's optional search: finding nothing asks "cancel the search?", and "no" asks again.
-    def reply(path: tuple[int, ...]) -> dict:
-        while path[:2] == (0, 1):
-            path = path[2:]
-        return {
-            (): decision({"cards": []}, {"cards": [5]}, kind="cards", fp="search"),
-            (0,): decision({"yes": True}, {"yes": False}, kind="confirm", fp="cancel"),
-            (0, 0): end(START, "none"),
-            (1,): end(START, "found"),
-        }[path]
-
-    stub = Stub(Replies(reply))
-    t = replay(stub, rec(START), lk)
-    assert t == TurnReplay(None, (("none", (0, 0)), ("found", (1,))), 5)
+def test_same_view_confirms_on_one_path_are_each_walked(lk):
+    # An optional effect asks once per target, and "no" on the first changes nothing: the second
+    # confirm has the first one's view and options, but ("no", "yes") is its own line.
+    yes_no = ({"yes": True}, {"yes": False})
+    stub = Stub(
+        {
+            (): decision(*yes_no, kind="confirm", fp="may"),
+            (0,): decision(*yes_no, kind="confirm", fp="first"),
+            (0, 0): end(START, "both"),
+            (0, 1): end(START, "first"),
+            (1,): decision(*yes_no, kind="confirm", fp="may"),
+            (1, 0): end(START, "second"),
+            (1, 1): end(START, "neither"),
+        }
+    )
+    assert [k for k, _ in replay(stub, rec(START), lk).ends] == [
+        "both",
+        "first",
+        "second",
+        "neither",
+    ]
 
 
 def test_a_search_repeated_with_fewer_options_is_walked(lk):

@@ -58,6 +58,7 @@ import forge.game.staticability.StaticAbility;
 import forge.game.trigger.WrappedAbility;
 import forge.game.zone.ZoneType;
 import forge.util.ITriggerEvent;
+import forge.util.Localizer;
 import forge.util.collect.FCollectionView;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -541,7 +542,20 @@ public class EnumeratingController extends PlayerControllerAi {
     @Override
     public boolean confirmAction(SpellAbility sa, PlayerActionConfirmMode mode, String message, List<String> options,
             Card cardToShow, Map<String, Object> params) {
+        // Replay mode answers "cancel the search?" (ChangeZoneEffect asks it when a search picks nothing) with
+        // yes, never a node. Yes ends the search with the cards picked so far; no only re-asks the identical
+        // search, whose outcomes this ask already covers, so branching on it is an endless cycle of same-view
+        // decisions that no memo can cut safely (history.replay_turn's memo leaves resolutions alone).
+        if (allow != null && mode == PlayerActionConfirmMode.ChangeZoneGeneral && isCancelSearch(message)) {
+            return true;
+        }
         return yesNo();
+    }
+
+    /** By the prompt's localization key, whose one argument is a count, so neither language nor count matters. */
+    private static boolean isCancelSearch(String message) {
+        String[] parts = Localizer.getInstance().getMessage("lblCancelSearchUpToSelectNumCards", "\u0000").split("\u0000", -1);
+        return parts.length == 2 && Pattern.compile(Pattern.quote(parts[0]) + "\\d+" + Pattern.quote(parts[1])).matcher(message).matches();
     }
 
     @Override

@@ -85,7 +85,9 @@ ability belongs to. A player is offered `pass` plus only the plays whose name st
 making a play uses one. Unseen cards (`hidden`) are never offered, and a search never finds one in a library:
 a `Wastes` placeholder is a basic land any basic-land search would take, leaving a card with no name in
 public. The caller names the card the record shows arriving instead; with none named, the search finds
-nothing that fits the record. Hidden hand cards stay choosable elsewhere (a discard). A player's priority is a decision in every
+nothing that fits the record. Hidden hand cards stay choosable elsewhere (a discard). A search that picks
+nothing is never asked "cancel the search?": the answer is always yes, so the search ends with what it
+picked. Continuing would only ask the same search again, a same-view cycle. A player's priority is a decision in every
 step where it gets it (upkeep, draw, combat, ...), not only where the graph's are, since the record, not the
 puzzle's phase rules, says when a play happened; once its list is used up it is never one. The defending
 player's block declaration is a `blocks` choice with the `blocks` command's labels. Labels name players
