@@ -228,7 +228,7 @@ def test_expert_lines_uses_rebuilt_positions(tmp_path, monkeypatch):
     # One rebuild per game, for all its sampled turns; Forge plays only the clean rebuilt turn.
     assert [c for c in log if c[0] in ("rebuild", "line")] == [
         ("rebuild", "d1:1:1", [2, 3], 4, 99),
-        ("line", 6, (), 4, 2000),
+        ("line", 6, (), 4, 1000),
         ("rebuild", "d1:1:2", [3], 4, 99),
     ]
     assert [(r["reason"], r["gaps"]) for r in out] == [
@@ -260,7 +260,7 @@ def test_dead_helper_is_restarted(tmp_path, monkeypatch):
         "exit",
     ]  # fmt: skip
     # No overrides (no attack) means the verifying graph is built without any, as expert_line did.
-    assert log[-2] == ("verify", 1, 2000, None, False)
+    assert log[-2] == ("verify", 1, 1000, None, False)
 
 
 def test_remove_worktree_command(tmp_path, monkeypatch):

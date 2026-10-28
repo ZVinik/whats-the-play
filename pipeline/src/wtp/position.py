@@ -43,8 +43,14 @@ _COUNT_WORD = re.compile(
     r"\d+|more|fewer|each|of|many|one|two|three|four|five|six|seven|eight|nine|ten|twenty", re.I
 )
 # The opponent's hidden cards are placeholders, so a discard from their hand (a looter of theirs)
-# would throw away a placeholder instead of one of their cards.
-_OPPONENT_DISCARD = re.compile(r"\bdiscard", re.I)
+# would throw away a placeholder instead of one of their cards. A discard the opponent's card makes
+# the expert pay reads the expert's known hand; "target player" too, since a wrong target changes
+# the hands the end check compares. Any other discard wording fails closed.
+_DISCARD = re.compile(r"\bdiscard", re.I)
+_OWN_DISCARD = re.compile(
+    r"\b(?:you|each player)(?: may)? discards?\b|\bdraws?\b[^.]*\bthen discards?\b", re.I
+)
+_THEIR_DISCARD = re.compile(r"\b(?:each opponent|target (?:opponent|player)) discards\b", re.I)
 _QUALITY = re.compile(
     r"\b(?:artifact|creature|enchantment|instant|sorcery|sorceries|land|planeswalker|battle"
     r"|legendary|basic|token|non\w+|with|that|named|mana value|power|toughness|white|blue|black"
@@ -187,7 +193,11 @@ def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups) -> Iterator[s
     missing = [c for c, k in deck.items() if k > shown[c]]
     if (
         any(_READS_OPPONENT.search(t) for t in usable)
-        or any(_OPPONENT_DISCARD.search(t) for t in theirs)
+        or any(
+            _opponent_discards(_text(c["name"], lk), c.get("sick", False))
+            for c in o["battlefield"]
+            if "name" in c
+        )
         or (
             any(c.get("hidden") for p in (e, o) for c in p["graveyard"])
             and any(_reads_graveyard(t) for t in usable)
@@ -198,6 +208,22 @@ def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups) -> Iterator[s
         )
     ):
         yield "hidden_zone"
+
+
+def _opponent_discards(text: str, sick: bool) -> bool:
+    """Whether the opponent's permanent could make them discard from their hidden hand. A sick
+    creature can't pay a {T} cost; `sick` is a creature's flag only, so a noncreature's or a hasty
+    creature's {T} ability still counts."""
+    for ability in _REMINDER.sub("", text).split("\n"):
+        cost, colon, _ = ability.partition(":")
+        if colon and sick and "{T}" in cost:
+            continue
+        if colon and _DISCARD.search(cost):
+            return True
+        for s in _usable_text(ability).split("."):
+            if _OWN_DISCARD.search(s) or _DISCARD.search(_THEIR_DISCARD.sub("", s)):
+                return True
+    return False
 
 
 def _reads_graveyard(text: str) -> bool:

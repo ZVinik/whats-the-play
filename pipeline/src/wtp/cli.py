@@ -338,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
     lines.add_argument("--seed", type=int, default=1, help="seeds the sample, libraries and blocks")
     lines.add_argument("--simple-only", action="store_true", help="sample only simple candidates")
     lines.add_argument("--max-steps", type=int, default=3000, help="give up a turn past N steps")
-    lines.add_argument("--max-nodes", type=int, default=2000, help="give up as too_large past N")
+    lines.add_argument("--max-nodes", type=int, default=1000, help="give up as too_large past N")
     lines.set_defaults(run=_expert_lines)
     hist = sub.add_parser("history", help="rebuild sampled candidates' game histories via Forge")
     hist.add_argument("--sample", type=int, default=50, help="how many candidate turns to run")

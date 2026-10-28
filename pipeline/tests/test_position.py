@@ -32,9 +32,15 @@ def test_layout_scan_reads_every_card_field():
 
 
 def rebuilt(
-    hand=(), graveyard=(), oppo_graveyard=(), oppo_battlefield=(), battlefield=("Forest",)
+    hand=(),
+    graveyard=(),
+    oppo_graveyard=(),
+    oppo_battlefield=(),
+    battlefield=("Forest",),
+    oppo_sick=False,
 ) -> dict:
-    """A rebuilt start position: names are cards, None is a hidden card."""
+    """A rebuilt start position: names are cards, None is a hidden card. `oppo_sick` makes the
+    opponent's battlefield summoning sick."""
     ids = iter(range(1, 100))
 
     def cards(names) -> list[dict]:
@@ -47,10 +53,10 @@ def rebuilt(
         return {"life": 20, "hand": cards(hand), "battlefield": cards(battlefield),
                 "graveyard": cards(graveyard), "exile": [], "library": []}  # fmt: skip
 
-    return {
-        "expert": player(hand, graveyard, battlefield),
-        "opponent": player((None,), oppo_graveyard, oppo_battlefield),
-    }
+    opponent = player((None,), oppo_graveyard, oppo_battlefield)
+    for c in opponent["battlefield"]:
+        c["sick"] = oppo_sick
+    return {"expert": player(hand, graveyard, battlefield), "opponent": opponent}
 
 
 @pytest.mark.parametrize(
@@ -67,6 +73,20 @@ def rebuilt(
         ({}, rebuilt(hand=("Peek",)), ("hidden_zone",)),
         ({"deck_Peek": "1", "user_turn_3_cards_drawn": "11|63"}, rebuilt(), ("hidden_zone",)),
         ({}, rebuilt(oppo_battlefield=("Looter Imp",)), ("hidden_zone",)),
+        # The opponent's discard reads their placeholder hand, the expert's discard a known one.
+        ({}, rebuilt(oppo_battlefield=("Rant Goblin",)), ()),
+        # Forge's AI or the history's enumeration picks the target, and the end check catches
+        # a wrong one.
+        ({}, rebuilt(oppo_battlefield=("Spite Imp",)), ()),
+        # A sick creature can't pay {T}; its other abilities still count.
+        ({}, rebuilt(oppo_battlefield=("Loot Dwarf",), oppo_sick=True), ()),
+        ({}, rebuilt(oppo_battlefield=("Loot Dwarf",)), ("hidden_zone",)),
+        ({}, rebuilt(oppo_battlefield=("Rage Dwarf",), oppo_sick=True), ("hidden_zone",)),
+        ({}, rebuilt(oppo_battlefield=("Grim Tithe",)), ("hidden_zone",)),
+        ({}, rebuilt(oppo_battlefield=("Choice Imp",)), ("hidden_zone",)),
+        ({}, rebuilt(oppo_battlefield=("Wheel Imp",)), ("hidden_zone",)),
+        # An unknown wording fails closed, even where the expert would pay.
+        ({}, rebuilt(oppo_battlefield=("Ward Wall",)), ("hidden_zone",)),
         # The expert's own looter discards from a hand the position knows.
         ({}, rebuilt(hand=("Looter Imp",)), ()),
         # Only how many cards, not which: a hidden card counts as well as any.

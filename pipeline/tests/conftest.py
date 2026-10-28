@@ -284,6 +284,27 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Looter Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
      "oracle_text": "Whenever this creature attacks, draw a card, then discard a card.",
      "keywords": []},
+    # Opponent discards (rebuilt_gaps): what the opponent's placeholder hand would pay rejects;
+    # what the expert's known hand pays doesn't.
+    {"name": "Rant Goblin", "mana_cost": "{2}{B}", "type_line": "Creature — Goblin",
+     "oracle_text": "When this creature enters, each opponent discards a card.", "keywords": []},
+    {"name": "Spite Imp", "mana_cost": "{2}{B}", "type_line": "Creature — Imp",
+     "oracle_text": "When this creature enters, target player discards a card.", "keywords": []},
+    {"name": "Loot Dwarf", "mana_cost": "{1}{R}", "type_line": "Creature — Dwarf",
+     "oracle_text": "{1}, {T}, Discard a card: Draw a card.", "keywords": []},
+    {"name": "Rage Dwarf", "mana_cost": "{1}{R}", "type_line": "Creature — Dwarf",
+     "oracle_text": "{1}, {T}, Discard a card: Draw a card.\n{2}, Discard a card: This creature "
+                    "gets +2/+0 until end of turn.", "keywords": []},
+    {"name": "Grim Tithe", "mana_cost": "{2}{B}", "type_line": "Creature — Horror",
+     "oracle_text": "When this creature enters, each player discards a card.", "keywords": []},
+    {"name": "Choice Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
+     "oracle_text": "Whenever this creature attacks, you may discard a card. If you do, draw a "
+                    "card.", "keywords": []},
+    {"name": "Wheel Imp", "mana_cost": "{1}{U}", "type_line": "Creature — Imp",
+     "oracle_text": "When this creature enters, target player draws two cards, then discards a "
+                    "card.", "keywords": []},
+    {"name": "Ward Wall", "mana_cost": "{1}{U}", "type_line": "Creature — Wall",
+     "oracle_text": "Ward—Discard a card.", "keywords": ["Ward"]},
     # Unlike Threshold Bird's count, it cares what the graveyard's cards are.
     {"name": "Grave Counter", "mana_cost": "{2}{B}", "type_line": "Creature — Zombie",
      "oracle_text": "This creature gets +1/+1 for each creature card in your graveyard.",
