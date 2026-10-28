@@ -107,6 +107,47 @@ public class UnlessCostTest extends ForgeTest {
         assertEquals(zones, Set.of("battlefield", "hand"));
     }
 
+    /** Walks to the payment's {@code cost} choice and returns the names it lists. */
+    private static Set<String> costIds(String board) {
+        List<Integer> path = new ArrayList<>();
+        Function<JsonObject, Integer> pick = picker(true, new ArrayList<>());
+        JsonObject r = step(board, ALLOW_PASSAGE, path);
+        while (!r.get("kind").getAsString().equals("confirm")) {
+            path.add(pick.apply(r));
+            r = step(board, ALLOW_PASSAGE, path);
+        }
+        path.add(pick.apply(r));
+        JsonObject cost = step(board, ALLOW_PASSAGE, path);
+        assertEquals(cost.get("kind").getAsString(), "cost");
+        Set<Integer> ids = new HashSet<>();
+        for (JsonObject o : options(cost)) o.getAsJsonArray("cards").forEach(c -> ids.add(c.getAsInt()));
+        Set<String> names = new HashSet<>();
+        for (String zone : List.of("battlefield", "hand")) {
+            for (JsonElement c : PositionTest.zone(cost.getAsJsonObject("state"), "expert", zone)) {
+                if (ids.contains(c.getAsJsonObject().get("id").getAsInt())) names.add(c.getAsJsonObject().get("name").getAsString());
+            }
+        }
+        return names;
+    }
+
+    private static final String OUTCAST_2 = "{\"id\":2,\"name\":\"Changeling Outcast\"}";
+    private static final String ELVES_3 = "{\"id\":3,\"name\":\"Llanowar Elves\"}";
+
+    /**
+     * A changeling is every creature type for costs and anthems; only the "choose a type" option list ignores it.
+     * A real Elf shares the choice, since Forge skips it for a lone candidate (and merges same-zone twins).
+     */
+    @Test
+    public void changelingCanBeBeheldAsAnElfFromHand() {
+        assertEquals(costIds(passage("," + ELVES_3, OUTCAST_2)), Set.of("Changeling Outcast", "Llanowar Elves"));
+    }
+
+    /** Same rule, with the changeling on the battlefield and the Elf in hand. */
+    @Test
+    public void changelingCanBeBeheldAsAnElfOnTheBattlefield() {
+        assertEquals(costIds(passage("," + OUTCAST_2, ELVES_3)), Set.of("Changeling Outcast", "Llanowar Elves"));
+    }
+
     /** Another quality, and the other shape: "enters tapped unless you behold a Jace" (not switched). */
     @Test
     public void beholdOfAnotherQuality() {
