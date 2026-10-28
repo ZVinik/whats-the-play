@@ -751,13 +751,20 @@ public class EnumeratingController extends PlayerControllerAi {
         return pickSubset("exert", attackers, 0, attackers.size());
     }
 
+    /**
+     * Forge asks before checking that anyone can pay (PhaseHandler "might want to skip if can't be paid"). Paying
+     * goes through AiCostDecision.visit(CostEnlist), which picks the tapped creature by its own judgment, so
+     * enlist rejects by name instead of being enumerated; with nothing to tap it is no question, as for any
+     * unpayable combat cost.
+     */
     @Override
     public List<Card> enlistAttackers(List<Card> attackers) {
-        return pickSubset("enlist", attackers, 0, attackers.size());
+        if (CostEnlist.getCardsForEnlisting(player).isEmpty()) return new ArrayList<>();
+        throw new Unsupported("cost:" + CostEnlist.class.getSimpleName());
     }
 
     /**
-     * An attack or block tax, or a chosen exert or enlist cost. Declining removes the attacker or blocker, and
+     * An attack or block tax, or a chosen exert cost. Declining removes the attacker or blocker, and
      * so does a cost that can't be paid, without a question. Paying goes through Forge's controller-neutral
      * payment, so mana comes back to payManaCost. No card choice is allowed here: getCostDecisionMaker checks
      * this cost (Forge sets it as the fake ability's cost), so a typed part would reject after the yes anyway.
@@ -963,7 +970,7 @@ public class EnumeratingController extends PlayerControllerAi {
      */
     private static final Set<Class<? extends CostPart>> RESOLVE_PAID = Set.of(
             CostPartMana.class, CostPayLife.class, CostPayEnergy.class, CostSacrifice.class, CostPutCounter.class,
-            CostRemoveCounter.class, CostExert.class, CostEnlist.class,
+            CostRemoveCounter.class, CostExert.class,
             CostReveal.class, CostBehold.class, CostBeholdExile.class);
 
     /**

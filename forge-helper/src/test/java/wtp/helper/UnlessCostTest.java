@@ -193,6 +193,7 @@ public class UnlessCostTest extends ForgeTest {
         assertEquals(EnumeratingController.unpaidPart(new Cost("Q", true), true), "CostUntap");
         assertEquals(EnumeratingController.unpaidPart(new Cost("Sac<1/Creature>", true), true), "CostSacrifice");
         assertEquals(EnumeratingController.unpaidPart(new Cost("Behold<1/Elf>", true), false), "CostBehold");
+        assertEquals(EnumeratingController.unpaidPart(new Cost("Enlist<1/CARDNAME/creature>", true), true), "CostEnlist");
         assertNull(EnumeratingController.unpaidPart(new Cost("2 PayLife<1> Sac<1/CARDNAME> Behold<1/Elf>", true), true));
     }
 

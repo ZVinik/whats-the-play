@@ -159,9 +159,11 @@ which no graph node shows, since the expert gets no priority between that step s
   an attacker's damage among its blockers. Forge 2.0.15 plays the current rules, with no damage assignment
   order: the damage may be divided in any way, and a trampler's excess reaches the player only once every
   blocker has lethal damage.
-- `exert` and `enlist`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do.
+- `exert`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do. Enlist is not a
+  choice: Forge's AI would pick the tapped creature, so with a creature able to enlist the run rejects as
+  `cost:CostEnlist` (also from an unless or other resolve-time cost); with none it is no question.
 - `confirm` (yes/no) for an attack or block cost (`payCombatCost`: a tax such as Propaganda or Heat Wave, or
-  the chosen exert or enlist cost; no removes the attacker or blocker) and for optional rules
+  the chosen exert cost; no removes the attacker or blocker) and for optional rules
   (`confirmStaticApplication`). A tax that can't be paid is no node: the creature is removed, as Forge does
   on a failed payment. Its parts must have nothing to choose, so a typed part ("tap an untapped creature")
   rejects as `cost:<part>`, e.g. `cost:CostTapType`, before the question.

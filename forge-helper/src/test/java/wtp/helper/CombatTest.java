@@ -409,6 +409,25 @@ public class CombatTest extends ForgeTest {
         assertEquals(TurnRunner.run(pos(board), 1, walk(board, "attack Hollow Warrior")), new TurnRunner.Rejected("cost:CostTapType"));
     }
 
+    /** Forge's AI would pick the creature that taps for enlist, so the cost is named before the "who enlists" question. */
+    @Test
+    public void enlistRejectsWhenSomeoneCouldPay() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Balduvian Berserker\"},"
+                + "{\"id\":2,\"name\":\"Grizzly Bears\"}]},\"opponent\":{}}";
+        assertEquals(TurnRunner.run(pos(board), 1, walk(board, "attack Balduvian Berserker")), new TurnRunner.Rejected("cost:CostEnlist"));
+    }
+
+    /** Enlist with nobody to tap, or a typed cost with too few creatures, can't be paid: no rejection and no question. */
+    @Test
+    public void unpayableCombatCostsAreNoNode() {
+        for (String name : List.of("Balduvian Berserker", "Hollow Warrior")) {
+            String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"" + name + "\"}]},\"opponent\":{}}";
+            TurnRunner.Outcome o = TurnRunner.run(pos(board), 1, walk(board, "attack " + name));
+            assertFalse(o instanceof TurnRunner.Rejected, name + ": " + o);
+            if (o instanceof TurnRunner.AtChoice c) assertFalse(c.choice().kind().equals("confirm"), name);
+        }
+    }
+
     /**
      * A block tax (Heat Wave: 1 life per nonblue blocker) is the defender's yes/no in a replay; no removes the
      * blocker. From the main phase, so Heat Wave's cumulative upkeep doesn't sacrifice it first.
