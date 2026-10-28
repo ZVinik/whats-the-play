@@ -515,4 +515,91 @@ The user approved these on 2026-10-28, after Task 9's measurement. That measurem
 
 ### Task 10: "Exile until it leaves" survives a load
 
-Outline, detailed after Task 9's yield (user decision 2026-10-27). Task 3's export rejects `leaves_play`: GameState records `ExiledWith`, but not the effect that returns the card when its host leaves the battlefield. On HOB it costs 4 of 100 all-candidate rows, all Celebrate the Mountain-king, and most sets have an Oblivion Ring-style card. At load, re-register the return for each card exiled by an `UntilHostLeavesPlay` effect; the round trip then compares it, and destroying the host in the puzzle returns the card.
+After Task 9a, `export_unsupported:leaves_play` rejects 5 of the 50 all-candidate turns (HOB, seed 1), all of them Celebrate the Mountain-king ("exile up to one target nonland permanent ... until this enchantment leaves the battlefield"). This task makes that exile survive export and load, and keeps every other "until" rejected by name.
+
+**Files:**
+- Modify: `forge-helper/src/main/java/wtp/helper/Export.java` (`checkSaved`, `card`), `Position.java` (`CardPos`, `fromJson`), `Games.java` (`load`, `flag`), `View.java` (`player`, `REFS`, `HIDDEN_STATE`), `forge-helper/README.md` (Card flags, Export, View), `pipeline/src/wtp/history.py` (`_HIDDEN_STATE`)
+- Test: `forge-helper/src/test/java/wtp/helper/ExportTest.java` (replaces `untilItLeavesRejectsByName`), `PositionTest.java`, `pipeline/tests/test_history.py`, `pipeline/tests/test_forge.py` (`WTP_FORGE=1`)
+
+**Interfaces:**
+- **How Forge does it today:**
+  - The script says `Duration$ UntilHostLeavesPlay` on a `ChangeZone` (celebrate_the_mountain_king.txt, banisher_priest.txt). After moving the cards, `ChangeZoneEffect` (ChangeZoneEffect.java:865, :1538) and `ChangeZoneAllEffect` (:206) call `SpellAbilityEffect.changeZoneUntilCommand(triggerList, sa)` (SpellAbilityEffect.java:833-916). That method does three things:
+    - It adds the moved non-token cards to the host's `untilLeavesBattlefield` list (:841; Card.java:1329-1340). Tokens are filtered out because they cease to exist.
+    - It builds a `GameCommand` (:853-906). For each card still on that list whose game state has the same timestamp (:870-872), the command moves it back to the **origin** zone, which is the table's row key (`moveTo(cell.getRowKey(), …)`, :901; `CardZoneTable.put(row = origin, column = destination)`, CardZoneTable.java:77). It also queues the card for a `ChangesZoneAll` trigger (:902, CardZoneTable.java:127-131).
+    - With `UntilHostLeavesPlay` it hands the command to `addUntilCommand` (:913), which calls `host.addLeavesPlayCommand` (:999-1000).
+  - **The return is immediate, not a trigger.** `GameAction.changeZone` runs `runLeavesPlayCommands` synchronously as the host leaves the battlefield (GameAction.java:529-534, :955-961; Card.java:3598-3603). A returned battlefield card enters through `moveToPlay(c, c.getController())` (GameAction.java:755). An exiled card's controller is its owner, so it returns under its owner's control, as a new object, summoning sick. Its own enters-the-battlefield triggers fire as usual.
+  - A card leaving exile some other way calls `cleanupExiledWith` (GameAction.java:577-579), which takes it off the host's list (Card.java:2164-2176). So the list holds only cards still waiting to return.
+  - **GameState saves only the link.** It writes `|ExiledWith:<id>` for exiled cards (GameState.java:407-410) and restores `exiledWith`, `exiledBy` and the host's exiled-cards list (GameState.java:772-781). It restores no `untilLeavesBattlefield` entry and no command.
+  - Oblivion Ring's own script returns the card with a leaves-the-battlefield **trigger** over `Defined$ ExiledWith` (oblivion_ring.txt), so it already survives a load. Only the `Duration$` form needs this task.
+- **Export:** `checkSaved`'s `leaves_play` check (Export.java:70-73) accepts a battlefield card's leaves-play commands only if **every** one of them is a re-registerable return:
+  - The command's class is the anonymous command in `changeZoneUntilCommand`: `getEnclosingMethod()` is `SpellAbilityEffect.changeZoneUntilCommand`. It is the only anonymous class in `SpellAbilityEffect` (`javap`: `SpellAbilityEffect$1`).
+  - The command's captured fields are read with the existing `field` helper. Their javac names are pinned with the Forge version, as TurnRunner's fields are.
+    - `val$sa`'s `Duration` must equal exactly `UntilHostLeavesPlay`, and it must have no `ReturnAbility`. With a `ReturnAbility`, the return registers a delayed trigger built from `sa` (:876-897), which a load can't rebuild.
+    - Every cell of `val$triggerList` must be `Battlefield → Exile`.
+  - Every card on the host's `getUntilLeavesBattlefield()` must be in an exile zone with `getExiledWith() == host`. `handleExiledWith` can link a card to another source, such as the original host of a granted ability or `ExiledWithEffectSource` (SpellAbilityEffect.java:1087-1112). The loader finds the host only through the link.
+  - Anything else stays `export_unsupported:leaves_play`, with `detail` naming the host and what failed (`duration:<D>`, `origin:<zone>`, `return_ability`, `link`, or `command` for a command of another kind, such as Reconfigure's at Card.java:3964). The `change_controller` check and the phase `until` checks (Export.java:73, :87-91) are unchanged. So `UntilHostLeavesPlayOrEOT` and `OrEndOfCombat` still reject, because their command also sits in a phase list (SpellAbilityEffect.java:1001-1006). `UntilLoseControlOfHost` and `AsLongAsControl` also still reject: they fail the duration test, and their change-controller command is there too.
+  - A host whose command covers no live card (the exiled card was a token, or it has already left exile) exports. Its command is a no-op (:859-863), and the reload registers nothing, which behaves the same.
+  - Each exiled card on a host's list is exported with **`"until_leaves": true`**, next to its `|ExiledWith:<host id>` in `extra`. A hidden card keeps the flag, since it is state, not identity.
+- **Position:** `CardPos` gains `untilLeaves` (JSON `until_leaves`). `fromJson` gives `bad_request` unless the card is in an `exile` list and its `extra` holds `|ExiledWith:`.
+- **Load:** `Games.load`, after `applyNow` and the setting of the enduring story, re-registers the returns:
+  - `flag` maps flagged cards to Forge cards by place, as it does for `hidden` and `sampled`. Exile keeps the listed order.
+  - The flagged cards are grouped by `getExiledWith()`. A host that isn't on the battlefield gives `bad_request`.
+  - Per host, build a `CardZoneTable` with `put(ZoneType.Battlefield, ZoneType.Exile, card)` for each card. Build `sa = AbilityFactory.getAbility("DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Duration$ UntilHostLeavesPlay", host)` (AbilityFactory.java:114) and `sa.setActivatingPlayer(host.getController())`. Then call the protected static `SpellAbilityEffect.changeZoneUntilCommand(table, sa)` by reflection.
+  - That is Forge's own code, so the reload gets the same list entries and the same command. With the host on the battlefield and no `ReturnAbility`, the method reads only `Duration`, the host and the table (:833-916, :954-1000).
+  - Write down in the Javadoc why the command is rebuilt rather than reimplemented: the return then stays Forge's, including the timestamp check and the `ChangesZoneAll` trigger.
+- **View:** each exile card, known or hidden, gains `"until_leaves": <host id>` when its `getExiledWith()` is a card whose `getUntilLeavesBattlefield()` contains it.
+  - It is added in `player`, not in `card`, so `describe`'s option labels don't change.
+  - It joins `REFS`, so the fingerprint shows the host's description, and `HIDDEN_STATE`.
+  - The key is absent otherwise, so no existing fingerprint changes (`goldenFingerprint` stays).
+  - The round trip then compares the link. A reload that registered nothing shows as `export_mismatch`.
+- **Python:** `history._HIDDEN_STATE` gains `until_leaves`, so a sampled card hidden in exile keeps it (history.py:129, :216-218). Nothing else reads it. `rebuilt_gaps` scans the expert's exile as usable whatever the link. A card the opponent's host exiled can only over-reject there.
+- **Stays rejected by name:**
+  - other origins: `leaves_play` `origin:Hand` (Brain Maggot style). The opponent's hidden hand is its own problem.
+  - `ReturnAbility`: `leaves_play` `return_ability`.
+  - every other `Duration`, and every other leaves-play command: `leaves_play`.
+  - "until your next turn" and "until the end of your next turn" effects: `until`. One example is Gundabad Opportunist's play permission (Task 9: `UntilTheEndOfYourNextTurn` in the end-of-turn phase lists).
+  - `change_controller` and `delayed_trigger`.
+
+- [ ] **Step 1: Write the failing tests.** Helper tests use Forge's real cards, as `ExportTest` does. Python tests use the TST fixtures.
+  - `ExportTest`:
+    - `untilItLeavesExports` (replaces `untilItLeavesRejectsByName`): Banisher Priest cast on the opponent's Grizzly Bears, as in that test, then `export` succeeds. The opponent's exiled Bears has `until_leaves: true` and `extra` `|ExiledWith:<the Priest's id>`.
+    - `untilLeavesIsInTheView`: the run's end view shows the exiled Bears with `until_leaves` equal to the Priest's id. Loading the exported position with `until_leaves` removed from the Bears gives a different fingerprint, so the round trip compares the link.
+    - `reloadedHostLeavingReturnsTheCard`: the export also keeps Shock in the expert's hand with an untapped Mountain. Reload it at `MAIN1`, cast Shock at the Priest, and step past its resolution. At the next node, the Bears is on the **opponent's** battlefield and not in exile, with no decision node between Shock resolving and the return.
+    - `opponentsHostReturnsTheExpertsCard`: built by hand, with the opponent's Banisher Priest on the battlefield and the expert's Bears in the expert's exile (`until_leaves`, `|ExiledWith:` the Priest). The expert casts Shock at the Priest. The Bears is then on the expert's battlefield and `sick`.
+    - `oneHostReturnsTwoCards`: built by hand, with one Banisher Priest and two opponent Bears in exile, each `until_leaves` and linked to it. Shocking the Priest returns both.
+    - `exiledTokenExports`: the Priest exiles an opponent's `w_1_1_soldier` token. The export succeeds, and no exile card has `until_leaves`.
+    - `untilOtherwiseStillRejects`, one case per row, each checking the exact reason:
+      - Brain Maggot taking a card from the opponent's hand gives `export_unsupported:leaves_play`, `detail` containing `origin:Hand`;
+      - Goblin Researcher (an `Effect` with `UntilHostLeavesPlay`) gives `export_unsupported:leaves_play`, `detail` containing `command`;
+      - Gundabad Opportunist gives `export_unsupported:until`.
+  - `PositionTest.untilLeavesIsValidated`: `until_leaves` on a battlefield card, or on an exile card without `|ExiledWith:`, gives `bad_request`. A link to a card that isn't on the battlefield gives `bad_request` at load.
+  - `test_history.py::test_hidden_exile_keeps_until_leaves`: a sampled exile card with `until_leaves` and `|ExiledWith:9` becomes `{"id","extra","until_leaves","hidden"}`.
+  - `test_forge.py::test_real_helper_rebuilds_an_until_leaves_exile` (`WTP_FORGE=1`):
+    - Add Banisher Priest to `REAL_CARDS` and `REAL_ORACLE` (id 69).
+    - On the play, the expert plays a Plains each turn. The opponent plays a Forest each turn and casts Grizzly Bears on their turn 2. The expert casts Banisher Priest on turn 3, and the Bears leaves `eot_oppo_creatures_in_play`.
+    - Rebuilding user turn 4 gives `reason` `None`, where it was `export_unsupported:leaves_play`. The opponent's exile is one Grizzly Bears with `until_leaves` and an `ExiledWith` link to the Priest on the expert's battlefield.
+- [ ] **Step 2: Run them; expect FAIL.**
+  Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test -Dtest=ExportTest,PositionTest` and `python -m pytest pipeline/tests/test_history.py`.
+- [ ] **Step 3: Implement.** Rebuild the jar: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml package -DskipTests`. In the README:
+  - document `until_leaves` under Card flags and View;
+  - in Export, replace Banisher Priest as the `leaves_play` example with what still rejects.
+- [ ] **Step 4: Run the whole helper suite, the full Python suite and the `WTP_FORGE=1` tests; expect PASS.** Commit: `feat(helper): "exile until the host leaves" survives export and load`
+- [ ] **Step 5 (controller):** re-run `python -m wtp expert-lines --set HOB --sample 50 --seed 1`, with and without `--simple-only`. Report next to Task 9a's numbers (simple-only 32/50 pinned, all candidates 16/50 pinned, 5 `leaves_play`):
+  - both funnels;
+  - where the 5 former `leaves_play` turns went (pinned, or which new reason);
+  - any `leaves_play` or `until` rejects that remain, with their `detail`;
+  - the time;
+  - any pinned turn that was lost.
+
+**Changes from the plan review (2026-10-28). They are part of this task and override the text above where they differ:**
+1. **A hidden card linked by `until_leaves` rejects by name.**
+   - The problem: a sampled card exiled with `until_leaves` would be hidden and reload as a placeholder (`Wastes`, Position.java:32). If the host leaves during the puzzle, a Wastes would enter the battlefield, silently changing a kept position.
+   - The fix: in `history._next_card` (history.py:216-218), a sampled exile card with `until_leaves` rejects the turn as `hidden_until_leaves` instead of being hidden.
+   - `Position.fromJson` gives `bad_request` for `until_leaves` on a hidden card.
+   - The `test_history.py` hidden-card test expects the rejection.
+2. **The export checks the command's host.** The command reads its list from `val$hostCard` (SpellAbilityEffect.java:859), and `addUntilCommand` can swap the host (:965-967). So the export also requires `val$hostCard == host`, and otherwise rejects as `leaves_play` with detail `host`.
+3. **Pin `return_ability`.** Add Lagrella, the Magpie (`Duration$ UntilHostLeavesPlay | ReturnAbility$ DBReturn`) to `untilOtherwiseStillRejects`, expecting detail `return_ability`. Add a hand-built `link` case too.
+4. **Test the no-target case.** Add `noTargetExports`: Celebrate with no target exports, and no card has `until_leaves`.
+5. **Rule 610.3c (the O-Ring trick).** Forge already handles it: `ChangeZoneEffect.resolve` calls `checkValidDuration` first (ChangeZoneEffect.java:450; SpellAbilityEffect.java:1044-1047), so if the host has left, nothing is exiled. Add a test: Shock the Priest while its trigger is on the stack. The Bears stays on the battlefield, and the export has no `until_leaves`.
+6. **Return order.** Group hosts in a `LinkedHashMap` in exile-list order, and note in the Javadoc that two cards on one host may return in a different timestamp order than in the original game. It stays deterministic.
+7. **Where `until_leaves` is added.** `View.player` adds it after `hide(card(c))` (View.java:126-127), because `hide` copies only the fields `card` already has.
