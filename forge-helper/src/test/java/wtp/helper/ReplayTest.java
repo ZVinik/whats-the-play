@@ -234,4 +234,36 @@ public class ReplayTest extends ForgeTest {
         assertNotEquals(ends.get(0).get("fingerprint").getAsString(), ends.get(1).get("fingerprint").getAsString());
         assertEquals(ends.get(0).get("merge_key").getAsString(), ends.get(1).get("merge_key").getAsString());
     }
+
+    /** Oblivion Ring on the Bears and Journey on the Giant, or the other way: two ends, never one merge key. */
+    @Test
+    public void whichHostHoldsWhichCardSplitsEnds() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},{\"id\":2,\"name\":\"Plains\"},"
+                + "{\"id\":3,\"name\":\"Plains\"},{\"id\":4,\"name\":\"Plains\"},{\"id\":5,\"name\":\"Plains\"}],"
+                + "\"hand\":[{\"id\":6,\"name\":\"Oblivion Ring\"},{\"id\":7,\"name\":\"Journey to Nowhere\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":8,\"name\":\"Grizzly Bears\"},{\"id\":9,\"name\":\"Hill Giant\"}]}}";
+        String allow = "{\"expert\":[\"Oblivion Ring\",\"Journey to Nowhere\"],\"opponent\":[]}";
+        List<String> keys = new ArrayList<>();
+        for (String first : List.of("Grizzly Bears", "Hill Giant")) {
+            int[] targeted = {0};
+            List<JsonObject> w = walk(board, allow, List.of(), r -> {
+                JsonObject s = r.getAsJsonObject("state");
+                if (r.get("kind").getAsString().equals("targets")) {
+                    String name = targeted[0]++ == 0 ? first : first.equals("Hill Giant") ? "Grizzly Bears" : "Hill Giant";
+                    List<JsonObject> o = options(r);
+                    for (int i = 0; i < o.size(); i++) {
+                        if (o.get(i).toString().equals("{\"targets\":[" + RunnerTest.id(s, "opponent", "battlefield", name) + "]}")) return i;
+                    }
+                    throw new AssertionError("can't target " + name + ": " + o);
+                }
+                if (isExpertPriority(r) && s.getAsJsonObject("expert").getAsJsonArray("hand").size() > 0) return index(r, "cast");
+                return r.get("kind").getAsString().equals("priority") ? index(r, "pass") : 0;
+            });
+            JsonObject end = w.get(w.size() - 1);
+            assertEquals(end.get("kind").getAsString(), "end", end.toString());
+            assertEquals(PositionTest.zone(end.getAsJsonObject("state"), "opponent", "exile").size(), 2, end.toString());
+            keys.add(end.get("merge_key").getAsString());
+        }
+        assertNotEquals(keys.get(0), keys.get(1));
+    }
 }

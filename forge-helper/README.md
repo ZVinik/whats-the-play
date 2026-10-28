@@ -90,8 +90,10 @@ nothing is never asked "cancel the search?": the answer is always yes, so the se
 picked. Continuing would only ask the same search again, a same-view cycle. A player's priority is a decision in every
 step where it gets it (upkeep, draw, combat, ...), not only where the graph's are, since the record, not the
 puzzle's phase rules, says when a play happened; once its list is used up it is never one. The defending
-player's block declaration is a `blocks` choice with the `blocks` command's labels. Labels name players
-absolutely (`"expert"`, `"opponent"`), whoever decides.
+player's block declaration is a `blocks` choice with the `blocks` command's labels. Attack and block costs
+(a Propaganda tax) are enumerated for whichever player declares, as in a graph (Combat choices). Labels name players
+absolutely (`"expert"`, `"opponent"`), whoever decides. Neither player gets priority while their own spell or
+trigger is on the stack, so a recorded response to one's own spell or trigger is unreachable (docs/roadmap.md).
 
 ### Graph
 
@@ -183,7 +185,9 @@ which no graph node shows, since the expert gets no priority between that step s
 - `alt_cost`, label `{"face":<face cast>,"cost":<the whole cost, e.g. "{B}, Sacrifice an artifact or
   creature">}`: which of a play's alternative costs to pay (Stir Up Trouble's "sacrifice an artifact or
   creature or pay {4}", or an activated ability's alternate cost), for either player. Only payable costs are
-  options, so one payable cost is no node, and with none the play rolls back. A cast made by an effect
+  options, so one payable cost is no node. With none, a play from priority rolls back and a cast made by an
+  effect isn't cast. Priority offers an activated ability that only its alternate cost can pay (Crystal
+  Shard's "{3}, {T} or {U}, {T}" with one Island). A cast made by an effect
   (Discover, "you may cast it") that offers several faces or casts still rejects as `getAbilityToPlay`.
 - `trigger_order`, label `{"order":[{"card":id,"text":trigger text}, ...]}`: the order of the expert's
   simultaneous triggers, one option per permutation. Identical triggers (same text, alike host cards) are one option.
@@ -235,8 +239,8 @@ cards at load by their place in each zone, and then follow the card wherever it 
 
 The exported position is the active player's cleanup, after its turn-based actions. To start the next turn
 from it, set `turn` to `turn + 1`, `active` to the other player and `phase` to `"UNTAP"`, which loads exactly
-that cleanup; marked `damage` is exported as Forge has it, so zero it first (an UNTAP load skips the cleanup
-that would remove it). Cards come from Forge's own state saver (GameState): `id` (Forge's, which the
+that cleanup. Marked `damage` is exported as Forge has it, which that cleanup has already cleared; history.py
+drops it anyway as a guard, since an UNTAP load skips the cleanup that would remove it. Cards come from Forge's own state saver (GameState): `id` (Forge's, which the
 `attached_to` and `extra` references use), `name` (the front face), `on_adventure` when an Adventure's cast permission
 remembers the card (not GameState's `OnAdventure`, which it writes for every exiled Adventure card), the modelled fields (written only when
 not empty, false or 0), and every other field GameState writes in `extra`, in its order. Every zone is
@@ -252,7 +256,9 @@ State GameState doesn't save is refused as `export_unsupported:<what>`, `detail`
 `detail` names the host and `origin:<zone>` for an exile from elsewhere, as Brain Maggot's from a hand,
 `return_ability` for one with a return trigger, as Lagrella's, `duration:<D>` for another duration, `command`
 for another kind of command, as an effect's, `host`, `link` or `hidden` for a waiting card the reload couldn't
-find or would load as a placeholder), `change_controller` (a command for when it changes control), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
+find or would load as a placeholder, `stale_host` for a waiting card whose host has left the battlefield
+without running its return), `change_controller` (a command for when it changes control), `command_list` (a
+command in another of Forge's lists, `detail` naming it: an "until it untaps", a face-up rule), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
 `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
 copy), `card_text` (a card GameState skips) and `game_over`. The export is then checked by reloading it as
 the next turn's UNTAP start and comparing fingerprints, phase and active left out, with the export's hiding
@@ -276,7 +282,11 @@ rules text, sorted, so a card that lost one (a Treasure without its mana ability
 `id`s are Forge's, not the position's.
 `pool` is the player's floating mana (`W U B R G C`), sorted; it empties at the end of each step.
 `sick` is shown only for battlefield cards (Forge leaves it set on a creature that died or was bounced). An exiled card
-waiting to return when its host leaves the battlefield has `"until_leaves":<host id>`, hidden or not. A card on
+waiting to return when its host leaves the battlefield has `"until_leaves":<host id>`, hidden or not. State
+GameState keeps only in a card's `extra` shows too, hidden or not, each key only when set: `exiled_with` (an
+exiled card's host, O-Ring's return), `face_down`, `chosen_type`, `chosen_type2`, `chosen_colors`, `named_cards`,
+and the card IDs or players it holds as `remembered`, `imprinted` and `chosen_cards`. So the fingerprint, the
+merge key and the export round trip all see them. A card on
 an Adventure in exile has `"on_adventure":true`, and the effect that lets its creature be cast is left out of
 `command`: casting the adventure and loading an `on_adventure` card make that permission with different wording.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature

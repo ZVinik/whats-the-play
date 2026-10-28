@@ -135,6 +135,7 @@ public final class View {
                 // Here, not in card, so describe's labels don't change; after hide, which keeps only card's fields.
                 Card host = untilHost(c);
                 if (host != null) shown.addProperty("until_leaves", host.getId());
+                links(l, c, shown);
                 zone.add(shown);
             }
             o.add(ZONES[i], zone);
@@ -152,6 +153,34 @@ public final class View {
         }
         o.add("command", command);
         return o;
+    }
+
+    /**
+     * State GameState saves only in a card's extra: which host an exiled card is with (O-Ring's return reads it),
+     * a choice made as it entered, what it remembers. Unseen by the view, two ends differing only here would share
+     * a fingerprint and merge key, and the round trip would pass a reload that lost it. Each key is absent when
+     * empty, so a view without such state fingerprints as before.
+     */
+    private static void links(Games.Loaded l, Card c, JsonObject shown) {
+        if (c.isInZone(ZoneType.Exile) && c.getExiledWith() != null) shown.addProperty("exiled_with", c.getExiledWith().getId());
+        if (c.isFaceDown()) shown.addProperty("face_down", true);
+        if (c.hasChosenType()) shown.addProperty("chosen_type", c.getChosenType());
+        if (c.hasChosenType2()) shown.addProperty("chosen_type2", c.getChosenType2());
+        List<JsonElement> colors = new ArrayList<>();
+        c.getChosenColors().forEach(x -> colors.add(new JsonPrimitive(x)));
+        if (!colors.isEmpty()) shown.add("chosen_colors", sorted(colors));
+        List<JsonElement> named = new ArrayList<>();
+        c.getNamedCards().forEach(x -> named.add(new JsonPrimitive(x)));
+        if (!named.isEmpty()) shown.add("named_cards", asArray(named));
+        refs(l, shown, "remembered", c.getRemembered());
+        refs(l, shown, "imprinted", c.getImprintedCards());
+        refs(l, shown, "chosen_cards", c.getChosenCards());
+    }
+
+    private static void refs(Games.Loaded l, JsonObject shown, String key, Iterable<?> of) {
+        JsonArray a = new JsonArray();
+        of.forEach(o -> a.add(ref(l, o)));
+        if (!a.isEmpty()) shown.add(key, a);
     }
 
     /**
@@ -297,10 +326,19 @@ public final class View {
     }
 
     /** Fields holding IDs of other objects; the fingerprint replaces each ID with that object's description. */
-    private static final Set<String> REFS = Set.of("attached_to", "affects", "targets", "until_leaves");
+    private static final Set<String> REFS = Set.of("attached_to", "affects", "targets", "until_leaves", "exiled_with",
+            "remembered", "imprinted", "chosen_cards");
 
-    /** All a hidden card shows: whether it is there and its state, never what it is. */
-    private static final Set<String> HIDDEN_STATE = Set.of("hidden", "tapped", "counters", "attached_to", "damage", "until_leaves");
+    /** Reference lists with no order of their own; a spell's targets keep theirs, each slot its own role. */
+    private static final Set<String> REF_SETS = Set.of("affects", "remembered", "imprinted", "chosen_cards");
+
+    /**
+     * All a hidden card shows: whether it is there and its state, never what it is. Links and choices are state
+     * (an exiled card's host, a face-down card), so they show; Export keeps them in a hidden card's extra too.
+     */
+    private static final Set<String> HIDDEN_STATE = Set.of("hidden", "tapped", "counters", "attached_to", "damage", "until_leaves",
+            "exiled_with", "face_down", "chosen_type", "chosen_type2", "chosen_colors", "named_cards", "remembered", "imprinted",
+            "chosen_cards");
 
     /** A view card as unseen: its state where it differs from a fresh card, so one in hand or library is {id, hidden}. */
     static JsonObject hide(JsonObject card) {
@@ -323,8 +361,7 @@ public final class View {
             } else if (e.getValue().isJsonArray()) {
                 List<JsonElement> refs = new ArrayList<>();
                 e.getValue().getAsJsonArray().forEach(r -> refs.add(resolve(r, byId)));
-                // What an effect affects is a set; a spell's targets keep their order, each slot its own role.
-                o.add(e.getKey(), e.getKey().equals("affects") ? sorted(refs) : asArray(refs));
+                o.add(e.getKey(), REF_SETS.contains(e.getKey()) ? sorted(refs) : asArray(refs));
             } else {
                 o.add(e.getKey(), resolve(e.getValue(), byId));
             }

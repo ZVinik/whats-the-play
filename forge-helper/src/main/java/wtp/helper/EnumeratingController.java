@@ -16,6 +16,7 @@ import forge.card.ICardFace;
 import forge.card.mana.ManaCost;
 import forge.card.mana.ManaCostShard;
 import forge.game.Game;
+import forge.game.GameActionUtil;
 import forge.game.GameEntity;
 import forge.game.GameObject;
 import forge.game.PlanarDice;
@@ -89,7 +90,8 @@ import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 
 /**
- * The expert's controller. Every decision Forge asks of the expert is either branching (turned into a
+ * A player's controller: the expert's in a puzzle, both players' in replay mode. Every decision Forge asks of
+ * its player is either branching (turned into a
  * {@link Choice} and answered by the {@link Chooser}), passed through because it chooses nothing that
  * changes the game, or {@link Unsupported}. ControllerCoverageTest holds every Forge decision method to
  * one of the three, so a Forge upgrade can't hand a decision to the AI unnoticed.
@@ -106,7 +108,7 @@ import org.apache.commons.lang3.tuple.Pair;
  * option, which is no node.
  */
 public class EnumeratingController extends PlayerControllerAi {
-    /** Decisions that choose nothing on the expert's turn: notifications, UI pacing, and pre-game setup. */
+    /** Decisions that choose nothing for either player: notifications, UI pacing, and pre-game setup. */
     public static final Set<String> PASSTHROUGH = Set.of(
             "reveal", "notifyOfValue", "autoPassCancel", "awaitNextInput", "cancelAwaitNextInput",
             "revealAnte", "revealAISkipCards", "revealUnsupported",
@@ -351,7 +353,7 @@ public class EnumeratingController extends PlayerControllerAi {
                 SpellAbility sa = abilities.get(i);
                 texts.put(sa, text.get(i));
                 if (sa.isManaAbility() || (allow != null && !allow.contains(playName(sa)))) continue;
-                if (sa.isLandAbility() || canPay(sa)) playable.add(sa);
+                if (sa.isLandAbility() || canPay(sa) || payableAlternateCost(sa)) playable.add(sa);
             }
         }
         playable.add(null);
@@ -377,6 +379,16 @@ public class EnumeratingController extends PlayerControllerAi {
      */
     private boolean canPay(SpellAbility sa) {
         return canPay(sa.getPayCosts(), sa, false);
+    }
+
+    /**
+     * An activated ability's AlternateCost ("{3},{T} or {U},{T}") is a variant getAbilityToPlay prices only
+     * once the play starts; judged by its base cost alone, the play would vanish when only the alternative is
+     * affordable.
+     */
+    private boolean payableAlternateCost(SpellAbility sa) {
+        return sa.isActivatedAbility() && sa.hasParam("AlternateCost")
+                && GameActionUtil.getAdditionalCostSpell(sa).stream().anyMatch(this::canPay);
     }
 
     private boolean canPay(Cost cost, SpellAbility sa, boolean effect) {

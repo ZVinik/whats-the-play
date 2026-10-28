@@ -141,6 +141,21 @@ public class AltCostTest extends ForgeTest {
         assertEquals(last.get("reason").getAsString(), "getAbilityToPlay", last.toString());
     }
 
+    /** "{3},{T} or {U},{T}" with one Island: only the AlternateCost is payable, and the ability is still offered. */
+    @Test
+    public void abilityPayableOnlyByItsAlternateCostIsOffered() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Island\"},"
+                + "{\"id\":2,\"name\":\"Crystal Shard\"}]},\"opponent\":{\"battlefield\":[{\"id\":3,\"name\":\"Grizzly Bears\"}]}}";
+        String allow = "{\"expert\":[\"Crystal Shard\"],\"opponent\":[]}";
+        JsonObject root = ReplayTest.step(board, allow, List.of());
+        assertEquals(root.get("kind").getAsString(), "priority", root.toString());
+        assertEquals(ReplayTest.index(root, "activate"), 0, root.toString());
+        List<String> kinds = new ArrayList<>();
+        JsonObject s = end(walk(board, allow, false, kinds));
+        assertFalse(kinds.contains("alt_cost"), kinds.toString());
+        assertEquals(names(s, "opponent", "hand"), Set.of("Grizzly Bears"));
+    }
+
     /** "Sacrifice a creature: this gets +2/+2": any of the expert's creatures, itself included. */
     @Test
     public void activatedSacrificeChoosesTheCreature() {

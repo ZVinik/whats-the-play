@@ -10,6 +10,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import forge.GameCommand;
 import forge.game.card.Card;
 import forge.game.zone.ZoneType;
 import java.util.ArrayList;
@@ -69,7 +70,11 @@ public class ExportTest extends ForgeTest {
     static int payment(JsonObject r) {
         if (!r.get("kind").getAsString().equals("payment")) return 0;
         List<JsonObject> o = ReplayTest.options(r);
-        for (int i = 0; i < o.size(); i++) if (!o.get(i).toString().contains("{R}")) return i;
+        for (int i = 0; i < o.size(); i++) {
+            boolean red = false;
+            for (JsonElement u : o.get(i).getAsJsonArray("use")) red |= u.getAsJsonObject().get("ability").getAsString().equals("{T}: Add {R}.");
+            if (!red) return i;
+        }
         return 0;
     }
 
@@ -286,7 +291,7 @@ public class ExportTest extends ForgeTest {
         return new Object[][] {
             {swamps, "Brain Maggot", "\"hand\":[{\"id\":7,\"name\":\"Grizzly Bears\"}]", "leaves_play", "origin:Hand"},
             {mountains, "Goblin Researcher", bears, "leaves_play", "command"},
-            {mountains, "Gundabad Opportunist", bears, "until", ""},
+            {mountains, "Gundabad Opportunist", bears, "until", "an effect ends at a later step"},
             {gwu, "Lagrella, the Magpie", bears, "leaves_play", "return_ability"},
         };
     }
@@ -317,6 +322,71 @@ public class ExportTest extends ForgeTest {
         assertTrue(f.getMessage().contains("link"), f.getMessage());
     }
 
+    /**
+     * A host that left without its command running still lists the card, and a reload would find a same-ID host
+     * back on the battlefield and give it a return the game no longer has.
+     */
+    @Test
+    public void staleUntilHostRejects() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":4,\"name\":\"Banisher Priest\"}]},"
+                + "\"opponent\":{\"exile\":[" + String.format(LINKED, 5, 4) + "]}}";
+        Games.Loaded l = Games.load(PositionTest.pos(board), 1);
+        Card host = l.expert().getCardsIn(ZoneType.Battlefield).get(0);
+        host.getLeavesPlayCommands().clear();
+        l.game().getAction().moveToGraveyard(host, null);
+        assertEquals(View.untilHost(l.opponent().getCardsIn(ZoneType.Exile).get(0)), host, "the stale link this guards");
+        Main.Failure f = org.testng.Assert.expectThrows(Main.Failure.class, () -> Export.checkSaved(l));
+        assertEquals(f.code, "export_unsupported:leaves_play");
+        assertTrue(f.getMessage().contains("stale_host"), f.getMessage());
+    }
+
+    @DataProvider
+    static Object[][] commandLists() {
+        return new Object[][] {{"untapCommandList"}, {"unattachCommandList"}, {"faceupCommandList"},
+            {"facedownCommandList"}, {"phaseOutCommandList"}, {"staticCommandList"}};
+    }
+
+    /** A Forge command list GameState doesn't save ("until it untaps", "until turned face up") is lost on reload. */
+    @Test(dataProvider = "commandLists")
+    public void unsavedCommandListRejects(String list) {
+        Games.Loaded l = Games.load(PositionTest.pos("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"}]}}"), 1);
+        Card bears = l.expert().getCardsIn(ZoneType.Battlefield).get(0);
+        GameCommand nothing = () -> {};
+        switch (list) {
+            case "untapCommandList" -> bears.addUntapCommand(nothing);
+            case "unattachCommandList" -> bears.addUnattachCommand(nothing);
+            case "faceupCommandList" -> bears.addFaceupCommand(nothing);
+            case "facedownCommandList" -> bears.addFacedownCommand(nothing);
+            case "phaseOutCommandList" -> bears.addPhaseOutCommand(nothing);
+            default -> bears.addStaticCommandList(new Object[0]);
+        }
+        Main.Failure f = org.testng.Assert.expectThrows(Main.Failure.class, () -> Export.checkSaved(l));
+        assertEquals(f.code, "export_unsupported:command_list");
+        assertEquals(f.getMessage(), list);
+    }
+
+    /** "At the beginning of your next upkeep" outlives the turn, and GameState doesn't save it. */
+    @Test
+    public void pendingDelayedTriggerRejects() {
+        String board = "{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Slaughter Pact\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":2,\"name\":\"Grizzly Bears\"}]}}";
+        String allow = "{\"expert\":[\"Slaughter Pact\"],\"opponent\":[]}";
+        JsonObject r = export(board, allow, castThrough(board, allow));
+        assertEquals(r.has("error") ? r.get("error").getAsString() : r.toString(), "export_unsupported:delayed_trigger", r.toString());
+    }
+
+    /** A permanent pump is no card field GameState writes and has no reason of its own: the round trip catches it. */
+    @Test
+    public void unsavedStateIsAMismatch() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
+                + "{\"id\":3,\"name\":\"Forest\"},{\"id\":4,\"name\":\"Grizzly Bears\"}],"
+                + "\"hand\":[{\"id\":5,\"name\":\"Riding the Dilu Horse\"}]}}";
+        String allow = "{\"expert\":[\"Riding the Dilu Horse\"],\"opponent\":[]}";
+        JsonObject r = export(board, allow, castThrough(board, allow));
+        assertEquals(r.has("error") ? r.get("error").getAsString() : r.toString(), "export_mismatch", r.toString());
+        assertTrue(r.get("detail").getAsString().contains("Grizzly Bears"), r.toString());
+    }
+
     @Test
     public void enduringStoryRoundTrips() {
         String board = "{\"turn\":3,\"expert\":{\"enduring_story\":true,\"battlefield\":[{\"id\":1,\"name\":\"Forest\"}]}}";
@@ -338,12 +408,17 @@ public class ExportTest extends ForgeTest {
         card(pos, "expert", "graveyard", "Battlegrowth");
     }
 
-    /** A card the record named in the opponent's hand (a bounce) is exported unseen, and the round trip agrees. */
+    /** A card bounced to the opponent's hand, named in the view, is exported unseen, and the round trip agrees. */
     @Test
     public void bouncedRevealedCardDoesNotMismatch() {
-        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"}]},"
-                + "\"opponent\":{\"hand\":[{\"id\":2,\"name\":\"Hill Giant\"}]}}";
-        JsonObject pos = exported(board, NONE, List.of());
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Island\"}],"
+                + "\"hand\":[{\"id\":3,\"name\":\"Unsummon\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":2,\"name\":\"Hill Giant\"}]}}";
+        String allow = "{\"expert\":[\"Unsummon\"],\"opponent\":[]}";
+        List<Integer> path = castThrough(board, allow);
+        JsonObject end = ReplayTest.step(board, allow, path).getAsJsonObject("state");
+        assertTrue(has(end, "opponent", "hand", "Hill Giant"), "the view names the bounced card: " + end);
+        JsonObject pos = exported(board, allow, path);
         JsonArray hand = pos.getAsJsonObject("opponent").getAsJsonArray("hand");
         assertEquals(hand.size(), 1);
         assertTrue(hand.get(0).getAsJsonObject().get("hidden").getAsBoolean());

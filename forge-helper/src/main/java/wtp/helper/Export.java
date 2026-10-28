@@ -64,6 +64,14 @@ final class Export {
         return new Main.Failure("export_unsupported:" + what, detail);
     }
 
+    /**
+     * Card's other command lists, which no Position field carries: anything waiting in one (an "until it untaps",
+     * a face-up rule) would silently not happen after a reload. The leaves-play and change-controller lists have
+     * reasons of their own.
+     */
+    private static final List<String> COMMAND_LISTS = List.of("untapCommandList", "unattachCommandList",
+            "faceupCommandList", "facedownCommandList", "phaseOutCommandList", "staticCommandList");
+
     /** State GameState doesn't write, each a reason of its own so a later count can say what it costs. */
     static void checkSaved(Games.Loaded l) {
         Game g = l.game();
@@ -76,6 +84,15 @@ final class Export {
                 String bad = untilLeavesUnsupported(l, c);
                 if (bad != null) throw unsupported("leaves_play", c.getName() + ": " + bad);
                 if (!isEmpty(field(Card.class, "changeControllerCommandList", c))) throw unsupported("change_controller", c.getName());
+                for (String list : COMMAND_LISTS) if (!isEmpty(field(Card.class, list, c))) throw unsupported("command_list", list);
+            }
+            // The reload trusts a link to a live host: a host that left without its command running (its object
+            // gone, the link kept) would be matched by ID to whatever is there and handed a return.
+            for (Card c : p.getCardsIn(ZoneType.Exile, false)) {
+                Card h = View.untilHost(c);
+                if (h != null && !(h.isInZone(ZoneType.Battlefield) && g.getCardState(h) == h)) {
+                    throw unsupported("leaves_play", h.getName() + ": stale_host");
+                }
             }
         }
         if (g.getMonarch() != null) throw unsupported("monarch", who(l, g.getMonarch()));

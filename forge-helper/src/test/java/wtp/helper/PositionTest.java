@@ -303,6 +303,50 @@ public class PositionTest extends ForgeTest {
                 viewFp(none, arr(targeting(spell(8, "Shock"), new JsonPrimitive("opponent")))));
     }
 
+    /** Which host holds which card lives only in a card's extra; unseen by the view, the two would merge. */
+    @Test
+    public void exiledWithLinkIsInTheView() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Oblivion Ring\"},"
+                + "{\"id\":2,\"name\":\"Journey to Nowhere\"}]},\"opponent\":{\"exile\":["
+                + "{\"id\":3,\"name\":\"Grizzly Bears\",\"extra\":\"|ExiledWith:%d\"},"
+                + "{\"id\":4,\"name\":\"Hill Giant\",\"extra\":\"|ExiledWith:%d\"},{\"id\":5,\"name\":\"Opt\"}]}}";
+        Games.Loaded a = Games.load(pos(String.format(board, 1, 2)), 1);
+        Games.Loaded b = Games.load(pos(String.format(board, 2, 1)), 1);
+        JsonObject va = View.of(a);
+        assertNotEquals(View.mergeKey(a, va), View.mergeKey(b, View.of(b)));
+        assertFalse(named(zone(va, "opponent", "exile"), "Opt").has("exiled_with"), "absent when there is no link");
+    }
+
+    /** Each pair differs only in state GameState keeps in a card's extra (a choice made as it entered, a link). */
+    @org.testng.annotations.DataProvider
+    static Object[][] extraOnly() {
+        return new Object[][] {
+            {"|ChosenType:Elf", "|ChosenType:Goblin"},
+            {"|ChosenColor:red", "|ChosenColor:blue"},
+            {"|NamedCard:Shock", "|NamedCard:Opt"},
+            {"|RememberedCards:2", "|RememberedCards:1"},
+            {"|Imprinting:2", "|Imprinting:1"},
+            {"|ChosenCards:2", "|ChosenCards:1"},
+        };
+    }
+
+    @Test(dataProvider = "extraOnly")
+    public void extraOnlyStateChangesTheFingerprint(String x, String y) {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Metallic Mimic\",\"extra\":\"%s\"},"
+                + "{\"id\":2,\"name\":\"Grizzly Bears\"}]}}";
+        assertNotEquals(fp(String.format(board, x)), fp(String.format(board, y)));
+    }
+
+    /** A face-down exiled card is state too; its link and flag show even when its identity is hidden. */
+    @Test
+    public void hiddenExiledCardShowsItsLinkAndFace() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Oblivion Ring\"}]},"
+                + "\"opponent\":{\"exile\":[{\"id\":3,\"hidden\":true,\"extra\":\"|ExiledWith:1|FaceDown\"}]}}";
+        JsonObject c = zone(View.of(Games.load(pos(board), 1)), "opponent", "exile").get(0).getAsJsonObject();
+        assertTrue(c.get("face_down").getAsBoolean(), c.toString());
+        assertTrue(c.has("exiled_with"), c.toString());
+    }
+
     /** Pins the canonical form: a change here changes every stored fingerprint and block override key. */
     @Test
     public void goldenFingerprint() {
