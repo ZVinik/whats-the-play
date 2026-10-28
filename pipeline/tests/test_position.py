@@ -13,6 +13,7 @@ from wtp.position import (
     observed_exceeds_recorded,
     position_gap,
     position_gaps,
+    rebuilt_gaps,
 )
 from wtp.replay import Game, TurnSummary, iter_games
 
@@ -328,3 +329,50 @@ def test_every_gap_is_listed_in_order(lk, tmp_path):
 
 def test_observed_exceeds_recorded_is_none_without_a_start_board(lk, tmp_path):
     assert observed_exceeds_recorded(game(tmp_path), 9, lk) is None
+
+
+def rebuilt(hand=(), graveyard=(), oppo_graveyard=(), oppo_battlefield=()) -> dict:
+    """A rebuilt start position: names are cards, None is a hidden card."""
+    ids = iter(range(1, 100))
+
+    def cards(names) -> list[dict]:
+        return [
+            {"id": next(ids), "hidden": True} if m is None else {"id": next(ids), "name": m}
+            for m in names
+        ]
+
+    def player(hand, graveyard, battlefield) -> dict:
+        return {"life": 20, "hand": cards(hand), "battlefield": cards(battlefield),
+                "graveyard": cards(graveyard), "exile": [], "library": []}  # fmt: skip
+
+    return {
+        "expert": player(hand, graveyard, ("Forest",)),
+        "opponent": player((None,), oppo_graveyard, oppo_battlefield),
+    }
+
+
+@pytest.mark.parametrize(
+    ("overrides", "position", "gaps"),
+    [
+        ({}, rebuilt(hand=("Grave Digger",), graveyard=(None,)), ("hidden_zone",)),
+        ({}, rebuilt(hand=("Grave Digger",), oppo_graveyard=(None,)), ("hidden_zone",)),
+        ({}, rebuilt(hand=("Grave Digger",), graveyard=("Bear",)), ()),
+        # Milled cards are in the rebuilt graveyard, so milling reads nothing unseen.
+        ({}, rebuilt(hand=("Mill Spell",)), ()),
+        # The hidden card may be the flashback card the position shows nowhere else.
+        ({"deck_Echo Bolt": "1"}, rebuilt(graveyard=(None,)), ("hidden_zone",)),
+        ({"deck_Echo Bolt": "1"}, rebuilt(hand=("Echo Bolt",), graveyard=(None,)), ()),
+        ({}, rebuilt(hand=("Peek",)), ("hidden_zone",)),
+        ({"deck_Peek": "1", "user_turn_3_cards_drawn": "11|63"}, rebuilt(), ("hidden_zone",)),
+        ({}, rebuilt(oppo_battlefield=("Looter Imp",)), ("hidden_zone",)),
+        # The expert's own looter discards from a hand the position knows.
+        ({}, rebuilt(hand=("Looter Imp",)), ()),
+        # Only how many cards, not which: a hidden card counts as well as any.
+        ({}, rebuilt(hand=("Threshold Bird",), graveyard=(None,)), ()),
+        ({}, rebuilt(hand=("Grave Counter",), graveyard=(None,)), ("hidden_zone",)),
+        ({"deck_Day Wolf": "1"}, rebuilt(), ("layout:transform",)),
+        ({}, rebuilt(), ()),
+    ],
+)
+def test_rebuilt_gaps(lk, tmp_path, overrides, position, gaps):
+    assert rebuilt_gaps(game(tmp_path, **overrides), 3, position, lk) == gaps

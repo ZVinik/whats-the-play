@@ -280,6 +280,14 @@ ORACLE_CARDS: list[dict] = [
      "oracle_text": "Basic landcycling {1}{G} ({1}{G}, Discard this card: Search your library "
                     "for a basic land card, reveal it, put it into your hand, then shuffle.)",
      "keywords": ["Basic landcycling"]},
+    # On the opponent's battlefield, its discard picks from their placeholder hand.
+    {"name": "Looter Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
+     "oracle_text": "Whenever this creature attacks, draw a card, then discard a card.",
+     "keywords": []},
+    # Unlike Threshold Bird's count, it cares what the graveyard's cards are.
+    {"name": "Grave Counter", "mana_cost": "{2}{B}", "type_line": "Creature — Zombie",
+     "oracle_text": "This creature gets +1/+1 for each creature card in your graveyard.",
+     "keywords": []},
 ]  # fmt: skip
 
 

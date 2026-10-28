@@ -29,6 +29,59 @@ class Verdict:
     # The helper's reply the verdict came from: the batch rebuilds it in a fresh process to check
     # Forge replays it identically.
     graph: dict
+    # Positions in `path` of decisions over guessed cards (sampled or hidden in the node's view):
+    # the puzzle shows them but never grades them. Lines that differ only there differ only in
+    # the library, which no Outcome holds, so they never make a turn ambiguous.
+    uncompared: tuple[int, ...] = ()
+
+
+# Before the main phase the puzzle has no position to show; in these steps the helper stops only
+# for real decisions (triggers), never for priority.
+_BEFORE_MAIN = frozenset({"UNTAP", "UPKEEP", "DRAW"})
+# forge-helper's label fields that hold card IDs (EnumeratingController.CARD_FIELDS, and the
+# `blocks` labels). `assign` and `blocks` are keyed by ID; `assign`'s values are damage.
+_ID_FIELDS = ("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "order")
+
+
+def _label_ids(label: dict) -> set[int]:
+    ids: set[int] = set()
+
+    def walk(v: Any) -> None:
+        if isinstance(v, int) and not isinstance(v, bool):
+            ids.add(v)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, dict):
+            walk(v.get("card"))  # an `order` entry
+
+    for k in _ID_FIELDS:
+        walk(label.get(k))
+    for k in ("assign", "blocks"):
+        for key, v in label.get(k, {}).items():
+            if key.isdigit():
+                ids.add(int(key))
+            if k == "blocks":
+                walk(v)
+    return ids
+
+
+def _uncompared(graph: dict, path: tuple[int, ...]) -> tuple[int, ...]:
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    node, out = nodes[graph["root"]], []
+    for i, index in enumerate(path):
+        view = node["state"]
+        guessed = {
+            c["id"]
+            for side in (view["expert"], view["opponent"])
+            for zone in ("hand", "battlefield", "graveyard", "exile", "library")
+            for c in side.get(zone, ())
+            if c.get("sampled") or c.get("hidden")
+        }
+        if any(_label_ids(o["label"]) & guessed for o in node["options"]):
+            out.append(i)
+        node = nodes[next(o["child"] for o in node["options"] if o["index"] == index)]
+    return tuple(out)
 
 
 def _graph(helper: Any, position: dict, seed: int, max_nodes: int, **overrides: Any) -> dict:
@@ -46,6 +99,7 @@ def _verdict(
         len(graph["nodes"]),
         graph["root_options"],
         graph,
+        _uncompared(graph, line.path) if line else (),
     )
 
 
@@ -66,6 +120,8 @@ def expert_line(
     ai = _graph(helper, position, seed, max_nodes)
     if stop := _stopped(ai):
         return stop
+    if any(n.get("phase") in _BEFORE_MAIN for n in ai["nodes"]):
+        return _verdict("upkeep_decision", ai)
     first = match_lines(ai, rec, lk)
     found: list[tuple[Line, dict, dict]] = []  # line, its graph, that graph's overrides
     if not rec.attackers:

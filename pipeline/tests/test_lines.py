@@ -237,3 +237,36 @@ def test_token_blocker_is_named_as_17lands_names_it(lk):
     h = Helper(attacks(AI_END), {(0, 0): reply}, attacks(REAL_END))
     soldier = rec(START, attackers=("Hawk",), blocked=("Hawk",), blocking=("Soldier",))
     assert expert_line(h, POSITION, soldier, lk, 7, 100).reason == "pinned"
+
+
+def test_upkeep_decision_rejects(lk):
+    # A decision before the main phase means the puzzle would start mid-turn.
+    g = Graph(phase="UPKEEP")
+    g.nodes[0]["kind"] = "targets"
+    g.opt(0, {"targets": [5]}, g.end(START))
+    assert expert_line(Helper(done(g)), POSITION, rec(START), lk, 7, 100).reason == (
+        "upkeep_decision"
+    )
+
+
+def test_main_phase_trigger_is_allowed(lk):
+    # A Saga's chapter trigger goes on the stack in the first main phase.
+    g = Graph()
+    g.nodes[0]["kind"] = "targets"
+    g.opt(0, {"targets": [5]}, g.end(START))
+    v = expert_line(Helper(done(g)), POSITION, rec(START), lk, 7, 100)
+    assert (v.reason, v.uncompared) == ("pinned", ())
+
+
+def test_choice_over_sampled_cards_is_uncompared(lk):
+    # The record proved the drawn Hawk, so it is on top and known; the cards below are guesses.
+    known, guesses = card(30, "Hawk"), [card(31, "Bear", sampled=True), {"id": 32, "hidden": True}]
+    top = {**START, "expert": {**START["expert"], "library": [known, *guesses]}}
+    g = Graph()
+    choice = g.opt(0, PASS, g.node("cards", state=top))
+    for c in (known, *guesses):
+        g.opt(choice, {"cards": [c["id"]]}, g.end(START))
+    v = expert_line(Helper(done(g)), POSITION, rec(START), lk, 7, 100)
+    # The lines differ only in the library, so they share one outcome.
+    assert (v.reason, v.path, v.uncompared) == ("pinned", (0, 0), (1,))
+    assert {"cards": [30]} in [o["label"] for o in g.nodes[choice]["options"]]

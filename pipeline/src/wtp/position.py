@@ -44,13 +44,29 @@ OPPONENT_LIBRARY = 20
 
 # Text on a card the expert can use this turn that reads the empty graveyards or the opponent's
 # placeholder hand and library. Only the opponent's library: the expert's own is rebuilt.
-# Keywords that spend the graveyard are named because their reminder text is dropped.
-_HIDDEN = re.compile(
-    r"graveyard|\bmill|\b(?:delve|dredge|forage|collect evidence|craft)\b"
-    r"|\breveals? (?:their|his or her) hand|\blooks? at (?:target|an|each|that) \w+'s hand"
-    r"|\b(?:looks? at|reveals?|exiles?)\b[^.]*\btop\b[^.]*\b(?:player's|opponent's|their) library",
+# Keywords that spend the graveyard are named because their reminder text is dropped. The parts
+# are shared with `rebuilt_gaps`, whose graveyards are no longer empty.
+_GRAVEYARD_TEXT = r"graveyard|\b(?:delve|dredge|forage|collect evidence|craft)\b"
+_OPPONENT_TEXT = (
+    r"\breveals? (?:their|his or her) hand|\blooks? at (?:target|an|each|that) \w+'s hand"
+    r"|\b(?:looks? at|reveals?|exiles?)\b[^.]*\btop\b[^.]*\b(?:player's|opponent's|their) library"
+)
+_HIDDEN = re.compile(rf"{_GRAVEYARD_TEXT}|\bmill|{_OPPONENT_TEXT}", re.I)
+_READS_GRAVEYARD = re.compile(_GRAVEYARD_TEXT, re.I)
+_READS_OPPONENT = re.compile(_OPPONENT_TEXT, re.I)
+# Counting a graveyard's cards (threshold) doesn't care what the hidden ones are, as long as the
+# count names no card type or quality: the word before "cards" must be a count's.
+_COUNTS = re.compile(
+    r"\bcards? in (?:a|your|each|their|that player's) graveyards?\b"
+    r"|graveyards? with \w+ or more cards",
     re.I,
 )
+_COUNT_WORD = re.compile(
+    r"\d+|more|fewer|each|of|many|one|two|three|four|five|six|seven|eight|nine|ten|twenty", re.I
+)
+# The opponent's placeholders are all lands, so a discard from their hand (a looter of theirs)
+# would always throw away a land.
+_OPPONENT_DISCARD = re.compile(r"\bdiscard", re.I)
 # A card's text about casting or returning itself from a graveyard matters only once it could be
 # there, and the graveyard check covers that. Only the card acting on itself there: a cost reducer
 # ("This spell costs {1} less ... in your graveyard") or a cast trigger reads it from hand.
@@ -229,8 +245,7 @@ def position_gaps(game: Game, n: int, lk: Lookups) -> tuple[str, ...]:
     return tuple(dict.fromkeys(_gaps(game, n, lk)))
 
 
-def _gaps(game: Game, n: int, lk: Lookups) -> Iterator[str]:
-    turn = game.turns.get(("user", n))
+def _layouts(game: Game, n: int, lk: Lookups) -> Iterator[str]:
     upto = turn_order(game.meta, "user", n)
     # Turn n's own record counts too: its later draws and the board it ends on are matched.
     seen = game.opening_hand + tuple(
@@ -244,6 +259,11 @@ def _gaps(game: Game, n: int, lk: Lookups) -> Iterator[str]:
         o = lk.oracle.get(name)
         if o is not None and len(o.faces) > 1 and o.layout not in VERIFIED_LAYOUTS:
             yield f"layout:{o.layout}"
+
+
+def _gaps(game: Game, n: int, lk: Lookups) -> Iterator[str]:
+    turn = game.turns.get(("user", n))
+    yield from _layouts(game, n, lk)
     if game.meta.mulligans > 0:
         yield "mulligan"
 
@@ -300,6 +320,74 @@ def _gaps(game: Game, n: int, lk: Lookups) -> Iterator[str]:
         yield "lingering_effect"
     if any(_UPKEEP.search(t) for t in permanents):
         yield "upkeep_trigger"
+
+
+def rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups) -> tuple[str, ...]:
+    """What a rebuilt start position of user turn `n` (history.rebuild_game) still can't show, in
+    order. Its graveyards and exile are the replayed game's, so of 3a's gaps only an unverified
+    layout and the cards that read what stayed unseen remain (`hidden_zone`): the opponent's hand
+    and library, and graveyard cards nobody saw."""
+    return tuple(dict.fromkeys(_rebuilt_gaps(game, n, position, lk)))
+
+
+def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups) -> Iterator[str]:
+    yield from _layouts(game, n, lk)
+    e, o = position["expert"], position["opponent"]
+    turn = game.turns[("user", n)]
+
+    def texts(names: list[str]) -> list[str]:
+        return [_usable_text(_text(m, lk)) for m in names]
+
+    def named(cards: list[dict]) -> list[str]:
+        return [c["name"] for c in cards if "name" in c]
+
+    theirs = texts(named(o["battlefield"]))
+    # A hidden exiled card has no text to read; one the record names may be playable (an exile
+    # link). A card drawn from the sampled library is no fact, so only recorded draws count.
+    usable = theirs + texts(
+        named(e["hand"] + e["battlefield"] + e["exile"])
+        + [_name(i, lk) for i in turn.cards_drawn + turn.cards_tutored]
+    )
+    shown = Counter(
+        card_identity(m, lk)
+        for z in ("hand", "battlefield", "graveyard", "exile")
+        for m in named(e[z])
+    )
+    deck = Counter[str]()
+    for name, k in game.meta.deck.items():
+        deck[card_identity(name, lk)] += k
+    # A copy the position doesn't show outside the library may be the hidden graveyard card.
+    missing = [c for c, k in deck.items() if k > shown[c]]
+    if (
+        any(_READS_OPPONENT.search(t) for t in usable)
+        or any(_OPPONENT_DISCARD.search(t) for t in theirs)
+        or (
+            any(c.get("hidden") for p in (e, o) for c in p["graveyard"])
+            and any(_reads_graveyard(t) for t in usable)
+        )
+        or (
+            any(c.get("hidden") for c in e["graveyard"])
+            and any(_FROM_GRAVEYARD.search(_REMINDER.sub("", _text(c, lk))) for c in missing)
+        )
+    ):
+        yield "hidden_zone"
+
+
+def _reads_graveyard(text: str) -> bool:
+    """Whether some sentence of `text` cares which cards are in a graveyard, not only how many."""
+
+    def uncounted(m: re.Match[str]) -> str:
+        before = m.string[: m.start()].split()[-1:]
+        count = m[0].lower().startswith("graveyard") or (
+            bool(before) and _COUNT_WORD.fullmatch(before[0]) is not None
+        )
+        return "" if count else m[0]
+
+    return any(
+        _READS_GRAVEYARD.search(s)
+        and (re.search(r"\bfrom\b", s, re.I) or _READS_GRAVEYARD.search(_COUNTS.sub(uncounted, s)))
+        for s in re.split(r"[.\n]", text)
+    )
 
 
 def build_position(game: Game, n: int, lk: Lookups, seed: int) -> dict:
