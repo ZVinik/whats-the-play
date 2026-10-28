@@ -87,6 +87,8 @@ Plan 3 is split three ways. Each detailed plan is written just before it starts,
 - [ ] history.py imports private helpers (`_is_land`, `_front`, `_identities`, `_name`) and is large: make them public and split it when plan 4 touches these files.
 - [ ] A mandatory search whose only candidates are hidden placeholders finds nothing. Very rare, but the kept position can lack a card.
 - [ ] Opponent permanents that read their own library, and opponent-discard wordings beyond Task 9a's rules: phase 2.
+- [ ] A dangling `exiled_with` link is dropped on reload, as Forge's own loader drops it. So the 4 Forge cards that read who exiled a card (Evelyn the Covetous, Gonti, Haldan, Shared Fate) would lose that silently. None is in HOB; reject them by name when a set brings one.
+- [ ] Phased-out battlefield cards are skipped by the export's checks (`checkSaved`, unsaved chosen state). A phased-out `exiled_with` host gives a mismatch (yield only).
 
 ### Data
 - [ ] **Multi-face layouts to verify before trusting them** (plan 3a's `VERIFIED_LAYOUTS`, starting with Adventure only). For each one, check how 17Lands names each face in casts and on the battlefield, and pin Forge's side with a test, before adding it:
