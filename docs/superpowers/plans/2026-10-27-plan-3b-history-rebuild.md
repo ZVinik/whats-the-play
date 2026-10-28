@@ -355,6 +355,24 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
 - [ ] **Step 4: Run the full suite and the `WTP_FORGE=1` tests; expect PASS.** Commit — `fix(pipeline): attribute fetch-land and typed-cycling activations; searches never find placeholders`
 - [ ] **Step 5: Re-measure** both samples as in Task 7 Step 5, and report both funnels against Task 7's.
 
+**Re-measured after 7a:** simple-only 43 of 50 ok, all candidates 27 of 50. User decisions: Task 7b adds "unless" costs (Elven Passage); re-registering "exile until it leaves" (Celebrate the Mountain-king, 4 rows) is Task 10, after Task 9.
+
+### Task 7b: Optional "unless" costs, such as behold
+
+**Files:**
+- Modify: `forge-helper/src/main/java/wtp/helper/EnumeratingController.java` (`payCostToPreventEffect`, today `Unsupported`), the cost payment it uses, `forge-helper/README.md`
+- Test: the helper's tests, `pipeline/tests/test_forge.py` (`WTP_FORGE=1`)
+
+**Interfaces:**
+- Forge asks `payCostToPreventEffect` for every `UnlessCost` a player may pay: Elven Passage's "You may behold an Elf. If you do, untap that land" (`UnlessSwitched`), and "unless its controller pays {X}" taxes. It becomes a `confirm`-style decision (pay or don't) for the paying player, in both modes. It is offered only when Forge says the cost can be paid. The payment's own choices go through the existing decisions: which mana, and, for behold, which Elf to choose or reveal. This holds for any behold quality, not only Elves, and for any cost the helper already pays.
+- A cost the helper can't pay stays `unsupported:<cost>`, by name, never a silent refusal.
+- In a history, Elven Passage's two answers differ only in a land's `tapped`, which `merge_key` ignores, so they are one history.
+
+- [ ] **Step 1: Write the failing tests:** pay and don't-pay are both offered for a behold-an-Elf rider with an Elf on the battlefield, and with one only in hand (the reveal); for a behold of another quality (a second behold card, any type); only don't-pay without a payable cost; a generic mana "unless pays" tax; a `WTP_FORGE=1` rebuild through an Elven Passage crack.
+- [ ] **Step 2: Run; expect FAIL.**
+- [ ] **Step 3: Implement.** Rebuild the jar.
+- [ ] **Step 4: Run the full suite and the `WTP_FORGE=1` tests; expect PASS.** Commit — `feat(helper): enumerate optional unless costs such as behold`
+
 ### Task 8: Gaps and the expert's line on rebuilt positions
 
 **Files:**
@@ -422,3 +440,7 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
 
   The user picks examples for the joint review.
 - [ ] **Step 7:** Write the numbers into the roadmap's 3b row and the spec's Replay data section. Update the project memory. Commit — `docs: plan 3b yield on HOB`
+
+### Task 10: "Exile until it leaves" survives a load
+
+Outline, detailed after Task 9's yield (user decision 2026-10-27). Task 3's export rejects `leaves_play`: GameState records `ExiledWith`, but not the effect that returns the card when its host leaves the battlefield. On HOB it costs 4 of 100 all-candidate rows, all Celebrate the Mountain-king, and most sets have an Oblivion Ring-style card. At load, re-register the return for each card exiled by an `UntilHostLeavesPlay` effect; the round trip then compares it, and destroying the host in the puzzle returns the card.
