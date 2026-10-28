@@ -64,6 +64,18 @@ Importer funnel (2026-10-25, plan 1 pipeline, same file): **15,676** expert game
 
 Expert-line funnel (2026-10-27, plan 3a, seeded sample of 50 simple HOB candidates): **11 pinned** (expert's line and real blocks found, one outcome). Rejected before Forge: 22 for hidden zones (graveyards, the opponent's hand or library), 14 for counters, 2 for exile; 1 graph over 2,000 nodes. Every turn that reached Forge was pinned or too large: none was ambiguous or unmatched. Counters touch 29 of the 50 turns, so 3b's history rebuild is the main lever. 3.6 s per turn on average (20 s for a turn that reaches Forge).
 
+Expert-line funnel after the history rebuild (2026-10-28, plan 3b Tasks 1-9a, the same seed):
+- **The same 50 simple turns: 32 pinned.**
+  - 10 of 3a's 11 pins are kept. The lost one is an opponent's look at unseen library cards on an earlier turn.
+  - 22 of 3a's rejects are won back: 12 from hidden zones and 8 from counters among them.
+  - Rejected: 4 hidden zones, 4 over 1,000 nodes, 3 ambiguous, 7 on helper limits (stack targets, a discard cost, announce X, `until`, block hypotheses, one unmatched).
+- **50 of all candidate turns: 16 pinned.** The rest:
+  - 7 `ambiguous_history`: two consistent histories differ in a counter, an attachment or a graveyard;
+  - 7 over 1,000 nodes;
+  - 5 exile-until-it-leaves (plan 3b Task 10);
+  - and smaller reasons.
+- **Time:** 17 s per turn simple-only, 37 s for all candidates. That makes a 500-turn run about 2.4 or 5.1 hours. The fixed cost per turn (rebuild plus a fresh-process check) is about 10 s.
+
 ## Approaches considered
 
 | | Approach | Trade-off | Decision |
