@@ -3,6 +3,7 @@ package wtp.helper;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertTrue;
 import static wtp.helper.ReplayTest.index;
 import static wtp.helper.ReplayTest.options;
@@ -11,6 +12,7 @@ import static wtp.helper.ReplayTest.step;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import forge.game.cost.Cost;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -157,6 +159,41 @@ public class UnlessCostTest extends ForgeTest {
         List<JsonObject> w = ReplayTest.walk(board, "{\"expert\":[\"Abandon Attachments\"],\"opponent\":[]}", List.of(),
                 picker(true, new ArrayList<>()));
         assertEquals(w.get(w.size() - 1).get("reason").getAsString(), "cost:CostDiscard");
+    }
+
+    /**
+     * Unseen hand cards are Wastes placeholders, which never fit a typed reveal: the real card might have, so
+     * the cost's payability is unknown and the run rejects rather than offer only "don't pay".
+     */
+    @Test
+    public void hiddenHandCardsRejectAReveal() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"MAIN1\","
+                + "\"opponent\":{\"battlefield\":[" + PASSAGE + "],\"hand_count\":2,\"library\":[{\"id\":9,\"name\":\"Forest\"}]}}";
+        List<JsonObject> w = ReplayTest.walk(board, "{\"expert\":[],\"opponent\":[\"Elven Passage\"]}", List.of(),
+                picker(true, new ArrayList<>()));
+        assertEquals(w.get(w.size() - 1).get("reason").getAsString(), "cost:hidden");
+    }
+
+    /** "Sacrifice it unless you pay {E}{E}": Forge's own "spend the energy?" inside the payment is already answered. */
+    @Test
+    public void energyTaxIsAChoice() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"},{\"id\":2,\"name\":\"Mountain\"},"
+                + "{\"id\":3,\"name\":\"Mountain\"}],\"hand\":[{\"id\":4,\"name\":\"Lathnu Hellion\"}]}}";
+        String allow = "{\"expert\":[\"Lathnu Hellion\"],\"opponent\":[]}";
+        List<String> kinds = new ArrayList<>();
+        PositionTest.named(PositionTest.zone(end(board, allow, true, kinds), "expert", "battlefield"), "Lathnu Hellion");
+        assertEquals(kinds.stream().filter("confirm"::equals).count(), 1L, kinds.toString());
+        PositionTest.named(PositionTest.zone(end(board, allow, false, new ArrayList<>()), "expert", "graveyard"), "Lathnu Hellion");
+    }
+
+    /** Parts Forge's resolve-time payment has no branch for (a tap), or would leave to the AI, are named up front. */
+    @Test
+    public void unpaidPartsAreNamed() {
+        assertEquals(EnumeratingController.unpaidPart(new Cost("T", true), true), "CostTap");
+        assertEquals(EnumeratingController.unpaidPart(new Cost("Q", true), true), "CostUntap");
+        assertEquals(EnumeratingController.unpaidPart(new Cost("Sac<1/Creature>", true), true), "CostSacrifice");
+        assertEquals(EnumeratingController.unpaidPart(new Cost("Behold<1/Elf>", true), false), "CostBehold");
+        assertNull(EnumeratingController.unpaidPart(new Cost("2 PayLife<1> Sac<1/CARDNAME> Behold<1/Elf>", true), true));
     }
 
     /** Graph mode asks the expert the same question. */

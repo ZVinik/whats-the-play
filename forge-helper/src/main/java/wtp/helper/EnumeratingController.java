@@ -28,14 +28,21 @@ import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
 import forge.game.cost.Cost;
 import forge.game.cost.CostAdjustment;
+import forge.game.cost.CostBehold;
+import forge.game.cost.CostBeholdExile;
 import forge.game.cost.CostDecisionMakerBase;
+import forge.game.cost.CostEnlist;
+import forge.game.cost.CostExert;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostPartMana;
 import forge.game.cost.CostPartWithList;
 import forge.game.cost.CostPayEnergy;
 import forge.game.cost.CostPayLife;
 import forge.game.cost.CostPayment;
+import forge.game.cost.CostPutCounter;
+import forge.game.cost.CostRemoveCounter;
 import forge.game.cost.CostReveal;
+import forge.game.cost.CostSacrifice;
 import forge.game.cost.CostTap;
 import forge.game.cost.CostUntap;
 import forge.game.keyword.Keyword;
@@ -750,12 +757,14 @@ public class EnumeratingController extends PlayerControllerAi {
     }
 
     /**
-     * An attack tax or a chosen exert or enlist cost. Declining removes the attacker. Paying goes through Forge's
-     * controller-neutral payment, so mana comes back to payManaCost and choices to this controller.
+     * An attack or block tax, or a chosen exert or enlist cost. Declining removes the attacker or blocker, and
+     * so does a cost that can't be paid, without a question. Paying goes through Forge's controller-neutral
+     * payment, so mana comes back to payManaCost. No card choice is allowed here: getCostDecisionMaker checks
+     * this cost (Forge sets it as the fake ability's cost), so a typed part would reject after the yes anyway.
      */
     @Override
     public boolean payCombatCost(Card card, Cost cost, SpellAbility sa, String prompt) {
-        return yesNo() && payChosen(cost, sa, prompt);
+        return payable(cost, sa, false) && yesNo() && payChosen(cost, sa, prompt);
     }
 
     /**
@@ -768,11 +777,24 @@ public class EnumeratingController extends PlayerControllerAi {
      */
     @Override
     public boolean payCostToPreventEffect(Cost cost, SpellAbility sa, boolean alreadyPaid, FCollectionView<Player> allPayers) {
-        if (!canPay(cost, sa, true)) return false;
+        return payable(cost, sa, true) && yesNo() && payChosen(cost, sa, null);
+    }
+
+    /**
+     * Whether a resolve-time cost is a question at all. A cost that can't be paid has one answer, so its parts
+     * don't matter, unless the player has an unseen card where a reveal looks: a placeholder never fits the
+     * reveal's type, but the real card may have, so "can't pay" would be a guess.
+     */
+    private boolean payable(Cost cost, SpellAbility sa, boolean reveal) {
         for (CostPart part : cost.getCostParts()) {
-            if (!choiceFree(part) && !(part instanceof CostReveal)) throw new Unsupported("cost:" + part.getClass().getSimpleName());
+            if (part instanceof CostReveal r && player.getCardsIn(r.getRevealFrom()).stream().anyMatch(c -> hidden.contains(c.getId()))) {
+                throw new Unsupported("cost:hidden");
+            }
         }
-        return yesNo() && payChosen(cost, sa, null);
+        if (!canPay(cost, sa, true)) return false;
+        String part = unpaidPart(cost, reveal);
+        if (part != null) throw new Unsupported("cost:" + part);
+        return true;
     }
 
     /** Set while a payment the player chose to make runs, so its own "pay this part?" asks are already answered. */
@@ -932,6 +954,28 @@ public class EnumeratingController extends PlayerControllerAi {
             }
         }
         return super.getCostDecisionMaker(payer, ability, effect, prompt);
+    }
+
+    /**
+     * The part classes PlaySpellAbility.payCostDuringAbilityResolve pays (its branches at :187-391) that
+     * choiceFree can let through; it has no branch for CostTap or CostUntap and throws on them. Exact classes,
+     * so a new subclass is refused until its payment is looked at.
+     */
+    private static final Set<Class<? extends CostPart>> RESOLVE_PAID = Set.of(
+            CostPartMana.class, CostPayLife.class, CostPayEnergy.class, CostSacrifice.class, CostPutCounter.class,
+            CostRemoveCounter.class, CostExert.class, CostEnlist.class,
+            CostReveal.class, CostBehold.class, CostBeholdExile.class);
+
+    /**
+     * The first part a resolve-time payment can't pay without leaving a choice to the AI, or null. A reveal's
+     * card is a choice that comes back to this controller (chooseCardsForCost), where {@code reveal} allows it.
+     */
+    static String unpaidPart(Cost cost, boolean reveal) {
+        for (CostPart part : cost.getCostParts()) {
+            boolean ok = RESOLVE_PAID.contains(part.getClass()) && (choiceFree(part) || reveal && part instanceof CostReveal);
+            if (!ok) return part.getClass().getSimpleName();
+        }
+        return null;
     }
 
     private static boolean choiceFree(CostPart part) {

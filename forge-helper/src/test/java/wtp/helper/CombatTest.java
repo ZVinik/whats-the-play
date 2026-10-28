@@ -357,4 +357,85 @@ public class CombatTest extends ForgeTest {
         assertEquals(end.getAsJsonObject("opponent").get("life").getAsInt(), 16); // exerted: 4/4 lifelink
         assertEquals(end.getAsJsonObject("expert").get("life").getAsInt(), 24);
     }
+
+    private static String propaganda(int forests) {
+        StringBuilder b = new StringBuilder("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"}");
+        for (int i = 0; i < forests; i++) b.append(",{\"id\":").append(10 + i).append(",\"name\":\"Forest\"}");
+        return b + "]},\"opponent\":{\"battlefield\":[{\"id\":2,\"name\":\"Propaganda\"}]}}";
+    }
+
+    /** From {@code path}, takes the first option at every choice but a confirm, answered {@code yes}; returns the end. */
+    private static JsonObject finish(String board, List<Integer> path, boolean yes, List<String> kinds) {
+        TurnRunner.Outcome o = TurnRunner.run(pos(board), 1, path);
+        while (o instanceof TurnRunner.AtChoice c) {
+            kinds.add(c.choice().kind());
+            int pick = 0;
+            for (int i = 0; i < c.choice().options().size(); i++) {
+                JsonObject l = c.choice().options().get(i).label();
+                if (c.choice().kind().equals("confirm") && l.get("yes").getAsBoolean() == yes) pick = i;
+            }
+            path.add(pick);
+            o = TurnRunner.run(pos(board), 1, path);
+        }
+        return atEnd(o);
+    }
+
+    /** An attack tax is a yes/no for the attacker; yes pays through the usual mana payment, no removes the attacker. */
+    @Test
+    public void attackTaxIsAChoice() {
+        String board = propaganda(2);
+        assertEquals(atChoice(TurnRunner.run(pos(board), 1, walk(board, "attack Grizzly Bears"))).choice().kind(), "confirm");
+        for (boolean yes : List.of(true, false)) {
+            JsonObject end = finish(board, walk(board, "attack Grizzly Bears"), yes, new ArrayList<>());
+            assertEquals(end.getAsJsonObject("opponent").get("life").getAsInt(), yes ? 18 : 20);
+        }
+    }
+
+    /** Forge offers the attack (its validation doesn't price it), then removes an attacker whose tax can't be paid: no question. */
+    @Test
+    public void unpayableAttackTaxIsNoChoice() {
+        String board = propaganda(1);
+        List<String> kinds = new ArrayList<>();
+        JsonObject end = finish(board, walk(board, "attack Grizzly Bears"), true, kinds);
+        assertFalse(kinds.contains("confirm"), kinds.toString());
+        assertEquals(end.getAsJsonObject("opponent").get("life").getAsInt(), 20);
+    }
+
+    /** "Can't attack unless you tap an untapped creature": Forge's AI would pick which, so the cost is named, before any yes. */
+    @Test
+    public void typedAttackCostRejectsBeforeAsking() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Hollow Warrior\"},"
+                + "{\"id\":2,\"name\":\"Grizzly Bears\"},{\"id\":3,\"name\":\"Llanowar Elves\"}]},\"opponent\":{}}";
+        assertEquals(TurnRunner.run(pos(board), 1, walk(board, "attack Hollow Warrior")), new TurnRunner.Rejected("cost:CostTapType"));
+    }
+
+    /**
+     * A block tax (Heat Wave: 1 life per nonblue blocker) is the defender's yes/no in a replay; no removes the
+     * blocker. From the main phase, so Heat Wave's cumulative upkeep doesn't sacrifice it first.
+     */
+    @Test
+    public void blockTaxIsAChoice() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"MAIN1\","
+                + "\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":2,\"name\":\"Grizzly Bears\"},{\"id\":3,\"name\":\"Heat Wave\"}],"
+                + "\"library_count\":2}}";
+        for (boolean yes : List.of(true, false)) {
+            List<String> kinds = new ArrayList<>();
+            List<JsonObject> w = ReplayTest.walk(board, "{\"expert\":[],\"opponent\":[]}", List.of(), r -> {
+                String kind = r.get("kind").getAsString();
+                kinds.add(kind);
+                List<JsonObject> o = ReplayTest.options(r);
+                for (int i = 0; i < o.size(); i++) {
+                    JsonObject l = o.get(i);
+                    if (kind.equals("attackers") && l.getAsJsonArray("attackers").size() == 1) return i;
+                    if (kind.equals("blocks") && !l.toString().equals("{\"blocks\":{}}")) return i;
+                    if (kind.equals("confirm") && l.get("yes").getAsBoolean() == yes) return i;
+                }
+                return 0;
+            });
+            assertTrue(kinds.contains("confirm"), kinds.toString());
+            JsonObject expert = w.get(w.size() - 1).getAsJsonObject("state").getAsJsonObject("expert");
+            assertEquals(expert.get("life").getAsInt(), yes ? 19 : 18);
+        }
+    }
 }

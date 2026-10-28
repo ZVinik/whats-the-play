@@ -160,15 +160,21 @@ which no graph node shows, since the expert gets no priority between that step s
   order: the damage may be divided in any way, and a trampler's excess reaches the player only once every
   blocker has lethal damage.
 - `exert` and `enlist`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do.
-- `confirm` (yes/no) for an attack cost (`payCombatCost`: a tax such as Propaganda, or the chosen exert or
-  enlist cost; no removes the attacker) and for optional rules (`confirmStaticApplication`).
+- `confirm` (yes/no) for an attack or block cost (`payCombatCost`: a tax such as Propaganda or Heat Wave, or
+  the chosen exert or enlist cost; no removes the attacker or blocker) and for optional rules
+  (`confirmStaticApplication`). A tax that can't be paid is no node: the creature is removed, as Forge does
+  on a failed payment. Its parts must have nothing to choose, so a typed part ("tap an untapped creature")
+  rejects as `cost:<part>`, e.g. `cost:CostTapType`, before the question.
 - `confirm` (yes: pay) for an "unless" cost a player may pay (`payCostToPreventEffect`): "sacrifice it unless
-  you pay {1}", or "you may behold an Elf; if you do, untap that land" (any behold quality). It is asked
-  only when Forge says the cost can be paid; otherwise it is no node and the cost goes unpaid. Paying asks
-  the payment's own choices: `payment` for mana, and `cost`, label `{"cards":[ids]}`, for which card to
-  behold or reveal (a battlefield card and a hand card are different options). A cost with a part whose
-  choice the helper would leave to Forge's AI (discard a card, sacrifice a creature) rejects with
-  `cost:<part>`, e.g. `cost:CostDiscard`.
+  you pay {1}", "unless you pay {E}{E}", or "you may behold an Elf; if you do, untap that land" (any behold
+  quality). It is asked only when Forge says the cost can be paid; otherwise it is no node and the cost goes
+  unpaid. Paying asks the payment's own choices: `payment` for mana, and `cost`, label `{"cards":[ids]}`, for
+  which card to behold or reveal (a battlefield card and a hand card are different options). Forge's own
+  "pay this part?" questions inside a payment already chosen are answered yes, never a node.
+- Both reject up front, as `cost:<part>`, a part whose choice the helper would leave to Forge's AI (discard a
+  card, sacrifice a creature: `cost:CostDiscard`) or that Forge's resolve-time payment has no branch for
+  (`cost:CostTap`). A reveal or behold whose payer has an unseen card (a `hidden` placeholder) in a zone it
+  looks at rejects as `cost:hidden`: the placeholder never fits the type, but the real card might.
 - `trigger_order`, label `{"order":[{"card":id,"text":trigger text}, ...]}`: the order of the expert's
   simultaneous triggers, one option per permutation. Identical triggers (same text, alike host cards) are one option.
 - `type`, label `{"type":name}`: a named type, options sorted. For creature types: every type in the type line
