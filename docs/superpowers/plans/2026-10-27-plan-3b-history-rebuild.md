@@ -334,6 +334,27 @@ Approach: take `GameState`'s per-zone card strings (`initFromGame`) and split ea
 
   One threshold forces the stop whatever the numbers: under half of the simple-only sample rebuilding cleanly means a replay assumption is wrong, so investigate before Task 8. The user decides whether to tune `MAX_HISTORIES` or `max_steps` before going on.
 
+**Measured 2026-10-27 (HOB, seed 1):** simple-only 34 of 50 ok, all candidates 23 of 50. 20 of the 21 `no_match` rows were fetch lands (Hobbit-hole, Elven Passage) whose logged activation was never attributed. User decisions: `MAX_HISTORIES` and `max_steps` stay; re-registering "exile until it leaves" waits (3 rows, all Celebrate the Mountain-king); logged triggers as evidence go to 3c. Task 7a fixes what the measurement found.
+
+### Task 7a: Fixes from the measurement
+
+**Files:**
+- Modify: `pipeline/src/wtp/matching.py`, `pipeline/src/wtp/history.py`, the helper's search choice in replay mode (`forge-helper/src/main/java/wtp/helper/EnumeratingController.java`), `forge-helper/README.md`
+- Test: `pipeline/tests/test_matching.py`, `pipeline/tests/test_history.py`, the helper's tests
+
+**Fixes:**
+- **Self-reference "this land".** `matching._SELF` lacks `this land`, so "{T}, Sacrifice this land: ..." never equals 17Lands' "Sacrifice CARDNAME: ...", and a fetch land's logged activation has no owner. Every game where either player cracks one fails as `no_match`: about 15% of the expert's HOB games, 12% of the opponent's.
+- **Typed cycling.** `_ACTIVATED_KEYWORD` matches `cycling` only at the start of the line, so "Halflingcycling {4}" (and "Basic landcycling") is never an activated ability. It must match any `<word>cycling`.
+- **Searches and confirms are memoized.** `_MEMO_KINDS` lacks `cards` and `confirm`. An optional search's "find nothing" → confirm no → the same search is a cycle with one fingerprint, which the walk follows until `too_large` (Old Thrush: 3,020 steps; 99 memoized).
+- **A search never finds a placeholder.** The opponent's hidden library is `Wastes`, a basic land, so their basic-land search could take a placeholder and leave a nameless permanent (a `KeyError` in `view_name` that kills the batch). In replay mode, a hidden card is never among a search's options. `_reveal` already names the card that arrived, from the board diff, at their library bottom, so the search finds the real card. Where nothing revealed it, no option matches and the game drops.
+- **Safety net:** a nameless card in a zone the end check compares by name is a mismatch, never an exception.
+
+- [ ] **Step 1: Write the failing tests:** `test_this_land_activation_is_attributed`, `test_typed_cycling_is_activated`, `test_optional_search_cycle_is_memoized`, a helper test that a replay-mode search lists no hidden card, `test_nameless_card_is_a_mismatch`, and a `WTP_FORGE=1` rebuild where the opponent cracks a fetch land into a revealed basic.
+- [ ] **Step 2: Run; expect FAIL.**
+- [ ] **Step 3: Implement.** Rebuild the jar after the Java change.
+- [ ] **Step 4: Run the full suite and the `WTP_FORGE=1` tests; expect PASS.** Commit — `fix(pipeline): attribute fetch-land and typed-cycling activations; searches never find placeholders`
+- [ ] **Step 5: Re-measure** both samples as in Task 7 Step 5, and report both funnels against Task 7's.
+
 ### Task 8: Gaps and the expert's line on rebuilt positions
 
 **Files:**
