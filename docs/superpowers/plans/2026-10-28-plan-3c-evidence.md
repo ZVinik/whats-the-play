@@ -57,9 +57,11 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
   - Roots of the next turn may also merge over the taps of the player who was active, but only while that player has no recorded play that turn. Any mana that player pays then rejects as `land_profile_payment`.
   - This replaces 3b's Review Focus 1 claim that a wrong land-tap representative "can only drop a game". That was false when several histories exist. No representative is chosen any more, so every kill on the next turn is sound by construction.
 - **Evidence only removes hypotheses.** In `fits_later`, a hypothesis is killed only by `KILLS` = `no_match`, `trigger_unfired`, `library_mismatch` or `reveal_mismatch`, and only if all three of these hold:
-  - **(a)** Each kill's failed record field is one that the way the killed hypothesis differs from the survivor can change (`_RELEVANT`, Task 6a).
-  - **(b)** A `library_mismatch` or `reveal_mismatch` kill reproduces with seed `seed + 1`.
-  - **(c)** A kill on the game's last recorded turn counts only if the survivor's matched end on that turn is game over. A concession can cut that turn's record short.
+  - **(a)** Each kill's failed record field is one that the ways the killed hypothesis differs from the survivor can change: the union of `_RELEVANT` over the set of differing aspects (Task 6a).
+  - **(b)** A `library_mismatch` or `reveal_mismatch` kill reproduces, as the same reason on the same turn, with seed `seed + 1`. That re-run includes the first redraw.
+  - **(c)** A kill on the game's last recorded turn (the latest `turn_order` in `game.turns`) counts only if every fitting end of the survivor on that turn is game over. A concession can cut that turn's record short.
+    - A concession at the start of a turn that has no record also cuts the turn before it, so valid kills there are dropped too. That cost is accepted.
+    - Nobody should "fix" it by trusting a final turn that isn't game over.
 
   Any other failure, or a kill failing (a)-(c), leaves the turn rejected with the cause named in `detail`.
 - **Logged triggers:** a logged trigger means a trigger fired. A trigger that fired need not be logged.
@@ -125,7 +127,7 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
 **Files:**
 - Modify:
   - `forge-helper/src/main/java/wtp/helper/View.java` (`mergeKey`), `Main.java` (`merge_key` on decisions; `no_mana`), `EnumeratingController.java` (`payManaCost`, for `no_mana`), `Export.java` (`next_untap`), `TurnRunner.java` (`AtEnd` Javadoc), `forge-helper/README.md`;
-  - `pipeline/src/wtp/history.py` (root merging in `rebuild_game`, `no_mana` on `step`/`export`).
+  - `pipeline/src/wtp/history.py` (root merging in `rebuild_game`; `no_mana` on `_root`, `replay_turn` and `_export`).
 - Test: `forge-helper/src/test/java/wtp/helper/ReplayTest.java`, `ExportTest.java`, `pipeline/tests/test_history.py`, `pipeline/tests/test_forge.py` (`WTP_FORGE=1`).
   - Add Island to `REAL_CARDS` and `REAL_ORACLE`, plus a {U} instant with a creature target and no draw, such as Shore Up; confirm Forge has it with `check_cards`.
   - `_quiet` gains `expert_lands: str | None = None`: the expert's end-of-turn lands as an ID list, overriding `forests` × `land`.
@@ -136,14 +138,15 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
   - **A non-active land keeps `tapped`** when any of these holds:
     - `!c.canUntap(c.getController(), true)`, which covers exert, the "doesn't untap during your next untap step" keyword and Untap replacement effects (Card.java:4694; Untap.java:118);
     - it has a `STUN` counter;
-    - its controller has an `UntapAdjust` or `OnlyUntapChosen` keyword (Untap.java:102-112).
+    - its controller has an `UntapAdjust` or `OnlyUntapChosen` keyword (Untap.java:102-112);
+    - it is a creature (`c.isCreature()`: Dryad Arbor, an awakened land). A tapped land creature can't block on that player's turn.
 
     Keeping the tap only costs histories.
 - **`export_unsupported:next_untap`:** refused unconditionally for any battlefield card with the keyword "This card doesn't untap during your next untap step." or `isExertedBy(any player)`. Forge's GameState saves neither.
 - **Root merging, which bounds the growth.**
   - At the start of turn `(side, n)`, the player who was active last turn is the non-active one. If their `allow` list for this turn is empty, `rebuild_game` merges roots by the root reply's `merge_key` instead of its `fingerprint`, and replays that turn with `no_mana: <that player>`.
   - Otherwise roots merge by `fingerprint`, as today.
-- **`no_mana: "expert"|"opponent"`** is an optional field of `step` and `export`. In replay mode, a mana payment by that player rejects the run as `land_profile_payment` (`EnumeratingController.payManaCost`). Examples: a ward tax, an "unless you pay", an attack tax.
+- **`no_mana: "expert"|"opponent"`** is an optional field of `step` and `export`. Python sends it on every request of the merged turn: `_root` (history.py:351), `replay_turn`'s steps and `_export`. In replay mode, a mana payment by that player rejects the run as `land_profile_payment` (`EnumeratingController.payManaCost`). Examples: a ward tax, an "unless you pay", an attack tax.
   - In `rebuild_game` it is a fatal reason, `unsupported:land_profile_payment@<side><n>`, by name.
   - The `history.py` docstring says why: the merged histories differ only in the mana that payment would use.
 - **Unchanged:**
@@ -156,11 +159,12 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
   - `ReplayTest.mergeKeyKeepsTheActiveSidesLandProfile`: Forest, Forest and Island. Grizzly Bears paid with Forest+Forest or with Forest+Island gives two `merge_key`s.
   - `ReplayTest.mergeKeyIgnoresNonActiveLandTaps`: on the opponent's turn, the expert casts a {1} instant with a Forest or the Island. One `merge_key`.
   - `ReplayTest.mergeKeyKeepsALandThatWontUntap`: as above, but the expert's Island has a `STUN` counter. Two `merge_key`s.
+  - `ReplayTest.mergeKeyKeepsALandCreature`: on the opponent's turn, the expert's tapped Dryad Arbor versus an untapped one gives two `merge_key`s.
   - `ReplayTest.decisionRepliesCarryMergeKey`.
   - `ReplayTest.noManaRejectsAPayment`: `no_mana` `"expert"`, and the expert casts a spell. The run is `rejected` with reason `land_profile_payment`.
   - `ExportTest.nextUntapKeywordIsRefused` and `ExportTest.exertedIsRefused`: `export_unsupported:next_untap`.
   - `test_roots_merge_over_land_taps_when_the_player_has_no_plays` (`test_history.py`'s `Forge` fake; Python decides the key, so the fake can fail it): two roots with different `fingerprint`s and one `merge_key`.
-    - With an empty `allow` list for the merged player: 1 history, replayed with `no_mana`.
+    - With an empty `allow` list for the merged player: 1 history. Its root, step and export requests all carry `no_mana`.
     - With a non-empty one: 2 histories, without `no_mana`.
   - `test_real_helper_keeps_the_mana_left_up` (`WTP_FORGE=1`, Review Focus 1), on the play:
     - user turns 1-3: Forest, Forest, Island; on user turn 3, Grizzly Bears;
@@ -203,7 +207,9 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
   - `TurnRunner` subscribes for the run, as `Combat` does (`game.subscribeToEvents`). It records each `GameEventSpellAbilityCast` whose `si.isTrigger()`, tagged with the number of path choices applied so far.
     - The event carries views (`SpellAbilityView`, `StackItemView`), not live objects, so the host and controller are read from the views and matched to the loaded expert's `PlayerView`.
     - `Static$ True` triggers never go on the stack and never fire the event. Say so in the README. A logged trigger that Forge scripts as static therefore shows as `trigger_unfired` (Task 4's gate).
-  - **A declined "may" trigger has fired.** Where Forge asks `confirmTrigger` before the trigger goes on the stack, the controller records the firing there, whatever the answer. The stack event then doesn't record it a second time (the same `WrappedAbility`).
+  - **A declined "may" trigger counts as fired for `trigger_unfired`.**
+    - Where Forge asks `confirmTrigger` before the trigger goes on the stack, the controller records the firing there, whatever the answer. The stack event then doesn't record it a second time (the same `WrappedAbility`).
+    - Recording at `confirmTrigger` also covers a targeted trigger with no legal target (CR 603.3d), which never goes on the stack. That can only over-report firings, the safe direction: it can fail to kill a wrong line, never kill the real one.
   - `AtChoice` (in TurnRunner and Combat) and `AtEnd` carry the firings whose tag equals `path.size()`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -250,7 +256,7 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
   - `expert_line` returns it in place of its final `no_match` when any `Match.unfired`.
   - `rebuild_game` treats it as a kill, like `no_match`.
 - **For the audit:**
-  - `Rebuilt` gains `kills: tuple[str, ...] = ()`: `"killed:<reason>@<side><n>:<field>"` for each history killed by a kill reason while another history survived that turn. `field` is the record field that failed (`"triggers"` for `trigger_unfired`; from Task 6a on, `TurnReplay.failed`), or `-` when unknown.
+  - `Rebuilt` gains `kills: tuple[str, ...] = ()`: `"killed:<reason>@<side><n>:<field>"` for each history killed by a kill reason while another history survived that turn. `field` is the record field that failed (`"triggers"` for `trigger_unfired`; from Task 6a0 on, `TurnReplay.failed`), or `-` when unknown.
   - `Verdict` gains `trigger_pruned: bool = False`: some matching-shaped end of the puzzle turn was removed only by the trigger check (`any(m.unfired)` over the verdict's `match_lines` calls).
   - Both become row fields, `history_kills` and `trigger_pruned`.
 
@@ -307,6 +313,40 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
 - [ ] **Step 4: Run the full suite and the `WTP_FORGE=1` tests; expect PASS.**
 - [ ] **Step 5: Commit** — `fix(pipeline): an activation spends the logged text of its own ability`. Tick the roadmap item in the same commit.
 
+### Task 6a0: Which record field a dead branch failed on
+
+Kill attribution (Global Constraints (a)) needs the record field a dead hypothesis failed on. Pruned options can't be that field: every combat turn prunes attack and block options on the way to the real line. If they counted, real kills would come out `unattributed`, and Task 6c would grade almost nothing.
+
+**Files:**
+- Modify: `pipeline/src/wtp/matching.py` (`end_failure`, `FIELDS`), `pipeline/src/wtp/history.py` (`TurnReplay.failed`, `ends`)
+- Test: `pipeline/tests/test_matching.py`, `pipeline/tests/test_history.py`
+
+**Interfaces:**
+- Consumes: Task 4's `end_matches` and its trigger check.
+- `FIELDS = ("lands", "creatures", "noncreatures", "spells", "other_spells", "activations", "other_activations", "attackers", "blocks", "triggers", "user_hand", "user_battlefield", "oppo_battlefield", "user_life", "oppo_life", "oppo_hand_count")`, in `matching.py`.
+- `end_failure(view, progress, attacked, rec) -> str | None`, next to `end_matches` (matching.py:387), which stays a bool.
+  - It returns the first field in `FIELDS` order that the end fails: an unused list or activation multiset, a missing attack, the trigger check, then each `EndState` field.
+  - It returns `None` when the end matches. `end_matches(...)` is `end_failure(...) is None` with `triggers=True`, and both share one implementation.
+- **`TurnReplay`:**
+  - `ends` becomes `tuple[tuple[str, tuple[int, ...], dict], ...]`: `(merge_key, path, end reply)`.
+  - It gains `failed: str | None`, for a kill reason. **How it is chosen:**
+    - **When any `end` reply was reached:** only end failures count. `failed` is the latest field, in `FIELDS` order, among the reached ends' `end_failure`s.
+    - **When no end was reached:** `failed` is the field of a decision where every option was pruned, a dead branch with no matching option left. A cast list, `attackers` or `blocks` counts, by the label kind that was pruned there. The latest such field in `FIELDS` order is taken.
+    - `"-"` when neither gives a field.
+  - `trigger_unfired` keeps `"triggers"`.
+- `Rebuilt.kills` (Task 4) now uses `failed` for the field.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_end_failure_names_the_first_failing_field`: an end with `other_spells` unused and wrong `oppo_life` gives `"other_spells"`. A matching end gives `None`.
+  - `test_failed_ignores_pruned_blocks_when_an_end_was_reached` (stub helper): an opponent's turn whose `blocks` node prunes all but the recorded declaration. Every end reached leaves the expert's recorded instant uncast. `failed` is `"other_spells"`.
+  - `test_failed_takes_the_latest_end_failure`: one end fails `other_spells`, another `oppo_life`. `failed` is `"oppo_life"`.
+  - `test_failed_uses_a_dead_branch_when_no_end_was_reached`: the only `blocks` node prunes every option. `failed` is `"blocks"`.
+- [ ] **Step 2: Run; expect FAIL.**
+  Run: `.venv/Scripts/python -m pytest pipeline/tests/test_matching.py pipeline/tests/test_history.py -q`
+- [ ] **Step 3: Implement.** `failed`'s comment says why pruned options count only without an end: on a combat turn, the real line prunes them too.
+- [ ] **Step 4: Run the full suite; expect PASS.**
+- [ ] **Step 5: Commit** — `feat(pipeline): name the record field a replay failed on`
+
 ### Task 6a: `fits_later`, kills and how they count
 
 **Files:**
@@ -314,14 +354,10 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
 - Test: `pipeline/tests/test_history.py`, `pipeline/tests/test_replay.py`, `forge-helper/src/test/java/wtp/helper/MainTest.java`
 
 **Interfaces:**
-- Consumes: Task 4's `trigger_unfired`; Task 2's root merging and `no_mana`.
+- Consumes: Task 6a0's `TurnReplay.failed` and `ends`; Task 4's `trigger_unfired`; Task 2's root merging and `no_mana`.
 - `replay.next_turn(meta: GameMeta, side: Side, n: int) -> tuple[Side, int]`: the inverse of `previous_turn`.
+- The game's **last recorded turn** is the one with the latest `turn_order` in `game.turns`.
 - The `step` `end` reply gains `"game_over": bool` (Forge's `game.isGameOver()`).
-- **`TurnReplay`:**
-  - `ends` becomes `tuple[tuple[str, tuple[int, ...], dict], ...]`: `(merge_key, path, end reply)`.
-  - It gains `failed: str | None`: for a kill reason, the record field that failed.
-  - **How `failed` is chosen:** the latest field, in `FIELDS` order, among every failure the walk saw: pruned options at their list, attack or block field, and each `end` reply at its first failing field. Ends with no failure count as none. `"triggers"` is set for `trigger_unfired`.
-  - `FIELDS = ("lands", "creatures", "noncreatures", "spells", "other_spells", "activations", "other_activations", "attackers", "blocks", "triggers", "user_hand", "user_battlefield", "oppo_battlefield", "user_life", "oppo_life", "oppo_hand_count")`.
 - **`play_turn`**, extracted from `rebuild_game`'s per-turn replay-and-export block (history.py:487-510, root merging from Task 2 included):
 
   ```
@@ -339,49 +375,67 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
   - `fits: bool | None`: `None` means inconclusive;
   - `kills: tuple[Kill, ...]`: one per dead continuation, when `fits` is `False`;
   - `why: str | None`: the inconclusive reason;
-  - `over: bool`: the fitting end on the game's last recorded turn is game over.
+  - `over: bool`: every fitting end on the game's last recorded turn has `game_over`.
 - **`fits_later`:**
 
   ```
-  fits_later(helper, game, starts: list[dict], side, n, turns: int, lk, seed, max_steps) -> Fit
+  fits_later(helper, game, exports: list[dict], side, n, turns: int, lk, seed, max_steps,
+             tap_opponent: bool = False) -> Fit
   ```
 
-  - `starts` are one hypothesis's positions at the start of turn `(side, n)`. Each turn they are rooted, merged (Task 2's rule) and played with `play_turn`, then `next_position`'d into the next turn. It replays `turns` turns.
+  - `exports` are one hypothesis's exports from the turn before `(side, n)`. `fits_later` runs `next_position` itself, so the seed covers the first redraw too.
+  - Each turn: `next_position` each export into the turn; root, merge (Task 2's rule) and `play_turn`; then on to the next turn. `tap_opponent` applies `_lands_tapped` to the first turn's positions, as `rebuild_game` does at a requested turn. It replays `turns` turns.
+  - **A `next_position` string:**
+    - one in `KILLS` (`library_mismatch`, `reveal_mismatch`) kills that continuation, as a `Kill` with `field` `"library"`;
+    - any other gives `why="<reason>@<side><n>"`.
+
+    A group all of whose continuations die that way is `fits=False`.
   - It stops with `fits=True` after the last turn, or before any export when the next turn has no record.
-  - Over `MAX_HISTORIES` gives `why="too_many_histories@<side><n>"`. Any fatal reason or non-kill `next_position` string gives `why="<reason>@<side><n>"`.
-  - **The second seed (Global Constraints (b)):** when the result is `False` and any kill is `library_mismatch` or `reveal_mismatch`, it re-runs once with `seed + 1`. Unless that also gives `False`, the result is `why="seed_dependent@<side><n>"`.
-- **`_RELEVANT: dict[str, frozenset[str]]`:** the record fields a kill may fail on, by how the hypotheses differ.
-  - `counters`, `power`, `attachments`, `tapped`: the fields from `attackers` through `triggers`, plus `user_battlefield`, `oppo_battlefield`, `user_life`, `oppo_life`. These are life and damage, deaths, and that creature's own board state.
-  - `mana`: `other_spells`, `other_activations` (the play that needed the mana).
-  - `graveyard`, `exile`: the five cast and land lists, `user_hand`, `user_battlefield`, `oppo_battlefield`, `library`.
+  - Over `MAX_HISTORIES` gives `why="too_many_histories@<side><n>"`. Any fatal reason gives `why="<reason>@<side><n>"`.
+  - **The second seed (Global Constraints (b)):** when the result is `False` and any kill is `library_mismatch` or `reveal_mismatch`, it re-runs once with `seed + 1`, from the same exports. The re-run must give `False` with the same library or reveal kill (same reason, same turn). Otherwise the result is `why="seed_dependent@<side><n>"`.
+- **`_differs`** (3b's) now returns the **set** of differing aspects, as `frozenset[str]` of `attachments`, `counters`, `tapped`, `graveyard`, `exile`, `other`; `other` only when none of the rest differ.
+  - `Rebuilt.differs` becomes `tuple[str, ...] | None` (sorted), and rows store it as a list.
+  - 3b's `test_ambiguous_history` expects `("attachments",)`.
+- **`_RELEVANT: dict[str, frozenset[str]]`:** the record fields a kill may fail on, by aspect. The fields allowed for a pair of hypotheses are the union over their differing aspects.
+  - `power`: `attackers`, `blocks`, `triggers`, `user_battlefield`, `oppo_battlefield`, `user_life`, `oppo_life`. That is life and damage, deaths, and that creature's own board state.
+  - `counters`: `power`'s set plus both activation fields, both instant fields (`spells`, `other_spells`), `user_hand` and `oppo_hand_count`. Counters are removed as costs, enable abilities and change which spells target what.
+  - `attachments`: `power`'s set plus both activation fields (equip, an Aura's granted ability).
+  - `tapped`: `power`'s set plus `spells`, `other_spells` and both activation fields ({T} abilities, crew, convoke).
+  - `graveyard`, `exile`: the five cast and land lists, both activation fields, `attackers`, `blocks`, `triggers`, `user_hand`, both battlefields, both life fields, `oppo_hand_count`, and `library`. Flashback, escape, delve, graveyard counts and exile-matters cards reach nearly every field.
+  - `mana` (Task 6c): every field in `FIELDS`, plus `library`. The groups come from one pinned Outcome and differ only in which lands are untapped. Rules (b) and (c) still apply.
   - `other`: none.
 - **`_choose`:**
 
   ```
-  _choose(fits: list[Fit], aspect: Callable[[int, int], str]) -> int | str
+  _choose(fits: list[Fit], aspects: Callable[[int, int], frozenset[str]]) -> int | str
   ```
 
   - It returns the index of the one hypothesis that fits, or a detail.
   - **The detail, in order:**
     1. the first `why`;
     2. `"none"` with no survivor; `"several"` with more than one;
-    3. `"unattributed:<kill>"` for a kill whose `field` isn't in `_RELEVANT[aspect(killed, survivor)]`;
+    3. `"unattributed:<kill>"` for a kill whose `field` isn't in the union of `_RELEVANT` over `aspects(killed, survivor)`;
     4. `"final_turn@<side><n>"` for a `final` kill when the survivor's `over` is false.
   - The docstring says why the pin needs every other hypothesis killed, each by a field its difference can change: "fits" is only the record agreeing, not proof of the line.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_next_turn_inverts_previous_turn` (on the play and on the draw).
   - `MainTest.endReplyHasGameOver`.
-  - `test_failed_names_the_latest_failing_field`: one end differs in `oppo_life`, and another was pruned at `attackers`. `failed` is `"oppo_life"`.
+  - `test_differs_returns_every_differing_aspect`: two views differing in counters and attachments give `{"counters", "attachments"}`.
   - `fits_later`, using `test_history.py`'s `Forge` fake:
     - `test_fits_later_true_when_the_last_turn_has_an_end`;
     - `test_fits_later_kills_carry_turn_reason_and_field`: `kills` is `(Kill("no_match", "oppo", 4, "other_spells", False),)`;
-    - `test_fits_later_names_a_failure` (`too_large`, `unsupported:x`, `too_many_histories`);
+    - `test_fits_later_names_a_failure` (`too_large`, `unsupported:x`, `too_many_histories`, a non-kill `next_position` string);
     - `test_fits_later_stops_at_a_missing_record` (Review Focus 3): `True`, and no export is requested;
-    - `test_library_kill_must_reproduce_under_a_second_seed` (Review Focus 4): the fake gives `library_mismatch` only for seed 1, so the result has `why` `"seed_dependent@oppo4"`. When it gives it for both seeds, the result is `False`.
+    - `test_fits_later_over_needs_every_fitting_end_game_over`: two fitting ends on the last recorded turn, one with `game_over`, give `over` false;
+    - `test_library_kill_must_reproduce_under_a_second_seed` (Review Focus 4):
+      - the fake gives `library_mismatch` at `oppo4` only for seed 1: `why` `"seed_dependent@oppo4"`;
+      - for both seeds: `False`;
+      - for seed 2 at a different turn: `seed_dependent`.
   - `_choose`:
-    - `test_choose_picks_the_one_survivor` (aspect `counters`, kill field `oppo_life`);
-    - `test_choose_rejects_an_unattributed_kill` (Review Focus 4): aspect `counters`, kill field `user_hand`, gives `"unattributed:killed:no_match@user4:user_hand"`;
+    - `test_choose_picks_the_one_survivor` (aspects `{counters}`, kill field `oppo_life`);
+    - `test_choose_unions_the_aspects`: aspects `{power, attachments}`, kill field `other_activations`, picks the survivor;
+    - `test_choose_rejects_an_unattributed_kill` (Review Focus 4): aspects `{power}`, kill field `user_hand`, gives `"unattributed:killed:no_match@user4:user_hand"`;
     - `test_kill_on_the_final_turn_needs_a_game_over_survivor` (Review Focus 3): a `final` kill with a survivor whose `over` is false gives `"final_turn@user4"`; with `over` true, the survivor is picked;
     - `test_choose_reports_none_and_several`.
 - [ ] **Step 2: Run; expect FAIL.**
@@ -397,7 +451,7 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
 
 **Interfaces:**
 - Consumes: Task 6a's `fits_later`, `_choose`, `Fit`, `next_turn`, `HORIZON`.
-- `matching.outcome_differs(a: Outcome, b: Outcome) -> str`: the first of `"counters"`, `"attachments"`, `"tapped"` and `"power"` in which the two Outcomes' permanents differ, compared per side as sorted `(name, field)` pairs; `"other"` otherwise.
+- `matching.outcome_differs(a: Outcome, b: Outcome) -> frozenset[str]`: every one of `"counters"`, `"attachments"`, `"tapped"` and `"power"` in which the two Outcomes' permanents differ, compared per side as sorted `(name, field)` pairs. It is `{"other"}` when none of them differ.
 - **`settle_outcomes`:**
 
   ```
@@ -409,10 +463,10 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
   1. Replay user turn `n` from `position` in replay mode. A non-`None` reason gives `f"{reason}@user{n}"`.
   2. Group the ends by `outcome(view, lk)`. If the groups don't include all of `outcomes`, the detail is `"mode_mismatch"`.
   3. If `next_turn` has no record, the detail is `"several"`.
-  4. Each group, in first-found order: export its ends, `next_position` them, and run `fits_later(..., turns=HORIZON)`.
-  5. Then `_choose`, with `aspect = outcome_differs` of the two groups' Outcomes. The chosen Outcome must be in `outcomes`; a survivor outside them gives `"several"`.
+  4. Each group, in first-found order: export its ends and run `fits_later(helper, game, exports, *next_turn(...), HORIZON, ...)`.
+  5. Then `_choose`, with `aspects` = `outcome_differs` of the two groups' Outcomes. The chosen Outcome must be in `outcomes`; a survivor outside them gives `"several"`.
 - **`expert_line`** gains `settle: Callable[[frozenset[Outcome]], tuple[Outcome | str, tuple[str, ...]]] | None = None`.
-- **`Verdict`** gains `detail: str | None = None`, `differs: str | None = None` and `kills: tuple[str, ...] = ()`.
+- **`Verdict`** gains `detail: str | None = None`, `differs: tuple[str, ...] | None = None` (sorted) and `kills: tuple[str, ...] = ()`.
   - With more than one Outcome, `differs` is `outcome_differs` of the first two found.
   - Without `settle`, the verdict is `ambiguous`.
   - When `settle` returns an Outcome: `pinned` on the first found line with that Outcome (its graph and overrides), `detail` `"later_turns"`, and the kills.
@@ -425,7 +479,8 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
   - user turn 2: Forest, Grizzly Bears;
   - user turn 3: Forest, then Llanowar Elves (summoning sick, so it can't pay) and Battlegrowth, whose target is the Bears or the Elves;
   - each opponent turn: a Mountain;
-  - user turn 4: the Bears attack alone, unblocked, and `eot_oppo_life` is 17.
+  - user turn 4: the Bears attack alone, unblocked, and `eot_oppo_life` is 17;
+  - opponent turn 4: quiet, with `num_turns` 4 (replay.py:174). The kill at user turn 4 is then not on the game's last recorded turn, so Global Constraints (c) doesn't make it inconclusive.
 
   `COUNTER_TARGET_QUIET` is the same with user turn 4 quiet (a land only).
 
@@ -438,7 +493,7 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
     - `test_mode_mismatch_rejects` (Review Focus 5);
     - `test_survivor_outside_the_graph_is_not_pinned` (Review Focus 5).
   - `expert_line` (`test_lines.py`):
-    - `test_settled_ambiguity_is_pinned_with_detail`: `pinned`, detail `later_turns`, the settled Outcome, `differs` `counters`, and the kills;
+    - `test_settled_ambiguity_is_pinned_with_detail`: `pinned`, detail `later_turns`, the settled Outcome, `differs` `("counters",)`, and the kills;
     - `test_unsettled_ambiguity_keeps_the_reason`: `ambiguous` with detail `later_turns:several`;
     - `test_without_settle_ambiguous_is_unchanged`.
   - `test_expert_lines_rows_carry_detail_differs_and_kills`, and `test_later_turns_pin_is_rechecked_on_a_fresh_helper` (`test_cli.py`, stubbed).
@@ -455,10 +510,13 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
 - Test: `forge-helper/src/test/java/wtp/helper/ReplayTest.java`, `pipeline/tests/test_history.py`, `pipeline/tests/test_cli.py`, `pipeline/tests/test_forge.py` (`WTP_FORGE=1`)
 
 **Interfaces:**
-- Consumes: Task 6a's `fits_later` and `_choose`; Task 6b's settled pins.
-- **`mana_up` on the `step` `end` reply:** `{"expert":[...],"opponent":[...]}`. It has one entry per mana that player's untapped permanents can make on the next turn, through a mana ability whose cost is at most `{T}` and/or sacrificing itself. Summoning-sick creatures are excluded.
-  - Each entry is the sorted colours that mana could be, from `WUBRGC`: a Forest is `"G"`, a dual land `"GU"`, a Treasure `"BGRUW"`. The list is sorted.
-  - It is a multiset of colours and amount, never land identity. It is not part of the fingerprint.
+- Consumes: Task 6a's `fits_later` and `_choose`; Task 6a0's `failed`; Task 6b's settled pins.
+- **`mana_up` on the `step` `end` reply:** `{"expert":[...],"opponent":[...]}`, plus `"filters": {"expert": bool, "opponent": bool}`.
+  - **The entries:** one per mana that each untapped, non-summoning-sick source of a mana ability can make on the next turn, when the ability costs no mana. That includes {T}, a life payment (horizon lands), or sacrificing itself (a Treasure). A {C}{C} land is two entries.
+  - **Each entry** is the colours that mana could be, in alphabetical order from `BCGRUW`: a Forest is `"G"`, a dual land `"GU"`, a Treasure `"BGRUW"`. Restricted mana ("spend only on creature spells") counts toward the amount but names no colour, as the entry `"-"`. The README says so.
+  - **Filters:** sources whose mana ability costs mana (filters, Signets, {1},{T} rocks) make no entries. `filters` is true when one is untapped.
+  - The list is sorted. It is a multiset of colours and amount, never land identity, and it is not part of the fingerprint.
+- **The invariant:** ends with one Outcome never differ in the amount of `mana_up["expert"]`. Outcome holds every non-land permanent's tapped state and the battlefield, and the amount paid is fixed by what was cast. `settle_mana` checks it and gives `ungraded:amount_mismatch` if it fails.
 - **`settle_mana`:**
 
   ```
@@ -468,9 +526,13 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
 
   It returns the graded profile or `None`, and a detail.
   1. If the opponent's next turn records no expert play (empty `other_spells` and `other_activations` in `recorded_turn(game, m, lk, "oppo")`), return `(None, "ungraded:no_play")`.
-  2. Replay user turn `n` in replay mode. Keep the ends whose `outcome` is `pinned`, and group them by `mana_up["expert"]`.
-  3. Each group: export, `next_position`, and `fits_later(..., turns=1)`, the opponent's next turn only.
-  4. `_choose` with aspect `"mana"` (Global Constraints (a)-(c)). The one surviving profile gives `(profile, "proven")`. Otherwise `(None, f"ungraded:{detail}")`, as does a failure in step 2.
+  2. Replay user turn `n` in replay mode, and keep the ends whose `outcome` is `pinned`.
+     - None kept gives `(None, "ungraded:mode_mismatch")`.
+     - Any kept end with `filters` gives `(None, "ungraded:mana_filter")`.
+     - Ends that differ in amount give `(None, "ungraded:amount_mismatch")`.
+     - Otherwise group the ends by `mana_up["expert"]`.
+  3. For each group: export its ends, then `fits_later(helper, game, exports, "oppo", m, 1, ...)`, the opponent's next turn only.
+  4. `_choose(fits, lambda i, j: frozenset({"mana"}))`, with Global Constraints (a)-(c). The one surviving profile gives `(profile, "proven")`. Otherwise the result is `(None, f"ungraded:{detail}")`, as is a replay failure in step 2.
 
   A single group that fits is proven: the record agrees with the only mana the expert could have left up.
 - **`Verdict`** gains `mana_left_up: tuple[str, ...] | None = None` (`None` means ungraded) and `mana_detail: str | None = None`.
@@ -478,18 +540,25 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
   - Rows gain `mana_left_up` (a list, or `null`) and `mana_detail`. Plan 4 grades only what `mana_left_up` names, and treats every payment as ungraded.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `ReplayTest.endReplyHasManaUp`: untapped Forest and Island, a sick Llanowar Elves, and a Treasure give `expert` `["BGRUW", "G", "U"]`.
+  - `ReplayTest.endReplyHasManaUp`: an untapped Forest and Island, a sick Llanowar Elves, and a Treasure give `expert` `["BGRUW", "G", "U"]` and `filters` false.
+  - `ReplayTest.manaUpCountsTwoForAColourlessDoubleLand` (a {T}: Add {C}{C} land gives `["C", "C"]`), and `ReplayTest.manaUpFlagsAFilter` (an untapped Signet gives no entry and `filters` true).
+  - `test_mana_groups_within_one_outcome_share_an_amount`: two kept ends whose `mana_up` lengths differ give `(None, "ungraded:amount_mismatch")`. Groups that differ only in colours pass the check.
+  - `test_mana_left_up_ungraded_with_a_filter` (`ungraded:mana_filter`), and `test_mana_left_up_ungraded_when_no_end_has_the_pinned_outcome` (`ungraded:mode_mismatch`).
   - `test_mana_left_up_is_graded_when_the_next_turn_proves_it` (stubbed `fits_later`): profiles `("G","U")` (Forest and Island up) and `("G","G")` (Forest and Forest up). The opponent's next turn records the expert's blue instant, and only `("G","U")` fits. The result is `(("G","U"), "proven")`.
   - `test_mana_left_up_ungraded_without_a_recorded_play`: `(None, "ungraded:no_play")`, and no replay is requested.
   - `test_mana_left_up_ungraded_when_two_profiles_fit`: `(None, "ungraded:several")`.
-  - `test_mana_kill_on_an_unrelated_field_is_not_proof`: the `("G","G")` group's kill field is `oppo_life`. The result is `(None, "ungraded:unattributed:…")`.
+  - `test_mana_kill_is_attributed_to_any_field`: the `("G","G")` group's kill field is `oppo_life`, and the result is still proven. `mana` allows every field, because the groups share one Outcome.
+  - `test_mana_kill_on_the_final_turn_is_not_proof`: the kill is on the game's last recorded turn and the survivor's end isn't game over. The result is `(None, "ungraded:final_turn@oppo4")`.
   - `test_rows_carry_mana_left_up` (`test_cli.py`).
   - `test_real_helper_grades_the_mana_left_up` (`WTP_FORGE=1`), on the play:
     - user turns 1-4: Forest, Forest, Forest, Island; on turn 4 the expert casts Grizzly Bears, leaving Forest+Island or Forest+Forest up;
     - opponent turn 4: the expert casts the {U} instant on the Bears;
+    - user turn 5: quiet, with `num_turns` 5, so the kill at opponent turn 4 isn't on the last recorded turn;
     - user turn 4's row has `mana_left_up` `["G", "U"]` and `mana_detail` `proven`.
 
     The same game without the instant gives `null` and `ungraded:no_play`.
+
+    **A variant where the opponent attacks:** the opponent casts Gray Ogre on their turn 3, and it attacks on their turn 4, unblocked, before the instant. It still gives `["G", "U"]` and `proven`. This guards Task 6a0's rule that the blocks pruned on that combat don't become the kill's field.
 - [ ] **Step 2: Run; expect FAIL.**
 - [ ] **Step 3: Implement.** Rebuild the jar. `settle_mana`'s docstring states the user's rule: payment is never graded; only the mana left up, and only when the next turn proves it.
 - [ ] **Step 4: Run the whole helper suite, the full Python suite and the `WTP_FORGE=1` tests; expect PASS.**
@@ -497,7 +566,7 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
 
 ### Task 7: Later turns settle `ambiguous_history`
 
-**Judgement: it is cheap.** At the requested turn, each root is one hypothesis that already starts the puzzle turn, so `fits_later(helper, game, [root], "user", n, 1 + HORIZON, ...)` decides it. No lineage tracking through `rebuild_game`'s main loop is needed. The cost is up to 8 roots × 3 replayed turns, paid only where the turn would otherwise be rejected.
+**Judgement: it is cheap.** At the requested turn, each root is one hypothesis, made from the previous turn's exports that start it. So `fits_later` on those exports over the puzzle turn and the next 2 turns decides it. No lineage tracking through `rebuild_game`'s main loop is needed. The cost is up to 8 roots × 3 replayed turns, paid only where the turn would otherwise be rejected.
 
 **Files:**
 - Modify: `pipeline/src/wtp/history.py` (the requested-turn branch of `rebuild_game`, and `Rebuilt`), `pipeline/src/wtp/cli.py` (the `history` and `expert-lines` rows)
@@ -506,18 +575,25 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
 **Interfaces:**
 - Consumes: Task 6a's `fits_later`, `_choose`, `HORIZON`; `_differs`.
 - `Rebuilt` gains `detail: str | None = None`; Task 4's `kills` gains the evidence kills as `str(Kill)`, the same `killed:<reason>@<side><n>:<field>` format.
-- **At a requested turn with more than one root,** each root `p` (after `_lands_tapped`) is tried with `fits_later(helper, game, [p], "user", n, 1 + HORIZON, lk, seed, max_steps)`, in root order. Then `_choose`, with `aspect` = `_differs` of the two roots' views.
+- **At a requested turn with more than one root,** each root is tried in root order with `fits_later(helper, game, exports_of_root, "user", n, 1 + HORIZON, lk, seed, max_steps, tap_opponent=True)`.
+  - `rebuild_game` keeps, per root fingerprint, the list of previous-turn exports whose `next_position` gave that root.
+  - Then `_choose`, with `aspects` = `_differs` of the two roots' views.
   - **An index:** that root's position, with `histories` 1, `differs` (of the first two roots, as today), `detail` `"later_turns"`, and the kills. 3b's `discard_unattributed` check still applies.
   - **A str:** `ambiguous_history`, with `detail` `f"later_turns:{s}"`.
 - The main loop goes on exactly as before.
 - The `history` rows gain `detail` and `kills`. The `expert-lines` rows take `detail`, `differs` and `kills` from the `Rebuilt` when the rebuild gives the reason. The cold-start re-check from Task 6b applies to rebuilds settled by `later_turns`: `rebuild_game` is re-run on a fresh helper.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `test_later_turns_settle_ambiguous_history` (stubbed `fits_later`): two roots differing in `counters`, results `[True, False (kill on oppo_life)]`. The position is the first root's, with detail `later_turns`.
+  - `test_later_turns_settle_ambiguous_history` (stubbed `fits_later`): two roots differing in `{counters}`, each called with its own exports and `tap_opponent=True`, results `[True, False (kill on oppo_life)]`. The position is the first root's, with detail `later_turns`.
   - `test_inconclusive_root_keeps_ambiguous_history` (Review Focus 4): `[True, why "too_large@oppo4"]` gives `ambiguous_history` with detail `later_turns:too_large@oppo4`.
   - `test_two_surviving_roots_stay_ambiguous`: detail `later_turns:several`.
   - `test_history_rows_carry_detail_and_kills`.
-  - `test_real_helper_settles_an_ambiguous_history` (`WTP_FORGE=1`): `COUNTER_TARGET_GAME` with user turn 4 quiet, and user turn 5 as its turn 4 (the Bears attack alone; life 17). Rebuilding user turn 4 gives `reason` `None`, `detail` `later_turns`, and a Bears with `P1P1: 1`.
+  - `test_real_helper_settles_an_ambiguous_history` (`WTP_FORGE=1`): `COUNTER_TARGET_GAME` with these changes:
+    - user turn 4 is quiet;
+    - user turn 5 is its turn 4 (the Bears attack alone; life 17);
+    - opponent turn 5 is quiet, with `num_turns` 5, so the kill isn't on the last recorded turn.
+
+    Rebuilding user turn 4 gives `reason` `None`, `detail` `later_turns`, and a Bears with `P1P1: 1`.
 - [ ] **Step 2: Run; expect FAIL.**
 - [ ] **Step 3: Implement.** `rebuild_game`'s docstring gains one sentence: the evidence runs per root, outside the main loop, because each root already is a hypothesis that starts the puzzle turn.
 - [ ] **Step 4: Run the full suite and the `WTP_FORGE=1` tests; expect PASS.**
@@ -538,7 +614,7 @@ From the roadmap ("From plan 3b's final review"): when several logged ability te
 - [ ] **Step 3: Report to the user:**
   - **Both funnels next to the baselines.** Simple: 32/50 pinned. All: 16/50 pinned, with 7 `ambiguous_history`, 3 `ambiguous` and 9 `too_large`. Also Task 2's and Task 4's runs, so each step's effect shows.
   - **Where each former `ambiguous` and `ambiguous_history` turn went:** its new reason, `detail`, `differs` and kills. Say which evidence settled it: a logged trigger (no `detail`, `trigger_pruned` or a `trigger_unfired` history kill), or `later_turns`.
-  - **Counter targets (the user's fallback decision).** The "before" count is the 3c rows whose `differs` is `counters` (the baseline rows have no `differs`). Report how many of those evidence settled, and how many remain with which `detail`.
+  - **Counter targets (the user's fallback decision).** The "before" count is the 3c rows whose `differs` includes `counters` (the baseline rows have no `differs`). Report how many of those evidence settled, and how many remain with which `detail`.
   - **Every pin lost against the baseline, explained.** It should be none.
   - **`too_many_histories` and `land_profile_payment`,** before Task 2, after Task 2, and now.
   - **The mana left up:** how many pinned turns are graded (`proven`), and how many are ungraded by `mana_detail`.
