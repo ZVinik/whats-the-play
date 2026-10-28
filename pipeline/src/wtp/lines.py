@@ -30,8 +30,9 @@ class Verdict:
     # Forge replays it identically.
     graph: dict
     # Positions in `path` of decisions over guessed cards (sampled or hidden in the node's view):
-    # the puzzle shows them but never grades them. Lines that differ only there differ only in
-    # the library, which no Outcome holds, so they never make a turn ambiguous.
+    # the puzzle shows them but never grades them. Lines that differ only there differ in the
+    # library or graveyards, which no Outcome holds, or in the hand, where `end_matches` keeps
+    # only the line the record proves; so they never make a turn ambiguous.
     uncompared: tuple[int, ...] = ()
 
 

@@ -370,6 +370,19 @@ def rebuilt(hand=(), graveyard=(), oppo_graveyard=(), oppo_battlefield=()) -> di
         # Only how many cards, not which: a hidden card counts as well as any.
         ({}, rebuilt(hand=("Threshold Bird",), graveyard=(None,)), ()),
         ({}, rebuilt(hand=("Grave Counter",), graveyard=(None,)), ("hidden_zone",)),
+        ({}, rebuilt(hand=("Value Bird",), graveyard=(None,)), ("hidden_zone",)),
+        # A flashback card in either graveyard is usable; the opponent's on the expert's turn.
+        ({}, rebuilt(graveyard=("Grave Echo", None)), ("hidden_zone",)),
+        ({}, rebuilt(oppo_graveyard=("Grave Echo", None)), ("hidden_zone",)),
+        ({}, rebuilt(graveyard=("Grave Echo", "Bear")), ()),
+        # A graveyard card that can't leave it reads nothing.
+        ({}, rebuilt(graveyard=("Grave Digger", None)), ()),
+        # This turn's recorded draw is known, so it can't be the hidden graveyard card.
+        (
+            {"deck_Echo Bolt": "1", "user_turn_3_cards_drawn": "11|22"},
+            rebuilt(graveyard=(None,)),
+            (),
+        ),
         ({"deck_Day Wolf": "1"}, rebuilt(), ("layout:transform",)),
         ({}, rebuilt(), ()),
     ],

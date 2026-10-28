@@ -55,7 +55,8 @@ _HIDDEN = re.compile(rf"{_GRAVEYARD_TEXT}|\bmill|{_OPPONENT_TEXT}", re.I)
 _READS_GRAVEYARD = re.compile(_GRAVEYARD_TEXT, re.I)
 _READS_OPPONENT = re.compile(_OPPONENT_TEXT, re.I)
 # Counting a graveyard's cards (threshold) doesn't care what the hidden ones are, as long as the
-# count names no card type or quality: the word before "cards" must be a count's.
+# sentence names no card type, quality or "from" (`_QUALITY`) and the word before "cards" is a
+# count's (subtypes are too many to list). Both fail closed: an unknown wording reads the cards.
 _COUNTS = re.compile(
     r"\bcards? in (?:a|your|each|their|that player's) graveyards?\b"
     r"|graveyards? with \w+ or more cards",
@@ -67,6 +68,14 @@ _COUNT_WORD = re.compile(
 # The opponent's placeholders are all lands, so a discard from their hand (a looter of theirs)
 # would always throw away a land.
 _OPPONENT_DISCARD = re.compile(r"\bdiscard", re.I)
+_QUALITY = re.compile(
+    r"\b(?:artifact|creature|enchantment|instant|sorcery|sorceries|land|planeswalker|battle"
+    r"|legendary|basic|token|non\w+|with|that|named|mana value|power|toughness|white|blue|black"
+    r"|red|green|colorless|multicolou?red|from)s?\b",
+    re.I,
+)
+# The card's own self-reference (Scryfall's wording) names no graveyard card's type.
+_THIS = re.compile(r"\bthis (?:creature|artifact|enchantment|land|permanent|card|spell)\b", re.I)
 # A card's text about casting or returning itself from a graveyard matters only once it could be
 # there, and the graveyard check covers that. Only the card acting on itself there: a cost reducer
 # ("This spell costs {1} less ... in your graveyard") or a cast trigger reads it from hand.
@@ -79,11 +88,14 @@ _SELF_GRAVEYARD = re.compile(
 # which simple turns exclude.
 _LATER_CHAPTER = re.compile(r"^(?:II|III|IV|V|VI)\b.*$", re.M)
 # Text that acts from a graveyard. Keywords are named because their reminder text is dropped.
-_FROM_GRAVEYARD = re.compile(
-    r"graveyard|\b(?:flashback|escape|unearth|embalm|eternalize|disturb|retrace|jump-start"
-    r"|aftermath|scavenge|encore|dredge|delve|harmonize)\b",
-    re.I,
+_GRAVEYARD_KEYWORDS = (
+    r"\b(?:flashback|escape|unearth|embalm|eternalize|disturb|retrace|jump-start"
+    r"|aftermath|scavenge|encore|dredge|delve|harmonize)\b"
 )
+_FROM_GRAVEYARD = re.compile(rf"graveyard|{_GRAVEYARD_KEYWORDS}", re.I)
+# A graveyard card that can itself be cast or used from there, so a rebuilt position's known
+# graveyard cards are usable too.
+_ACTS_FROM_GRAVEYARD = re.compile(_GRAVEYARD_KEYWORDS, re.I)
 _MILL = re.compile(r"\bmill", re.I)
 # The TurnSummary fields that hold card IDs. Ability IDs share the number space, so reading those
 # fields too would name unrelated cards.
@@ -342,17 +354,28 @@ def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups) -> Iterator[s
         return [c["name"] for c in cards if "name" in c]
 
     theirs = texts(named(o["battlefield"]))
+    recorded = [_name(i, lk) for i in turn.cards_drawn + turn.cards_tutored]
+    # Either player's flashback cards: the opponent's instants can be cast on the expert's turn.
+    castable = [
+        m
+        for m in named(e["graveyard"] + o["graveyard"])
+        if _ACTS_FROM_GRAVEYARD.search(_REMINDER.sub("", _text(m, lk)))
+    ]
     # A hidden exiled card has no text to read; one the record names may be playable (an exile
     # link). A card drawn from the sampled library is no fact, so only recorded draws count.
-    usable = theirs + texts(
-        named(e["hand"] + e["battlefield"] + e["exile"])
-        + [_name(i, lk) for i in turn.cards_drawn + turn.cards_tutored]
+    # A castable graveyard card acts from there, so `_usable_text` mustn't drop its sentences
+    # about itself in the graveyard.
+    usable = (
+        theirs
+        + texts(named(e["hand"] + e["battlefield"] + e["exile"]) + recorded)
+        + [_REMINDER.sub("", _text(m, lk)) for m in castable]
     )
+    # This turn's recorded draws are on top of the library, known, so they are accounted for.
     shown = Counter(
         card_identity(m, lk)
         for z in ("hand", "battlefield", "graveyard", "exile")
         for m in named(e[z])
-    )
+    ) + Counter(card_identity(m, lk) for m in recorded)
     deck = Counter[str]()
     for name, k in game.meta.deck.items():
         deck[card_identity(name, lk)] += k
@@ -383,11 +406,11 @@ def _reads_graveyard(text: str) -> bool:
         )
         return "" if count else m[0]
 
-    return any(
-        _READS_GRAVEYARD.search(s)
-        and (re.search(r"\bfrom\b", s, re.I) or _READS_GRAVEYARD.search(_COUNTS.sub(uncounted, s)))
-        for s in re.split(r"[.\n]", text)
-    )
+    def reads(s: str) -> bool:
+        rest = _COUNTS.sub(uncounted, s)
+        return bool(_READS_GRAVEYARD.search(rest) or _QUALITY.search(_THIS.sub("", rest)))
+
+    return any(_READS_GRAVEYARD.search(s) and reads(s) for s in re.split(r"[.\n]", text))
 
 
 def build_position(game: Game, n: int, lk: Lookups, seed: int) -> dict:

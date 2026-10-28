@@ -288,6 +288,14 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Grave Counter", "mana_cost": "{2}{B}", "type_line": "Creature — Zombie",
      "oracle_text": "This creature gets +1/+1 for each creature card in your graveyard.",
      "keywords": []},
+    # Its quality comes after the count, so the count alone doesn't say it only counts.
+    {"name": "Value Bird", "mana_cost": "{1}{U}", "type_line": "Creature — Bird",
+     "oracle_text": "This creature gets +1/+1 as long as there are seven or more cards in your "
+                    "graveyard with mana value 2 or greater.", "keywords": []},
+    # Castable from a graveyard, where it reads that graveyard.
+    {"name": "Grave Echo", "mana_cost": "{1}{B}", "type_line": "Sorcery",
+     "oracle_text": "Return target creature card from your graveyard to your hand.\n"
+                    "Flashback {3}{B}", "keywords": ["Flashback"]},
 ]  # fmt: skip
 
 

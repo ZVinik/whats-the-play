@@ -269,4 +269,18 @@ def test_choice_over_sampled_cards_is_uncompared(lk):
     v = expert_line(Helper(done(g)), POSITION, rec(START), lk, 7, 100)
     # The lines differ only in the library, so they share one outcome.
     assert (v.reason, v.path, v.uncompared) == ("pinned", (0, 0), (1,))
-    assert {"cards": [30]} in [o["label"] for o in g.nodes[choice]["options"]]
+
+
+def test_sampled_card_taken_into_hand_is_filtered_by_the_record(lk):
+    # A look-at-top that puts one card into hand: the record's end hand proves the known Hawk,
+    # so the line taking the sampled Bear never matches and the turn pins.
+    known, guess = card(30, "Hawk"), card(31, "Bear", sampled=True)
+    top = {**START, "expert": {**START["expert"], "library": [known, guess]}}
+    g = Graph()
+    choice = g.opt(0, PASS, g.node("cards", state=top))
+    ends = {c["id"]: view(hand=[*START["expert"]["hand"], c]) for c in (known, guess)}
+    for i, end in ends.items():
+        g.opt(choice, {"cards": [i]}, g.end(end))
+    v = expert_line(Helper(done(g)), POSITION, rec(ends[30]), lk, 7, 100)
+    assert (v.reason, v.path, v.uncompared) == ("pinned", (0, 0), (1,))
+    assert v.outcome == outcome(ends[30], lk)
