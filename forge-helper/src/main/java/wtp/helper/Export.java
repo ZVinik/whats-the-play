@@ -4,17 +4,22 @@ package wtp.helper;
 import com.google.common.collect.Multimap;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import forge.GameCommand;
 import forge.StaticData;
 import forge.game.Game;
 import forge.game.GameState;
+import forge.game.ability.SpellAbilityEffect;
 import forge.game.card.Card;
+import forge.game.card.CardZoneTable;
 import forge.game.card.token.TokenInfo;
 import forge.game.phase.Phase;
 import forge.game.player.Player;
+import forge.game.spellability.SpellAbility;
 import forge.game.trigger.TriggerHandler;
 import forge.game.zone.ZoneType;
 import forge.item.PaperToken;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -60,7 +65,7 @@ final class Export {
     }
 
     /** State GameState doesn't write, each a reason of its own so a later count can say what it costs. */
-    private static void checkSaved(Games.Loaded l) {
+    static void checkSaved(Games.Loaded l) {
         Game g = l.game();
         for (Player p : List.of(l.expert(), l.opponent())) {
             String who = who(l, p);
@@ -68,8 +73,8 @@ final class Export {
             if (p.getNumRingTemptedYou() > 0) throw unsupported("ring", who);
             if (p.getSpeed() != 0) throw unsupported("speed", who);
             for (Card c : p.getCardsIn(ZoneType.Battlefield, false)) {
-                // A Banisher Priest's "until it leaves" return lives only here (SpellAbilityEffect.addUntilCommand).
-                if (!c.getLeavesPlayCommands().isEmpty()) throw unsupported("leaves_play", c.getName());
+                String bad = untilLeavesUnsupported(l, c);
+                if (bad != null) throw unsupported("leaves_play", c.getName() + ": " + bad);
                 if (!isEmpty(field(Card.class, "changeControllerCommandList", c))) throw unsupported("change_controller", c.getName());
             }
         }
@@ -89,6 +94,38 @@ final class Export {
                 if (!isEmpty(field(Phase.class, f, ph))) throw unsupported("until", "an effect ends at a later step");
             }
         }
+    }
+
+    /**
+     * Why Games.load couldn't rebuild host {@code c}'s leaves-play commands, or null if it could. It rebuilds one
+     * kind: the return that SpellAbilityEffect.changeZoneUntilCommand registers for "exile ... until this leaves the
+     * battlefield" (its only anonymous class), whose captured fields say what it returns and from where. A reload
+     * knows each card waiting on {@code c} only by its ExiledWith link and its until_leaves flag, so each must be
+     * in exile, linked to {@code c}, and known (a hidden one would return as a placeholder).
+     */
+    private static String untilLeavesUnsupported(Games.Loaded l, Card c) {
+        if (c.getLeavesPlayCommands().isEmpty() && !c.getUntilLeavesBattlefield().isEmpty()) return "command";
+        for (GameCommand gc : c.getLeavesPlayCommands()) {
+            Class<?> k = gc.getClass();
+            Method m = k.getEnclosingMethod();
+            if (m == null || m.getDeclaringClass() != SpellAbilityEffect.class || !m.getName().equals("changeZoneUntilCommand")) return "command";
+            // The command reads its list from its own host, which addUntilCommand may not have given it.
+            if (field(k, "val$hostCard", gc) != c) return "host";
+            SpellAbility sa = (SpellAbility) field(k, "val$sa", gc);
+            // Any other duration also sits in a phase list or a change-controller list, which a reload can't rebuild.
+            if (!"UntilHostLeavesPlay".equals(sa.getParam("Duration"))) return "duration:" + sa.getParam("Duration");
+            // Its return registers a delayed trigger built from sa, which a reload doesn't have.
+            if (sa.hasParam("ReturnAbility")) return "return_ability";
+            for (var cell : ((CardZoneTable) field(k, "val$triggerList", gc)).cellSet()) {
+                if (cell.getRowKey() != ZoneType.Battlefield) return "origin:" + cell.getRowKey();
+                if (cell.getColumnKey() != ZoneType.Exile) return "destination:" + cell.getColumnKey();
+            }
+        }
+        for (Card w : c.getUntilLeavesBattlefield()) {
+            if (!w.isInZone(ZoneType.Exile) || w.getExiledWith() != c) return "link";
+            if (l.hiddenIds().contains(w.getId())) return "hidden";
+        }
+        return null;
     }
 
     /** Forge keeps these lists private; the field names are pinned with the Forge version, as TurnRunner's are. */
@@ -145,6 +182,8 @@ final class Export {
                     Card c = cards.get(i);
                     JsonObject o = card(c, parts[i], unseen || l.hiddenIds().contains(c.getId()), l.sampledIds().contains(c.getId()));
                     if (adventuring.contains(c.getId())) o.addProperty("on_adventure", true);
+                    // GameState writes only the ExiledWith link; Games.load rebuilds the return from this flag.
+                    if (View.untilHost(c) != null) o.addProperty("until_leaves", true);
                     zone.add(o);
                 }
                 pp.add(ZONES[z], zone);

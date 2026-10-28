@@ -241,6 +241,10 @@ def next_position(
     p = {**export, "turn": turn, "active": "expert" if side == "user" else "opponent",
          "phase": "UNTAP"}  # fmt: skip
     for who in ("expert", "opponent"):
+        # A sampled exile card is hidden (`_next_card`), and a hidden card reloads as a
+        # placeholder, which its host's leaving would put onto the battlefield in its place.
+        if any(c.get("sampled") and c.get("until_leaves") for c in export[who].get("exile", [])):
+            return "hidden_until_leaves"
         player = {**export[who], "lands_played": 0}
         for zone in _ZONES:
             player[zone] = [_next_card(c, zone) for c in player.get(zone, [])]
@@ -436,6 +440,9 @@ def rebuild_game(
         # Only an inconsistency drops one history. Any other failure means a consistent
         # history was never compared, so the rebuild ends there.
         reasons = [s for s in starts if isinstance(s, str)]
+        if "hidden_until_leaves" in reasons:
+            dead = Rebuilt(f"hidden_until_leaves@{side}{n}", None, 0, played, steps)
+            break
         roots: dict[str, tuple[dict, dict]] = {}
         for p in starts:
             if isinstance(p, str):

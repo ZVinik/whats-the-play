@@ -123,15 +123,19 @@ public final class View {
         for (int i = 0; i < ZONES.length; i++) {
             JsonArray zone = new JsonArray();
             for (Card c : p.getCardsIn(ZONE_TYPES[i])) {
+                JsonObject shown;
                 if (l.hiddenIds().contains(c.getId())) {
-                    zone.add(hide(card(c)));
+                    shown = hide(card(c));
                 } else {
-                    JsonObject known = card(c);
-                    if (adventuring.contains(c.getId())) known.addProperty("on_adventure", true);
-                    known.add("abilities", abilities(c));
-                    if (l.sampledIds().contains(c.getId())) known.addProperty("sampled", true);
-                    zone.add(known);
+                    shown = card(c);
+                    if (adventuring.contains(c.getId())) shown.addProperty("on_adventure", true);
+                    shown.add("abilities", abilities(c));
+                    if (l.sampledIds().contains(c.getId())) shown.addProperty("sampled", true);
                 }
+                // Here, not in card, so describe's labels don't change; after hide, which keeps only card's fields.
+                Card host = untilHost(c);
+                if (host != null) shown.addProperty("until_leaves", host.getId());
+                zone.add(shown);
             }
             o.add(ZONES[i], zone);
         }
@@ -148,6 +152,15 @@ public final class View {
         }
         o.add("command", command);
         return o;
+    }
+
+    /**
+     * The host an exiled card returns from when the host leaves the battlefield (Banisher Priest's), or null. Forge
+     * keeps the card on the host's list while it waits and takes it off when it leaves exile otherwise.
+     */
+    static Card untilHost(Card c) {
+        Card h = c.getExiledWith();
+        return h != null && c.isInZone(ZoneType.Exile) && h.getUntilLeavesBattlefield().contains(c) ? h : null;
     }
 
     /** A card by ID, a player by role; anything else an effect remembers (a number, a name) as its text. */
@@ -284,10 +297,10 @@ public final class View {
     }
 
     /** Fields holding IDs of other objects; the fingerprint replaces each ID with that object's description. */
-    private static final Set<String> REFS = Set.of("attached_to", "affects", "targets");
+    private static final Set<String> REFS = Set.of("attached_to", "affects", "targets", "until_leaves");
 
     /** All a hidden card shows: whether it is there and its state, never what it is. */
-    private static final Set<String> HIDDEN_STATE = Set.of("hidden", "tapped", "counters", "attached_to", "damage");
+    private static final Set<String> HIDDEN_STATE = Set.of("hidden", "tapped", "counters", "attached_to", "damage", "until_leaves");
 
     /** A view card as unseen: its state where it differs from a fresh card, so one in hand or library is {id, hidden}. */
     static JsonObject hide(JsonObject card) {

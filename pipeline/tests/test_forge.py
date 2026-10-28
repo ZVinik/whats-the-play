@@ -187,6 +187,7 @@ REAL_CARDS = [
     (66, "TST", "Llanowar Elves", "common", "Creature - Elf Druid", 1),
     (67, "TST", "Gray Ogre", "common", "Creature - Ogre", 3),
     (68, "TST", "Stir Up Trouble", "common", "Sorcery", 1),
+    (69, "TST", "Banisher Priest", "uncommon", "Creature - Human Cleric", 3),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
@@ -212,6 +213,9 @@ REAL_ORACLE = [
     {"name": "Stir Up Trouble", "mana_cost": "{B}", "type_line": "Sorcery",
      "oracle_text": "As an additional cost to cast this spell, sacrifice an artifact or creature "
                     "or pay {4}.\nDestroy target creature.", "keywords": []},
+    {"name": "Banisher Priest", "mana_cost": "{1}{W}{W}", "type_line": "Creature — Human Cleric",
+     "oracle_text": "When Banisher Priest enters, exile target creature an opponent controls until "
+                    "Banisher Priest leaves the battlefield.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -451,3 +455,36 @@ def test_real_helper_rebuilds_an_alternative_additional_cost(tmp_path):
     ]  # fmt: skip
     assert sorted(c["name"] for c in e["graveyard"]) == ["Grizzly Bears", "Stir Up Trouble"]
     assert [c["name"] for c in o["graveyard"]] == ["Gray Ogre"]
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_rebuilds_an_until_leaves_exile(tmp_path):
+    """On the play, the expert plays a Plains each turn and casts Banisher Priest on turn 3, which
+    exiles the Grizzly Bears the opponent cast on their turn 2 until the Priest leaves."""
+    hand, priest, six = "3|3|3|3|3|69", {"bears": "69"}, {"eot_oppo_cards_in_hand": "6.0"}
+
+    def forests(n: int) -> dict[str, str]:
+        return {"eot_oppo_lands_in_play": "|".join(["1"] * n)}
+
+    cols = {
+        "opening_hand": "3|3|3|3|3|3|69",
+        "deck_Plains": "16", "deck_Banisher Priest": "1",
+        **_quiet("user", 1, hand, 1, 0, land="3", lands_played="3"),
+        **_quiet("oppo", 1, hand, 1, 0, land="3", lands_played="1", **forests(1)),
+        **_quiet("user", 2, hand, 2, 0, land="3", cards_drawn="3", lands_played="3", **forests(1)),
+        **_quiet("oppo", 2, hand, 2, 0, land="3", lands_played="1", creatures_cast="60",
+                 eot_oppo_creatures_in_play="60", **forests(2), **six),
+        **_quiet("user", 3, "3|3|3|3|3", 3, 0, land="3", cards_drawn="3", lands_played="3",
+                 creatures_cast="69", **priest, **forests(2), **six),
+        **_quiet("oppo", 3, "3|3|3|3|3", 3, 0, land="3", lands_played="1", **priest,
+                 **forests(3), **six),
+        **_quiet("user", 4, "3|3|3|3|3", 4, 0, land="3", cards_drawn="3", lands_played="3",
+                 **priest, **forests(3), **six),
+    }  # fmt: skip
+    r = _rebuild(tmp_path, cols, 4)
+    assert (r.reason, r.histories, r.turns) == (None, 1, 6)
+    assert r.position is not None
+    (bears,) = r.position["opponent"]["exile"]
+    (host,) = [c for c in r.position["expert"]["battlefield"] if c["name"] == "Banisher Priest"]
+    assert (bears["name"], bears["until_leaves"]) == ("Grizzly Bears", True)
+    assert f"|ExiledWith:{host['id']}" in bears["extra"]

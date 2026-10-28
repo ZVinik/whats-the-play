@@ -440,4 +440,24 @@ public class PositionTest extends ForgeTest {
         assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":" + withExtra("|ChosenType:Goblin;Shock") + "}").contains("extra"));
         assertTrue(pos(withExtra("|ChosenType:Goblin")).toStateLines().contains("p0hand=Shock|Id:1|ChosenType:Goblin"));
     }
+
+    static String untilLeaves(String zone, String card) {
+        return "{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":3,\"expert\":{\"life\":20,"
+                + "\"battlefield\":[{\"id\":1,\"name\":\"Banisher Priest\"}],\"graveyard\":[{\"id\":2,\"name\":\"Shock\"}]},"
+                + "\"opponent\":{\"life\":20,\"" + zone + "\":[" + card + "]}}}";
+    }
+
+    /** until_leaves only means something on an exile card a host is linked to, and a reload must find that host. */
+    @Test
+    public void untilLeavesIsValidated() {
+        String bears = "{\"id\":3,\"name\":\"Grizzly Bears\",\"until_leaves\":true%s}";
+        assertTrue(error(untilLeaves("battlefield", String.format(bears, ""))).contains("until_leaves"));
+        assertTrue(error(untilLeaves("exile", String.format(bears, ""))).contains("until_leaves"));
+        assertTrue(error(untilLeaves("exile", String.format(bears, ",\"extra\":\"|ChosenType:Bear\""))).contains("until_leaves"));
+        assertTrue(error(untilLeaves("exile", "{\"id\":3,\"hidden\":true,\"until_leaves\":true,\"extra\":\"|ExiledWith:1\"}"))
+                .contains("until_leaves"));
+        assertTrue(error(untilLeaves("exile", String.format(bears, ",\"extra\":\"|ExiledWith:2\""))).contains("battlefield"));
+        JsonObject ok = ServeTest.serve(untilLeaves("exile", String.format(bears, ",\"extra\":\"|ExiledWith:1\""))).get(0);
+        assertTrue(ok.get("ok").getAsBoolean(), ok.toString());
+    }
 }

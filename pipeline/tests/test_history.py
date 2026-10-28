@@ -558,6 +558,18 @@ def test_sampled_card_in_graveyard_becomes_hidden(lk, tmp_path):
     assert p["expert"]["exile"] == [{"id": 3, "extra": "|ExiledWith:9", "hidden": True}]
 
 
+def test_hidden_exile_card_with_until_leaves_rejects(lk, tmp_path):
+    # Hidden, it would reload as a placeholder, which the host's leaving would put onto the
+    # battlefield in its place.
+    e = export()
+    e["expert"]["exile"] = [{"id": 3, "name": "Bear", "sampled": True, "until_leaves": True,
+                             "extra": "|ExiledWith:9"}]  # fmt: skip
+    assert next_position(e, at(tmp_path, "oppo", 2), "oppo", 2, lk, 7) == "hidden_until_leaves"
+    e["expert"]["exile"][0].pop("sampled")
+    p = next_position(e, at(tmp_path, "oppo", 2), "oppo", 2, lk, 7)
+    assert isinstance(p, dict) and p["expert"]["exile"][0]["until_leaves"] is True
+
+
 def test_unknown_library_is_redrawn_from_the_seed(lk, tmp_path):
     a = export(library=["Bear", "Hawk", "Forest", "Swamp", "Forest"])
     a["expert"]["library"].insert(0, {"id": 1, "name": "Hawk"})  # a known top card stays first
@@ -738,6 +750,17 @@ def test_a_history_that_fails_to_export_ends_the_rebuild(lk, tmp_path):
     forge = Forge(on_turn(1, lambda q: None, banished), export_error=error)
     r = rebuild_game(forge, quiet_game(tmp_path), [2], lk, 5, 100)[2]
     assert (r.reason, r.position) == ("export_unsupported:leaves_play@user1", None)
+
+
+def test_a_history_that_cannot_be_hidden_ends_the_rebuild(lk, tmp_path):
+    # Dropping only that history would let the other stand for the turn alone.
+    def banished(q: dict) -> None:
+        hawk = {"id": 600, "name": "Hawk", "sampled": True, "until_leaves": True}
+        q["expert"]["exile"].append(hawk | {"extra": "|ExiledWith:1"})
+
+    forge = Forge(on_turn(1, lambda q: None, banished))
+    r = rebuild_game(forge, quiet_game(tmp_path), [2], lk, 5, 100)[2]
+    assert (r.reason, r.position) == ("hidden_until_leaves@oppo1", None)
 
 
 @pytest.mark.parametrize("discarded, reason", [("13", "discard_unattributed"), ("1", None)])

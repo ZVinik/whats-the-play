@@ -64,6 +64,7 @@ public record Position(int turn, String active, String phase, PlayerPos expert, 
             boolean onAdventure,
             boolean hidden,
             boolean sampled,
+            boolean untilLeaves,
             String extra) {
         public CardPos {
             counters = counters == null ? Map.of() : counters;
@@ -91,6 +92,17 @@ public record Position(int turn, String active, String phase, PlayerPos expert, 
         Position p = GSON.fromJson(json, Position.class);
         if (!List.of("expert", "opponent").contains(p.active)) throw new BadRequest("active must be expert or opponent");
         if (!List.of("UNTAP", "MAIN1").contains(p.phase)) throw new BadRequest("phase must be UNTAP or MAIN1");
+        for (PlayerPos pp : List.of(p.expert, p.opponent)) {
+            for (List<CardPos> zone : List.of(pp.hand, pp.battlefield, pp.graveyard, pp.library)) {
+                for (CardPos c : zone) if (c.untilLeaves) throw new BadRequest("until_leaves outside exile: card " + c.id);
+            }
+            for (CardPos c : pp.exile) {
+                // Games.load finds the host only through the link; a hidden card would return as a placeholder.
+                if (c.untilLeaves && (c.hidden || c.extra == null || !c.extra.contains("|ExiledWith:"))) {
+                    throw new BadRequest("until_leaves needs a known card with an ExiledWith link: card " + c.id);
+                }
+            }
+        }
         for (CardPos c : p.allCards()) {
             // A ';' would split the card in two and a newline end the state line, so either would inject state.
             if (c.extra != null && (!c.extra.startsWith("|") || c.extra.matches("(?s).*[;\r\n].*"))) {

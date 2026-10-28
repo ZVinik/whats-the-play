@@ -3,14 +3,19 @@ package wtp.helper;
 
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNotEquals;
 import static org.testng.Assert.assertTrue;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import forge.game.card.Card;
+import forge.game.zone.ZoneType;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 public class ExportTest extends ForgeTest {
@@ -40,13 +45,17 @@ public class ExportTest extends ForgeTest {
         return r.getAsJsonObject("position");
     }
 
-    /** The path to the end, casting at the expert's priority while a cast is offered and taking option 0 elsewhere. */
+    /** The path to the end, casting at the expert's priority while a cast is offered and taking {@link #payment} elsewhere. */
     static List<Integer> castThrough(String position, String allow) {
+        return castThrough(position, allow, ExportTest::payment);
+    }
+
+    static List<Integer> castThrough(String position, String allow, Function<JsonObject, Integer> otherwise) {
         List<Integer> path = new ArrayList<>();
         for (int i = 0; i < 50; i++) {
             JsonObject r = ReplayTest.step(position, allow, path);
             if (!r.has("options")) return path;
-            int pick = 0;
+            int pick = otherwise.apply(r);
             for (int j = 0; j < r.getAsJsonArray("options").size(); j++) {
                 if (r.getAsJsonArray("options").get(j).getAsJsonObject().has("action")
                         && r.getAsJsonArray("options").get(j).getAsJsonObject().get("action").getAsString().equals("cast")) pick = j;
@@ -54,6 +63,14 @@ public class ExportTest extends ForgeTest {
             path.add(pick);
         }
         throw new AssertionError("no end");
+    }
+
+    /** Option 0, except that a payment leaves red sources alone when it can, so a Shock stays castable. */
+    static int payment(JsonObject r) {
+        if (!r.get("kind").getAsString().equals("payment")) return 0;
+        List<JsonObject> o = ReplayTest.options(r);
+        for (int i = 0; i < o.size(); i++) if (!o.get(i).toString().contains("{R}")) return i;
+        return 0;
     }
 
     static JsonObject card(JsonObject pos, String who, String zone, String name) {
@@ -103,15 +120,201 @@ public class ExportTest extends ForgeTest {
         }
     }
 
+    static final String PRIEST = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},"
+            + "{\"id\":2,\"name\":\"Plains\"},{\"id\":3,\"name\":\"Plains\"},{\"id\":4,\"name\":\"Mountain\"}],"
+            + "\"hand\":[{\"id\":5,\"name\":\"Banisher Priest\"},{\"id\":6,\"name\":\"Shock\"}]},"
+            + "\"opponent\":{\"battlefield\":[{\"id\":7,%s}]}}";
+    static final String PRIEST_ONLY = "{\"expert\":[\"Banisher Priest\"],\"opponent\":[]}";
+    static final String BEARS = "\"name\":\"Grizzly Bears\"";
+
+    static JsonObject priestExport() {
+        String board = String.format(PRIEST, BEARS);
+        return exported(board, PRIEST_ONLY, castThrough(board, PRIEST_ONLY));
+    }
+
+    static boolean anyUntilLeaves(JsonObject pos) {
+        for (String who : List.of("expert", "opponent")) {
+            for (JsonElement e : pos.getAsJsonObject(who).getAsJsonArray("exile")) if (e.getAsJsonObject().has("until_leaves")) return true;
+        }
+        return false;
+    }
+
+    static boolean has(JsonObject view, String who, String zone, String name) {
+        for (JsonElement e : view.getAsJsonObject(who).getAsJsonArray(zone)) {
+            if (e.getAsJsonObject().has("name") && e.getAsJsonObject().get("name").getAsString().equals(name)) return true;
+        }
+        return false;
+    }
+
+    static int option(JsonObject reply, String label) {
+        List<JsonObject> o = ReplayTest.options(reply);
+        for (int i = 0; i < o.size(); i++) if (o.get(i).toString().equals(label)) return i;
+        throw new AssertionError("no " + label + " in " + o);
+    }
+
+    /** Steps from the root, the expert casting Shock at {@code who}'s Banisher Priest; the first reply after Shock resolved. */
+    static JsonObject afterShock(String position, String who) {
+        List<JsonObject> w = ReplayTest.walk(position, null, List.of(), x -> {
+            JsonObject s = x.getAsJsonObject("state");
+            if (x.get("kind").getAsString().equals("targets")) {
+                return option(x, "{\"targets\":[" + RunnerTest.id(s, who, "battlefield", "Banisher Priest") + "]}");
+            }
+            if (ReplayTest.isExpertPriority(x) && has(s, "expert", "hand", "Shock")) return ReplayTest.index(x, "cast");
+            return x.get("kind").getAsString().equals("priority") ? ReplayTest.index(x, "pass") : 0;
+        });
+        for (JsonObject r : w) if (has(r.getAsJsonObject("state"), "expert", "graveyard", "Shock")) return r;
+        throw new AssertionError("Shock never resolved: " + w.get(w.size() - 1));
+    }
+
     @Test
-    public void untilItLeavesRejectsByName() {
+    public void untilItLeavesExports() {
+        JsonObject pos = priestExport();
+        int priest = card(pos, "expert", "battlefield", "Banisher Priest").get("id").getAsInt();
+        JsonObject bears = card(pos, "opponent", "exile", "Grizzly Bears");
+        assertTrue(bears.get("until_leaves").getAsBoolean(), bears.toString());
+        assertEquals(bears.get("extra").getAsString(), "|ExiledWith:" + priest);
+    }
+
+    @Test
+    public void untilLeavesIsInTheView() {
+        String board = String.format(PRIEST, BEARS);
+        JsonObject end = ReplayTest.step(board, PRIEST_ONLY, castThrough(board, PRIEST_ONLY)).getAsJsonObject("state");
+        JsonObject bears = PositionTest.named(PositionTest.zone(end, "opponent", "exile"), "Grizzly Bears");
+        assertEquals(bears.get("until_leaves").getAsInt(), RunnerTest.id(end, "expert", "battlefield", "Banisher Priest"));
+        JsonObject pos = priestExport();
+        String linked = View.fingerprint(View.of(Games.load(Position.fromJson(pos), 1)));
+        card(pos, "opponent", "exile", "Grizzly Bears").remove("until_leaves");
+        assertNotEquals(View.fingerprint(View.of(Games.load(Position.fromJson(pos), 1))), linked);
+    }
+
+    /** The return is Forge's leaves-play command, run as the host leaves: no decision comes between. */
+    @Test
+    public void reloadedHostLeavingReturnsTheCard() {
+        JsonObject pos = priestExport();
+        assertFalse(card(pos, "expert", "battlefield", "Mountain").has("tapped"), pos.toString());
+        card(pos, "expert", "hand", "Shock");
+        JsonObject s = afterShock(pos.toString(), "expert").getAsJsonObject("state");
+        assertTrue(has(s, "opponent", "battlefield", "Grizzly Bears"), s.toString());
+        assertEquals(PositionTest.zone(s, "opponent", "exile").size(), 0, s.toString());
+        assertTrue(has(s, "expert", "graveyard", "Banisher Priest"), s.toString());
+    }
+
+    static final String LINKED = "{\"id\":%d,\"name\":\"Grizzly Bears\",\"until_leaves\":true,\"extra\":\"|ExiledWith:%d\"}";
+
+    /** An exiled card returns under its owner's control, as a new object: on the expert's turn, sick. */
+    @Test
+    public void opponentsHostReturnsTheExpertsCard() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"}],"
+                + "\"hand\":[{\"id\":2,\"name\":\"Shock\"}],\"exile\":[" + String.format(LINKED, 3, 4) + "]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":4,\"name\":\"Banisher Priest\"}]}}";
+        JsonObject s = afterShock(board, "opponent").getAsJsonObject("state");
+        JsonObject bears = PositionTest.named(PositionTest.zone(s, "expert", "battlefield"), "Grizzly Bears");
+        assertTrue(bears.get("sick").getAsBoolean(), bears.toString());
+    }
+
+    @Test
+    public void oneHostReturnsTwoCards() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"},"
+                + "{\"id\":4,\"name\":\"Banisher Priest\"}],\"hand\":[{\"id\":2,\"name\":\"Shock\"}]},"
+                + "\"opponent\":{\"exile\":[" + String.format(LINKED, 5, 4) + "," + String.format(LINKED, 6, 4) + "]}}";
+        JsonObject s = afterShock(board, "expert").getAsJsonObject("state");
+        assertEquals(PositionTest.zone(s, "opponent", "battlefield").size(), 2, s.toString());
+        assertEquals(PositionTest.zone(s, "opponent", "exile").size(), 0, s.toString());
+    }
+
+    /** A token exiled ceases to exist, so nothing waits to return. */
+    @Test
+    public void exiledTokenExports() {
+        String board = String.format(PRIEST, "\"name\":\"w_1_1_soldier\",\"token\":true");
+        JsonObject pos = exported(board, PRIEST_ONLY, castThrough(board, PRIEST_ONLY));
+        assertEquals(pos.getAsJsonObject("opponent").getAsJsonArray("battlefield").size(), 0, pos.toString());
+        assertFalse(anyUntilLeaves(pos), pos.toString());
+    }
+
+    @Test
+    public void noTargetExports() {
         String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},{\"id\":2,\"name\":\"Plains\"},"
-                + "{\"id\":3,\"name\":\"Plains\"}],\"hand\":[{\"id\":4,\"name\":\"Banisher Priest\"}]},"
-                + "\"opponent\":{\"battlefield\":[{\"id\":5,\"name\":\"Grizzly Bears\"}]}}";
-        String allow = "{\"expert\":[\"Banisher Priest\"],\"opponent\":[]}";
-        List<Integer> path = castThrough(board, allow);
-        JsonObject r = export(board, allow, path);
-        assertEquals(r.get("error").getAsString(), "export_unsupported:leaves_play", r.toString());
+                + "{\"id\":3,\"name\":\"Plains\"},{\"id\":4,\"name\":\"Plains\"}],"
+                + "\"hand\":[{\"id\":5,\"name\":\"Celebrate the Mountain-king\"}],"
+                + "\"library\":[{\"id\":6,\"name\":\"Plains\"},{\"id\":7,\"name\":\"Plains\"}]}}";
+        String allow = "{\"expert\":[\"Celebrate the Mountain-king\"],\"opponent\":[]}";
+        JsonObject pos = exported(board, allow, castThrough(board, allow));
+        card(pos, "expert", "battlefield", "Celebrate the Mountain-king");
+        assertFalse(anyUntilLeaves(pos), pos.toString());
+    }
+
+    /**
+     * Rule 610.3c: the host left before its exile resolved, so nothing is exiled (ChangeZoneEffect.checkValidDuration).
+     * The opponent Shocks the Priest in response to its trigger; nobody is offered a response to their own stack.
+     */
+    @Test
+    public void hostGoneBeforeTheExileResolves() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},{\"id\":2,\"name\":\"Plains\"},"
+                + "{\"id\":3,\"name\":\"Plains\"}],\"hand\":[{\"id\":5,\"name\":\"Banisher Priest\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":4,\"name\":\"Mountain\"},{\"id\":7," + BEARS + "}],"
+                + "\"hand\":[{\"id\":6,\"name\":\"Shock\"}]}}";
+        String allow = "{\"expert\":[\"Banisher Priest\"],\"opponent\":[\"Shock\"]}";
+        List<Integer> path = new ArrayList<>();
+        for (JsonObject r = ReplayTest.step(board, allow, path); r.has("options"); r = ReplayTest.step(board, allow, path)) {
+            JsonObject s = r.getAsJsonObject("state");
+            boolean triggered = has(s, "expert", "battlefield", "Banisher Priest") && s.getAsJsonArray("stack").size() > 0;
+            int pick = 0;
+            if (r.get("kind").getAsString().equals("targets")) {
+                pick = option(r, "{\"targets\":[" + RunnerTest.id(s, "expert", "battlefield", "Banisher Priest") + "]}");
+            } else if (r.get("kind").getAsString().equals("priority")) {
+                boolean cast = r.get("player").getAsString().equals("expert") ? has(s, "expert", "hand", "Banisher Priest")
+                        : triggered && has(s, "opponent", "hand", "Shock");
+                pick = ReplayTest.index(r, cast ? "cast" : "pass");
+            }
+            path.add(pick);
+            assertTrue(path.size() < 50, "no end");
+        }
+        JsonObject pos = exported(board, allow, path);
+        card(pos, "expert", "graveyard", "Banisher Priest");
+        card(pos, "opponent", "graveyard", "Shock");
+        card(pos, "opponent", "battlefield", "Grizzly Bears");
+        assertFalse(anyUntilLeaves(pos), pos.toString());
+    }
+
+    @DataProvider
+    static Object[][] untilOtherwise() {
+        String swamps = "{\"id\":1,\"name\":\"Swamp\"},{\"id\":2,\"name\":\"Swamp\"}";
+        String mountains = "{\"id\":1,\"name\":\"Mountain\"},{\"id\":2,\"name\":\"Mountain\"},"
+                + "{\"id\":3,\"name\":\"Mountain\"},{\"id\":4,\"name\":\"Mountain\"}";
+        String gwu = "{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Plains\"},{\"id\":3,\"name\":\"Island\"}";
+        String bears = "\"battlefield\":[{\"id\":7,\"name\":\"Grizzly Bears\"}]";
+        return new Object[][] {
+            {swamps, "Brain Maggot", "\"hand\":[{\"id\":7,\"name\":\"Grizzly Bears\"}]", "leaves_play", "origin:Hand"},
+            {mountains, "Goblin Researcher", bears, "leaves_play", "command"},
+            {mountains, "Gundabad Opportunist", bears, "until", ""},
+            {gwu, "Lagrella, the Magpie", bears, "leaves_play", "return_ability"},
+        };
+    }
+
+    @Test(dataProvider = "untilOtherwise")
+    public void untilOtherwiseStillRejects(String lands, String card, String opponent, String reason, String detail) {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[" + lands + "],\"hand\":[{\"id\":5,\"name\":\"" + card + "\"}],"
+                + "\"library\":[{\"id\":8,\"name\":\"Forest\"},{\"id\":9,\"name\":\"Forest\"}]},\"opponent\":{" + opponent + "}}";
+        String allow = "{\"expert\":[\"" + card + "\"],\"opponent\":[]}";
+        // Brain Maggot's choice is "no card" first; the last option takes the Bears.
+        JsonObject r = export(board, allow, castThrough(board, allow, x -> x.get("kind").getAsString().equals("cards")
+                ? x.getAsJsonArray("options").size() - 1 : payment(x)));
+        assertEquals(r.has("error") ? r.get("error").getAsString() : r.toString(), "export_unsupported:" + reason, r.toString());
+        assertTrue(r.get("detail").getAsString().contains(detail), r.toString());
+    }
+
+    /** A card waiting on a host it isn't linked to (handleExiledWith can link elsewhere): a reload couldn't find its host. */
+    @Test
+    public void unlinkedUntilCardRejects() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":4,\"name\":\"Banisher Priest\"},"
+                + "{\"id\":8,\"name\":\"Banisher Priest\"}]},\"opponent\":{\"exile\":[" + String.format(LINKED, 5, 4) + "]}}";
+        Games.Loaded l = Games.load(PositionTest.pos(board), 1);
+        Card bears = l.opponent().getCardsIn(ZoneType.Exile).get(0);
+        Card host = bears.getExiledWith();
+        for (Card c : l.expert().getCardsIn(ZoneType.Battlefield)) if (c != host) bears.setExiledWith(c);
+        Main.Failure f = org.testng.Assert.expectThrows(Main.Failure.class, () -> Export.checkSaved(l));
+        assertEquals(f.code, "export_unsupported:leaves_play");
+        assertTrue(f.getMessage().contains("link"), f.getMessage());
     }
 
     @Test
@@ -161,7 +364,7 @@ public class ExportTest extends ForgeTest {
         JsonObject exiled = pos.getAsJsonObject("opponent").getAsJsonArray("exile").get(0).getAsJsonObject();
         assertEquals(exiled.get("extra").getAsString(), "|ExiledWith:" + priest, exiled.toString());
         Games.Loaded l = Games.load(Position.fromJson(pos), 1);
-        assertEquals(l.opponent().getCardsIn(forge.game.zone.ZoneType.Exile).get(0).getExiledWith().getName(), "Banisher Priest");
+        assertEquals(l.opponent().getCardsIn(ZoneType.Exile).get(0).getExiledWith().getName(), "Banisher Priest");
         JsonObject v = View.of(l);
         assertTrue(PositionTest.zone(v, "opponent", "battlefield").get(0).getAsJsonObject().get("tapped").getAsBoolean(),
                 "the view shows a hidden card's tap, so the round trip compares it");

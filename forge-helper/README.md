@@ -222,7 +222,11 @@ Card flags: `"hidden":true` is an unseen card (any zone, either player; `name` m
 `"sampled":true` marks the expert's card whose identity was drawn from the seeded
 library rather than seen. `"extra":"|ExiledWith:7|ChosenType:Goblin"` is appended verbatim to the card's
 Forge state text, for state fields the position doesn't model; it must start with `|` and hold no `;` or
-newline, or the request gets `bad_request`. Forge numbers cards itself, so the flags are carried onto Forge's
+newline, or the request gets `bad_request`. `"until_leaves":true` on an exile card linked by `|ExiledWith:<id>`
+returns it to the battlefield when that host leaves (Banisher Priest's "until it leaves"): the load rebuilds
+Forge's own return through `SpellAbilityEffect.changeZoneUntilCommand`. It needs a known card in `exile` with
+that link (`bad_request` otherwise) and a host on the battlefield (`bad_request` at load). Cards waiting on one
+host return in exile order. Forge numbers cards itself, so the flags are carried onto Forge's
 cards at load by their place in each zone, and then follow the card wherever it moves during a run.
 
 `"enduring_story":true` on a player gives them the Storied enduring story at load (GameState doesn't save it).
@@ -238,13 +242,17 @@ remembers the card (not GameState's `OnAdventure`, which it writes for every exi
 not empty, false or 0), and every other field GameState writes in `extra`, in its order. Every zone is
 listed, with no counts. The opponent's hand and library are all `hidden`, even a card the view named there
 (a bounce), and so is every card the run had as hidden; a hidden card loses only its `name` and flags, keeping its
-state (a tap, an `ExiledWith` link in `extra`). `sampled` cards keep their flag. The name and any `Id:` in each card
+state (a tap, an `ExiledWith` link in `extra`). `sampled` cards keep their flag, and an exiled card waiting to
+return when its host leaves gets `until_leaves`. The name and any `Id:` in each card
 string are checked against the Forge card it is read for, so a misaligned string fails loudly. Tokens are exported
 by token script, since GameState's own token text keeps no abilities (a Treasure couldn't be sacrificed).
 
 State GameState doesn't save is refused as `export_unsupported:<what>`, `detail` saying where: `leaves_play`
-and `change_controller` (a card with a command for when it leaves play or changes control, e.g. Banisher
-Priest's "until it leaves" return), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
+(a card with a command for when it leaves play other than a plain "exile from the battlefield until this leaves":
+`detail` names the host and `origin:<zone>` for an exile from elsewhere, as Brain Maggot's from a hand,
+`return_ability` for one with a return trigger, as Lagrella's, `duration:<D>` for another duration, `command`
+for another kind of command, as an effect's, `host`, `link` or `hidden` for a waiting card the reload couldn't
+find or would load as a placeholder), `change_controller` (a command for when it changes control), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
 `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
 copy), `card_text` (a card GameState skips) and `game_over`. The export is then checked by reloading it as
 the next turn's UNTAP start and comparing fingerprints, phase and active left out, with the export's hiding
@@ -267,7 +275,8 @@ sampled card adds `"sampled":true`. `abilities` is the card's spell and activate
 rules text, sorted, so a card that lost one (a Treasure without its mana ability) is a different card. View
 `id`s are Forge's, not the position's.
 `pool` is the player's floating mana (`W U B R G C`), sorted; it empties at the end of each step.
-`sick` is shown only for battlefield cards (Forge leaves it set on a creature that died or was bounced). A card on
+`sick` is shown only for battlefield cards (Forge leaves it set on a creature that died or was bounced). An exiled card
+waiting to return when its host leaves the battlefield has `"until_leaves":<host id>`, hidden or not. A card on
 an Adventure in exile has `"on_adventure":true`, and the effect that lets its creature be cast is left out of
 `command`: casting the adventure and loading an `on_adventure` card make that permission with different wording.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
@@ -277,6 +286,6 @@ or players, in target order, sub-abilities' included.
 
 The fingerprint is the SHA-256 of the view with IDs removed: zones other than the library are sorted as
 multisets (identical cards are interchangeable), every reference to another card (an attachment's host,
-what an effect affects, a stack target) carries that card's description in place of its ID, and hidden
+what an effect affects, a stack target, an `until_leaves` host) carries that card's description in place of its ID, and hidden
 cards count but have no identity. `PositionTest.goldenFingerprint` pins the canonical form: changing it
 changes every stored fingerprint and block override key.
