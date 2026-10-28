@@ -12,17 +12,22 @@ import forge.game.player.Player;
 import forge.game.zone.ZoneType;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
+import forge.game.staticability.StaticAbility;
+import forge.game.trigger.Trigger;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * What the pipeline sees of a game, and the fingerprint of it. The fingerprint is computed from the view
@@ -76,7 +81,38 @@ public final class View {
         return v;
     }
 
+    /**
+     * An Adventure's "you may cast the creature from exile" effect. Casting the adventure makes one worded "You may
+     * cast EFFECTSOURCE." and loading an on_adventure card (GameState's OnAdventure) one worded "the card", so the
+     * view shows neither and marks the card on_adventure instead. Known by what it does, not its name: only
+     * may-play statics on the remembered card's non-Adventure face in exile, remembering only Adventure cards.
+     */
+    static boolean isAdventurePermission(Card e) {
+        // Its triggers are ForgetOnMoved's bookkeeping, with no rules text of their own.
+        if (e.getStaticAbilities().isEmpty() || !e.getReplacementEffects().isEmpty() || !e.getRemembered().iterator().hasNext()) return false;
+        for (Trigger t : e.getTriggers()) if (t.hasParam("TriggerDescription")) return false;
+        for (StaticAbility s : e.getStaticAbilities()) {
+            String affected = s.getParam("Affected");
+            if (!"True".equals(s.getParam("MayPlay")) || !"Exile".equals(s.getParam("AffectedZone"))
+                    || affected == null || !affected.matches("Card\\.IsRemembered\\+(!|non)Adventure")) return false;
+        }
+        for (Object r : e.getRemembered()) if (!(r instanceof Card c && c.isAdventureCard())) return false;
+        return true;
+    }
+
+    /** IDs of the cards on an adventure: those an adventure permission remembers. */
+    static Set<Integer> onAdventure(Games.Loaded l) {
+        Set<Integer> ids = new HashSet<>();
+        for (Player p : List.of(l.expert(), l.opponent())) {
+            for (Card e : p.getCardsIn(ZoneType.Command)) {
+                if (isAdventurePermission(e)) e.getRemembered().forEach(r -> ids.add(((Card) r).getId()));
+            }
+        }
+        return ids;
+    }
+
     private static JsonObject player(Games.Loaded l, Player p) {
+        Set<Integer> adventuring = onAdventure(l);
         JsonObject o = new JsonObject();
         o.addProperty("life", p.getLife());
         o.addProperty("lands_played", p.getLandsPlayedThisTurn());
@@ -87,20 +123,27 @@ public final class View {
         for (int i = 0; i < ZONES.length; i++) {
             JsonArray zone = new JsonArray();
             for (Card c : p.getCardsIn(ZONE_TYPES[i])) {
+                JsonObject shown;
                 if (l.hiddenIds().contains(c.getId())) {
-                    JsonObject h = new JsonObject();
-                    h.addProperty("id", c.getId());
-                    h.addProperty("hidden", true);
-                    zone.add(h);
+                    shown = hide(card(c));
                 } else {
-                    zone.add(card(c));
+                    shown = card(c);
+                    if (adventuring.contains(c.getId())) shown.addProperty("on_adventure", true);
+                    shown.add("abilities", abilities(c));
+                    if (l.sampledIds().contains(c.getId())) shown.addProperty("sampled", true);
                 }
+                // Here, not in card, so describe's labels don't change; after hide, which keeps only card's fields.
+                Card host = untilHost(c);
+                if (host != null) shown.addProperty("until_leaves", host.getId());
+                links(l, c, shown);
+                zone.add(shown);
             }
             o.add(ZONES[i], zone);
         }
         // Forge makes "until end of turn" rules (can't block, the next damage is prevented) as effect cards here.
         JsonArray command = new JsonArray();
         for (Card e : p.getCardsIn(ZoneType.Command)) {
+            if (isAdventurePermission(e)) continue; // shown as the card's on_adventure
             JsonObject d = effect(e);
             d.addProperty("id", e.getId());
             JsonArray affects = new JsonArray();
@@ -110,6 +153,56 @@ public final class View {
         }
         o.add("command", command);
         return o;
+    }
+
+    /**
+     * State GameState saves only in a card's extra: which host an exiled card is with (O-Ring's return reads it),
+     * a choice made as it entered, what it remembers. Unseen by the view, two ends differing only here would share
+     * a fingerprint and merge key, and the round trip would pass a reload that lost it. Each key is absent when
+     * empty, so a view without such state fingerprints as before.
+     */
+    private static void links(Games.Loaded l, Card c, JsonObject shown) {
+        Card host = c.getExiledWith();
+        if (c.isInZone(ZoneType.Exile) && host != null && inShownZone(l, host.getId())) shown.addProperty("exiled_with", host.getId());
+        if (c.isFaceDown()) shown.addProperty("face_down", true);
+        if (c.hasChosenType()) shown.addProperty("chosen_type", c.getChosenType());
+        if (c.hasChosenType2()) shown.addProperty("chosen_type2", c.getChosenType2());
+        List<JsonElement> colors = new ArrayList<>();
+        c.getChosenColors().forEach(x -> colors.add(new JsonPrimitive(x)));
+        if (!colors.isEmpty()) shown.add("chosen_colors", sorted(colors));
+        List<JsonElement> named = new ArrayList<>();
+        c.getNamedCards().forEach(x -> named.add(new JsonPrimitive(x)));
+        if (!named.isEmpty()) shown.add("named_cards", asArray(named));
+        refs(l, shown, "remembered", c.getRemembered());
+        refs(l, shown, "imprinted", c.getImprintedCards());
+        refs(l, shown, "chosen_cards", c.getChosenCards());
+    }
+
+    /**
+     * Whether an ExiledWith link survives a reload. GameState's loader resolves it by ID and drops it when no card
+     * has that ID, and an export carries an ID for each card in a shown zone; one moved between them (a resolved
+     * spell) keeps its ID. A host that ceased to exist (a token) leaves a link Forge only ever compares with a live
+     * card's ID, so nothing reads it. The other links are left shown: the loader keeps a dangling remembered card
+     * (as null), and an imprinted or chosen card is read for itself, so losing one must stay a mismatch.
+     */
+    private static boolean inShownZone(Games.Loaded l, int id) {
+        Card c = l.game().findById(id);
+        return c != null && c.getZone() != null && List.of(ZONE_TYPES).contains(c.getZone().getZoneType());
+    }
+
+    private static void refs(Games.Loaded l, JsonObject shown, String key, Iterable<?> of) {
+        JsonArray a = new JsonArray();
+        of.forEach(o -> a.add(ref(l, o)));
+        if (!a.isEmpty()) shown.add(key, a);
+    }
+
+    /**
+     * The host an exiled card returns from when the host leaves the battlefield (Banisher Priest's), or null. Forge
+     * keeps the card on the host's list while it waits and takes it off when it leaves exile otherwise.
+     */
+    static Card untilHost(Card c) {
+        Card h = c.getExiledWith();
+        return h != null && c.isInZone(ZoneType.Exile) && h.getUntilLeavesBattlefield().contains(c) ? h : null;
     }
 
     /** A card by ID, a player by role; anything else an effect remembers (a number, a name) as its text. */
@@ -142,6 +235,40 @@ public final class View {
         return o;
     }
 
+    /**
+     * A card's spell and activated abilities, triggers and statics, as their rules text. Not in describe's labels,
+     * only the view: it is what lets an export's round trip see a lost ability (a Treasure reloaded without its
+     * mana ability, GameState's TokenInfo).
+     */
+    private static JsonArray abilities(Card c) {
+        List<JsonElement> text = new ArrayList<>();
+        c.getSpellAbilities().forEach(a -> text.add(new JsonPrimitive(a.toString())));
+        c.getTriggers().forEach(t -> text.add(new JsonPrimitive(t.toString())));
+        c.getStaticAbilities().forEach(s -> text.add(new JsonPrimitive(s.toString())));
+        return sorted(text);
+    }
+
+    /** The first place two canonical forms differ, as a path and both sides; a whole card where a card differs. */
+    static String difference(JsonElement a, JsonElement b, String path) {
+        if (Objects.equals(a, b)) return null;
+        if (a != null && b != null && a.isJsonObject() && b.isJsonObject()) {
+            Set<String> keys = new TreeSet<>(a.getAsJsonObject().keySet());
+            keys.addAll(b.getAsJsonObject().keySet());
+            for (String k : keys) {
+                String d = difference(a.getAsJsonObject().get(k), b.getAsJsonObject().get(k), path + "." + k);
+                if (d != null) return d;
+            }
+        }
+        if (a != null && b != null && a.isJsonArray() && b.isJsonArray()) {
+            JsonArray x = a.getAsJsonArray(), y = b.getAsJsonArray();
+            for (int i = 0; ; i++) {
+                JsonElement u = i < x.size() ? x.get(i) : null, v = i < y.size() ? y.get(i) : null;
+                if (!Objects.equals(u, v)) return path + "[" + i + "]: " + u + " vs " + v;
+            }
+        }
+        return path + ": " + a + " vs " + b;
+    }
+
     private static JsonElement param(String s) {
         return new JsonPrimitive(s == null ? "" : s);
     }
@@ -151,7 +278,9 @@ public final class View {
         o.addProperty("id", c.getId());
         o.addProperty("name", c.getName());
         o.addProperty("tapped", c.isTapped());
-        o.addProperty("sick", c.isSick());
+        // Only a permanent can be summoning sick; Forge keeps the flag on a creature that died or was bounced, and
+        // it would split positions that are the same (and a reload clears it).
+        if (c.isInZone(ZoneType.Battlefield)) o.addProperty("sick", c.isSick());
         // Sorted keys keep the text, and so the fingerprint, independent of hash order.
         Map<String, Integer> counters = new TreeMap<>();
         c.getCounters().entrySet().forEach(e -> counters.put(e.getElement().toString(), e.getCount()));
@@ -210,23 +339,42 @@ public final class View {
     }
 
     /** Fields holding IDs of other objects; the fingerprint replaces each ID with that object's description. */
-    private static final Set<String> REFS = Set.of("attached_to", "affects", "targets");
+    private static final Set<String> REFS = Set.of("attached_to", "affects", "targets", "until_leaves", "exiled_with",
+            "remembered", "imprinted", "chosen_cards");
+
+    /** Reference lists with no order of their own; a spell's targets keep theirs, each slot its own role. */
+    private static final Set<String> REF_SETS = Set.of("affects", "remembered", "imprinted", "chosen_cards");
+
+    /**
+     * All a hidden card shows: whether it is there and its state, never what it is. Links and choices are state
+     * (an exiled card's host, a face-down card), so they show; Export keeps them in a hidden card's extra too.
+     */
+    private static final Set<String> HIDDEN_STATE = Set.of("hidden", "tapped", "counters", "attached_to", "damage", "until_leaves",
+            "exiled_with", "face_down", "chosen_type", "chosen_type2", "chosen_colors", "named_cards", "remembered", "imprinted",
+            "chosen_cards");
+
+    /** A view card as unseen: its state where it differs from a fresh card, so one in hand or library is {id, hidden}. */
+    static JsonObject hide(JsonObject card) {
+        JsonObject h = new JsonObject();
+        h.add("id", card.get("id"));
+        h.addProperty("hidden", true);
+        card.entrySet().forEach(e -> {
+            if (HIDDEN_STATE.contains(e.getKey()) && !List.of("false", "0", "{}").contains(e.getValue().toString())) h.add(e.getKey(), e.getValue());
+        });
+        return h;
+    }
 
     private static JsonObject strip(JsonObject card, Map<Integer, JsonObject> byId) {
         JsonObject o = new JsonObject();
-        if (card.has("hidden")) {
-            o.addProperty("hidden", true);
-            return o;
-        }
+        boolean hidden = card.has("hidden");
         card.entrySet().forEach(e -> {
-            if (e.getKey().equals("id")) return;
+            if (e.getKey().equals("id") || hidden && !HIDDEN_STATE.contains(e.getKey())) return;
             if (!REFS.contains(e.getKey())) {
                 o.add(e.getKey(), e.getValue());
             } else if (e.getValue().isJsonArray()) {
                 List<JsonElement> refs = new ArrayList<>();
                 e.getValue().getAsJsonArray().forEach(r -> refs.add(resolve(r, byId)));
-                // What an effect affects is a set; a spell's targets keep their order, each slot its own role.
-                o.add(e.getKey(), e.getKey().equals("affects") ? sorted(refs) : asArray(refs));
+                o.add(e.getKey(), REF_SETS.contains(e.getKey()) ? sorted(refs) : asArray(refs));
             } else {
                 o.add(e.getKey(), resolve(e.getValue(), byId));
             }
@@ -246,7 +394,37 @@ public final class View {
         return o;
     }
 
+    /**
+     * The fingerprint with every land's {@code tapped} cleared. Which lands paid for a turn's plays multiplies
+     * its ends without changing anything a later turn starts from but instant-speed mana, so a history rebuild
+     * keeps one of them (plan 3b). The view has no card types, so the lands are looked up in the live game.
+     */
+    static String mergeKey(Games.Loaded l, JsonObject view) {
+        Set<Integer> lands = new HashSet<>();
+        // From the players, not the game: Forge drops a player who has lost from the game's list.
+        for (Player p : List.of(l.expert(), l.opponent())) p.getCardsIn(ZoneType.Battlefield).forEach(c -> {
+            if (c.isLand()) lands.add(c.getId());
+        });
+        JsonObject v = view.deepCopy();
+        for (String who : new String[] {"expert", "opponent"}) {
+            v.getAsJsonObject(who).getAsJsonArray("battlefield").forEach(e -> {
+                if (lands.contains(e.getAsJsonObject().get("id").getAsInt())) e.getAsJsonObject().remove("tapped");
+            });
+        }
+        return fingerprint(v);
+    }
+
     public static String fingerprint(JsonObject view) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(canon(view).toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** What the fingerprint hashes: IDs replaced by descriptions, and every zone but the library sorted. */
+    static JsonObject canon(JsonObject view) {
         Map<Integer, JsonObject> byId = new HashMap<>();
         for (String who : new String[] {"expert", "opponent"}) {
             for (String z : ZONES) {
@@ -289,11 +467,6 @@ public final class View {
             combat.add(a);
         });
         canon.add("combat", sorted(combat));
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(canon.toString().getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return canon;
     }
 }

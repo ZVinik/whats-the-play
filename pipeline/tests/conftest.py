@@ -159,13 +159,6 @@ ORACLE_CARDS: list[dict] = [
                     "to your hand.", "keywords": []},
     {"name": "Mill Spell", "mana_cost": "{U}", "type_line": "Sorcery",
      "oracle_text": "Target player mills two cards.", "keywords": []},
-    {"name": "Jailer", "mana_cost": "{2}{W}", "type_line": "Creature — Human",
-     "oracle_text": "When this creature enters, exile target creature an opponent controls until "
-                    "this creature leaves the battlefield.", "keywords": []},
-    {"name": "Growth Pact", "mana_cost": "{G}", "type_line": "Sorcery",
-     "oracle_text": "Put two +1/+1 counters on target creature.", "keywords": []},
-    {"name": "Upkeep Imp", "mana_cost": "{B}", "type_line": "Creature — Imp",
-     "oracle_text": "At the beginning of your upkeep, you lose 1 life.", "keywords": []},
     {"name": "Plunder", "mana_cost": "{1}{U}", "type_line": "Sorcery",
      "oracle_text": "Draw a card. If this spell was cast from a graveyard, draw two cards "
                     "instead.\nFlashback {3}{U} (You may cast this card from your graveyard for "
@@ -259,6 +252,72 @@ ORACLE_CARDS: list[dict] = [
      "card_faces": [{"name": "Snoop", "mana_cost": "{1}{U}", "oracle_text": "Flying"},
                     {"name": "Glimpse", "mana_cost": "{U}",
                      "oracle_text": "Look at target player's hand.\nDraw a card."}]},
+    # A logged "put a +1/+1 counter" can't say whether it was the ability or the trigger.
+    {"name": "Counter Elf", "mana_cost": "{1}{G}", "type_line": "Creature — Elf",
+     "oracle_text": "{2}: Put a +1/+1 counter on target creature.\nWhen this creature enters, "
+                    "put a +1/+1 counter on target creature.", "keywords": []},
+    # Its trigger's text contains Pump Bear's pump, but its only activated ability is trample.
+    {"name": "Rage Bear", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
+     "oracle_text": "{1}: This creature gains trample until end of turn.\nWhenever this "
+                    "creature attacks, this creature gets +1/+1 until end of turn.",
+     "keywords": []},
+    # Scryfall says "this land" where 17Lands logs "Sacrifice CARDNAME".
+    {"name": "Fetch Hole", "mana_cost": "", "type_line": "Land",
+     "oracle_text": "{T}, Sacrifice this land: Search your library for a basic land card, put it "
+                    "onto the battlefield tapped, then shuffle.", "keywords": []},
+    {"name": "Halfling Scout", "mana_cost": "{3}{G}", "type_line": "Creature — Halfling",
+     "oracle_text": "Halflingcycling {2} ({2}, Discard this card: Search your library for a "
+                    "Halfling card, reveal it, put it into your hand, then shuffle.)",
+     "keywords": ["Halflingcycling"]},
+    {"name": "Land Seeker", "mana_cost": "{4}{G}", "type_line": "Creature — Beast",
+     "oracle_text": "Basic landcycling {1}{G} ({1}{G}, Discard this card: Search your library "
+                    "for a basic land card, reveal it, put it into your hand, then shuffle.)",
+     "keywords": ["Basic landcycling"]},
+    # On the opponent's battlefield, its discard picks from their placeholder hand.
+    {"name": "Looter Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
+     "oracle_text": "Whenever this creature attacks, draw a card, then discard a card.",
+     "keywords": []},
+    # Opponent discards (rebuilt_gaps): what the opponent's placeholder hand would pay rejects;
+    # what the expert's known hand pays doesn't.
+    {"name": "Rant Goblin", "mana_cost": "{2}{B}", "type_line": "Creature — Goblin",
+     "oracle_text": "When this creature enters, each opponent discards a card.", "keywords": []},
+    {"name": "Spite Imp", "mana_cost": "{2}{B}", "type_line": "Creature — Imp",
+     "oracle_text": "When this creature enters, target player discards a card.", "keywords": []},
+    {"name": "Loot Dwarf", "mana_cost": "{1}{R}", "type_line": "Creature — Dwarf",
+     "oracle_text": "{1}, {T}, Discard a card: Draw a card.", "keywords": []},
+    {"name": "Rage Dwarf", "mana_cost": "{1}{R}", "type_line": "Creature — Dwarf",
+     "oracle_text": "{1}, {T}, Discard a card: Draw a card.\n{2}, Discard a card: This creature "
+                    "gets +2/+0 until end of turn.", "keywords": []},
+    # Its granted {T} ability is its creatures' to pay, not its own: being sick doesn't stop it.
+    {"name": "Loot Lord", "mana_cost": "{2}{R}", "type_line": "Creature — Dwarf",
+     "oracle_text": "Creatures you control have \"{T}, Discard a card: Draw a card.\"",
+     "keywords": []},
+    {"name": "Grim Tithe", "mana_cost": "{2}{B}", "type_line": "Creature — Horror",
+     "oracle_text": "When this creature enters, each player discards a card.", "keywords": []},
+    {"name": "Choice Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
+     "oracle_text": "Whenever this creature attacks, you may discard a card. If you do, draw a "
+                    "card.", "keywords": []},
+    {"name": "Wheel Imp", "mana_cost": "{1}{U}", "type_line": "Creature — Imp",
+     "oracle_text": "When this creature enters, target player draws two cards, then discards a "
+                    "card.", "keywords": []},
+    # Its "target player discards" is a pass case, but the draw-then-discard around it rejects.
+    {"name": "Wheel Twin", "mana_cost": "{1}{U}", "type_line": "Creature — Imp",
+     "oracle_text": "When this creature enters, target player draws two cards, then target "
+                    "player discards a card.", "keywords": []},
+    {"name": "Ward Wall", "mana_cost": "{1}{U}", "type_line": "Creature — Wall",
+     "oracle_text": "Ward—Discard a card.", "keywords": ["Ward"]},
+    # Unlike Threshold Bird's count, it cares what the graveyard's cards are.
+    {"name": "Grave Counter", "mana_cost": "{2}{B}", "type_line": "Creature — Zombie",
+     "oracle_text": "This creature gets +1/+1 for each creature card in your graveyard.",
+     "keywords": []},
+    # Its quality comes after the count, so the count alone doesn't say it only counts.
+    {"name": "Value Bird", "mana_cost": "{1}{U}", "type_line": "Creature — Bird",
+     "oracle_text": "This creature gets +1/+1 as long as there are seven or more cards in your "
+                    "graveyard with mana value 2 or greater.", "keywords": []},
+    # Castable from a graveyard, where it reads that graveyard.
+    {"name": "Grave Echo", "mana_cost": "{1}{B}", "type_line": "Sorcery",
+     "oracle_text": "Return target creature card from your graveyard to your hand.\n"
+                    "Flashback {3}{B}", "keywords": ["Flashback"]},
 ]  # fmt: skip
 
 
@@ -388,9 +447,6 @@ LOOKUP_CARDS = [
     (49, "TST", "Night Wolf", "common", "Creature - Werewolf", 0),
     (52, "TST", "Grave Digger", "common", "Creature - Zombie", 4),
     (53, "TST", "Mill Spell", "common", "Sorcery", 1),
-    (54, "TST", "Jailer", "uncommon", "Creature - Human", 3),
-    (55, "TST", "Growth Pact", "common", "Sorcery", 1),
-    (56, "TST", "Upkeep Imp", "common", "Creature - Imp", 1),
     (57, "TST", "Plunder", "common", "Sorcery", 2),
     (58, "TST", "Rescue Aura", "common", "Enchantment - Aura", 2),
     (59, "TST", "Partings", "common", "Instant", 3),
@@ -412,6 +468,11 @@ LOOKUP_CARDS = [
     (75, "TST", "Rhythm", "rare", "Sorcery", 2),
     (76, "TST", "Snoop", "common", "Creature - Faerie", 2),
     (77, "TST", "Glimpse", "common", "Instant - Adventure", 1),
+    (78, "TST", "Counter Elf", "common", "Creature - Elf", 2),
+    (79, "TST", "Short Sword", "common", "Artifact - Equipment", 1),
+    (80, "TST", "Fetch Hole", "common", "Land", 0),
+    (81, "TST", "Halfling Scout", "common", "Creature - Halfling", 4),
+    (82, "TST", "Land Seeker", "common", "Creature - Beast", 5),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -431,6 +492,15 @@ LOOKUP_ABILITIES = [
         "When CARDNAME enters, return target creature card from your graveyard to the battlefield.",
     ),
     (1003, "{oT}: Add {oB}."),  # Swamp's own mana ability, which 17Lands also logs
+    (310, "CARDNAME gets +1/+1 until end of turn."),  # Pump Bear's pump, as 17Lands logs it
+    (311, "Put a +1/+1 counter on target creature."),  # Counter Elf's ability or its trigger
+    (
+        312,
+        "{oT}, Sacrifice CARDNAME: Search your library for a basic land card, put it onto the "
+        "battlefield tapped, then shuffle.",
+    ),
+    (313, "Halflingcycling {o2}"),
+    (314, "Basic landcycling {o1oG}"),
 ]
 
 

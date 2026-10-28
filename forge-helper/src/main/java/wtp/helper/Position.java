@@ -19,11 +19,16 @@ import java.util.stream.Collectors;
  * and a view of it read alike. Gson passes null or 0 for an absent field (a record has no defaults), so the
  * nested records' constructors turn absent lists and maps into empty ones; fromJson checks what has no default.
  */
-public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
+public record Position(int turn, String active, String phase, PlayerPos expert, PlayerPos opponent) {
+    public Position {
+        active = active == null ? "expert" : active;
+        phase = phase == null ? "MAIN1" : phase;
+    }
+
     private static final Gson GSON =
             new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
 
-    /** The opponent's unseen cards are this; it cannot be cast or played, so it never acts on the expert's turn. */
+    /** Unseen cards, in any zone, are this: a basic land, so it is never cast; only a land drop can play it. */
     static final String PLACEHOLDER = "Wastes";
 
     public record PlayerPos(
@@ -35,7 +40,8 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
             List<CardPos> exile,
             List<CardPos> library,
             int handCount,
-            int libraryCount) {
+            int libraryCount,
+            boolean enduringStory) {
         public PlayerPos {
             hand = hand == null ? List.of() : hand;
             battlefield = battlefield == null ? List.of() : battlefield;
@@ -55,7 +61,11 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
             int damage,
             boolean token,
             boolean backFace,
-            boolean onAdventure) {
+            boolean onAdventure,
+            boolean hidden,
+            boolean sampled,
+            boolean untilLeaves,
+            String extra) {
         public CardPos {
             counters = counters == null ? Map.of() : counters;
         }
@@ -79,7 +89,27 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
                 }
             }
         }
-        return GSON.fromJson(json, Position.class);
+        Position p = GSON.fromJson(json, Position.class);
+        if (!List.of("expert", "opponent").contains(p.active)) throw new BadRequest("active must be expert or opponent");
+        if (!List.of("UNTAP", "MAIN1").contains(p.phase)) throw new BadRequest("phase must be UNTAP or MAIN1");
+        for (PlayerPos pp : List.of(p.expert, p.opponent)) {
+            for (List<CardPos> zone : List.of(pp.hand, pp.battlefield, pp.graveyard, pp.library)) {
+                for (CardPos c : zone) if (c.untilLeaves) throw new BadRequest("until_leaves outside exile: card " + c.id);
+            }
+            for (CardPos c : pp.exile) {
+                // Games.load finds the host only through the link; a hidden card would return as a placeholder.
+                if (c.untilLeaves && (c.hidden || c.extra == null || !c.extra.contains("|ExiledWith:"))) {
+                    throw new BadRequest("until_leaves needs a known card with an ExiledWith link: card " + c.id);
+                }
+            }
+        }
+        for (CardPos c : p.allCards()) {
+            // A ';' would split the card in two and a newline end the state line, so either would inject state.
+            if (c.extra != null && (!c.extra.startsWith("|") || c.extra.matches("(?s).*[;\r\n].*"))) {
+                throw new BadRequest("extra must start with | and hold no ; or newline: " + c.extra);
+            }
+        }
+        return p;
     }
 
     /** Every listed card, for the unknown-card check that runs before Forge is touched. */
@@ -93,9 +123,19 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
         return cards;
     }
 
-    /** Forge GameState text; the expert is p0 and acts, so the game starts in the expert's first main phase. */
+    /**
+     * Forge GameState text; the expert is p0. An UNTAP start can't be loaded at the untap step: the loader's
+     * devModeSet never runs a step's start, so the untap, the end of summoning sickness and the draw would be
+     * skipped. It loads the other player's cleanup of the turn before instead, which TurnRunner steps out of
+     * through Forge's own turn change (incrementing the turn, which is also what skips turn 1's draw).
+     */
     public List<String> toStateLines() {
-        List<String> lines = new ArrayList<>(List.of("turn=" + turn, "activeplayer=p0", "activephase=MAIN1"));
+        boolean untap = phase.equals("UNTAP");
+        boolean expertLoads = active.equals("expert") != untap;
+        List<String> lines = new ArrayList<>(List.of(
+                "turn=" + (untap ? turn - 1 : turn),
+                "activeplayer=" + (expertLoads ? "p0" : "p1"),
+                "activephase=" + (untap ? "CLEANUP" : "MAIN1")));
         addPlayer(lines, "p0", expert);
         addPlayer(lines, "p1", opponent);
         return lines;
@@ -119,8 +159,10 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
 
     private static String text(CardPos c) {
         // A token's name is a Forge token script (file name under res/tokenscripts), not a card name;
-        // GameState's "T:" prefix resolves it through the token database.
-        StringBuilder sb = new StringBuilder(c.token ? "T:" : "").append(c.name()).append("|Id:").append(c.id());
+        // GameState's "T:" prefix resolves it through the token database. A hidden card is unseen only in its
+        // identity: its state (a tap, counters, an ExiledWith link) is loaded onto the placeholder.
+        String head = c.hidden ? PLACEHOLDER : (c.token ? "T:" : "") + c.name();
+        StringBuilder sb = new StringBuilder(head).append("|Id:").append(c.id());
         if (c.tapped) sb.append("|Tapped");
         if (c.sick) sb.append("|SummonSick");
         if (!c.counters.isEmpty()) {
@@ -132,8 +174,9 @@ public record Position(int turn, PlayerPos expert, PlayerPos opponent) {
         if (c.attachedTo != null) sb.append("|AttachedTo:").append(c.attachedTo);
         if (c.damage > 0) sb.append("|Damage:").append(c.damage);
         // Forge's loader reads both flags alike; this writes the one its own state saver would.
-        if (c.backFace) sb.append(isModal(c.name) ? "|Modal" : "|Transformed");
+        if (c.backFace && !c.hidden) sb.append(isModal(c.name) ? "|Modal" : "|Transformed");
         if (c.onAdventure) sb.append("|OnAdventure");
+        if (c.extra != null) sb.append(c.extra);
         return sb.toString();
     }
 

@@ -117,8 +117,8 @@ public class RunnerTest extends ForgeTest {
 
     @Test
     public void unsupportedChoiceRejects() {
-        TurnRunner.Outcome o = run("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Cavern of Souls\"}]}}", 0);
-        assertEquals(o, new TurnRunner.Rejected("chooseSomeType"));
+        TurnRunner.Outcome o = run("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Thriving Heath\"}]}}", 0);
+        assertEquals(o, new TurnRunner.Rejected("chooseSingleReplacementEffect"));
     }
 
     @Test
@@ -164,13 +164,18 @@ public class RunnerTest extends ForgeTest {
         }
     }
 
-    /** Drought adds "Sacrifice a Swamp" after the ability's own cost is built; the AI must not pick the Swamp. */
+    /**
+     * Drought adds "Sacrifice a Swamp" after the ability's own cost is built; the AI must not pick the Swamp.
+     * The mana is paid first, so a tapped Swamp and the untapped one are the two different choices.
+     */
     @Test
-    public void raisedCostWithAChoiceRejects() {
+    public void raisedCostWithAChoiceIsEnumerated() {
         String drought = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Swamp\"},{\"id\":2,\"name\":\"Swamp\"},"
                 + "{\"id\":3,\"name\":\"Swamp\"}],\"hand\":[{\"id\":4,\"name\":\"Walking Corpse\"}]},"
                 + "\"opponent\":{\"battlefield\":[{\"id\":5,\"name\":\"Drought\"}]}}";
-        assertEquals(run(drought, 0), new TurnRunner.Rejected("cost:CostSacrifice"));
+        Choice c = atChoice(run(drought, 0)).choice();
+        assertEquals(c.kind(), "cost");
+        assertEquals(c.options().size(), 2, c.toString());
     }
 
     /** Forge sorts the chosen modes in place, so the controller must hand back a mutable list. */
@@ -218,7 +223,7 @@ public class RunnerTest extends ForgeTest {
     @Test
     public void wrappedControlSignalsKeepTheirMeaning() {
         assertEquals(opponentThrows(new RuntimeException(new Unsupported("x"))), new TurnRunner.Rejected("x"));
-        Choice c = new Choice("confirm", List.of(new Choice.Option(new JsonObject()), new Choice.Option(new JsonObject())));
+        Choice c = new Choice("confirm", "expert", List.of(new Choice.Option(new JsonObject()), new Choice.Option(new JsonObject())));
         TurnRunner.AtChoice at = atChoice(opponentThrows(new RuntimeException(new IllegalStateException(new NeedChoice(c)))));
         assertEquals(at.choice(), c);
         assertEquals(at.path(), List.of(1));
@@ -275,8 +280,8 @@ public class RunnerTest extends ForgeTest {
 
     @Test
     public void chooserFollowsThePrefixThenStops() {
-        Choice two = new Choice("confirm", List.of(new Choice.Option(new JsonObject()), new Choice.Option(new JsonObject())));
-        Choice one = new Choice("confirm", List.of(new Choice.Option(new JsonObject())));
+        Choice two = new Choice("confirm", "expert", List.of(new Choice.Option(new JsonObject()), new Choice.Option(new JsonObject())));
+        Choice one = new Choice("confirm", "expert", List.of(new Choice.Option(new JsonObject())));
         Chooser ch = new Chooser(List.of(1));
         assertEquals(ch.choose(one), 0);
         assertEquals(ch.choose(two), 1);
@@ -291,7 +296,7 @@ public class RunnerTest extends ForgeTest {
 
     @Test(expectedExceptions = BadRequest.class)
     public void chooserRejectsAnIndexOutOfRange() {
-        new Chooser(List.of(2)).choose(new Choice("confirm",
+        new Chooser(List.of(2)).choose(new Choice("confirm", "expert",
                 List.of(new Choice.Option(new JsonObject()), new Choice.Option(new JsonObject()))));
     }
 

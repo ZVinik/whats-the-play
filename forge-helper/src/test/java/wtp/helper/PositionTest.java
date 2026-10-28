@@ -303,13 +303,70 @@ public class PositionTest extends ForgeTest {
                 viewFp(none, arr(targeting(spell(8, "Shock"), new JsonPrimitive("opponent")))));
     }
 
+    /** Which host holds which card lives only in a card's extra; unseen by the view, the two would merge. */
+    @Test
+    public void exiledWithLinkIsInTheView() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Oblivion Ring\"},"
+                + "{\"id\":2,\"name\":\"Journey to Nowhere\"}]},\"opponent\":{\"exile\":["
+                + "{\"id\":3,\"name\":\"Grizzly Bears\",\"extra\":\"|ExiledWith:%d\"},"
+                + "{\"id\":4,\"name\":\"Hill Giant\",\"extra\":\"|ExiledWith:%d\"},{\"id\":5,\"name\":\"Opt\"}]}}";
+        Games.Loaded a = Games.load(pos(String.format(board, 1, 2)), 1);
+        Games.Loaded b = Games.load(pos(String.format(board, 2, 1)), 1);
+        JsonObject va = View.of(a);
+        assertNotEquals(View.mergeKey(a, va), View.mergeKey(b, View.of(b)));
+        assertFalse(named(zone(va, "opponent", "exile"), "Opt").has("exiled_with"), "absent when there is no link");
+    }
+
+    /** Each pair differs only in state GameState keeps in a card's extra (a choice made as it entered, a link). */
+    @org.testng.annotations.DataProvider
+    static Object[][] extraOnly() {
+        return new Object[][] {
+            {"|ChosenType:Elf", "|ChosenType:Goblin"},
+            {"|ChosenColor:red", "|ChosenColor:blue"},
+            {"|NamedCard:Shock", "|NamedCard:Opt"},
+            {"|RememberedCards:2", "|RememberedCards:1"},
+            {"|Imprinting:2", "|Imprinting:1"},
+            {"|ChosenCards:2", "|ChosenCards:1"},
+        };
+    }
+
+    @Test(dataProvider = "extraOnly")
+    public void extraOnlyStateChangesTheFingerprint(String x, String y) {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Metallic Mimic\",\"extra\":\"%s\"},"
+                + "{\"id\":2,\"name\":\"Grizzly Bears\"}]}}";
+        assertNotEquals(fp(String.format(board, x)), fp(String.format(board, y)));
+    }
+
+    /** A face-down exiled card is state too; its link and flag show even when its identity is hidden. */
+    @Test
+    public void hiddenExiledCardShowsItsLinkAndFace() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Oblivion Ring\"}]},"
+                + "\"opponent\":{\"exile\":[{\"id\":3,\"hidden\":true,\"extra\":\"|ExiledWith:1|FaceDown\"}]}}";
+        JsonObject c = zone(View.of(Games.load(pos(board), 1)), "opponent", "exile").get(0).getAsJsonObject();
+        assertTrue(c.get("face_down").getAsBoolean(), c.toString());
+        assertTrue(c.has("exiled_with"), c.toString());
+    }
+
     /** Pins the canonical form: a change here changes every stored fingerprint and block override key. */
     @Test
     public void goldenFingerprint() {
         JsonObject v = effectOn(withKeyword(view(arr(fight(3, 5)),
                 arr(targeting(spell(8, "Shock"), new JsonPrimitive(4)))), 1, "Flying"), 2);
         v.getAsJsonObject("expert").add("pool", arr("R"));
-        assertEquals(View.fingerprint(v), "2afa1ebaee7e00655f80d1fea1037e239f1eb36c0c3593fe1fcebf53f088cfbd");
+        named(zone(v, "expert", "battlefield"), "Hill Giant").add("abilities", arr("{T}: Hill Giant deals 1 damage to any target."));
+        assertEquals(View.fingerprint(v), "9e451e8426dba794ed9c87cc2371fccdcb2e997cf952c6be3453a06551b74d2b");
+    }
+
+    /** A Treasure that lost its mana ability, or a Sword its bonus, must not look like the real one. */
+    @Test
+    public void viewShowsAbilities() {
+        JsonObject v = View.of(Games.load(pos("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Short Sword\"},"
+                + "{\"id\":2,\"name\":\"c_a_treasure_sac\",\"token\":true}]},\"opponent\":{\"hand_count\":1}}"), 1));
+        String sword = named(zone(v, "expert", "battlefield"), "Short Sword").getAsJsonArray("abilities").toString();
+        assertTrue(sword.contains("Equipped creature gets +1/+1.") && sword.contains("Equip"), sword);
+        String treasure = named(zone(v, "expert", "battlefield"), "Treasure Token").getAsJsonArray("abilities").toString();
+        assertTrue(treasure.contains("Sacrifice"), treasure);
+        assertFalse(zone(v, "opponent", "hand").get(0).getAsJsonObject().has("abilities"));
     }
 
     static JsonArray arr(JsonObject... os) {
@@ -403,5 +460,48 @@ public class PositionTest extends ForgeTest {
         String a = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\",\"tapped\":true},{\"id\":2,\"name\":\"Forest\"}]}}";
         String b = "{\"turn\":2,\"expert\":{\"life\":20,\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\",\"tapped\":true}]}}";
         assertEquals(fp(a), fp(b));
+    }
+
+    @Test
+    public void hiddenCardsInAnyZone() {
+        JsonObject v = View.of(Games.load(pos("{\"turn\":3,\"expert\":{\"graveyard\":["
+                + "{\"id\":1,\"name\":\"Shock\"},{\"id\":2,\"hidden\":true}]}}"), 1));
+        JsonArray gy = zone(v, "expert", "graveyard");
+        assertEquals(gy.get(0).getAsJsonObject().get("name").getAsString(), "Shock");
+        JsonObject hidden = gy.get(1).getAsJsonObject();
+        assertEquals(hidden.keySet(), Set.of("id", "hidden"));
+        assertTrue(hidden.get("hidden").getAsBoolean());
+    }
+
+    static String withExtra(String extra) {
+        return "{\"turn\":3,\"expert\":{\"life\":20,\"hand\":[{\"id\":1,\"name\":\"Shock\",\"extra\":\"" + extra
+                + "\"}]},\"opponent\":{\"life\":20}}";
+    }
+
+    @Test
+    public void extraIsValidated() {
+        assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":" + withExtra("ChosenType:Goblin") + "}").contains("extra"));
+        assertTrue(error("{\"id\":1,\"cmd\":\"load\",\"position\":" + withExtra("|ChosenType:Goblin;Shock") + "}").contains("extra"));
+        assertTrue(pos(withExtra("|ChosenType:Goblin")).toStateLines().contains("p0hand=Shock|Id:1|ChosenType:Goblin"));
+    }
+
+    static String untilLeaves(String zone, String card) {
+        return "{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":3,\"expert\":{\"life\":20,"
+                + "\"battlefield\":[{\"id\":1,\"name\":\"Banisher Priest\"}],\"graveyard\":[{\"id\":2,\"name\":\"Shock\"}]},"
+                + "\"opponent\":{\"life\":20,\"" + zone + "\":[" + card + "]}}}";
+    }
+
+    /** until_leaves only means something on an exile card a host is linked to, and a reload must find that host. */
+    @Test
+    public void untilLeavesIsValidated() {
+        String bears = "{\"id\":3,\"name\":\"Grizzly Bears\",\"until_leaves\":true%s}";
+        assertTrue(error(untilLeaves("battlefield", String.format(bears, ""))).contains("until_leaves"));
+        assertTrue(error(untilLeaves("exile", String.format(bears, ""))).contains("until_leaves"));
+        assertTrue(error(untilLeaves("exile", String.format(bears, ",\"extra\":\"|ChosenType:Bear\""))).contains("until_leaves"));
+        assertTrue(error(untilLeaves("exile", "{\"id\":3,\"hidden\":true,\"until_leaves\":true,\"extra\":\"|ExiledWith:1\"}"))
+                .contains("until_leaves"));
+        assertTrue(error(untilLeaves("exile", String.format(bears, ",\"extra\":\"|ExiledWith:2\""))).contains("battlefield"));
+        JsonObject ok = ServeTest.serve(untilLeaves("exile", String.format(bears, ",\"extra\":\"|ExiledWith:1\""))).get(0);
+        assertTrue(ok.get("ok").getAsBoolean(), ok.toString());
     }
 }

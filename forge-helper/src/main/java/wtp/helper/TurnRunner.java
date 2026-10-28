@@ -28,7 +28,11 @@ public final class TurnRunner {
     /** {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. */
     public record AtChoice(JsonObject view, Choice choice, List<Integer> path) implements Outcome {}
 
-    public record AtEnd(JsonObject view) implements Outcome {}
+    /**
+     * {@code mergeKey}: View.mergeKey of the end, so ends that differ only in which lands paid share it. {@code game}
+     * is the live game there, which export reads.
+     */
+    public record AtEnd(JsonObject view, String mergeKey, Games.Loaded game) implements Outcome {}
 
     public record Rejected(String reason) implements Outcome {}
 
@@ -36,9 +40,9 @@ public final class TurnRunner {
     public record RolledBack() implements Outcome {}
 
     /**
-     * Whether the phase handler will give priority on its next step. In the expert's cleanup, false means the
-     * step's turn-based actions are done and the next step hands the turn over (and untaps the opponent), so
-     * that is where the run ends. Forge exposes no getter; the field is pinned with the Forge version.
+     * Whether the phase handler will give priority on its next step. In the active player's cleanup, false
+     * means the step's turn-based actions are done and the next step hands the turn over (and untaps the other
+     * player), so that is where the run ends. Forge exposes no getter; the field is pinned with the Forge version.
      */
     private static final Field GIVE_PRIORITY;
 
@@ -67,25 +71,41 @@ public final class TurnRunner {
     static Outcome run(Position p, long seed, List<Integer> prefix, Map<String, JsonObject> blockOverrides, boolean stopAtBlocks) {
         Games.Loaded l = Games.load(p, seed);
         Chooser chooser = new Chooser(prefix);
-        l.expert().dangerouslySetController(new EnumeratingController(l.game(), l.expert(), chooser));
+        l.expert().dangerouslySetController(new EnumeratingController(l, chooser));
         l.opponent().dangerouslySetController(new Combat.Opponent(l, seed, blockOverrides, stopAtBlocks ? chooser : null));
         return drive(l, chooser, seed, prefix.size());
     }
 
-    /** Steps a loaded game with its controllers installed; separate from run so a test can install its own. */
+    /**
+     * Replay mode: both players enumerated on one Chooser, each under its allow-list ({@code allow} has
+     * "expert" and "opponent"), so the path holds both players' decisions in the order Forge asks them.
+     */
+    static Outcome replay(Position p, long seed, List<Integer> prefix, Map<String, List<String>> allow) {
+        Games.Loaded l = Games.load(p, seed);
+        Chooser chooser = new Chooser(prefix);
+        l.expert().dangerouslySetController(new EnumeratingController(l, l.expert(), chooser, allow.get("expert")));
+        l.opponent().dangerouslySetController(new EnumeratingController(l, l.opponent(), chooser, allow.get("opponent")));
+        return drive(l, chooser, seed, prefix.size());
+    }
+
+    /**
+     * Steps a loaded game with its controllers installed; separate from run so a test can install its own.
+     * The state loader leaves the priority flag unset. A MAIN1 load sets it, or the first step would skip MAIN1
+     * straight to combat (Forge's own AI tests do the same after loading a state). An UNTAP load (the other
+     * player's cleanup, Position.toStateLines) must keep it unset: set, the first step would give priority in
+     * that cleanup instead of handing the turn over, and the run would no longer start at the untap step.
+     */
     static Outcome drive(Games.Loaded l, Chooser chooser, long seed, int prefixLength) {
         PhaseHandler ph = l.game().getPhaseHandler();
-        // The state loader leaves the priority flag unset, so the first step would skip MAIN1 straight to
-        // combat; Forge's own AI tests set it the same way after loading a state.
-        ph.onStackResolved();
+        if (ph.is(PhaseType.MAIN1)) ph.onStackResolved();
         try {
             for (int step = 0; step < MAX_STEPS; step++) {
                 JsonObject view = View.of(l);
-                if (l.game().isGameOver() || (ph.is(PhaseType.CLEANUP, l.expert()) && !givesPriority(ph))) {
+                if (l.game().isGameOver() || (ph.is(PhaseType.CLEANUP, l.active()) && !givesPriority(ph))) {
                     if (chooser.consumed().size() < prefixLength) {
                         throw new BadRequest("path continues past the end of the turn");
                     }
-                    return new AtEnd(view);
+                    return new AtEnd(view, View.mergeKey(l, view), l);
                 }
                 // Reseeding from the position at each step, not from the path, gives the opponent the same
                 // reply wherever a step starts from the same position. Within a step the stream still follows

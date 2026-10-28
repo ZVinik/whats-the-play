@@ -53,17 +53,9 @@ public final class Main {
             return r;
         });
         register("blocks", req -> {
-            for (String f : List.of("position", "seed", "path")) if (!req.has(f)) throw new BadRequest("missing " + f);
-            List<Integer> path = new ArrayList<>();
-            long seed;
-            try {
-                req.getAsJsonArray("path").forEach(e -> path.add(e.getAsInt()));
-                seed = req.get("seed").getAsLong();
-            } catch (RuntimeException e) {
-                throw new BadRequest("path must be a list of integers and seed an integer");
-            }
+            List<Integer> path = path(req);
             TurnRunner.Outcome o = TurnRunner.run(Position.fromJson(req.getAsJsonObject("position")),
-                    seed, path, blockOverrides(req), true);
+                    req.get("seed").getAsLong(), path, blockOverrides(req), true);
             // A rejection is the position's (the graph would be unsupported too), not a path that misses the blocks.
             if (o instanceof TurnRunner.Rejected rj) throw new Failure("rejected", rj.reason());
             if (!(o instanceof TurnRunner.AtChoice at) || !at.choice().kind().equals("blocks")) {
@@ -92,6 +84,68 @@ public final class Main {
             if (maxNodes < 1) throw new BadRequest("max_nodes must be at least 1");
             return GraphBuilder.build(Position.fromJson(req.getAsJsonObject("position")), seed, maxNodes, blockOverrides(req));
         });
+        register("step", req -> {
+            List<Integer> path = path(req);
+            Position p = Position.fromJson(req.getAsJsonObject("position"));
+            long seed = req.get("seed").getAsLong();
+            TurnRunner.Outcome o = req.has("allow") ? TurnRunner.replay(p, seed, path, allow(req.get("allow")))
+                    : TurnRunner.run(p, seed, path);
+            JsonObject r = new JsonObject();
+            if (o instanceof TurnRunner.AtChoice at) {
+                r.addProperty("kind", at.choice().kind());
+                r.addProperty("player", at.choice().player());
+                r.add("phase", at.view().get("phase"));
+                r.add("state", at.view());
+                r.addProperty("fingerprint", View.fingerprint(at.view()));
+                JsonArray options = new JsonArray();
+                at.choice().options().forEach(opt -> options.add(opt.label()));
+                r.add("options", options);
+            } else if (o instanceof TurnRunner.AtEnd end) {
+                r.addProperty("kind", "end");
+                r.add("state", end.view());
+                r.addProperty("fingerprint", View.fingerprint(end.view()));
+                r.addProperty("merge_key", end.mergeKey());
+            } else if (o instanceof TurnRunner.Rejected rj) {
+                r.addProperty("kind", "rejected");
+                r.addProperty("reason", rj.reason());
+            } else {
+                r.addProperty("kind", "rolled_back");
+            }
+            return r;
+        });
+        register("export", req -> {
+            List<Integer> path = path(req);
+            return Export.run(Position.fromJson(req.getAsJsonObject("position")), req.get("seed").getAsLong(), path,
+                    req.has("allow") ? allow(req.get("allow")) : null);
+        });
+    }
+
+    /** Checks the fields a path-following command needs; returns the path. */
+    private static List<Integer> path(JsonObject req) {
+        for (String f : List.of("position", "seed", "path")) if (!req.has(f)) throw new BadRequest("missing " + f);
+        List<Integer> path = new ArrayList<>();
+        try {
+            req.getAsJsonArray("path").forEach(e -> path.add(e.getAsInt()));
+            req.get("seed").getAsLong();
+        } catch (RuntimeException e) {
+            throw new BadRequest("path must be a list of integers and seed an integer");
+        }
+        return path;
+    }
+
+    /** {@code allow}: {"expert":[names],"opponent":[names]}, both required; a name repeats once per play allowed. */
+    private static Map<String, List<String>> allow(JsonElement allow) {
+        Map<String, List<String>> out = new HashMap<>();
+        try {
+            for (String who : List.of("expert", "opponent")) {
+                List<String> names = new ArrayList<>();
+                allow.getAsJsonObject().getAsJsonArray(who).forEach(n -> names.add(n.getAsJsonPrimitive().getAsString()));
+                out.put(who, names);
+            }
+        } catch (RuntimeException e) {
+            throw new BadRequest("allow must be {\"expert\":[names],\"opponent\":[names]}");
+        }
+        return out;
     }
 
     /** A refusal with its own error code, for outcomes the caller must tell apart from a malformed request. */

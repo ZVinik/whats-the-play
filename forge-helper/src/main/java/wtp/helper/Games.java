@@ -11,14 +11,22 @@ import forge.game.GameStage;
 import forge.game.GameState;
 import forge.game.GameType;
 import forge.game.Match;
+import forge.game.ability.AbilityFactory;
+import forge.game.ability.SpellAbilityEffect;
 import forge.game.card.Card;
-import forge.game.card.CardCollectionView;
+import forge.game.card.CardZoneTable;
 import forge.game.player.Player;
 import forge.game.player.RegisteredPlayer;
+import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
 import forge.util.MyRandom;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
@@ -43,7 +51,11 @@ public final class Games {
         }
     }
 
-    public record Loaded(Game game, Player expert, Player opponent, Set<Integer> hiddenIds) {}
+    /**
+     * {@code active} is whose turn the position is; the run ends at that player's cleanup. The ID sets hold
+     * Forge card IDs, which a card keeps across zones, so a flag follows its card through a run.
+     */
+    public record Loaded(Game game, Player expert, Player opponent, Player active, Set<Integer> hiddenIds, Set<Integer> sampledIds) {}
 
     static boolean isKnown(String name) {
         StaticData data = StaticData.instance();
@@ -58,7 +70,7 @@ public final class Games {
     public static Loaded load(Position p, long seed) {
         if (!isKnown(Position.PLACEHOLDER)) throw new UnknownCard(Position.PLACEHOLDER);
         for (Position.CardPos c : p.allCards()) {
-            if (!(c.token() ? isKnownToken(c.name()) : isKnown(c.name()))) throw new UnknownCard(c.name());
+            if (!c.hidden() && !(c.token() ? isKnownToken(c.name()) : isKnown(c.name()))) throw new UnknownCard(c.name());
         }
         // Forge draws its randomness from one global; seeding it here is what makes a position replayable.
         MyRandom.setRandom(new Random(seed));
@@ -79,15 +91,71 @@ public final class Games {
 
         Player expert = game.getPlayers().get(0);
         Player opponent = game.getPlayers().get(1);
-        // Placeholders sit after the listed cards, so they are the last N of each zone.
+        // GameState doesn't save the Storied story (an effect with no card behind it), so it is set here.
+        expert.setEnduringStory(p.expert().enduringStory(), null);
+        opponent.setEnduringStory(p.opponent().enduringStory(), null);
         Set<Integer> hidden = new HashSet<>();
-        tail(opponent, ZoneType.Hand, p.opponent().handCount(), hidden);
-        tail(opponent, ZoneType.Library, p.opponent().libraryCount(), hidden);
-        return new Loaded(game, expert, opponent, hidden);
+        Set<Integer> sampled = new HashSet<>();
+        List<Card> untilLeaves = new ArrayList<>();
+        flag(expert, p.expert(), hidden, sampled, untilLeaves);
+        flag(opponent, p.opponent(), hidden, sampled, untilLeaves);
+        registerReturns(untilLeaves);
+        return new Loaded(game, expert, opponent, p.active().equals("expert") ? expert : opponent, hidden, sampled);
     }
 
-    private static void tail(Player pl, ZoneType zone, int n, Set<Integer> out) {
-        CardCollectionView cards = pl.getCardsIn(zone);
-        for (Card c : Lists.reverse(Lists.newArrayList(cards)).subList(0, n)) out.add(c.getId());
+    /**
+     * Forge numbers cards itself (a position's ids only link attachments), so the flags are moved onto Forge's
+     * cards by place: every zone keeps the listed order, the count placeholders after it, except that the
+     * loader puts a battlefield's tokens first. A size mismatch means that no longer holds, and the flags
+     * would land on the wrong cards.
+     */
+    private static void flag(Player pl, Position.PlayerPos pp, Set<Integer> hidden, Set<Integer> sampled, List<Card> untilLeaves) {
+        List<Position.CardPos> bf = new ArrayList<>(pp.battlefield());
+        bf.sort(Comparator.comparing(c -> !(c.token() && !c.hidden())));
+        Map<ZoneType, List<Position.CardPos>> listed = Map.of(
+                ZoneType.Hand, pp.hand(), ZoneType.Battlefield, bf, ZoneType.Graveyard, pp.graveyard(),
+                ZoneType.Exile, pp.exile(), ZoneType.Library, pp.library());
+        for (var e : listed.entrySet()) {
+            List<Card> cards = Lists.newArrayList(pl.getCardsIn(e.getKey()));
+            List<Position.CardPos> pos = e.getValue();
+            int placeholders = e.getKey() == ZoneType.Hand ? pp.handCount() : e.getKey() == ZoneType.Library ? pp.libraryCount() : 0;
+            if (cards.size() != pos.size() + placeholders) throw new IllegalStateException("loaded " + e.getKey() + " differs from the position");
+            for (int i = 0; i < cards.size(); i++) {
+                Position.CardPos c = i < pos.size() ? pos.get(i) : null;
+                if (c == null || c.hidden()) hidden.add(cards.get(i).getId());
+                else if (c.sampled()) sampled.add(cards.get(i).getId());
+                if (c != null && c.untilLeaves()) untilLeaves.add(cards.get(i));
+            }
+        }
+    }
+
+    /**
+     * GameState restores an "exile until this leaves" card's ExiledWith link but not its return, which Forge keeps
+     * as a leaves-play command on the host. Each host's return is rebuilt by Forge's own
+     * SpellAbilityEffect.changeZoneUntilCommand, given the effect's script and a table of the cards it exiled, rather
+     * than reimplemented: the return then stays Forge's, its timestamp check and ChangesZoneAll trigger included. With
+     * the host on the battlefield and no ReturnAbility, that method reads only the Duration, the host and the table.
+     * Two cards on one host return in exile-list order, which may not be their original timestamp order; it is
+     * deterministic.
+     */
+    private static void registerReturns(List<Card> untilLeaves) {
+        Map<Card, CardZoneTable> byHost = new LinkedHashMap<>();
+        for (Card c : untilLeaves) {
+            Card host = c.getExiledWith();
+            if (host == null || !host.isInZone(ZoneType.Battlefield)) throw new BadRequest("until_leaves host of card " + c.getId() + " is not on the battlefield");
+            byHost.computeIfAbsent(host, h -> new CardZoneTable()).put(ZoneType.Battlefield, ZoneType.Exile, c);
+        }
+        for (var e : byHost.entrySet()) {
+            SpellAbility sa = AbilityFactory.getAbility(
+                    "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Duration$ UntilHostLeavesPlay", e.getKey());
+            sa.setActivatingPlayer(e.getKey().getController());
+            try {
+                Method m = SpellAbilityEffect.class.getDeclaredMethod("changeZoneUntilCommand", CardZoneTable.class, SpellAbility.class);
+                m.setAccessible(true);
+                m.invoke(null, e.getValue(), sa);
+            } catch (ReflectiveOperationException x) {
+                throw new IllegalStateException(x);
+            }
+        }
     }
 }

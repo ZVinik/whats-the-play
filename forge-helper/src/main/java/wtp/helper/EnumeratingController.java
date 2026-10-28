@@ -6,37 +6,52 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-import forge.LobbyPlayer;
+import forge.ai.AiCostDecision;
 import forge.ai.ComputerUtilAbility;
 import forge.ai.ComputerUtilMana;
 import forge.ai.PlayerControllerAi;
+import forge.card.CardType;
 import forge.card.ColorSet;
 import forge.card.ICardFace;
 import forge.card.mana.ManaCost;
 import forge.card.mana.ManaCostShard;
 import forge.game.Game;
+import forge.game.CardTraitBase;
+import forge.game.GameActionUtil;
 import forge.game.GameEntity;
 import forge.game.GameObject;
 import forge.game.PlanarDice;
+import forge.game.ability.ApiType;
 import forge.game.ability.effects.RollDiceEffect;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.card.CardCollectionView;
+import forge.game.card.CardLists;
+import forge.game.card.CardPredicates;
 import forge.game.card.CardState;
 import forge.game.card.CounterType;
 import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
 import forge.game.cost.Cost;
 import forge.game.cost.CostAdjustment;
+import forge.game.cost.CostBehold;
+import forge.game.cost.CostBeholdExile;
 import forge.game.cost.CostDecisionMakerBase;
+import forge.game.cost.CostEnlist;
+import forge.game.cost.CostExert;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostPartMana;
 import forge.game.cost.CostPartWithList;
 import forge.game.cost.CostPayEnergy;
 import forge.game.cost.CostPayLife;
 import forge.game.cost.CostPayment;
+import forge.game.cost.CostPutCounter;
+import forge.game.cost.CostRemoveCounter;
+import forge.game.cost.CostReveal;
+import forge.game.cost.CostSacrifice;
 import forge.game.cost.CostTap;
 import forge.game.cost.CostUntap;
+import forge.game.cost.PaymentDecision;
 import forge.game.keyword.Keyword;
 import forge.game.keyword.KeywordInterface;
 import forge.game.mana.Mana;
@@ -55,9 +70,11 @@ import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.spellability.TargetChoices;
 import forge.game.spellability.TargetRestrictions;
 import forge.game.staticability.StaticAbility;
+import forge.game.trigger.Trigger;
 import forge.game.trigger.WrappedAbility;
 import forge.game.zone.ZoneType;
 import forge.util.ITriggerEvent;
+import forge.util.Localizer;
 import forge.util.collect.FCollectionView;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -68,13 +85,16 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 
 /**
- * The expert's controller. Every decision Forge asks of the expert is either branching (turned into a
+ * A player's controller: the expert's in a puzzle, both players' in replay mode. Every decision Forge asks of
+ * its player is either branching (turned into a
  * {@link Choice} and answered by the {@link Chooser}), passed through because it chooses nothing that
  * changes the game, or {@link Unsupported}. ControllerCoverageTest holds every Forge decision method to
  * one of the three, so a Forge upgrade can't hand a decision to the AI unnoticed.
@@ -82,9 +102,16 @@ import org.apache.commons.lang3.tuple.Pair;
  * Spells and abilities are played through Forge's controller-neutral {@link PlaySpellAbility} rather than
  * the AI's own path, because the AI's path picks targets, modes and costs inside its planning instead of
  * asking the controller.
+ *
+ * Replay mode (an allow-list, plan 3b) gives both players this controller on one Chooser, to rebuild a
+ * recorded turn. A player is offered only the plays its list still holds, and its priority is a node in
+ * every step where it gets it, not only in the steps Decision 4 keeps. A puzzle's phase rules say where the
+ * expert's choices are interesting; in a replay, the record says what happened, and a recorded instant can
+ * have been cast in any step. The list bounds the branching instead: once it is used up, pass is the only
+ * option, which is no node.
  */
 public class EnumeratingController extends PlayerControllerAi {
-    /** Decisions that choose nothing on the expert's turn: notifications, UI pacing, and pre-game setup. */
+    /** Decisions that choose nothing for either player: notifications, UI pacing, and pre-game setup. */
     public static final Set<String> PASSTHROUGH = Set.of(
             "reveal", "notifyOfValue", "autoPassCancel", "awaitNextInput", "cancelAwaitNextInput",
             "revealAnte", "revealAISkipCards", "revealUnsupported",
@@ -106,22 +133,51 @@ public class EnumeratingController extends PlayerControllerAi {
     /** Card lists that are sets, not sequences: {Bears A, Giant} and {Giant, Bears B} are one attack. */
     private static final Set<String> UNORDERED = Set.of("attackers");
 
+    private static final Set<String> PLAYERS = Set.of("expert", "opponent");
+
     /** Decision 4: with the main phases and the end step, the steps where the expert's priority is a node. */
     private static final Set<PhaseType> COMBAT_STEPS = Set.of(
             PhaseType.COMBAT_DECLARE_ATTACKERS, PhaseType.COMBAT_DECLARE_BLOCKERS, PhaseType.COMBAT_FIRST_STRIKE_DAMAGE);
 
     private final Chooser chooser;
 
+    /** Whom labels call "expert": players are named absolutely, whichever player this controller decides for. */
+    private final Player expert;
+
+    /** Replay mode's allow-list, a multiset of play names (one copy used per play); null in 3a mode. */
+    private final List<String> allow;
+
+    /** Unseen cards (Wastes placeholders) are never a recorded play, whatever the list holds. */
+    private final Set<Integer> hidden;
+
     /** Set while a chosen payment activates a filter: the colors its own mana cost is to be paid with. */
     private List<Byte> filterPayment;
 
     public EnumeratingController(Game game, Player expert, Chooser chooser) {
-        this(game, expert, expert.getController().getLobbyPlayer(), chooser);
+        this(game, expert, expert, chooser, null, Set.of());
     }
 
-    private EnumeratingController(Game game, Player expert, LobbyPlayer lobby, Chooser chooser) {
-        super(game, expert, lobby);
+    /** The expert alone, with the position's hidden cards known (they have no identity). */
+    public EnumeratingController(Games.Loaded l, Chooser chooser) {
+        this(l.game(), l.expert(), l.expert(), chooser, null, l.hiddenIds());
+    }
+
+    /** Replay mode: decides for {@code self}, offering only the plays {@code allow} still holds. */
+    public EnumeratingController(Games.Loaded l, Player self, Chooser chooser, List<String> allow) {
+        this(l.game(), self, l.expert(), chooser, new ArrayList<>(allow), l.hiddenIds());
+    }
+
+    private EnumeratingController(Game game, Player self, Player expert, Chooser chooser, List<String> allow,
+                                  Set<Integer> hidden) {
+        super(game, self, self.getController().getLobbyPlayer());
         this.chooser = chooser;
+        this.expert = expert;
+        this.allow = allow;
+        this.hidden = hidden;
+    }
+
+    private String who() {
+        return player == expert ? "expert" : "opponent";
     }
 
     // ---- choice plumbing ----
@@ -138,7 +194,7 @@ public class EnumeratingController extends PlayerControllerAi {
                 kept.add(v);
             }
         }
-        return kept.get(chooser.choose(new Choice(kind, options)));
+        return kept.get(chooser.choose(new Choice(kind, who(), options)));
     }
 
     /**
@@ -158,10 +214,10 @@ public class EnumeratingController extends PlayerControllerAi {
                 keys.forEach(a::add);
                 o.add(e.getKey(), a);
             } else if (e.getValue().isJsonObject()) {
-                // A damage split, card ID (or "opponent") to amount: which of two identical blockers takes what is no difference.
+                // A damage split, card ID (or the defending player) to amount: which of two identical blockers takes what is no difference.
                 List<String> parts = new ArrayList<>();
                 e.getValue().getAsJsonObject().entrySet().forEach(x -> parts.add(
-                        cardKey(x.getKey().equals("opponent") ? new JsonPrimitive(x.getKey())
+                        cardKey(PLAYERS.contains(x.getKey()) ? new JsonPrimitive(x.getKey())
                                 : new JsonPrimitive(Integer.parseInt(x.getKey())), placed) + "=" + x.getValue()));
                 parts.sort(null);
                 JsonArray a = new JsonArray();
@@ -186,14 +242,14 @@ public class EnumeratingController extends PlayerControllerAi {
         Card c = getGame().findById(id.getAsInt());
         JsonObject d = View.describe(c);
         d.addProperty("zone", String.valueOf(c.getZone() == null ? null : c.getZone().getZoneType()));
-        d.addProperty("controller", c.getController() == player ? "expert" : "opponent");
+        d.addProperty("controller", c.getController() == expert ? "expert" : "opponent");
         if (placed && c.isInZone(ZoneType.Library)) d.addProperty("place", c.getZone().getCards().indexOf(c));
         return d;
     }
 
     private JsonPrimitive entity(GameObject o) {
         if (o instanceof Card c) return new JsonPrimitive(c.getId());
-        if (o instanceof Player p) return new JsonPrimitive(p == player ? "expert" : "opponent");
+        if (o instanceof Player p) return new JsonPrimitive(p == expert ? "expert" : "opponent");
         throw new Unsupported("entity:" + o.getClass().getSimpleName());
     }
 
@@ -284,23 +340,35 @@ public class EnumeratingController extends PlayerControllerAi {
         // Forge gives priority in the declare-attackers step even when nobody attacked; with no attack it
         // reaches nothing the main phases don't, so only a real combat keeps its steps.
         boolean attack = game.getCombat() != null && !game.getCombat().getAttackers().isEmpty();
-        boolean kept = phase.isMain() || phase == PhaseType.END_OF_TURN || (attack && COMBAT_STEPS.contains(phase));
-        if (own || !kept) return null;
+        boolean kept = allow != null || phase.isMain() || phase == PhaseType.END_OF_TURN || (attack && COMBAT_STEPS.contains(phase));
+        if (own || !kept || (allow != null && allow.isEmpty())) return null;
         List<SpellAbility> playable = new ArrayList<>();
         Map<SpellAbility, String> texts = new HashMap<>();
         for (Card c : ComputerUtilAbility.getAvailableCards(game, player)) {
+            if (allow != null && hidden.contains(c.getId())) continue;
             List<SpellAbility> abilities = c.getAllPossibleAbilities(player, true);
             List<String> text = abilityTexts(abilities);
             for (int i = 0; i < abilities.size(); i++) {
                 SpellAbility sa = abilities.get(i);
                 texts.put(sa, text.get(i));
-                if (sa.isManaAbility()) continue;
-                if (sa.isLandAbility() || canPay(sa)) playable.add(sa);
+                if (sa.isManaAbility() || (allow != null && !allow.contains(playName(sa)))) continue;
+                if (sa.isLandAbility() || canPay(sa) || payableAlternateCost(sa)) playable.add(sa);
             }
         }
         playable.add(null);
         SpellAbility sa = pick("priority", playable, a -> priorityLabel(a, texts.get(a)));
-        return sa == null ? null : new ArrayList<>(List.of(sa));
+        if (sa == null) return null;
+        if (allow != null) allow.remove(playName(sa));
+        return new ArrayList<>(List.of(sa));
+    }
+
+    /**
+     * The name a record gives a play: a cast's face (as the label's {@code face}), a land's face played, or
+     * the card an activated ability belongs to.
+     */
+    private static String playName(SpellAbility sa) {
+        Card host = sa.getHostCard();
+        return sa.isSpell() || sa.isLandAbility() ? host.getState(sa.getCardStateName()).getName() : host.getName();
     }
 
     /**
@@ -309,9 +377,22 @@ public class EnumeratingController extends PlayerControllerAi {
      * dislikes), and the mana by the same enumeration payManaCost offers, so every play offered has a payment.
      */
     private boolean canPay(SpellAbility sa) {
-        Cost cost = sa.getPayCosts();
-        return CostPayment.canPayAdditionalCosts(cost, sa, false, player)
-                && !ManaPayments.options(player, ComputerUtilMana.calculateManaCost(cost, sa, player, true, 0, false), sa).isEmpty();
+        return canPay(sa.getPayCosts(), sa, false);
+    }
+
+    /**
+     * An activated ability's AlternateCost ("{3},{T} or {U},{T}") is a variant getAbilityToPlay prices only
+     * once the play starts; judged by its base cost alone, the play would vanish when only the alternative is
+     * affordable.
+     */
+    private boolean payableAlternateCost(SpellAbility sa) {
+        return sa.isActivatedAbility() && sa.hasParam("AlternateCost")
+                && GameActionUtil.getAdditionalCostSpell(sa).stream().anyMatch(this::canPay);
+    }
+
+    private boolean canPay(Cost cost, SpellAbility sa, boolean effect) {
+        return CostPayment.canPayAdditionalCosts(cost, sa, effect, player)
+                && !ManaPayments.options(player, ComputerUtilMana.calculateManaCost(cost, sa, player, true, 0, effect), sa).isEmpty();
     }
 
     /**
@@ -335,12 +416,12 @@ public class EnumeratingController extends PlayerControllerAi {
         if (options.isEmpty()) return false;
         List<Choice.Option> labels = new ArrayList<>();
         options.forEach(o -> labels.add(new Choice.Option(ManaPayments.label(o, sa))));
-        ManaPayments.Payment pay = options.get(chooser.choose(new Choice("payment", labels)));
+        ManaPayments.Payment pay = options.get(chooser.choose(new Choice("payment", who(), labels)));
         for (int i = 0; i < pay.acts().size(); i++) {
             ManaPayments.Act a = pay.acts().get(i);
             if (a.express() != null) a.ability().getManaPart().setExpressChoice(a.express());
             filterPayment = a.cost().isEmpty() ? null : pay.paidWith().get(i);
-            boolean played = PlaySpellAbility.playSpellAbility(this, player, a.ability());
+            boolean played = play(a.ability());
             if (!played || filterPayment != null) throw new Unsupported("mana_mismatch");
         }
         if (!ManaPayments.payFromPool(player, cost, sa, pay.spend()) || !ManaPayments.pool(player).equals(pay.left())) {
@@ -360,7 +441,7 @@ public class EnumeratingController extends PlayerControllerAi {
         o.addProperty("card", sa.getHostCard().getId());
         // 17Lands names a cast by the face cast (an Adventure's creature or its adventure), and the pipeline
         // matches casts on this.
-        if (sa.isSpell()) o.addProperty("face", sa.getHostCard().getState(sa.getCardStateName()).getName());
+        if (sa.isSpell()) o.addProperty("face", playName(sa));
         o.addProperty("ability", text);
         return o;
     }
@@ -394,8 +475,21 @@ public class EnumeratingController extends PlayerControllerAi {
      */
     @Override
     public boolean playChosenSpellAbility(SpellAbility sa) {
-        if (!PlaySpellAbility.playSpellAbility(this, player, sa)) throw new Rollback();
+        if (!play(sa)) throw new Rollback();
         return true;
+    }
+
+    /** Set while this controller plays through PlaySpellAbility.playSpellAbility; see getAbilityToPlay. */
+    private boolean casting;
+
+    private boolean play(SpellAbility sa) {
+        boolean outer = casting;
+        casting = true;
+        try {
+            return PlaySpellAbility.playSpellAbility(this, player, sa);
+        } finally {
+            casting = outer;
+        }
     }
 
     @Override
@@ -457,14 +551,27 @@ public class EnumeratingController extends PlayerControllerAi {
     @Override
     public Card chooseSingleCardForZoneChange(ZoneType destination, List<ZoneType> origin, SpellAbility sa,
             CardCollection fetchList, DelayedReveal delayedReveal, String selectPrompt, boolean isOptional, Player decider) {
-        List<Card> one = pickSubset("cards", new ArrayList<>(fetchList), isOptional ? 0 : 1, 1);
+        List<Card> one = pickSubset("cards", searchable(fetchList), isOptional ? 0 : 1, 1);
         return one.isEmpty() ? null : one.get(0);
     }
 
     @Override
     public List<Card> chooseCardsForZoneChange(ZoneType destination, List<ZoneType> origin, SpellAbility sa,
             CardCollection fetchList, int min, int max, DelayedReveal delayedReveal, String selectPrompt, Player decider) {
-        return pickSubset("cards", new ArrayList<>(fetchList), min, max);
+        return pickSubset("cards", searchable(fetchList), min, max);
+    }
+
+    /**
+     * Replay mode: a search never finds a hidden library card. The opponent's unseen library is Wastes
+     * placeholders, a basic land any basic-land search would take, leaving a nameless permanent. Python names
+     * the card the record shows arriving at the library bottom (history._reveal), so the search finds that one;
+     * where nothing named it, no option matches the record and the game drops. Only library cards: a hidden
+     * hand card is a real unknown card, which an effect may still move (a discard, a put-back).
+     */
+    private List<Card> searchable(CardCollection fetchList) {
+        List<Card> out = new ArrayList<>(fetchList);
+        if (allow != null) out.removeIf(c -> hidden.contains(c.getId()) && c.isInZone(ZoneType.Library));
+        return out;
     }
 
     private boolean yesNo() {
@@ -474,7 +581,20 @@ public class EnumeratingController extends PlayerControllerAi {
     @Override
     public boolean confirmAction(SpellAbility sa, PlayerActionConfirmMode mode, String message, List<String> options,
             Card cardToShow, Map<String, Object> params) {
+        // Replay mode answers "cancel the search?" (ChangeZoneEffect asks it when a search picks nothing) with
+        // yes, never a node. Yes ends the search with the cards picked so far; no only re-asks the identical
+        // search, whose outcomes this ask already covers, so branching on it is an endless cycle of same-view
+        // decisions that no memo can cut safely (history.replay_turn's memo leaves resolutions alone).
+        if (allow != null && mode == PlayerActionConfirmMode.ChangeZoneGeneral && isCancelSearch(message)) {
+            return true;
+        }
         return yesNo();
+    }
+
+    /** By the prompt's localization key, whose one argument is a count, so neither language nor count matters. */
+    private static boolean isCancelSearch(String message) {
+        String[] parts = Localizer.getInstance().getMessage("lblCancelSearchUpToSelectNumCards", "\u0000").split("\u0000", -1);
+        return parts.length == 2 && Pattern.compile(Pattern.quote(parts[0]) + "\\d+" + Pattern.quote(parts[1])).matcher(message).matches();
     }
 
     @Override
@@ -591,7 +711,7 @@ public class EnumeratingController extends PlayerControllerAi {
 
     /**
      * Every set of attackers Forge's own validation accepts, so creatures that must attack are in every one.
-     * All attack the opponent: phase-1 puzzles have no planeswalkers or battles, so where to attack isn't
+     * All attack the other player: phase-1 puzzles have no planeswalkers or battles, so where to attack isn't
      * enumerated. The trial sets are cleared before asking, so a stop here shows no attackers.
      */
     @Override
@@ -608,6 +728,17 @@ public class EnumeratingController extends PlayerControllerAi {
         }
         combat.clearAttackers();
         pick("attackers", legal, s -> label("attackers", entities(s))).forEach(c -> combat.addAttacker(c, defender));
+    }
+
+    /**
+     * Every legal block, labelled as the blocks command lists them. The expert never defends in a puzzle turn,
+     * but a replayed turn of the opponent's records the expert's blocks, so they are a choice like any other.
+     */
+    @Override
+    public void declareBlockers(Player defender, Combat combat) {
+        Game g = getGame();
+        var blocks = pick("blocks", wtp.helper.Combat.legalBlocks(g, defender), wtp.helper.Combat::label);
+        wtp.helper.Combat.apply(wtp.helper.Combat.label(blocks), g, defender);
     }
 
     /**
@@ -629,7 +760,7 @@ public class EnumeratingController extends PlayerControllerAi {
         int[] split = pick("damage", splits, s -> {
             JsonObject a = new JsonObject();
             for (int i = 0; i < bs.size(); i++) a.addProperty(String.valueOf(bs.get(i).getId()), s[i]);
-            if (trample) a.addProperty("opponent", damageDealt - Arrays.stream(s).sum());
+            if (trample) a.addProperty(entity(defender).getAsString(), damageDealt - Arrays.stream(s).sum());
             return label("assign", a);
         });
         Map<Card, Integer> out = new HashMap<>();
@@ -648,18 +779,90 @@ public class EnumeratingController extends PlayerControllerAi {
         return pickSubset("exert", attackers, 0, attackers.size());
     }
 
+    /**
+     * Forge asks before checking that anyone can pay (PhaseHandler "might want to skip if can't be paid"). Paying
+     * goes through AiCostDecision.visit(CostEnlist), which picks the tapped creature by its own judgment, so
+     * enlist rejects by name instead of being enumerated; with nothing to tap it is no question, as for any
+     * unpayable combat cost.
+     */
     @Override
     public List<Card> enlistAttackers(List<Card> attackers) {
-        return pickSubset("enlist", attackers, 0, attackers.size());
+        if (CostEnlist.getCardsForEnlisting(player).isEmpty()) return new ArrayList<>();
+        throw new Unsupported("cost:" + CostEnlist.class.getSimpleName());
     }
 
     /**
-     * An attack tax or a chosen exert or enlist cost. Declining removes the attacker. Paying goes through Forge's
-     * controller-neutral payment, so mana comes back to payManaCost and choices to this controller.
+     * An attack or block tax, or a chosen exert cost. Declining removes the attacker or blocker, and
+     * so does a cost that can't be paid, without a question. Paying goes through Forge's controller-neutral
+     * payment, so mana comes back to payManaCost and a typed sacrifice's permanents to Sacrifices. No other card
+     * choice is allowed here: getCostDecisionMaker checks this cost (Forge sets it as the fake ability's cost),
+     * so another typed part would reject after the yes anyway.
      */
     @Override
     public boolean payCombatCost(Card card, Cost cost, SpellAbility sa, String prompt) {
-        return yesNo() && PlaySpellAbility.payCostDuringAbilityResolve(this, player, cost, sa, prompt);
+        return payable(cost, sa, false) && yesNo() && payChosen(cost, sa, prompt);
+    }
+
+    /**
+     * "Do X unless a player pays" and "you may pay; if you do": Forge asks every payer in turn
+     * (AbilityUtils.handleUnlessCost) and the answer is whether this one paid, whatever UnlessSwitched makes
+     * of it. Offered only when payable, so an unpayable cost is no node. Paying goes through the same
+     * resolve-time payment as payCombatCost, whose own choices (which mana, which card to behold or reveal)
+     * come back to this controller. Parts it would hand to the AI's cost decider reject by name instead.
+     * Whether another payer already paid is ignored: paying again is a legal (if pointless) answer.
+     */
+    @Override
+    public boolean payCostToPreventEffect(Cost cost, SpellAbility sa, boolean alreadyPaid, FCollectionView<Player> allPayers) {
+        return payable(cost, sa, true) && yesNo() && payChosen(cost, sa, null);
+    }
+
+    /**
+     * Whether a resolve-time cost is a question at all. A cost that can't be paid has one answer, so its parts
+     * don't matter, unless the player has an unseen card where a reveal looks: a placeholder never fits the
+     * reveal's type, but the real card may have, so "can't pay" would be a guess.
+     */
+    private boolean payable(Cost cost, SpellAbility sa, boolean reveal) {
+        for (CostPart part : cost.getCostParts()) {
+            if (part instanceof CostReveal r && player.getCardsIn(r.getRevealFrom()).stream().anyMatch(c -> hidden.contains(c.getId()))) {
+                throw new Unsupported("cost:hidden");
+            }
+        }
+        if (!canPay(cost, sa, true)) return false;
+        String part = unpaidPart(cost, reveal);
+        if (part != null) throw new Unsupported("cost:" + part);
+        return true;
+    }
+
+    /** Set while a payment the player chose to make runs, so its own "pay this part?" asks are already answered. */
+    private boolean paying;
+
+    private boolean payChosen(Cost cost, SpellAbility sa, String prompt) {
+        paying = true;
+        try {
+            return PlaySpellAbility.payCostDuringAbilityResolve(this, player, cost, sa, prompt);
+        } finally {
+            paying = false;
+        }
+    }
+
+    /**
+     * Which cards pay a cost at resolution (the Elf to behold, a card to reveal). Forge asks for exactly
+     * {@code amount}; it lists cards in hand and on the battlefield, which the label's zone tells apart.
+     */
+    @Override
+    public CardCollectionView chooseCardsForCost(CardCollectionView optionList, SpellAbility sa, CostPartWithList cpl,
+            int amount, boolean isOptional, String prompt) {
+        return new CardCollection(pickSubset("cost", new ArrayList<>(optionList), amount, amount));
+    }
+
+    /**
+     * Forge asks this inside a resolve-time payment the player already chose to make; a part declined there
+     * would leave the cost half paid, so yes is the only answer. Outside one it would be a choice of its own.
+     */
+    @Override
+    public boolean confirmPayment(CostPart costPart, String string, SpellAbility sa) {
+        if (!paying) throw new Unsupported("confirmPayment");
+        return true;
     }
 
     /** Optional rules such as assigning damage as though unblocked. */
@@ -686,11 +889,26 @@ public class EnumeratingController extends PlayerControllerAi {
 
     // ---- passed through, but routed so later decisions reach this controller ----
 
-    /** Forge asks this only when a spell offers alternative additional costs; that choice isn't enumerated yet. */
+    /**
+     * Inside playSpellAbility, several abilities are one play's alternative costs
+     * (PlaySpellAbility.chooseOptionalAdditionalCosts via GameActionUtil.getAdditionalCostSpell): a spell's
+     * "sacrifice an artifact or creature or pay {4}", or an activated ability's AlternateCost. Which to pay is
+     * the player's choice. Forge lists them by canPlay alone, and priority checked only the base cost, so only
+     * the payable ones are options; with none, null fails the play, which playChosenSpellAbility rolls back.
+     * An effect's cast (PlayEffect, Discover, ChangeZone) asks with every face and alternative cast of the card
+     * and replaces the cost only after the answer, so canPay can't judge its options: not enumerated yet.
+     */
     @Override
     public SpellAbility getAbilityToPlay(Card hostCard, List<SpellAbility> abilities, ITriggerEvent triggerEvent) {
-        if (abilities.size() > 1) throw new Unsupported("getAbilityToPlay");
-        return abilities.isEmpty() ? null : abilities.get(0);
+        if (abilities.size() <= 1) return abilities.isEmpty() ? null : abilities.get(0);
+        if (!casting) throw new Unsupported("getAbilityToPlay");
+        List<SpellAbility> payable = new ArrayList<>(abilities);
+        payable.removeIf(sa -> !canPay(sa));
+        return payable.isEmpty() ? null : pick("alt_cost", payable, sa -> {
+            JsonObject o = label("face", new JsonPrimitive(playName(sa)));
+            o.addProperty("cost", sa.getPayCosts().toSimpleString());
+            return o;
+        });
     }
 
     /** Forge's own default: an AI profile may stack the library on a shuffle, which no real shuffle does. */
@@ -727,7 +945,7 @@ public class EnumeratingController extends PlayerControllerAi {
 
     @Override
     public boolean playSaFromPlayEffect(SpellAbility tgtSA) {
-        return PlaySpellAbility.playSpellAbility(this, player, tgtSA);
+        return play(tgtSA);
     }
 
     /**
@@ -757,7 +975,7 @@ public class EnumeratingController extends PlayerControllerAi {
         for (SpellAbility sa : orderSimultaneousSa(activePlayerSAs)) {
             if (sa.isCopied()) throw new Unsupported("copy");
             if (sa.isTrigger()) {
-                PlaySpellAbility.playSpellAbility(this, player, sa);
+                play(sa);
             } else {
                 getGame().getStack().add(sa);
             }
@@ -774,7 +992,8 @@ public class EnumeratingController extends PlayerControllerAi {
 
     /**
      * The AI's cost decider picks which permanents to sacrifice, cards to discard, and so on by its own
-     * judgment. Only costs with nothing to pick are allowed through; mana goes to payManaCost. The check runs
+     * judgment. Only costs with nothing to pick are allowed through, and typed sacrifices, which Sacrifices
+     * enumerates; mana goes to payManaCost. The check runs
      * on the cost as CostPayment.payCost will adjust it, because raise-cost effects (Drought's "sacrifice a
      * Swamp") join only there. adjust works on a copy, so calling it here changes nothing.
      */
@@ -786,7 +1005,53 @@ public class EnumeratingController extends PlayerControllerAi {
                 if (!choiceFree(part)) throw new Unsupported("cost:" + part.getClass().getSimpleName());
             }
         }
-        return super.getCostDecisionMaker(payer, ability, effect, prompt);
+        return new Sacrifices(payer, ability, effect);
+    }
+
+    /** The AI's cost decider, except that which permanents a typed sacrifice takes is the payer's choice. */
+    private final class Sacrifices extends AiCostDecision {
+        Sacrifices(Player payer, SpellAbility sa, boolean effect) {
+            super(payer, sa, effect);
+        }
+
+        /** The permanents HumanCostDecision.visit(CostSacrifice) offers. */
+        @Override
+        public PaymentDecision visit(CostSacrifice cost) {
+            if (!typedSacrifice(cost)) return super.visit(cost);
+            CardCollectionView valid = CardLists.getValidCards(
+                    CardLists.filter(player.getCardsIn(ZoneType.Battlefield), CardPredicates.canBeSacrificedBy(ability, isEffect())),
+                    cost.getType().split(";"), player, source, ability);
+            int n = cost.getAbilityAmount(ability);
+            return valid.size() < n ? null : PaymentDecision.card(pickSubset("cost", new ArrayList<>(valid), n, n));
+        }
+    }
+
+    /** "Sacrifice N <type>", which Sacrifices enumerates; "with different names" and X amounts are other choices. */
+    private static boolean typedSacrifice(CostSacrifice s) {
+        return !s.payCostFromSource() && !s.getType().equals("OriginalHost") && !s.getType().contains("WithDifferentNames")
+                && s.getAmount().matches("\\d+");
+    }
+
+    /**
+     * The part classes PlaySpellAbility.payCostDuringAbilityResolve pays (its branches at :187-391) that
+     * choiceFree can let through; it has no branch for CostTap or CostUntap and throws on them. Exact classes,
+     * so a new subclass is refused until its payment is looked at.
+     */
+    private static final Set<Class<? extends CostPart>> RESOLVE_PAID = Set.of(
+            CostPartMana.class, CostPayLife.class, CostPayEnergy.class, CostSacrifice.class, CostPutCounter.class,
+            CostRemoveCounter.class, CostExert.class,
+            CostReveal.class, CostBehold.class, CostBeholdExile.class);
+
+    /**
+     * The first part a resolve-time payment can't pay without leaving a choice to the AI, or null. A reveal's
+     * card is a choice that comes back to this controller (chooseCardsForCost), where {@code reveal} allows it.
+     */
+    static String unpaidPart(Cost cost, boolean reveal) {
+        for (CostPart part : cost.getCostParts()) {
+            boolean ok = RESOLVE_PAID.contains(part.getClass()) && (choiceFree(part) || reveal && part instanceof CostReveal);
+            if (!ok) return part.getClass().getSimpleName();
+        }
+        return null;
     }
 
     private static boolean choiceFree(CostPart part) {
@@ -794,8 +1059,10 @@ public class EnumeratingController extends PlayerControllerAi {
                 || part instanceof CostPayLife || part instanceof CostPayEnergy) {
             return true;
         }
-        // Costs paid with the source itself (sacrifice this, exile this, ...) have nothing to choose.
-        return "CARDNAME".equals(part.getType()) || "NICKNAME".equals(part.getType());
+        // Costs paid with the source itself (sacrifice this, exile this, ...) have nothing to choose; a typed
+        // sacrifice's choice comes back to this controller (Sacrifices).
+        return "CARDNAME".equals(part.getType()) || "NICKNAME".equals(part.getType())
+                || part instanceof CostSacrifice s && typedSacrifice(s);
     }
 
     // ---- unsupported: each would let the AI decide for the expert ----
@@ -807,11 +1074,6 @@ public class EnumeratingController extends PlayerControllerAi {
     private static <T> T only(Collection<T> options, String method) {
         if (options.size() != 1) throw new Unsupported(method);
         return options.iterator().next();
-    }
-
-    @Override
-    public void declareBlockers(Player defender, Combat combat) {
-        throw new Unsupported("declareBlockers");
     }
 
     @Override
@@ -920,10 +1182,74 @@ public class EnumeratingController extends PlayerControllerAi {
         return only(manaChoices, "chooseManaFromPool");
     }
 
+    /**
+     * A creature type is a choice only through what it can match: a type some real card shows or a type nothing
+     * shows. A card shows the types in its type line and those its rules text names, plural or not; a sampled
+     * card is a real decklist card (only its place is a guess), a hidden one has no identity. Types no card shows
+     * all act alike, so one stands for them; that is exact while a choice only counts creatures now (Orcrist).
+     * A lasting choice (An Unexpected Party's anthem) keeps matching cards no one has seen yet, the opponent's
+     * and new tokens, where the stand-in and the type it replaces differ: taking it rejects, so the game is
+     * dropped rather than kept with a guessed type. A changeling's "every type" is deliberately ignored: it acts
+     * like the unmentioned types the representative already covers, and counting it would make every type an option.
+     */
     @Override
     public String chooseSomeType(String kindOfType, SpellAbility sa, Collection<String> validTypes, boolean isOptional) {
         if (isOptional) throw new Unsupported("chooseSomeType");
-        return only(validTypes, "chooseSomeType");
+        List<String> types = new ArrayList<>(new TreeSet<>(validTypes));
+        if (!kindOfType.equals("Creature")) {
+            if (types.size() > 20) throw new Unsupported("chooseSomeType");
+            return pick("type", types, t -> label("type", new JsonPrimitive(t)));
+        }
+        Set<String> subtypes = new HashSet<>();
+        StringBuilder rules = new StringBuilder();
+        for (Card c : getGame().getCardsIn(Arrays.asList(ZoneType.values()))) {
+            if (hidden.contains(c.getId())) continue;
+            subtypes.addAll(c.getType().getSubtypes());
+            rules.append(c.getOracleText()).append('\n');
+        }
+        List<String> options = new ArrayList<>();
+        String absent = null;
+        for (String t : types) {
+            Pattern named = Pattern.compile("\\b(" + Pattern.quote(t) + "|" + Pattern.quote(CardType.getPluralType(t)) + ")\\b");
+            if (subtypes.contains(t) || named.matcher(rules).find()) options.add(t);
+            else if (absent == null) {
+                options.add(t);
+                absent = t;
+            }
+        }
+        String chosen = pick("type", options, t -> label("type", new JsonPrimitive(t)));
+        if (chosen.equals(absent) && lasting(sa)) throw new Unsupported("chooseSomeType:absent");
+        return chosen;
+    }
+
+    /**
+     * Whether a chosen type is read after the choosing ability finishes. ChooseTypeEffect stores every choice on
+     * the host (setChosenType) the same way, Orcrist's and An Unexpected Party's alike, so what tells them apart
+     * is the reader: Orcrist's only reader is the choice's own sub-ability (its Treasure count), the Party's is a
+     * static ability. Any host trait outside the choosing chain that mentions ChosenType, directly or through
+     * its SVars, makes the choice lasting; so does any other way of choosing a creature type (AnnounceType,
+     * a text change) and a noted type. A trait wrongly kept in the scan can only over-reject.
+     */
+    private static boolean lasting(SpellAbility sa) {
+        if (sa.getApi() != ApiType.ChooseType || sa.hasParam("Note")) return true;
+        Card host = sa.getHostCard();
+        List<CardTraitBase> readers = new ArrayList<>(host.getStaticAbilities());
+        for (Trigger t : host.getTriggers()) if (t != sa.getTrigger()) readers.add(t);
+        for (ReplacementEffect r : host.getReplacementEffects()) if (r != sa.getReplacementEffect()) readers.add(r);
+        for (SpellAbility s : host.getSpellAbilities()) if (s != sa.getRootAbility()) readers.add(s);
+        Set<String> seen = new HashSet<>();
+        for (CardTraitBase r : readers) {
+            for (String v : r.getMapParams().values()) if (readsChosenType(host, v, seen)) return true;
+        }
+        return false;
+    }
+
+    private static boolean readsChosenType(Card host, String text, Set<String> seen) {
+        if (text.contains("ChosenType")) return true;
+        for (String w : text.split("\\W+")) {
+            if (host.hasSVar(w) && seen.add(w) && readsChosenType(host, host.getSVar(w), seen)) return true;
+        }
+        return false;
     }
 
     @Override
@@ -1036,18 +1362,8 @@ public class EnumeratingController extends PlayerControllerAi {
     }
 
     @Override
-    public boolean confirmPayment(CostPart costPart, String string, SpellAbility sa) {
-        throw new Unsupported("confirmPayment");
-    }
-
-    @Override
     public String chooseProtectionType(SpellAbility sa, List<String> choices) {
         return only(choices, "chooseProtectionType");
-    }
-
-    @Override
-    public boolean payCostToPreventEffect(Cost cost, SpellAbility sa, boolean alreadyPaid, FCollectionView<Player> allPayers) {
-        throw new Unsupported("payCostToPreventEffect");
     }
 
     @Override
@@ -1058,12 +1374,6 @@ public class EnumeratingController extends PlayerControllerAi {
     @Override
     public boolean applyManaToCost(ManaCostBeingPaid toPay, SpellAbility ability, String prompt, ManaConversionMatrix matrix, boolean effect) {
         throw new Unsupported("applyManaToCost");
-    }
-
-    @Override
-    public CardCollectionView chooseCardsForCost(CardCollectionView optionList, SpellAbility sa, CostPartWithList cpl,
-            int amount, boolean isOptional, String prompt) {
-        throw new Unsupported("chooseCardsForCost");
     }
 
     @Override

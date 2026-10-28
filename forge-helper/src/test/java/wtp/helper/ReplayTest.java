@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package wtp.helper;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertNotEquals;
+import static org.testng.Assert.assertTrue;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+import org.testng.annotations.Test;
+
+public class ReplayTest extends ForgeTest {
+    static JsonObject step(String position, String allow, List<Integer> path) {
+        JsonObject r = new JsonObject();
+        r.addProperty("id", 1);
+        r.addProperty("cmd", "step");
+        JsonObject pos = JsonParser.parseString(position).getAsJsonObject();
+        for (String who : List.of("expert", "opponent")) {
+            if (!pos.has(who)) pos.add(who, new JsonObject());
+            if (!pos.getAsJsonObject(who).has("life")) pos.getAsJsonObject(who).addProperty("life", 20);
+        }
+        r.add("position", pos);
+        r.addProperty("seed", 1);
+        JsonArray p = new JsonArray();
+        path.forEach(p::add);
+        r.add("path", p);
+        if (allow != null) r.add("allow", JsonParser.parseString(allow));
+        JsonObject reply = ServeTest.serve(r.toString()).get(0);
+        assertTrue(reply.get("ok").getAsBoolean(), reply.toString());
+        return reply;
+    }
+
+    static List<JsonObject> options(JsonObject reply) {
+        List<JsonObject> out = new ArrayList<>();
+        reply.getAsJsonArray("options").forEach(o -> out.add(o.getAsJsonObject()));
+        return out;
+    }
+
+    static int index(JsonObject reply, String action) {
+        List<JsonObject> o = options(reply);
+        for (int i = 0; i < o.size(); i++) {
+            if (o.get(i).has("action") && o.get(i).get("action").getAsString().equals(action)) return i;
+        }
+        throw new AssertionError("no " + action + " in " + reply.get("options"));
+    }
+
+    static boolean isExpertPriority(JsonObject r) {
+        return r.get("kind").getAsString().equals("priority") && r.get("player").getAsString().equals("expert");
+    }
+
+    /** Steps to the end, taking {@code pick}'s option at each decision; returns every reply on the way, the end last. */
+    static List<JsonObject> walk(String position, String allow, List<Integer> from, Function<JsonObject, Integer> pick) {
+        List<JsonObject> out = new ArrayList<>();
+        List<Integer> path = new ArrayList<>(from);
+        for (int i = 0; i < 100; i++) {
+            JsonObject r = step(position, allow, path);
+            out.add(r);
+            if (!r.has("options")) return out;
+            path.add(pick.apply(r));
+        }
+        throw new AssertionError("no end after 100 steps");
+    }
+
+    static final String BEARS_AND_ELVES = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},"
+            + "{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Forest\"}],"
+            + "\"hand\":[{\"id\":4,\"name\":\"Grizzly Bears\"},{\"id\":5,\"name\":\"Llanowar Elves\"}]}}";
+
+    @Test
+    public void allowListHidesUnlistedPlays() {
+        JsonObject root = step(BEARS_AND_ELVES, "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}", List.of());
+        assertEquals(root.get("kind").getAsString(), "priority");
+        assertEquals(root.get("player").getAsString(), "expert");
+        List<JsonObject> o = options(root);
+        assertEquals(o.size(), 2, o.toString());
+        assertEquals(o.get(0).get("face").getAsString(), "Grizzly Bears");
+        assertEquals(o.get(1).toString(), "{\"action\":\"pass\"}");
+    }
+
+    @Test
+    public void emptyAllowListsReachTheEnd() {
+        // Without an allow-list, this is RunnerTest.BEARS's two-option root.
+        JsonObject r = step(RunnerTest.BEARS, "{\"expert\":[],\"opponent\":[]}", List.of());
+        assertEquals(r.get("kind").getAsString(), "end");
+        assertEquals(r.getAsJsonObject("state").get("phase").getAsString(), "CLEANUP");
+    }
+
+    static final String OPPONENT_SHOCK = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\","
+            + "\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"}]},"
+            + "\"opponent\":{\"battlefield\":[{\"id\":2,\"name\":\"Mountain\"}],\"hand\":[{\"id\":3,\"name\":\"Shock\"}],"
+            + "\"library_count\":2}}";
+
+    @Test
+    public void opponentDecisionsAreEnumerated() {
+        String allow = "{\"expert\":[],\"opponent\":[\"Shock\"]}";
+        JsonObject r = step(OPPONENT_SHOCK, allow, List.of());
+        assertEquals(r.get("kind").getAsString(), "priority");
+        assertEquals(r.get("player").getAsString(), "opponent");
+        int cast = index(r, "cast");
+        assertEquals(options(r).get(cast).get("face").getAsString(), "Shock");
+        JsonObject t = step(OPPONENT_SHOCK, allow, List.of(cast));
+        assertEquals(t.get("kind").getAsString(), "targets");
+        assertEquals(t.get("player").getAsString(), "opponent");
+        int bears = RunnerTest.id(t.getAsJsonObject("state"), "expert", "battlefield", "Grizzly Bears");
+        Set<String> labels = new HashSet<>();
+        options(t).forEach(o -> labels.add(o.toString()));
+        assertEquals(labels, Set.of("{\"targets\":[" + bears + "]}", "{\"targets\":[\"expert\"]}", "{\"targets\":[\"opponent\"]}"));
+        // The set alone would survive relative naming (the two player labels swapped); the outcome would not.
+        int expert = -1;
+        for (int i = 0; i < options(t).size(); i++) if (options(t).get(i).toString().equals("{\"targets\":[\"expert\"]}")) expert = i;
+        List<JsonObject> w = walk(OPPONENT_SHOCK, allow, List.of(cast, expert), x -> 0);
+        JsonObject end = w.get(w.size() - 1).getAsJsonObject("state");
+        assertEquals(end.getAsJsonObject("expert").get("life").getAsInt(), 18);
+        assertEquals(end.getAsJsonObject("opponent").get("life").getAsInt(), 20);
+    }
+
+    /** The opponent's unseen hand is Wastes placeholders; one is never its land drop, even if a Wastes was recorded. */
+    @Test
+    public void hiddenCardsAreNeverPlays() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\","
+                + "\"opponent\":{\"hand\":[{\"id\":1,\"name\":\"Mountain\"}],\"hand_count\":1,\"library_count\":2}}";
+        JsonObject r = step(board, "{\"expert\":[],\"opponent\":[\"Wastes\",\"Mountain\"]}", List.of());
+        assertEquals(r.get("player").getAsString(), "opponent");
+        assertEquals(options(r).size(), 2, r.get("options").toString());
+        assertEquals(options(r).get(index(r, "play_land")).get("card").getAsInt(),
+                RunnerTest.id(r.getAsJsonObject("state"), "opponent", "hand", "Mountain"));
+    }
+
+    /** The opponent's unseen library is Wastes placeholders, a basic land; a replay-mode search never finds one. */
+    @Test
+    public void replaySearchListsNoHiddenCard() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"MAIN1\","
+                + "\"opponent\":{\"battlefield\":[{\"id\":1,\"name\":\"Evolving Wilds\"}],"
+                + "\"library\":[{\"id\":2,\"hidden\":true},{\"id\":3,\"hidden\":true},{\"id\":4,\"name\":\"Forest\"}]}}";
+        String allow = "{\"expert\":[],\"opponent\":[\"Evolving Wilds\"]}";
+        JsonObject root = step(board, allow, List.of());
+        JsonObject search = step(board, allow, List.of(index(root, "activate")));
+        assertEquals(search.get("kind").getAsString(), "cards");
+        Set<String> labels = new HashSet<>();
+        options(search).forEach(o -> labels.add(o.toString()));
+        int forest = -1;
+        for (var c : PositionTest.zone(search.getAsJsonObject("state"), "opponent", "library")) {
+            if (c.getAsJsonObject().has("name")) forest = c.getAsJsonObject().get("id").getAsInt();
+        }
+        assertEquals(labels, Set.of("{\"cards\":[]}", "{\"cards\":[" + forest + "]}"));
+    }
+
+    /** Finding nothing ends the search: "cancel the search?" is answered, never a node that re-asks it forever. */
+    @Test
+    public void replaySearchThatFindsNothingEnds() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"MAIN1\","
+                + "\"opponent\":{\"battlefield\":[{\"id\":1,\"name\":\"Evolving Wilds\"}],"
+                + "\"library\":[{\"id\":2,\"name\":\"Forest\"}]}}";
+        String allow = "{\"expert\":[],\"opponent\":[\"Evolving Wilds\"]}";
+        List<Integer> path = new ArrayList<>(List.of(index(step(board, allow, List.of()), "activate")));
+        JsonObject search = step(board, allow, path);
+        int nothing = options(search).indexOf(JsonParser.parseString("{\"cards\":[]}").getAsJsonObject());
+        path.add(nothing);
+        List<JsonObject> rest = walk(board, allow, path, r -> 0);
+        for (JsonObject r : rest) assertNotEquals(r.get("kind").getAsString(), "confirm", r.toString());
+        JsonObject end = rest.get(rest.size() - 1).getAsJsonObject("state");
+        assertEquals(PositionTest.zone(end, "opponent", "library").size(), 1);
+    }
+
+    @Test
+    public void defenderBlocksAreAChoice() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\","
+                + "\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":2,\"name\":\"Grizzly Bears\"}],\"library_count\":2}}";
+        String allow = "{\"expert\":[],\"opponent\":[]}";
+        JsonObject a = step(board, allow, List.of());
+        assertEquals(a.get("kind").getAsString(), "attackers");
+        assertEquals(a.get("player").getAsString(), "opponent");
+        int attack = -1;
+        for (int i = 0; i < options(a).size(); i++) if (options(a).get(i).getAsJsonArray("attackers").size() == 1) attack = i;
+        JsonObject b = step(board, allow, List.of(attack));
+        assertEquals(b.get("kind").getAsString(), "blocks");
+        assertEquals(b.get("player").getAsString(), "expert");
+        assertEquals(options(b).size(), 2);
+    }
+
+    @Test
+    public void nonActivePlayerGetsEveryStep() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\","
+                + "\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Grizzly Bears\"}],"
+                + "\"hand\":[{\"id\":3,\"name\":\"Giant Growth\"}]},\"opponent\":{\"library_count\":2}}";
+        Set<String> phases = new HashSet<>();
+        for (JsonObject r : walk(board, "{\"expert\":[\"Giant Growth\"],\"opponent\":[]}", List.of(), r -> {
+            if (isExpertPriority(r)) phases.add(r.get("phase").getAsString());
+            return r.get("kind").getAsString().equals("priority") ? index(r, "pass") : 0;
+        })) {
+            assertTrue(!r.has("player") || isExpertPriority(r), "only the expert's priority branches here: " + r.get("kind"));
+        }
+        assertTrue(phases.containsAll(Set.of("UPKEEP", "END_OF_TURN")), phases.toString());
+    }
+
+    @Test
+    public void usedUpAllowListEndsPriorityNodes() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
+                + "{\"id\":3,\"name\":\"Forest\"},{\"id\":4,\"name\":\"Grizzly Bears\"}],"
+                + "\"hand\":[{\"id\":5,\"name\":\"Giant Growth\"},{\"id\":6,\"name\":\"Giant Growth\"}]}}";
+        String allow = "{\"expert\":[\"Giant Growth\"],\"opponent\":[]}";
+        JsonObject root = step(board, allow, List.of());
+        List<JsonObject> rest = walk(board, allow, List.of(index(root, "cast")), r -> 0);
+        assertEquals(rest.get(rest.size() - 1).get("kind").getAsString(), "end");
+        for (JsonObject r : rest) assertTrue(!isExpertPriority(r), "expert priority after the list is used up: " + r);
+        JsonArray grave = PositionTest.zone(rest.get(rest.size() - 1).getAsJsonObject("state"), "expert", "graveyard");
+        assertEquals(grave.size(), 1);
+    }
+
+    @Test
+    public void mergeKeyIgnoresLandTaps() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
+                + "{\"id\":3,\"name\":\"Mountain\"}],\"hand\":[{\"id\":4,\"name\":\"Grizzly Bears\"}]}}";
+        String allow = "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}";
+        JsonObject root = step(board, allow, List.of());
+        List<Integer> cast = List.of(index(root, "cast"));
+        JsonObject pay = step(board, allow, cast);
+        assertEquals(pay.get("kind").getAsString(), "payment");
+        assertEquals(options(pay).size(), 2, pay.get("options").toString());
+        List<JsonObject> ends = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            List<Integer> path = new ArrayList<>(cast);
+            path.add(i);
+            List<JsonObject> w = walk(board, allow, path, r -> 0);
+            ends.add(w.get(w.size() - 1));
+        }
+        for (JsonObject e : ends) assertEquals(e.get("kind").getAsString(), "end");
+        assertNotEquals(ends.get(0).get("fingerprint").getAsString(), ends.get(1).get("fingerprint").getAsString());
+        assertEquals(ends.get(0).get("merge_key").getAsString(), ends.get(1).get("merge_key").getAsString());
+    }
+
+    /** Oblivion Ring on the Bears and Journey on the Giant, or the other way: two ends, never one merge key. */
+    @Test
+    public void whichHostHoldsWhichCardSplitsEnds() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},{\"id\":2,\"name\":\"Plains\"},"
+                + "{\"id\":3,\"name\":\"Plains\"},{\"id\":4,\"name\":\"Plains\"},{\"id\":5,\"name\":\"Plains\"}],"
+                + "\"hand\":[{\"id\":6,\"name\":\"Oblivion Ring\"},{\"id\":7,\"name\":\"Journey to Nowhere\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":8,\"name\":\"Grizzly Bears\"},{\"id\":9,\"name\":\"Hill Giant\"}]}}";
+        String allow = "{\"expert\":[\"Oblivion Ring\",\"Journey to Nowhere\"],\"opponent\":[]}";
+        List<String> keys = new ArrayList<>();
+        for (String first : List.of("Grizzly Bears", "Hill Giant")) {
+            int[] targeted = {0};
+            List<JsonObject> w = walk(board, allow, List.of(), r -> {
+                JsonObject s = r.getAsJsonObject("state");
+                if (r.get("kind").getAsString().equals("targets")) {
+                    String name = targeted[0]++ == 0 ? first : first.equals("Hill Giant") ? "Grizzly Bears" : "Hill Giant";
+                    List<JsonObject> o = options(r);
+                    for (int i = 0; i < o.size(); i++) {
+                        if (o.get(i).toString().equals("{\"targets\":[" + RunnerTest.id(s, "opponent", "battlefield", name) + "]}")) return i;
+                    }
+                    throw new AssertionError("can't target " + name + ": " + o);
+                }
+                if (isExpertPriority(r) && s.getAsJsonObject("expert").getAsJsonArray("hand").size() > 0) return index(r, "cast");
+                return r.get("kind").getAsString().equals("priority") ? index(r, "pass") : 0;
+            });
+            JsonObject end = w.get(w.size() - 1);
+            assertEquals(end.get("kind").getAsString(), "end", end.toString());
+            assertEquals(PositionTest.zone(end.getAsJsonObject("state"), "opponent", "exile").size(), 2, end.toString());
+            keys.add(end.get("merge_key").getAsString());
+        }
+        assertNotEquals(keys.get(0), keys.get(1));
+    }
+}

@@ -84,10 +84,10 @@ public class GraphTest extends ForgeTest {
 
     @Test
     public void unsupportedStopsTheBuild() {
-        JsonObject g = build("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Cavern of Souls\"},"
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Thriving Heath\"},"
                 + "{\"id\":2,\"name\":\"Forest\"}]}}", 5000);
         assertEquals(g.get("status").getAsString(), "unsupported");
-        assertEquals(g.get("reason").getAsString(), "chooseSomeType");
+        assertEquals(g.get("reason").getAsString(), "chooseSingleReplacementEffect");
         assertTrue(nodes(g).size() >= 1, "the root built before the rejection is kept");
     }
 
@@ -322,5 +322,183 @@ public class GraphTest extends ForgeTest {
                 + "{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Forest\"}],"
                 + "\"hand\":[{\"id\":4,\"name\":\"Lovestruck Beast\"},{\"id\":5,\"name\":\"Grizzly Bears\"}]}}", 5000);
         assertEquals(castFaces(nodes(g).get(0)), Set.of("Lovestruck Beast", "Heart's Desire", "Grizzly Bears"));
+    }
+
+    static TurnRunner.AtChoice root(String json) {
+        return (TurnRunner.AtChoice) TurnRunner.run(pos(json), 1, List.of());
+    }
+
+    static List<String> names(JsonObject view, String who, String zone) {
+        List<String> out = new ArrayList<>();
+        PositionTest.zone(view, who, zone).forEach(c -> out.add(c.getAsJsonObject().get("name").getAsString()));
+        return out;
+    }
+
+    @Test
+    public void untapStartUntapsAndDraws() {
+        TurnRunner.AtChoice r = root("{\"turn\":3,\"active\":\"expert\",\"phase\":\"UNTAP\",\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"Forest\",\"tapped\":true},{\"id\":2,\"name\":\"Grizzly Bears\",\"sick\":true}],"
+                + "\"library\":[{\"id\":3,\"name\":\"Mountain\"},{\"id\":4,\"name\":\"Island\"}]},\"opponent\":{\"library_count\":1}}");
+        assertEquals(r.choice().kind(), "priority");
+        assertEquals(r.view().get("phase").getAsString(), "MAIN1");
+        assertEquals(r.view().get("turn").getAsInt(), 3);
+        assertEquals(r.view().get("active").getAsString(), "expert");
+        var bf = PositionTest.zone(r.view(), "expert", "battlefield");
+        assertTrue(!PositionTest.named(bf, "Forest").get("tapped").getAsBoolean());
+        assertTrue(!PositionTest.named(bf, "Grizzly Bears").get("sick").getAsBoolean());
+        assertEquals(names(r.view(), "expert", "hand"), List.of("Mountain"));
+        assertEquals(names(r.view(), "expert", "library"), List.of("Island"));
+    }
+
+    @Test
+    public void firstTurnOnThePlaySkipsTheDraw() {
+        TurnRunner.AtChoice r = root("{\"turn\":1,\"phase\":\"UNTAP\",\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Forest\"}],"
+                + "\"library\":[{\"id\":2,\"name\":\"Mountain\"}]},\"opponent\":{\"library_count\":1}}");
+        assertEquals(r.view().get("turn").getAsInt(), 1);
+        assertEquals(r.view().get("phase").getAsString(), "MAIN1");
+        assertEquals(names(r.view(), "expert", "hand"), List.of("Forest"));
+    }
+
+    @Test
+    public void opponentActiveTurnEndsAtTheirCleanup() {
+        JsonObject g = build("{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\","
+                + "\"expert\":{\"library\":[{\"id\":1,\"name\":\"Island\"}]},\"opponent\":{\"library_count\":2}}", 5000);
+        assertEquals(g.get("status").getAsString(), "complete", String.valueOf(g.get("reason")));
+        JsonObject end = n(g, "end").getAsJsonObject("state");
+        assertEquals(end.get("active").getAsString(), "opponent");
+        assertEquals(end.get("turn").getAsInt(), 4);
+        assertEquals(end.get("phase").getAsString(), "CLEANUP");
+    }
+
+    /** Fall of the Impostor's chapter II puts a +1/+1 counter on up to one target creature. */
+    @Test
+    public void sagaChapterTriggerIsTheFirstDecision() {
+        TurnRunner.AtChoice r = root("{\"turn\":3,\"phase\":\"UNTAP\",\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"Fall of the Impostor\",\"counters\":{\"LORE\":1}},{\"id\":2,\"name\":\"Grizzly Bears\"}],"
+                + "\"library\":[{\"id\":3,\"name\":\"Island\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":4,\"name\":\"Hill Giant\"}],\"library_count\":1}}");
+        assertEquals(r.view().get("phase").getAsString(), "MAIN1");
+        assertEquals(r.choice().kind(), "targets");
+    }
+
+    @Test
+    public void sampledFlagFollowsTheCard() {
+        TurnRunner.AtChoice r = root("{\"turn\":3,\"phase\":\"UNTAP\",\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Forest\"}],"
+                + "\"library\":[{\"id\":2,\"name\":\"Mountain\",\"sampled\":true},{\"id\":3,\"name\":\"Island\"}]},"
+                + "\"opponent\":{\"library_count\":1}}");
+        var hand = PositionTest.zone(r.view(), "expert", "hand");
+        assertTrue(PositionTest.named(hand, "Mountain").get("sampled").getAsBoolean());
+        int sampled = 0;
+        for (String who : List.of("expert", "opponent")) {
+            for (String z : List.of("hand", "battlefield", "graveyard", "exile", "library")) {
+                for (JsonElement c : PositionTest.zone(r.view(), who, z)) if (c.getAsJsonObject().has("sampled")) sampled++;
+            }
+        }
+        assertEquals(sampled, 1);
+    }
+
+    private static List<String> typeOptions(JsonObject g) {
+        List<String> types = new ArrayList<>();
+        for (JsonObject n : nodes(g)) {
+            if (n.get("kind").getAsString().equals("type")) {
+                n.getAsJsonArray("options").forEach(o -> types.add(o.getAsJsonObject().getAsJsonObject("label").get("type").getAsString()));
+                break;
+            }
+        }
+        return types;
+    }
+
+    /** Orcrist asks for a type once the equipped attacker connects: the board's types (Bear, Goblin, Warrior) plus one absent type. */
+    @Test
+    public void orcristTypeChoiceIsEnumerated() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"Grizzly Bears\"},{\"id\":2,\"name\":\"Orcrist, Goblin-cleaver\",\"attached_to\":1},"
+                + "{\"id\":3,\"name\":\"Goblin Piker\"},{\"id\":4,\"name\":\"Goblin Piker\"}]},\"opponent\":{}}", 5000);
+        assertEquals(g.get("status").getAsString(), "complete", g.toString());
+        List<String> types = typeOptions(g);
+        List<String> sorted = new ArrayList<>(types);
+        sorted.sort(null);
+        assertEquals(types, sorted);
+        assertTrue(types.containsAll(List.of("Bear", "Goblin", "Warrior")), types.toString());
+        assertEquals(types.size(), 4, types.toString());
+    }
+
+    /**
+     * A sampled card is a real decklist card whose place alone is a guess, so its types count: Goblin Piker's
+     * Goblin and Warrior are options. Orcrist's count-now choice still offers the one absent type.
+     */
+    @Test
+    public void sampledTypesCount() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":["
+                + "{\"id\":1,\"name\":\"Grizzly Bears\"},{\"id\":2,\"name\":\"Orcrist, Goblin-cleaver\",\"attached_to\":1}],"
+                + "\"library\":[{\"id\":3,\"name\":\"Goblin Piker\",\"sampled\":true}]},\"opponent\":{\"library_count\":1}}", 5000);
+        assertEquals(g.get("status").getAsString(), "complete", g.toString());
+        assertEquals(typeOptions(g), List.of("Advisor", "Bear", "Goblin", "Warrior"));
+    }
+
+    static final String PARTY = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},"
+            + "{\"id\":2,\"name\":\"Plains\"},{\"id\":3,\"name\":\"Plains\"},{\"id\":4,\"name\":\"Plains\"},"
+            + "{\"id\":5,\"name\":\"Grizzly Bears\"}],\"hand\":[{\"id\":6,\"name\":\"An Unexpected Party\"}],"
+            + "\"library\":[{\"id\":7,\"name\":\"Goblin Piker\",\"sampled\":true}]},\"opponent\":{\"library_count\":1}}";
+
+    /**
+     * Casts An Unexpected Party, whose type choice is stored on it and read by its anthem from then on. At the type
+     * choice takes {@code type}, or stops there if it is null; elsewhere option 0.
+     */
+    static TurnRunner.Outcome party(String type) {
+        List<Integer> path = new ArrayList<>();
+        for (int step = 0; step < 50; step++) {
+            TurnRunner.Outcome o = TurnRunner.run(pos(PARTY), 1, path);
+            if (!(o instanceof TurnRunner.AtChoice c)) return o;
+            boolean typed = c.choice().kind().equals("type");
+            if (typed && type == null) return c;
+            List<Choice.Option> opts = c.choice().options();
+            int pick = 0;
+            for (int i = 0; i < opts.size(); i++) {
+                JsonObject l = opts.get(i).label();
+                if (typed && l.get("type").getAsString().equals(type)) pick = i;
+                if (l.has("face") && l.get("face").getAsString().equals("An Unexpected Party")) pick = i;
+            }
+            path.add(pick);
+        }
+        throw new AssertionError("no end");
+    }
+
+    /** A lasting choice sees the whole deck: the sampled Goblin Piker's types are options. */
+    @Test
+    public void lastingTypeChoiceSeesSampledCards() {
+        List<String> types = new ArrayList<>();
+        RunnerTest.atChoice(party(null)).choice().options().forEach(o -> types.add(o.label().get("type").getAsString()));
+        assertEquals(types, List.of("Advisor", "Bear", "Goblin", "Warrior"));
+    }
+
+    /** The absent stand-in can't be a type the anthem keeps reading, so taking it rejects; a shown type plays on. */
+    @Test
+    public void lastingTypeChoiceRejectsTheStandIn() {
+        TurnRunner.Outcome o = party("Advisor");
+        assertTrue(o instanceof TurnRunner.Rejected r && r.reason().equals("chooseSomeType:absent"), o.toString());
+        RunnerTest.atEnd(party("Goblin"));
+    }
+
+    private static final String BEARS_ORCRIST = "{\"id\":1,\"name\":\"Grizzly Bears\"},"
+            + "{\"id\":2,\"name\":\"Orcrist, Goblin-cleaver\",\"attached_to\":1}";
+
+    private static List<String> typesWith(String extraBattlefield) {
+        return typeOptions(build("{\"turn\":3,\"expert\":{\"battlefield\":[" + BEARS_ORCRIST + extraBattlefield
+                + "]},\"opponent\":{}}", 5000));
+    }
+
+    /** Rules text names types too, plural or not: "All Goblins are ... Zombies" shows Goblin and Zombie. */
+    @Test
+    public void typesNamedOnlyInRulesTextCount() {
+        List<String> types = typesWith(",{\"id\":3,\"name\":\"Dralnu's Crusade\"}");
+        assertEquals(types.toString(), "[Advisor, Bear, Goblin, Zombie]");
+    }
+
+    /** A changeling is every type, which acts like the unmentioned ones: it adds none and the one absent type stays. */
+    @Test
+    public void changelingAddsNoTypes() {
+        List<String> types = typesWith(",{\"id\":3,\"name\":\"Changeling Outcast\"}");
+        assertEquals(types, List.of("Advisor", "Bear", "Shapeshifter"));
     }
 }

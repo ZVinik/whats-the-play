@@ -1,6 +1,7 @@
-"""Command line: `python -m wtp fetch|candidates|show|forge-coverage|expert-lines --set SET`, and
-`python -m wtp graph POSITION_JSON --seed N`, and `python -m wtp remove-worktree PATH`. The set
-is always an argument; nothing here knows any particular set."""
+"""Command line: `python -m wtp fetch|candidates|show|forge-coverage|expert-lines|history
+--set SET`, and `python -m wtp graph POSITION_JSON --seed N`, and
+`python -m wtp remove-worktree PATH`. The set is always an argument; nothing here knows any
+particular set."""
 
 import argparse
 import io
@@ -20,15 +21,11 @@ from wtp.cards import AbilityDb, CardDb
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
 from wtp.filters import Lookups
 from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards, without_envelope
+from wtp.history import Rebuilt, rebuild_game
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
-from wtp.position import (
-    VERIFIED_LAYOUTS,
-    build_position,
-    observed_exceeds_recorded,
-    position_gaps,
-)
+from wtp.position import VERIFIED_LAYOUTS, rebuilt_gaps
 from wtp.replay import Game, iter_games
 from wtp.viewer import describe, sample_turns
 from wtp.worktree import remove_worktree
@@ -113,27 +110,26 @@ def _forge_coverage(args: argparse.Namespace) -> int:
 def _blank_row(key: str, n: int, seed: int) -> dict:
     """An expert-lines row for a turn that never reached Forge; the caller adds the reason."""
     row = {"game_key": key, "turn": n, "seed": seed, "position": None, "block_overrides": {}}
-    row |= {"gaps": [], "observed_exceeds_recorded": None}
-    return row | {"end": None, "path": [], "nodes": 0, "root_options": 0, "seconds": 0.0}
+    row |= {"gaps": [], "histories": 0, "history_turns": 0, "history_steps": 0}
+    return row | {"end": None, "path": [], "uncompared": [], "nodes": 0, "root_options": 0,
+                  "seconds": 0.0}  # fmt: skip
 
 
 def _expert_turn(
-    helper: ForgeHelper, game: Game, n: int, lk: Lookups, args: argparse.Namespace
+    helper: ForgeHelper, game: Game, n: int, r: Rebuilt, lk: Lookups, args: argparse.Namespace
 ) -> dict:
-    """One expert-lines row, less its seconds. A helper error is the turn's reason; the caller
-    restarts a dead helper."""
-    gaps = position_gaps(game, n, lk)
-    row = _blank_row(game.meta.key, n, args.seed) | {
-        "gaps": list(gaps),
-        "observed_exceeds_recorded": observed_exceeds_recorded(game, n, lk),
-    }
+    """One expert-lines row from turn `n`'s rebuild, less its seconds. A helper error is the
+    turn's reason; the caller restarts a dead helper."""
+    row = _blank_row(game.meta.key, n, args.seed)
+    row |= {"histories": r.histories, "history_turns": r.turns, "history_steps": r.steps}
+    if r.position is None:
+        return row | {"reason": r.reason}
+    position = r.position
+    # The position is kept even when a gap rejects it, so a reject can be opened and looked at.
+    gaps = rebuilt_gaps(game, n, position, lk)
+    row |= {"position": position, "gaps": list(gaps)}
     if gaps:
         return row | {"reason": gaps[0]}
-    try:
-        position = build_position(game, n, lk, args.seed)
-    except ValueError:
-        return row | {"reason": "position_error"}
-    row["position"] = position
     try:
         v = expert_line(helper, position, recorded_turn(game, n, lk), lk, args.seed, args.max_nodes)
     except HelperError as e:
@@ -159,21 +155,60 @@ def _expert_turn(
         "block_overrides": v.block_overrides,
         "end": asdict(v.outcome) if v.outcome else None,
         "path": list(v.path),
+        "uncompared": list(v.uncompared),
         "nodes": v.nodes,
         "root_options": v.root_options,
     }
 
 
-def _expert_lines(args: argparse.Namespace) -> int:
-    d = args.data_dir
-    lk = _lookups(args)
-    with (paths.candidates_dir(d) / f"{args.set}.jsonl").open(encoding="utf-8") as f:
+def _rebuild(
+    helper: ForgeHelper, game: Game, ns: list[int], lk: Lookups, args: argparse.Namespace
+) -> tuple[ForgeHelper, dict[int, Rebuilt]]:
+    """`rebuild_game` for a batch: a helper that dies is replaced, and the game's turns say so."""
+    try:
+        return helper, rebuild_game(helper, game, ns, lk, args.seed, args.max_steps)
+    except HelperError as e:
+        if e.code != "helper_died":
+            raise
+        helper.__exit__()
+        return ForgeHelper().__enter__(), {n: Rebuilt("helper_died", None, 0, 0, 0) for n in ns}
+
+
+def _sample_turns(args: argparse.Namespace, simple_only: bool) -> dict[str, list[int]]:
+    """The sampled candidate turns by game. `expert-lines` and `history` must draw the same sample
+    from the same seed and `--simple-only`, so both go through here."""
+    with (paths.candidates_dir(args.data_dir) / f"{args.set}.jsonl").open(encoding="utf-8") as f:
         cands = [json.loads(line) for line in f]
-    simple = sorted((c["game_key"], c["turn"]) for c in cands if not c["rebuild_notes"])
-    picked = random.Random(args.seed).sample(simple, min(args.sample, len(simple)))
+    pool = sorted(
+        (c["game_key"], c["turn"]) for c in cands if not (simple_only and c["rebuild_notes"])
+    )
+    picked = random.Random(args.seed).sample(pool, min(args.sample, len(pool)))
     wanted: dict[str, list[int]] = {}
     for key, n in sorted(picked):
         wanted.setdefault(key, []).append(n)
+    return wanted
+
+
+def _finish(rows: list[dict], out: Path, set_code: str) -> int:
+    """Rewrites a run's rows in key order, then writes and prints the funnel by reason. It reads
+    only `reason` and `seconds`, so every command whose rows carry both can share it."""
+    rows.sort(key=lambda r: (r["game_key"], r["turn"]))
+    out.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    # A rebuild reason ends `@<side><n>`, the turn it failed on; the rows keep it, but one cause
+    # must be one funnel bucket.
+    funnel = Counter(r["reason"].split("@")[0] for r in rows)
+    report = json.dumps(
+        {**funnel, "seconds": round(sum(r["seconds"] for r in rows), 1)}, indent=2, sort_keys=True
+    )
+    (out.parent / f"{set_code}-funnel.json").write_text(report + "\n", encoding="utf-8")
+    print(report)
+    return 0
+
+
+def _expert_lines(args: argparse.Namespace) -> int:
+    d = args.data_dir
+    lk = _lookups(args)
+    wanted = _sample_turns(args, args.simple_only)
     out_dir = paths.expert_lines_dir(d)
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{args.set}.jsonl"
@@ -191,11 +226,17 @@ def _expert_lines(args: argparse.Namespace) -> int:
         try:
             # Popping the game's turns means a game repeated in the file is run once.
             for game in iter_games(paths.replay_file(args.set, d), keep=lambda m: m.key in wanted):
-                for n in wanted.pop(game.meta.key, []):
+                ns = wanted.pop(game.meta.key)
+                start = time.monotonic()
+                helper, rebuilt = _rebuild(helper, game, ns, lk, args)
+                # The game's one rebuild is shared evenly by its turns, as in `history`.
+                each = (time.monotonic() - start) / len(ns)
+                for n in ns:
                     start = time.monotonic()
-                    row = _expert_turn(helper, game, n, lk, args)
-                    add(row | {"seconds": round(time.monotonic() - start, 2)})
-                    if row["reason"] == "helper_died":
+                    row = _expert_turn(helper, game, n, rebuilt[n], lk, args)
+                    add(row | {"seconds": round(each + time.monotonic() - start, 2)})
+                    # A rebuild's death was `_rebuild`'s to restart, and its rows carry no position.
+                    if row["reason"] == "helper_died" and rebuilt[n].position is not None:
                         helper.__exit__()
                         helper = ForgeHelper().__enter__()
         finally:
@@ -204,15 +245,48 @@ def _expert_lines(args: argparse.Namespace) -> int:
         for key, ns in wanted.items():
             for n in ns:
                 add(_blank_row(key, n, args.seed) | {"reason": "not_in_replay"})
-    rows.sort(key=lambda r: (r["game_key"], r["turn"]))
-    out.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-    funnel = Counter(r["reason"] for r in rows)
-    report = json.dumps(
-        {**funnel, "seconds": round(sum(r["seconds"] for r in rows), 1)}, indent=2, sort_keys=True
-    )
-    (out_dir / f"{args.set}-funnel.json").write_text(report + "\n", encoding="utf-8")
-    print(report)
-    return 0
+    return _finish(rows, out, args.set)
+
+
+def _history(args: argparse.Namespace) -> int:
+    lk = _lookups(args)
+    wanted = _sample_turns(args, args.simple_only)
+    out_dir = paths.history_dir(args.data_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{args.set}.jsonl"
+    rows = []
+
+    def row_for(key: str, n: int, r: Rebuilt, seconds: float) -> dict:
+        row = {"game_key": key, "turn": n, "seed": args.seed, "reason": r.reason or "ok"}
+        row |= {"histories": r.histories, "turns": r.turns, "steps": r.steps, "differs": r.differs}
+        return row | {"seconds": seconds}
+
+    # Rows go to disk as each game finishes, as in expert-lines: a run takes hours.
+    with out.open("w", encoding="utf-8") as f:
+
+        def add(new: list[dict]) -> None:
+            rows.extend(new)
+            f.writelines(json.dumps(r) + "\n" for r in new)
+            f.flush()
+
+        helper = ForgeHelper().__enter__()
+        try:
+            for game in iter_games(
+                paths.replay_file(args.set, args.data_dir), keep=lambda m: m.key in wanted
+            ):
+                key, ns = game.meta.key, wanted.pop(game.meta.key)
+                start = time.monotonic()
+                helper, results = _rebuild(helper, game, ns, lk, args)
+                # A game's wall time is split evenly over its rows, so the sum of a game's rows is
+                # its time and the sum of all rows is the run's.
+                each = round((time.monotonic() - start) / len(ns), 2)
+                add([row_for(key, n, results[n], each) for n in ns])
+        finally:
+            helper.__exit__()
+        # Every sampled turn gets a row, so the funnel adds up to the sample.
+        gone = Rebuilt("not_in_replay", None, 0, 0, 0)
+        add([row_for(k, n, gone, 0.0) for k, ns in wanted.items() for n in ns])
+    return _finish(rows, out, args.set)
 
 
 def _graph(args: argparse.Namespace) -> int:
@@ -260,12 +334,20 @@ def main(argv: list[str] | None = None) -> int:
     show.set_defaults(run=_show)
     cover = sub.add_parser("forge-coverage", help="list the set's cards Forge doesn't know")
     cover.set_defaults(run=_forge_coverage)
-    lines = sub.add_parser("expert-lines", help="find sampled simple candidates' lines via Forge")
-    lines.add_argument("--sample", type=int, default=50, help="how many simple candidates to run")
+    lines = sub.add_parser("expert-lines", help="find sampled candidates' lines via Forge")
+    lines.add_argument("--sample", type=int, default=50, help="how many candidate turns to run")
     lines.add_argument("--seed", type=int, default=1, help="seeds the sample, libraries and blocks")
-    lines.add_argument("--max-nodes", type=int, default=2000, help="give up as too_large past N")
+    lines.add_argument("--simple-only", action="store_true", help="sample only simple candidates")
+    lines.add_argument("--max-steps", type=int, default=3000, help="give up a turn past N steps")
+    lines.add_argument("--max-nodes", type=int, default=1000, help="give up as too_large past N")
     lines.set_defaults(run=_expert_lines)
-    for p in (fetch, cands, show, cover, lines):
+    hist = sub.add_parser("history", help="rebuild sampled candidates' game histories via Forge")
+    hist.add_argument("--sample", type=int, default=50, help="how many candidate turns to run")
+    hist.add_argument("--seed", type=int, default=1, help="seeds the sample and the libraries")
+    hist.add_argument("--simple-only", action="store_true", help="sample only simple candidates")
+    hist.add_argument("--max-steps", type=int, default=3000, help="give up a turn past N steps")
+    hist.set_defaults(run=_history)
+    for p in (fetch, cands, show, cover, lines, hist):
         p.add_argument("--set", required=True, help="17Lands set code")
         p.add_argument("--data-dir", type=Path, default=None, help="defaults to the repo's data/")
     graph = sub.add_parser("graph", help="build the expert's turn graph for a position, via Forge")

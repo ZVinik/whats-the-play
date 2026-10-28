@@ -12,7 +12,7 @@ from typing import Any
 
 from wtp.filters import Lookups
 from wtp.forge import HelperError
-from wtp.matching import Line, Outcome, Recorded, match_lines, view_name
+from wtp.matching import Line, Outcome, Recorded, blocks_consistent, card_names, match_lines
 
 # Each hypothesis is one more graph; past this many the turn costs more than it is likely worth.
 MAX_HYPOTHESES = 16
@@ -29,6 +29,60 @@ class Verdict:
     # The helper's reply the verdict came from: the batch rebuilds it in a fresh process to check
     # Forge replays it identically.
     graph: dict
+    # Positions in `path` of decisions over guessed cards (sampled or hidden in the node's view):
+    # the puzzle shows them but never grades them. Lines that differ only there differ in the
+    # library or graveyards, which no Outcome holds, or in the hand, where `end_matches` keeps
+    # only the line the record proves; so they never make a turn ambiguous.
+    uncompared: tuple[int, ...] = ()
+
+
+# Before the main phase the puzzle has no position to show; in these steps the helper stops only
+# for real decisions (triggers), never for priority.
+_BEFORE_MAIN = frozenset({"UNTAP", "UPKEEP", "DRAW"})
+# forge-helper's label fields that hold card IDs (EnumeratingController.CARD_FIELDS, and the
+# `blocks` labels). `assign` and `blocks` are keyed by ID; `assign`'s values are damage.
+_ID_FIELDS = ("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "order")
+
+
+def _label_ids(label: dict) -> set[int]:
+    ids: set[int] = set()
+
+    def walk(v: Any) -> None:
+        if isinstance(v, int) and not isinstance(v, bool):
+            ids.add(v)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, dict):
+            walk(v.get("card"))  # an `order` entry
+
+    for k in _ID_FIELDS:
+        walk(label.get(k))
+    for k in ("assign", "blocks"):
+        for key, v in label.get(k, {}).items():
+            if key.isdigit():
+                ids.add(int(key))
+            if k == "blocks":
+                walk(v)
+    return ids
+
+
+def _uncompared(graph: dict, path: tuple[int, ...]) -> tuple[int, ...]:
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    node, out = nodes[graph["root"]], []
+    for i, index in enumerate(path):
+        view = node["state"]
+        guessed = {
+            c["id"]
+            for side in (view["expert"], view["opponent"])
+            for zone in ("hand", "battlefield", "graveyard", "exile", "library")
+            for c in side.get(zone, ())
+            if c.get("sampled") or c.get("hidden")
+        }
+        if any(_label_ids(o["label"]) & guessed for o in node["options"]):
+            out.append(i)
+        node = nodes[next(o["child"] for o in node["options"] if o["index"] == index)]
+    return tuple(out)
 
 
 def _graph(helper: Any, position: dict, seed: int, max_nodes: int, **overrides: Any) -> dict:
@@ -46,6 +100,7 @@ def _verdict(
         len(graph["nodes"]),
         graph["root_options"],
         graph,
+        _uncompared(graph, line.path) if line else (),
     )
 
 
@@ -56,28 +111,18 @@ def _stopped(graph: dict) -> Verdict | None:
     return _verdict(why, graph)
 
 
-def _consistent(reply: dict, rec: Recorded) -> list[dict]:
-    view = reply["state"]
-    names = {
-        c["id"]: view_name(c) for side in ("expert", "opponent") for c in view[side]["battlefield"]
-    }
-    keep = []
-    for a in reply["assignments"]:
-        blocks = {int(k): v for k, v in a["blocks"].items() if v}
-        # One blocker can block several attackers; 17Lands lists it once.
-        blockers = dict.fromkeys(b for bs in blocks.values() for b in bs)
-        blocked = tuple(sorted(names[i] for i in blocks))
-        if blocked == rec.blocked and tuple(sorted(names[b] for b in blockers)) == rec.blocking:
-            keep.append(a)
-    return keep
-
-
 def expert_line(
     helper: Any, position: dict, rec: Recorded, lk: Lookups, seed: int, max_nodes: int
 ) -> Verdict:
+    # A record that can't be replayed (an activation that may have been a trigger) could pin a
+    # wrong line, since the end board can't tell them apart; no graph is worth building for it.
+    if rec.rejected:
+        return _verdict(rec.rejected, {"nodes": [], "root_options": 0})
     ai = _graph(helper, position, seed, max_nodes)
     if stop := _stopped(ai):
         return stop
+    if any(n.get("phase") in _BEFORE_MAIN for n in ai["nodes"]):
+        return _verdict("upkeep_decision", ai)
     first = match_lines(ai, rec, lk)
     found: list[tuple[Line, dict, dict]] = []  # line, its graph, that graph's overrides
     if not rec.attackers:
@@ -97,7 +142,10 @@ def expert_line(
                 return _verdict(f"blocks:{e.code}", ai)
             fp = fingerprint[cp] = reply["fingerprint"]
             # Two lines reaching one declaration share it: same position, same assignments.
-            options.setdefault(fp, _consistent(reply, rec))
+            names = card_names(reply["state"])
+            options.setdefault(
+                fp, [a for a in reply["assignments"] if blocks_consistent(a, names, rec)]
+            )
         options = {fp: a for fp, a in options.items() if a}
         if not options:
             return _verdict("no_consistent_blocks", ai)

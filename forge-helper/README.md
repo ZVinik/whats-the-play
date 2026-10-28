@@ -39,7 +39,8 @@ Request: `{"id":1,"cmd":"ping"}`
 Success: `{"id":1,"ok":true, ...command fields}`
 
 Failure: `{"id":1,"ok":false,"error":<code>,"detail":<text>}` with `error` one of `bad_request`,
-`unknown_command`, `unknown_card`, `forge_exception`, `not_at_blocks`, `rejected`. A bad line never stops the server.
+`unknown_command`, `unknown_card`, `forge_exception`, `not_at_blocks`, `rejected`, `not_at_end`,
+`export_unsupported:<what>`, `export_mismatch`. A bad line never stops the server.
 
 Commands:
 
@@ -62,6 +63,37 @@ Commands:
   "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
 - `graph {"position":<position>,"seed":1,"max_nodes":5000,"block_overrides":{...}}` -> the expert's whole
   turn as a graph (below). `max_nodes` (default 5000) and `block_overrides` are optional.
+- `step {"position":<position>,"seed":1,"path":[...],"allow":{...}}` -> where `path` (option indices, as in the
+  graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,"player":"expert"|"opponent",
+  "phase":<phase>,"state":<view>,"fingerprint":<hex>,"options":[labels]}`; extend the path with an option's
+  index to follow it. At the active player's cleanup: `{"kind":"end","state","fingerprint","merge_key"}`, where
+  `merge_key` is the fingerprint with every land's `tapped` cleared, so ends that differ only in which lands
+  paid share it. A path through a play Forge rolls back gives `{"kind":"rolled_back"}`; a run the helper can't
+  enumerate gives `{"kind":"rejected","reason":...}`. A path past the end is `bad_request`. Without `allow`,
+  the players are the graph's (the expert enumerated, Forge's AI for the opponent); with it, replay mode (below).
+- `export {"position","seed","path","allow"}` -> `{"position":<position>,"fingerprint":<hex>}`: the game at the
+  `end` the path reaches (`step`'s fields, `allow` optional), as a position with the same `turn` and `active`,
+  for the next turn to start from (below). `fingerprint` is that end's, as `step` gives it. A path that stops
+  at a decision gets `not_at_end`, a rejected run `rejected`.
+
+### Replay mode
+
+`"allow":{"expert":[names],"opponent":[names]}` (both lists required) rebuilds a recorded turn: both players'
+decisions are enumerated on one path, in the order Forge asks them. Each list is a multiset of play names,
+one entry per play the record allows: a cast's `face`, a land's name, or the name of the card an activated
+ability belongs to. A player is offered `pass` plus only the plays whose name still has an unused entry, and
+making a play uses one. Unseen cards (`hidden`) are never offered, and a search never finds one in a library:
+a `Wastes` placeholder is a basic land any basic-land search would take, leaving a card with no name in
+public. The caller names the card the record shows arriving instead; with none named, the search finds
+nothing that fits the record. Hidden hand cards stay choosable elsewhere (a discard). A search that picks
+nothing is never asked "cancel the search?": the answer is always yes, so the search ends with what it
+picked. Continuing would only ask the same search again, a same-view cycle. A player's priority is a decision in every
+step where it gets it (upkeep, draw, combat, ...), not only where the graph's are, since the record, not the
+puzzle's phase rules, says when a play happened; once its list is used up it is never one. The defending
+player's block declaration is a `blocks` choice with the `blocks` command's labels. Attack and block costs
+(a Propaganda tax) are enumerated for whichever player declares, as in a graph (Combat choices). Labels name players
+absolutely (`"expert"`, `"opponent"`), whoever decides. Neither player gets priority while their own spell or
+trigger is on the stack, so a recorded response to one's own spell or trigger is unreachable (docs/roadmap.md).
 
 ### Graph
 
@@ -76,7 +108,7 @@ label also has `face`, the name of the face cast (an Adventure card's creature o
 one-faced card, its name).
 
 Each node is a decision of the expert's (`kind` is the choice kind: `priority`, `attackers`, `targets`,
-`payment`, `modes`, ...) or `end`, the expert's cleanup, which has no options. `path` is the option indices
+`payment`, `modes`, ...) or `end`, the active player's cleanup, which has no options. `path` is the option indices
 that lead from the root to the node (the first path found); `blocks` takes the same indices. An option's
 `index` is its index in that sense: extend a node's path with it to follow the option. `state` is the
 node's view and the label IDs are that view's. Node IDs follow depth-first order with options in Forge's
@@ -96,7 +128,7 @@ effects on it, and a library card's place (the top Forest and the third card are
 `root_options` is the number of options at the root (0 if the root is the end).
 
 `status` is `complete`, `too_large` (building another node would pass `max_nodes`), or `unsupported` (some
-line reaches a decision or card the helper can't enumerate; `reason` names it, e.g. `chooseSomeType`). A
+line reaches a decision or card the helper can't enumerate; `reason` names it, e.g. `chooseSingleReplacementEffect`). A
 graph that stops early still lists the nodes built so far, for debugging only: it is not a partial answer.
 
 ### Looking at a graph
@@ -124,15 +156,48 @@ which no graph node shows, since the expert gets no priority between that step s
 
 - `attackers`, label `{"attackers":[ids]}`: every set of attackers Forge accepts, all at the opponent. If
   the opponent controls a planeswalker or battle the run rejects with `attack_target`.
-- `damage`, label `{"assign":{"<blockerId>":n, ...}}`, plus `"opponent":n` for a trampler: every split of
+- `damage`, label `{"assign":{"<blockerId>":n, ...}}`, plus the defending player (`"opponent":n` on the
+  expert's turn) for a trampler: every split of
   an attacker's damage among its blockers. Forge 2.0.15 plays the current rules, with no damage assignment
   order: the damage may be divided in any way, and a trampler's excess reaches the player only once every
   blocker has lethal damage.
-- `exert` and `enlist`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do.
-- `confirm` (yes/no) for an attack cost (`payCombatCost`: a tax such as Propaganda, or the chosen exert or
-  enlist cost; no removes the attacker) and for optional rules (`confirmStaticApplication`).
+- `exert`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do. Enlist is not a
+  choice: Forge's AI would pick the tapped creature, so with a creature able to enlist the run rejects as
+  `cost:CostEnlist` (also from an unless or other resolve-time cost); with none it is no question.
+- `confirm` (yes/no) for an attack or block cost (`payCombatCost`: a tax such as Propaganda or Heat Wave, or
+  the chosen exert cost; no removes the attacker or blocker) and for optional rules
+  (`confirmStaticApplication`). A tax that can't be paid is no node: the creature is removed, as Forge does
+  on a failed payment. Its parts must have nothing to choose, so a typed part ("tap an untapped creature")
+  rejects as `cost:<part>`, e.g. `cost:CostTapType`, before the question.
+- `confirm` (yes: pay) for an "unless" cost a player may pay (`payCostToPreventEffect`): "sacrifice it unless
+  you pay {1}", "unless you pay {E}{E}", or "you may behold an Elf; if you do, untap that land" (any behold
+  quality). It is asked only when Forge says the cost can be paid; otherwise it is no node and the cost goes
+  unpaid. Paying asks the payment's own choices: `payment` for mana, and `cost`, label `{"cards":[ids]}`, for
+  which card to behold or reveal (a battlefield card and a hand card are different options). Forge's own
+  "pay this part?" questions inside a payment already chosen are answered yes, never a node.
+- Both reject up front, as `cost:<part>`, a part whose choice the helper would leave to Forge's AI (discard a
+  card: `cost:CostDiscard`) or that Forge's resolve-time payment has no branch for
+  (`cost:CostTap`). A reveal or behold whose payer has an unseen card (a `hidden` placeholder) in a zone it
+  looks at rejects as `cost:hidden`: the placeholder never fits the type, but the real card might.
+- `cost`, label `{"cards":[ids]}`, is also which permanents a typed sacrifice takes ("sacrifice a creature"),
+  in any payment: a spell's or ability's own cost, a cost raised by another card, or a resolve-time one.
+  Sacrificing "with different names" or a variable number still rejects as `cost:CostSacrifice`.
+- `alt_cost`, label `{"face":<face cast>,"cost":<the whole cost, e.g. "{B}, Sacrifice an artifact or
+  creature">}`: which of a play's alternative costs to pay (Stir Up Trouble's "sacrifice an artifact or
+  creature or pay {4}", or an activated ability's alternate cost), for either player. Only payable costs are
+  options, so one payable cost is no node. With none, a play from priority rolls back and a cast made by an
+  effect isn't cast. Priority offers an activated ability that only its alternate cost can pay (Crystal
+  Shard's "{3}, {T} or {U}, {T}" with one Island). A cast made by an effect
+  (Discover, "you may cast it") that offers several faces or casts still rejects as `getAbilityToPlay`.
 - `trigger_order`, label `{"order":[{"card":id,"text":trigger text}, ...]}`: the order of the expert's
   simultaneous triggers, one option per permutation. Identical triggers (same text, alike host cards) are one option.
+- `type`, label `{"type":name}`: a named type, options sorted. For creature types: every type in the type line
+  or rules text (plural too) of a real card in any zone, plus the alphabetically first type no card shows, which
+  stands for all of them. Sampled cards count (real decklist cards, only their place guessed); hidden ones don't.
+  A choice read after the choosing ability finishes (An Unexpected Party's anthem: a host trait outside the
+  choosing chain reads `ChosenType`) rejects as `chooseSomeType:absent` when the stand-in is taken, since it
+  would keep matching unseen cards as a guessed type; Orcrist's count-now choice keeps it. Other kinds list
+  all valid types if there are at most 20, else `unsupported`.
 
 ### Position
 
@@ -148,8 +213,60 @@ With `"token":true`, `name` is a Forge token script (file name without `.txt` un
 `"back_face":true` loads a battlefield card on its back face (a transformed or modal double-faced card);
 `"on_adventure":true` puts an exiled card on an adventure, so its creature half can be cast from exile.
 `life` (both players) and every card `id` are required; life must be above 0 (Forge drops a dead player). A malformed request gets `bad_request`. `library` is listed top first. `hand_count` and
-`library_count` append that many `Wastes` placeholders after the listed cards. The expert is player 0 and
-the game starts in the expert's first main phase.
+`library_count` append that many `Wastes` placeholders after the listed cards. The expert is still player 0,
+whoever is active.
+
+`active` (`"expert"` or `"opponent"`, default `"expert"`) is whose turn it is, and `phase` (`"MAIN1"` or
+`"UNTAP"`, default `"MAIN1"`) where it starts. `turn` is the game-wide turn number (turn 1 is the first
+player's first turn, which skips its draw). `MAIN1` starts at that player's first main phase. `UNTAP` starts
+the whole turn: the helper loads the other player's cleanup of turn `turn - 1` and lets Forge change turns,
+so the untap, the end of summoning sickness, upkeep, draw and start-of-main-phase triggers (a Saga's chapter)
+all happen, and any choice in them is part of the graph. A run ends at the active player's cleanup, so the
+graph's `end` nodes are that player's.
+
+Card flags: `"hidden":true` is an unseen card (any zone, either player; `name` may be left out), loaded as a
+`Wastes` placeholder that keeps the card's state (`tapped`, `counters`, `attached_to`, `damage`, `extra`; not `back_face`).
+`"sampled":true` marks the expert's card whose identity was drawn from the seeded
+library rather than seen. `"extra":"|ExiledWith:7|ChosenType:Goblin"` is appended verbatim to the card's
+Forge state text, for state fields the position doesn't model; it must start with `|` and hold no `;` or
+newline, or the request gets `bad_request`. `"until_leaves":true` on an exile card linked by `|ExiledWith:<id>`
+returns it to the battlefield when that host leaves (Banisher Priest's "until it leaves"): the load rebuilds
+Forge's own return through `SpellAbilityEffect.changeZoneUntilCommand`. It needs a known card in `exile` with
+that link (`bad_request` otherwise) and a host on the battlefield (`bad_request` at load). Cards waiting on one
+host return in exile order. Forge numbers cards itself, so the flags are carried onto Forge's
+cards at load by their place in each zone, and then follow the card wherever it moves during a run.
+
+`"enduring_story":true` on a player gives them the Storied enduring story at load (GameState doesn't save it).
+
+### Export
+
+The exported position is the active player's cleanup, after its turn-based actions. To start the next turn
+from it, set `turn` to `turn + 1`, `active` to the other player and `phase` to `"UNTAP"`, which loads exactly
+that cleanup. Marked `damage` is exported as Forge has it, which that cleanup has already cleared; history.py
+drops it anyway as a guard, since an UNTAP load skips the cleanup that would remove it. Cards come from Forge's own state saver (GameState): `id` (Forge's, which the
+`attached_to` and `extra` references use), `name` (the front face), `on_adventure` when an Adventure's cast permission
+remembers the card (not GameState's `OnAdventure`, which it writes for every exiled Adventure card), the modelled fields (written only when
+not empty, false or 0), and every other field GameState writes in `extra`, in its order. Every zone is
+listed, with no counts. The opponent's hand and library are all `hidden`, even a card the view named there
+(a bounce), and so is every card the run had as hidden; a hidden card loses only its `name` and flags, keeping its
+state (a tap, an `ExiledWith` link in `extra`). `sampled` cards keep their flag, and an exiled card waiting to
+return when its host leaves gets `until_leaves`. The name and any `Id:` in each card
+string are checked against the Forge card it is read for, so a misaligned string fails loudly. Tokens are exported
+by token script, since GameState's own token text keeps no abilities (a Treasure couldn't be sacrificed).
+
+State GameState doesn't save is refused as `export_unsupported:<what>`, `detail` saying where: `leaves_play`
+(a card with a command for when it leaves play other than a plain "exile from the battlefield until this leaves":
+`detail` names the host and `origin:<zone>` for an exile from elsewhere, as Brain Maggot's from a hand,
+`return_ability` for one with a return trigger, as Lagrella's, `duration:<D>` for another duration, `command`
+for another kind of command, as an effect's, `host`, `link` or `hidden` for a waiting card the reload couldn't
+find or would load as a placeholder, `stale_host` for a waiting card whose host has left the battlefield
+without running its return), `change_controller` (a command for when it changes control), `command_list` (a
+command in another of Forge's lists, `detail` naming it: an "until it untaps", a face-up rule), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
+`command_zone` (an emblem, a dungeon or a lasting effect card, `detail` its name; an Adventure's permission is
+carried as `on_adventure`), `plotted` (GameState doesn't write it), `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
+copy), `card_text` (a card GameState skips) and `game_over`. The export is then checked by reloading it as
+the next turn's UNTAP start and comparing fingerprints, phase and active left out, with the export's hiding
+applied to the live view; any difference is `export_mismatch`, `detail` naming the first differing card.
 
 ### View
 
@@ -162,8 +279,20 @@ the game starts in the expert's first main phase.
 
 View cards are `{"id","name","tapped","sick","counters","attached_to","damage","power","toughness","token",
 "keywords"}`, `keywords` sorted and including those granted this turn (Jump's flying, a hidden "can't
-block"); the opponent's placeholders are `{"id":14,"hidden":true}`. View `id`s are Forge's, not the position's.
+block"); a hidden card (a placeholder or `"hidden"` in the position) is `{"id":14,"hidden":true}` plus any of `tapped`, `counters`, `attached_to`, `damage` not at
+their fresh value (its state, never its identity), and a
+sampled card adds `"sampled":true`. `abilities` is the card's spell and activated abilities, triggers and statics as
+rules text, sorted, so a card that lost one (a Treasure without its mana ability) is a different card. View
+`id`s are Forge's, not the position's.
 `pool` is the player's floating mana (`W U B R G C`), sorted; it empties at the end of each step.
+`sick` is shown only for battlefield cards (Forge leaves it set on a creature that died or was bounced). An exiled card
+waiting to return when its host leaves the battlefield has `"until_leaves":<host id>`, hidden or not. State
+GameState keeps only in a card's `extra` shows too, hidden or not, each key only when set: `exiled_with` (an
+exiled card's host, O-Ring's return), `face_down`, `chosen_type`, `chosen_type2`, `chosen_colors`, `named_cards`,
+and the card IDs or players it holds as `remembered`, `imprinted` and `chosen_cards`. So the fingerprint, the
+merge key and the export round trip all see them. A card on
+an Adventure in exile has `"on_adventure":true`, and the effect that lets its creature be cast is left out of
+`command`: casting the adventure and loading an `on_adventure` card make that permission with different wording.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
 can't block this turn", as `{"id","name","text":[...],"affects":[...]}` (`text` the effect's rules text,
 `affects` the card IDs or `"expert"`/`"opponent"` it applies to). A stack object's `targets` are card IDs
@@ -171,6 +300,6 @@ or players, in target order, sub-abilities' included.
 
 The fingerprint is the SHA-256 of the view with IDs removed: zones other than the library are sorted as
 multisets (identical cards are interchangeable), every reference to another card (an attachment's host,
-what an effect affects, a stack target) carries that card's description in place of its ID, and hidden
+what an effect affects, a stack target, an `until_leaves` host) carries that card's description in place of its ID, and hidden
 cards count but have no identity. `PositionTest.goldenFingerprint` pins the canonical form: changing it
 changes every stored fingerprint and block override key.

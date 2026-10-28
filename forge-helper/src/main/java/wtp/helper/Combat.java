@@ -195,7 +195,7 @@ public final class Combat {
         /** The blocks stop for a combat Forge asked no blocks for, or null. */
         TurnRunner.AtChoice unblockable(Chooser chooser) {
             return unasked == null ? null
-                    : new TurnRunner.AtChoice(unasked, new Choice("blocks", List.of(new Choice.Option(label(Map.of())))),
+                    : new TurnRunner.AtChoice(unasked, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
                             chooser.consumed());
         }
 
@@ -206,7 +206,7 @@ public final class Combat {
             if (stopAfter != null && stopAfter.done()) {
                 List<Choice.Option> options = new ArrayList<>();
                 legalBlocks(l.game(), defender).forEach(b -> options.add(new Choice.Option(label(b))));
-                throw new NeedChoice(new Choice("blocks", options));
+                throw new NeedChoice(new Choice("blocks", "opponent", options));
             }
             JsonObject override = overrides.get(fp);
             if (override != null) {
