@@ -193,7 +193,10 @@ which no graph node shows, since the expert gets no priority between that step s
   simultaneous triggers, one option per permutation. Identical triggers (same text, alike host cards) are one option.
 - `type`, label `{"type":name}`: a named type, options sorted. For creature types: every type in the type line
   or rules text (plural too) of a real card in any zone, plus the alphabetically first type no card shows, which
-  stands for all of them. Hidden and sampled cards' own types are not real and do not count. Other kinds list
+  stands for all of them. Sampled cards count (real decklist cards, only their place guessed); hidden ones don't.
+  A choice read after the choosing ability finishes (An Unexpected Party's anthem: a host trait outside the
+  choosing chain reads `ChosenType`) rejects as `chooseSomeType:absent` when the stand-in is taken, since it
+  would keep matching unseen cards as a guessed type; Orcrist's count-now choice keeps it. Other kinds list
   all valid types if there are at most 20, else `unsupported`.
 
 ### Position
@@ -259,7 +262,8 @@ for another kind of command, as an effect's, `host`, `link` or `hidden` for a wa
 find or would load as a placeholder, `stale_host` for a waiting card whose host has left the battlefield
 without running its return), `change_controller` (a command for when it changes control), `command_list` (a
 command in another of Forge's lists, `detail` naming it: an "until it untaps", a face-up rule), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
-`monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
+`command_zone` (an emblem, a dungeon or a lasting effect card, `detail` its name; an Adventure's permission is
+carried as `on_adventure`), `plotted` (GameState doesn't write it), `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
 copy), `card_text` (a card GameState skips) and `game_over`. The export is then checked by reloading it as
 the next turn's UNTAP start and comparing fingerprints, phase and active left out, with the export's hiding
 applied to the live view; any difference is `export_mismatch`, `detail` naming the first differing card.

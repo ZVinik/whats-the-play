@@ -423,16 +423,61 @@ public class GraphTest extends ForgeTest {
         assertEquals(types.size(), 4, types.toString());
     }
 
-    /** A sampled card's own types aren't real, so they don't count as present. */
+    /**
+     * A sampled card is a real decklist card whose place alone is a guess, so its types count: Goblin Piker's
+     * Goblin and Warrior are options. Orcrist's count-now choice still offers the one absent type.
+     */
     @Test
-    public void sampledTypesDontCount() {
+    public void sampledTypesCount() {
         JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":["
                 + "{\"id\":1,\"name\":\"Grizzly Bears\"},{\"id\":2,\"name\":\"Orcrist, Goblin-cleaver\",\"attached_to\":1}],"
                 + "\"library\":[{\"id\":3,\"name\":\"Goblin Piker\",\"sampled\":true}]},\"opponent\":{\"library_count\":1}}", 5000);
         assertEquals(g.get("status").getAsString(), "complete", g.toString());
-        List<String> types = typeOptions(g);
-        assertTrue(types.contains("Bear") && !types.contains("Goblin") && !types.contains("Warrior"), types.toString());
-        assertEquals(types.size(), 2, types.toString());
+        assertEquals(typeOptions(g), List.of("Advisor", "Bear", "Goblin", "Warrior"));
+    }
+
+    static final String PARTY = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},"
+            + "{\"id\":2,\"name\":\"Plains\"},{\"id\":3,\"name\":\"Plains\"},{\"id\":4,\"name\":\"Plains\"},"
+            + "{\"id\":5,\"name\":\"Grizzly Bears\"}],\"hand\":[{\"id\":6,\"name\":\"An Unexpected Party\"}],"
+            + "\"library\":[{\"id\":7,\"name\":\"Goblin Piker\",\"sampled\":true}]},\"opponent\":{\"library_count\":1}}";
+
+    /**
+     * Casts An Unexpected Party, whose type choice is stored on it and read by its anthem from then on. At the type
+     * choice takes {@code type}, or stops there if it is null; elsewhere option 0.
+     */
+    static TurnRunner.Outcome party(String type) {
+        List<Integer> path = new ArrayList<>();
+        for (int step = 0; step < 50; step++) {
+            TurnRunner.Outcome o = TurnRunner.run(pos(PARTY), 1, path);
+            if (!(o instanceof TurnRunner.AtChoice c)) return o;
+            boolean typed = c.choice().kind().equals("type");
+            if (typed && type == null) return c;
+            List<Choice.Option> opts = c.choice().options();
+            int pick = 0;
+            for (int i = 0; i < opts.size(); i++) {
+                JsonObject l = opts.get(i).label();
+                if (typed && l.get("type").getAsString().equals(type)) pick = i;
+                if (l.has("face") && l.get("face").getAsString().equals("An Unexpected Party")) pick = i;
+            }
+            path.add(pick);
+        }
+        throw new AssertionError("no end");
+    }
+
+    /** A lasting choice sees the whole deck: the sampled Goblin Piker's types are options. */
+    @Test
+    public void lastingTypeChoiceSeesSampledCards() {
+        List<String> types = new ArrayList<>();
+        RunnerTest.atChoice(party(null)).choice().options().forEach(o -> types.add(o.label().get("type").getAsString()));
+        assertEquals(types, List.of("Advisor", "Bear", "Goblin", "Warrior"));
+    }
+
+    /** The absent stand-in can't be a type the anthem keeps reading, so taking it rejects; a shown type plays on. */
+    @Test
+    public void lastingTypeChoiceRejectsTheStandIn() {
+        TurnRunner.Outcome o = party("Advisor");
+        assertTrue(o instanceof TurnRunner.Rejected r && r.reason().equals("chooseSomeType:absent"), o.toString());
+        RunnerTest.atEnd(party("Goblin"));
     }
 
     private static final String BEARS_ORCRIST = "{\"id\":1,\"name\":\"Grizzly Bears\"},"

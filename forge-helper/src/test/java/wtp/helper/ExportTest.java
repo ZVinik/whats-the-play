@@ -549,6 +549,30 @@ public class ExportTest extends ForgeTest {
         assertEquals(r.get("detail").getAsString(), detail, r.toString());
     }
 
+    /** An emblem, a dungeon or a lasting effect card lives in the command zone, which no Position zone carries. */
+    @Test
+    public void commandZoneCardRejects() {
+        Games.Loaded l = Games.load(PositionTest.pos("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"}]}}"), 1);
+        Card emblem = new Card(l.game().nextCardId(), l.game());
+        emblem.setName("Test Emblem");
+        emblem.setOwner(l.expert());
+        emblem.setEmblem(true);
+        l.expert().getZone(ZoneType.Command).add(emblem);
+        Main.Failure f = org.testng.Assert.expectThrows(Main.Failure.class, () -> Export.checkSaved(l));
+        assertEquals(f.code, "export_unsupported:command_zone");
+        assertEquals(f.getMessage(), "Test Emblem");
+    }
+
+    /** GameState doesn't write Plotted, so a plotted card would reload as plain exile, its free cast gone. */
+    @Test
+    public void plottedCardRejects() {
+        Games.Loaded l = Games.load(PositionTest.pos("{\"turn\":3,\"expert\":{\"exile\":[{\"id\":1,\"name\":\"Grizzly Bears\"}]}}"), 1);
+        l.expert().getCardsIn(ZoneType.Exile).get(0).setPlotted(true);
+        Main.Failure f = org.testng.Assert.expectThrows(Main.Failure.class, () -> Export.checkSaved(l));
+        assertEquals(f.code, "export_unsupported:plotted");
+        assertEquals(f.getMessage(), "Grizzly Bears");
+    }
+
     @Test
     public void exportOffTheEndIsNotAtEnd() {
         String allow = "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}";

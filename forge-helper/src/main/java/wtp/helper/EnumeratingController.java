@@ -16,10 +16,12 @@ import forge.card.ICardFace;
 import forge.card.mana.ManaCost;
 import forge.card.mana.ManaCostShard;
 import forge.game.Game;
+import forge.game.CardTraitBase;
 import forge.game.GameActionUtil;
 import forge.game.GameEntity;
 import forge.game.GameObject;
 import forge.game.PlanarDice;
+import forge.game.ability.ApiType;
 import forge.game.ability.effects.RollDiceEffect;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
@@ -68,6 +70,7 @@ import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.spellability.TargetChoices;
 import forge.game.spellability.TargetRestrictions;
 import forge.game.staticability.StaticAbility;
+import forge.game.trigger.Trigger;
 import forge.game.trigger.WrappedAbility;
 import forge.game.zone.ZoneType;
 import forge.util.ITriggerEvent;
@@ -147,34 +150,30 @@ public class EnumeratingController extends PlayerControllerAi {
     /** Unseen cards (Wastes placeholders) are never a recorded play, whatever the list holds. */
     private final Set<Integer> hidden;
 
-    /** Sampled cards are a guess at a real hidden card, so (like hidden ones) their types say nothing about the game. */
-    private final Set<Integer> sampled;
-
     /** Set while a chosen payment activates a filter: the colors its own mana cost is to be paid with. */
     private List<Byte> filterPayment;
 
     public EnumeratingController(Game game, Player expert, Chooser chooser) {
-        this(game, expert, expert, chooser, null, Set.of(), Set.of());
+        this(game, expert, expert, chooser, null, Set.of());
     }
 
-    /** The expert alone, with the position's hidden and sampled cards known (their types are not real). */
+    /** The expert alone, with the position's hidden cards known (they have no identity). */
     public EnumeratingController(Games.Loaded l, Chooser chooser) {
-        this(l.game(), l.expert(), l.expert(), chooser, null, l.hiddenIds(), l.sampledIds());
+        this(l.game(), l.expert(), l.expert(), chooser, null, l.hiddenIds());
     }
 
     /** Replay mode: decides for {@code self}, offering only the plays {@code allow} still holds. */
     public EnumeratingController(Games.Loaded l, Player self, Chooser chooser, List<String> allow) {
-        this(l.game(), self, l.expert(), chooser, new ArrayList<>(allow), l.hiddenIds(), l.sampledIds());
+        this(l.game(), self, l.expert(), chooser, new ArrayList<>(allow), l.hiddenIds());
     }
 
     private EnumeratingController(Game game, Player self, Player expert, Chooser chooser, List<String> allow,
-                                  Set<Integer> hidden, Set<Integer> sampled) {
+                                  Set<Integer> hidden) {
         super(game, self, self.getController().getLobbyPlayer());
         this.chooser = chooser;
         this.expert = expert;
         this.allow = allow;
         this.hidden = hidden;
-        this.sampled = sampled;
     }
 
     private String who() {
@@ -1185,10 +1184,13 @@ public class EnumeratingController extends PlayerControllerAi {
 
     /**
      * A creature type is a choice only through what it can match: a type some real card shows or a type nothing
-     * shows. A card shows the types in its type line and those its rules text names, plural or not. Types no card
-     * shows all act alike, so one stands for them; that is exact while a choice only counts creatures now
-     * (Orcrist), not when the type lasts. A changeling's "every type" is deliberately ignored: it acts like the
-     * unmentioned types the representative already covers, and counting it would make every type an option.
+     * shows. A card shows the types in its type line and those its rules text names, plural or not; a sampled
+     * card is a real decklist card (only its place is a guess), a hidden one has no identity. Types no card shows
+     * all act alike, so one stands for them; that is exact while a choice only counts creatures now (Orcrist).
+     * A lasting choice (An Unexpected Party's anthem) keeps matching cards no one has seen yet, the opponent's
+     * and new tokens, where the stand-in and the type it replaces differ: taking it rejects, so the game is
+     * dropped rather than kept with a guessed type. A changeling's "every type" is deliberately ignored: it acts
+     * like the unmentioned types the representative already covers, and counting it would make every type an option.
      */
     @Override
     public String chooseSomeType(String kindOfType, SpellAbility sa, Collection<String> validTypes, boolean isOptional) {
@@ -1201,20 +1203,53 @@ public class EnumeratingController extends PlayerControllerAi {
         Set<String> subtypes = new HashSet<>();
         StringBuilder rules = new StringBuilder();
         for (Card c : getGame().getCardsIn(Arrays.asList(ZoneType.values()))) {
-            if (hidden.contains(c.getId()) || sampled.contains(c.getId())) continue;
+            if (hidden.contains(c.getId())) continue;
             subtypes.addAll(c.getType().getSubtypes());
-            rules.append(c.getOracleText()).append('\n');        }
+            rules.append(c.getOracleText()).append('\n');
+        }
         List<String> options = new ArrayList<>();
-        boolean absentKept = false;
+        String absent = null;
         for (String t : types) {
             Pattern named = Pattern.compile("\\b(" + Pattern.quote(t) + "|" + Pattern.quote(CardType.getPluralType(t)) + ")\\b");
             if (subtypes.contains(t) || named.matcher(rules).find()) options.add(t);
-            else if (!absentKept) {
+            else if (absent == null) {
                 options.add(t);
-                absentKept = true;
+                absent = t;
             }
         }
-        return pick("type", options, t -> label("type", new JsonPrimitive(t)));
+        String chosen = pick("type", options, t -> label("type", new JsonPrimitive(t)));
+        if (chosen.equals(absent) && lasting(sa)) throw new Unsupported("chooseSomeType:absent");
+        return chosen;
+    }
+
+    /**
+     * Whether a chosen type is read after the choosing ability finishes. ChooseTypeEffect stores every choice on
+     * the host (setChosenType) the same way, Orcrist's and An Unexpected Party's alike, so what tells them apart
+     * is the reader: Orcrist's only reader is the choice's own sub-ability (its Treasure count), the Party's is a
+     * static ability. Any host trait outside the choosing chain that mentions ChosenType, directly or through
+     * its SVars, makes the choice lasting; so does any other way of choosing a creature type (AnnounceType,
+     * a text change) and a noted type. A trait wrongly kept in the scan can only over-reject.
+     */
+    private static boolean lasting(SpellAbility sa) {
+        if (sa.getApi() != ApiType.ChooseType || sa.hasParam("Note")) return true;
+        Card host = sa.getHostCard();
+        List<CardTraitBase> readers = new ArrayList<>(host.getStaticAbilities());
+        for (Trigger t : host.getTriggers()) if (t != sa.getTrigger()) readers.add(t);
+        for (ReplacementEffect r : host.getReplacementEffects()) if (r != sa.getReplacementEffect()) readers.add(r);
+        for (SpellAbility s : host.getSpellAbilities()) if (s != sa.getRootAbility()) readers.add(s);
+        Set<String> seen = new HashSet<>();
+        for (CardTraitBase r : readers) {
+            for (String v : r.getMapParams().values()) if (readsChosenType(host, v, seen)) return true;
+        }
+        return false;
+    }
+
+    private static boolean readsChosenType(Card host, String text, Set<String> seen) {
+        if (text.contains("ChosenType")) return true;
+        for (String w : text.split("\\W+")) {
+            if (host.hasSVar(w) && seen.add(w) && readsChosenType(host, host.getSVar(w), seen)) return true;
+        }
+        return false;
     }
 
     @Override

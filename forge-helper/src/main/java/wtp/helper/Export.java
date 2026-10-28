@@ -89,6 +89,8 @@ final class Export {
                 String choice = unsavedChoice(c);
                 if (choice != null) throw unsupported("chosen", c.getName() + ": " + choice);
             }
+            // GameState doesn't write Plotted: the card would reload as plain exile, its free cast gone.
+            for (Card c : p.getAllCards()) if (c.isPlotted()) throw unsupported("plotted", c.getName());
             // The reload trusts a link to a live host: a host that left without its command running (its object
             // gone, the link kept) would be matched by ID to whatever is there and handed a return.
             for (Card c : p.getCardsIn(ZoneType.Exile, false)) {
@@ -112,6 +114,17 @@ final class Export {
         for (Phase ph : List.of(g.getUntap(), g.getUpkeep(), g.getBeginOfCombat(), g.getEndOfCombat(), g.getEndOfTurn(), g.getCleanup())) {
             for (String f : List.of("at", "until", "untilMap", "untilEndMap", "registerMap")) {
                 if (!isEmpty(field(Phase.class, f, ph))) throw unsupported("until", "an effect ends at a later step");
+            }
+        }
+        // No Position zone carries the command zone: an emblem, a dungeon or a Permanent-duration effect would
+        // vanish. The adventure permission reloads from on_adventure and the enduring story from its flag; "this
+        // turn" effects are gone by cleanup. Last, so the named reasons above (monarch, ring, an until effect) win
+        // over the effect card each leaves here.
+        for (Player p : List.of(l.expert(), l.opponent())) {
+            for (Card c : p.getCardsIn(ZoneType.Command)) {
+                if (!View.isAdventurePermission(c) && c != field(Player.class, "enduringStoryEffect", p)) {
+                    throw unsupported("command_zone", c.getName());
+                }
             }
         }
     }
