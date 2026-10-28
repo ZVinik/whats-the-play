@@ -107,3 +107,15 @@ Plan 3 is split three ways. Each detailed plan is written just before it starts,
 - AI "why" explanations, labeled as AI reasoning and checked against human-graded examples first.
 - More sets as 17Lands publishes replay data; importing a user's own Arena logs.
 - An optional on-demand Forge service, only if the graph size cap rejects too many good turns.
+- **Idea (user, 2026-10-28): puzzles from pro gameplay videos**, e.g. LSV's Vintage Cube videos. An expert line with commentary on why would make very good puzzles.
+  - **Blocked on permission first.**
+    - YouTube's terms forbid downloading or scraping videos except through its own features.
+    - The videos are the creator's copyrighted work.
+    - So this needs written permission from the creator (LSV / the channel owner). Record it in docs/compliance.md, with what's allowed (e.g. extracting game states only, crediting and linking the video), before any code.
+    - It is also a new data source, so CLAUDE.md's rule applies: check compliance.md and the source's current terms.
+  - **Technical questions, once allowed:**
+    - Reading board states from video frames (MTGO or Arena UI; OCR or card-image matching): a large, error-prone step. "Never guess silently" means every unreadable frame drops the turn.
+    - Hidden information: the player's own hand is visible, but the opponent's isn't, as in 17Lands data.
+    - Cube is a different card pool. Forge coverage of the cube list must be checked (`forge-coverage`), and cube is not a 17Lands set, so the 17Lands-specific parts (the record format, the expert filter) don't apply.
+    - The record would be the video itself: the full action order is visible, which settles 3c-style ambiguities (counter targets, cast order) that 17Lands can't.
+  - **Cheaper first step:** ask the creator. Some publish decklists or game logs (MTGO `.log` or replay files) that would avoid video parsing entirely.
