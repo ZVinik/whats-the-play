@@ -185,6 +185,7 @@ REAL_CARDS = [
     (64, "TST", "Evolving Wilds", "common", "Land", 0),
     (65, "TST", "Elven Passage", "common", "Land", 0),
     (66, "TST", "Llanowar Elves", "common", "Creature - Elf Druid", 1),
+    (67, "TST", "Gray Ogre", "common", "Creature - Ogre", 3),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
@@ -205,53 +206,44 @@ REAL_ORACLE = [
      "oracle_text": PASSAGE_TEXT, "keywords": []},
     {"name": "Llanowar Elves", "mana_cost": "{G}", "type_line": "Creature — Elf Druid",
      "oracle_text": "{T}: Add {G}.", "keywords": []},
+    {"name": "Gray Ogre", "mana_cost": "{2}{R}", "type_line": "Creature — Ogre",
+     "oracle_text": "", "keywords": []},
 ]  # fmt: skip
 
 
-def _eot(side: str, n: int, hand: str, lands: str, creatures: str = "", oppo_lands: str = "2|2",
-         olife: str = "20.0") -> dict[str, str]:  # fmt: skip
-    p = f"{side}_turn_{n}_eot_"
-    return {
-        p + "user_cards_in_hand": hand,
-        p + "user_lands_in_play": lands,
-        p + "user_creatures_in_play": creatures,
-        p + "oppo_lands_in_play": oppo_lands,
-        p + "oppo_cards_in_hand": "6.0",
-        p + "user_life": "20.0",
-        p + "oppo_life": olife,
-    }
-
-
-def _real_turn(tmp_path, land: int, creature: int, deck: dict[str, int], **turn3: str) -> dict:
-    """The expert's turn 3 on the play, through the expert-lines command and the real helper. They
-    played a `land` on each turn, cast a `creature` on turn 3 (and a Grizzly Bears on turn 2 if
-    `land` is a Forest); the opponent only played Swamps."""
-    old = "60" if land == 1 else ""
-    hand = f"{land}|{land}|{creature}" + (f"|{old}" if old else "")
-    cols = {
-        "opening_hand": f"{land}|{hand}",
-        **{f"deck_{k}": str(v) for k, v in deck.items()},
-        "user_turn_1_lands_played": str(land),
-        **_eot("user", 1, hand, str(land), oppo_lands=""),
-        "oppo_turn_1_lands_played": "2",
-        **_eot("oppo", 1, hand, str(land), oppo_lands="2"),
-        "user_turn_2_lands_played": str(land),
-        "user_turn_2_creatures_cast": old,
-        **_eot("user", 2, f"{land}|{creature}", f"{land}|{land}", old, oppo_lands="2"),
-        "oppo_turn_2_lands_played": "2",
-        **_eot("oppo", 2, f"{land}|{creature}", f"{land}|{land}", old),
-        "user_turn_3_lands_played": str(land),
-        "user_turn_3_creatures_cast": str(creature),
-        **turn3,
-    }
+def _expert_lines(tmp_path, cols: dict[str, str], turn: int) -> dict:
+    """The expert-lines row for user turn `turn` of a one-game replay, through the real helper."""
     data = build_data_dir_real(tmp_path, [game_row(**cols)])
     (paths.candidates_dir(data)).mkdir(parents=True)
-    row = {"game_key": "d1:1:1", "turn": 3, "rebuild_notes": []}
+    row = {"game_key": "d1:1:1", "turn": turn, "rebuild_notes": []}
     (paths.candidates_dir(data) / "TST.jsonl").write_text(json.dumps(row) + "\n", "utf-8")
     assert cli.main(["expert-lines", "--set", "TST", "--data-dir", str(data)]) == 0
     out = paths.expert_lines_dir(data) / "TST.jsonl"
     (result,) = [json.loads(r) for r in out.read_text("utf-8").splitlines()]
     return result
+
+
+def _real_turn(tmp_path, land: int, creature: int, deck: dict[str, int], **turn3: str) -> dict:
+    """The expert's turn 3 on the play. They played a `land` on each turn, cast a `creature` on
+    turn 3 (and a Grizzly Bears on turn 2 if `land` is a Forest); the opponent only played
+    Mountains."""
+    lands, c, old = str(land), str(creature), "60" if land == 1 else ""
+
+    def ids(k: int, *more: str) -> str:
+        return "|".join([lands] * k + [m for m in more if m])
+
+    cols = {
+        "opening_hand": ids(5, c, old or lands),
+        **{f"deck_{k}": str(v) for k, v in deck.items()},
+        **_quiet("user", 1, ids(4, c, old or lands), 1, 0, land=lands, lands_played=lands),
+        **_quiet("oppo", 1, ids(4, c, old or lands), 1, 1, land=lands, lands_played="4"),
+        **_quiet("user", 2, ids(4 if old else 5, c), 2, 1, old, land=lands, cards_drawn=lands,
+                 lands_played=lands, creatures_cast=old),
+        **_quiet("oppo", 2, ids(4 if old else 5, c), 2, 2, old, land=lands, lands_played="4"),
+        **_quiet("user", 3, ids(4 if old else 5), 3, 2, land=lands, cards_drawn=lands,
+                 lands_played=lands, creatures_cast=c, **turn3),
+    }  # fmt: skip
+    return _expert_lines(tmp_path, cols, 3)
 
 
 def build_data_dir_real(tmp_path, rows: list[dict[str, str]], abilities=()):
@@ -271,9 +263,10 @@ def test_real_helper_pins_a_synthetic_turn(tmp_path):
         land=1,
         creature=60,
         deck={"Forest": 9, "Grizzly Bears": 4},
-        user_turn_3_creatures_attacked="60",
-        user_turn_3_creatures_unblocked="60",
-        **_eot("user", 3, "", "1|1|1", "60|60", olife="18.0"),
+        creatures_attacked="60",
+        creatures_unblocked="60",
+        eot_user_creatures_in_play="60|60",
+        eot_oppo_life="18.0",
     )
     assert r["reason"] == "pinned"
     # Nothing could block: every block declaration the attacking lines reach is overridden empty.
@@ -292,7 +285,7 @@ def test_real_helper_token_names_match(tmp_path):
         land=3,
         creature=61,
         deck={"Plains": 9, "Attended Knight": 4},
-        **_eot("user", 3, "", "3|3|3", "61|62"),
+        eot_user_creatures_in_play="61|62",
     )
     assert r["reason"] == "pinned"
     assert r["end"]["end"]["user_battlefield"] == [
@@ -301,11 +294,12 @@ def test_real_helper_token_names_match(tmp_path):
 
 
 def _quiet(side: str, n: int, hand: str, forests: int, mountains: int, bears: str = "",
-           **plays: str) -> dict[str, str]:  # fmt: skip
+           land: str = "1", **plays: str) -> dict[str, str]:  # fmt: skip
+    """One turn's columns: the expert has `forests` of their `land`, the opponent `mountains`."""
     p = f"{side}_turn_{n}_"
     eot = {
         "eot_user_cards_in_hand": hand,
-        "eot_user_lands_in_play": "|".join(["1"] * forests),
+        "eot_user_lands_in_play": "|".join([land] * forests),
         "eot_user_creatures_in_play": bears,
         "eot_oppo_lands_in_play": "|".join(["4"] * mountains),
         "eot_oppo_cards_in_hand": "7.0",
@@ -328,28 +322,50 @@ def _rebuild(tmp_path, cols: dict[str, str], turn: int, abilities=()):
         return rebuild_game(h, g, [turn], lk, 1, 3000)[turn]
 
 
+# On the play: Forest; Forest and Grizzly Bears; Battlegrowth on the Bears. The opponent plays a
+# Mountain each turn. No 17Lands column records the counter; only the replay knows it.
+COUNTER_GAME = {
+    "opening_hand": "1|1|1|1|1|60|63",
+    "deck_Forest": "16", "deck_Grizzly Bears": "2", "deck_Battlegrowth": "2",
+    **_quiet("user", 1, "1|1|1|1|60|63", 1, 0, lands_played="1"),
+    **_quiet("oppo", 1, "1|1|1|1|60|63", 1, 1, lands_played="4"),
+    **_quiet("user", 2, "1|1|1|1|63", 2, 1, "60", cards_drawn="1", lands_played="1",
+             creatures_cast="60"),
+    **_quiet("oppo", 2, "1|1|1|1|63", 2, 2, "60", lands_played="4"),
+    **_quiet("user", 3, "1|1|1|1|1", 2, 2, "60", cards_drawn="1",
+             user_instants_sorceries_cast="63"),
+}  # fmt: skip
+
+
 @pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
 def test_real_helper_rebuilds_a_counter(tmp_path):
-    """On the play: Forest; Forest and Grizzly Bears; Battlegrowth on the Bears. The opponent plays
-    a Mountain each turn. No 17Lands column records the counter; only the replay knows it."""
     cols = {
-        "opening_hand": "1|1|1|1|1|60|63",
-        "deck_Forest": "16", "deck_Grizzly Bears": "2", "deck_Battlegrowth": "2",
-        **_quiet("user", 1, "1|1|1|1|60|63", 1, 0, lands_played="1"),
-        **_quiet("oppo", 1, "1|1|1|1|60|63", 1, 1, lands_played="4"),
-        **_quiet("user", 2, "1|1|1|1|63", 2, 1, "60", cards_drawn="1", lands_played="1",
-                 creatures_cast="60"),
-        **_quiet("oppo", 2, "1|1|1|1|63", 2, 2, "60", lands_played="4"),
-        **_quiet("user", 3, "1|1|1|1|1", 2, 2, "60", cards_drawn="1",
-                 user_instants_sorceries_cast="63"),
+        **COUNTER_GAME,
         **_quiet("oppo", 3, "1|1|1|1|1", 2, 3, "60", lands_played="4"),
         **_quiet("user", 4, "1|1|1|1|1", 3, 3, "60", cards_drawn="1", lands_played="1"),
-    }  # fmt: skip
+    }
     r = _rebuild(tmp_path, cols, 4)
     assert (r.reason, r.histories, r.turns) == (None, 1, 6)
     assert r.position is not None
     (bears,) = [c for c in r.position["expert"]["battlefield"] if c["name"] == "Grizzly Bears"]
     assert bears.get("counters") == {"P1P1": 1} and not bears.get("sick")
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_pins_a_turn_with_a_counter(tmp_path):
+    """3a rejected this turn for the counter. The opponent casts a Gray Ogre, which doesn't block
+    the 3/3 Bears; only the counter makes the 3 damage."""
+    ogre = {"eot_oppo_creatures_in_play": "67", "eot_oppo_cards_in_hand": "6.0"}
+    cols = {
+        **COUNTER_GAME,
+        **_quiet("oppo", 3, "1|1|1|1|1", 2, 3, "60", lands_played="4", creatures_cast="67",
+                 **ogre),
+        **_quiet("user", 4, "1|1|1|1|1", 3, 3, "60", cards_drawn="1", lands_played="1",
+                 creatures_attacked="60", creatures_unblocked="60", eot_oppo_life="17.0", **ogre),
+    }  # fmt: skip
+    r = _expert_lines(tmp_path, cols, 4)
+    assert (r["reason"], r["histories"], r["history_turns"]) == ("pinned", 1, 6)
+    assert r["end"]["end"]["oppo_life"] == 17
 
 
 @pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")

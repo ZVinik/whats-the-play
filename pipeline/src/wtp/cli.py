@@ -25,12 +25,7 @@ from wtp.history import Rebuilt, rebuild_game
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
-from wtp.position import (
-    VERIFIED_LAYOUTS,
-    build_position,
-    observed_exceeds_recorded,
-    position_gaps,
-)
+from wtp.position import VERIFIED_LAYOUTS, rebuilt_gaps
 from wtp.replay import Game, iter_games
 from wtp.viewer import describe, sample_turns
 from wtp.worktree import remove_worktree
@@ -115,27 +110,26 @@ def _forge_coverage(args: argparse.Namespace) -> int:
 def _blank_row(key: str, n: int, seed: int) -> dict:
     """An expert-lines row for a turn that never reached Forge; the caller adds the reason."""
     row = {"game_key": key, "turn": n, "seed": seed, "position": None, "block_overrides": {}}
-    row |= {"gaps": [], "observed_exceeds_recorded": None}
-    return row | {"end": None, "path": [], "nodes": 0, "root_options": 0, "seconds": 0.0}
+    row |= {"gaps": [], "histories": 0, "history_turns": 0, "history_steps": 0}
+    return row | {"end": None, "path": [], "uncompared": [], "nodes": 0, "root_options": 0,
+                  "seconds": 0.0}  # fmt: skip
 
 
 def _expert_turn(
-    helper: ForgeHelper, game: Game, n: int, lk: Lookups, args: argparse.Namespace
+    helper: ForgeHelper, game: Game, n: int, r: Rebuilt, lk: Lookups, args: argparse.Namespace
 ) -> dict:
-    """One expert-lines row, less its seconds. A helper error is the turn's reason; the caller
-    restarts a dead helper."""
-    gaps = position_gaps(game, n, lk)
-    row = _blank_row(game.meta.key, n, args.seed) | {
-        "gaps": list(gaps),
-        "observed_exceeds_recorded": observed_exceeds_recorded(game, n, lk),
-    }
+    """One expert-lines row from turn `n`'s rebuild, less its seconds. A helper error is the
+    turn's reason; the caller restarts a dead helper."""
+    row = _blank_row(game.meta.key, n, args.seed)
+    row |= {"histories": r.histories, "history_turns": r.turns, "history_steps": r.steps}
+    if r.position is None:
+        return row | {"reason": r.reason}
+    position = r.position
+    # The position is kept even when a gap rejects it, so a reject can be opened and looked at.
+    gaps = rebuilt_gaps(game, n, position, lk)
+    row |= {"position": position, "gaps": list(gaps)}
     if gaps:
         return row | {"reason": gaps[0]}
-    try:
-        position = build_position(game, n, lk, args.seed)
-    except ValueError:
-        return row | {"reason": "position_error"}
-    row["position"] = position
     try:
         v = expert_line(helper, position, recorded_turn(game, n, lk), lk, args.seed, args.max_nodes)
     except HelperError as e:
@@ -161,14 +155,28 @@ def _expert_turn(
         "block_overrides": v.block_overrides,
         "end": asdict(v.outcome) if v.outcome else None,
         "path": list(v.path),
+        "uncompared": list(v.uncompared),
         "nodes": v.nodes,
         "root_options": v.root_options,
     }
 
 
+def _rebuild(
+    helper: ForgeHelper, game: Game, ns: list[int], lk: Lookups, args: argparse.Namespace
+) -> tuple[ForgeHelper, dict[int, Rebuilt]]:
+    """`rebuild_game` for a batch: a helper that dies is replaced, and the game's turns say so."""
+    try:
+        return helper, rebuild_game(helper, game, ns, lk, args.seed, args.max_steps)
+    except HelperError as e:
+        if e.code != "helper_died":
+            raise
+        helper.__exit__()
+        return ForgeHelper().__enter__(), {n: Rebuilt("helper_died", None, 0, 0, 0) for n in ns}
+
+
 def _sample_turns(args: argparse.Namespace, simple_only: bool) -> dict[str, list[int]]:
-    """The sampled candidate turns by game. `expert-lines` and `history --simple-only` must draw
-    the same sample from the same seed, so both go through here."""
+    """The sampled candidate turns by game. `expert-lines` and `history` must draw the same sample
+    from the same seed and `--simple-only`, so both go through here."""
     with (paths.candidates_dir(args.data_dir) / f"{args.set}.jsonl").open(encoding="utf-8") as f:
         cands = [json.loads(line) for line in f]
     pool = sorted(
@@ -200,7 +208,7 @@ def _finish(rows: list[dict], out: Path, set_code: str) -> int:
 def _expert_lines(args: argparse.Namespace) -> int:
     d = args.data_dir
     lk = _lookups(args)
-    wanted = _sample_turns(args, simple_only=True)
+    wanted = _sample_turns(args, args.simple_only)
     out_dir = paths.expert_lines_dir(d)
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{args.set}.jsonl"
@@ -218,10 +226,15 @@ def _expert_lines(args: argparse.Namespace) -> int:
         try:
             # Popping the game's turns means a game repeated in the file is run once.
             for game in iter_games(paths.replay_file(args.set, d), keep=lambda m: m.key in wanted):
-                for n in wanted.pop(game.meta.key, []):
+                ns = wanted.pop(game.meta.key)
+                start = time.monotonic()
+                helper, rebuilt = _rebuild(helper, game, ns, lk, args)
+                # The game's one rebuild is shared evenly by its turns, as in `history`.
+                each = (time.monotonic() - start) / len(ns)
+                for n in ns:
                     start = time.monotonic()
-                    row = _expert_turn(helper, game, n, lk, args)
-                    add(row | {"seconds": round(time.monotonic() - start, 2)})
+                    row = _expert_turn(helper, game, n, rebuilt[n], lk, args)
+                    add(row | {"seconds": round(each + time.monotonic() - start, 2)})
                     if row["reason"] == "helper_died":
                         helper.__exit__()
                         helper = ForgeHelper().__enter__()
@@ -260,19 +273,9 @@ def _history(args: argparse.Namespace) -> int:
             for game in iter_games(
                 paths.replay_file(args.set, args.data_dir), keep=lambda m: m.key in wanted
             ):
-                key, ns = game.meta.key, wanted.pop(game.meta.key, [])
-                if not ns:  # a game repeated in the replay file was already run
-                    continue
+                key, ns = game.meta.key, wanted.pop(game.meta.key)
                 start = time.monotonic()
-                try:
-                    results = rebuild_game(helper, game, ns, lk, args.seed, args.max_steps)
-                except HelperError as e:
-                    if e.code != "helper_died":
-                        raise
-                    dead = Rebuilt("helper_died", None, 0, 0, 0)
-                    results = {n: dead for n in ns}
-                    helper.__exit__()
-                    helper = ForgeHelper().__enter__()
+                helper, results = _rebuild(helper, game, ns, lk, args)
                 # A game's wall time is split evenly over its rows, so the sum of a game's rows is
                 # its time and the sum of all rows is the run's.
                 each = round((time.monotonic() - start) / len(ns), 2)
@@ -330,9 +333,11 @@ def main(argv: list[str] | None = None) -> int:
     show.set_defaults(run=_show)
     cover = sub.add_parser("forge-coverage", help="list the set's cards Forge doesn't know")
     cover.set_defaults(run=_forge_coverage)
-    lines = sub.add_parser("expert-lines", help="find sampled simple candidates' lines via Forge")
-    lines.add_argument("--sample", type=int, default=50, help="how many simple candidates to run")
+    lines = sub.add_parser("expert-lines", help="find sampled candidates' lines via Forge")
+    lines.add_argument("--sample", type=int, default=50, help="how many candidate turns to run")
     lines.add_argument("--seed", type=int, default=1, help="seeds the sample, libraries and blocks")
+    lines.add_argument("--simple-only", action="store_true", help="sample only simple candidates")
+    lines.add_argument("--max-steps", type=int, default=3000, help="give up a turn past N steps")
     lines.add_argument("--max-nodes", type=int, default=2000, help="give up as too_large past N")
     lines.set_defaults(run=_expert_lines)
     hist = sub.add_parser("history", help="rebuild sampled candidates' game histories via Forge")
