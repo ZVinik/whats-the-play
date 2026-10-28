@@ -159,13 +159,6 @@ ORACLE_CARDS: list[dict] = [
                     "to your hand.", "keywords": []},
     {"name": "Mill Spell", "mana_cost": "{U}", "type_line": "Sorcery",
      "oracle_text": "Target player mills two cards.", "keywords": []},
-    {"name": "Jailer", "mana_cost": "{2}{W}", "type_line": "Creature — Human",
-     "oracle_text": "When this creature enters, exile target creature an opponent controls until "
-                    "this creature leaves the battlefield.", "keywords": []},
-    {"name": "Growth Pact", "mana_cost": "{G}", "type_line": "Sorcery",
-     "oracle_text": "Put two +1/+1 counters on target creature.", "keywords": []},
-    {"name": "Upkeep Imp", "mana_cost": "{B}", "type_line": "Creature — Imp",
-     "oracle_text": "At the beginning of your upkeep, you lose 1 life.", "keywords": []},
     {"name": "Plunder", "mana_cost": "{1}{U}", "type_line": "Sorcery",
      "oracle_text": "Draw a card. If this spell was cast from a graveyard, draw two cards "
                     "instead.\nFlashback {3}{U} (You may cast this card from your graveyard for "
@@ -295,6 +288,10 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Rage Dwarf", "mana_cost": "{1}{R}", "type_line": "Creature — Dwarf",
      "oracle_text": "{1}, {T}, Discard a card: Draw a card.\n{2}, Discard a card: This creature "
                     "gets +2/+0 until end of turn.", "keywords": []},
+    # Its granted {T} ability is its creatures' to pay, not its own: being sick doesn't stop it.
+    {"name": "Loot Lord", "mana_cost": "{2}{R}", "type_line": "Creature — Dwarf",
+     "oracle_text": "Creatures you control have \"{T}, Discard a card: Draw a card.\"",
+     "keywords": []},
     {"name": "Grim Tithe", "mana_cost": "{2}{B}", "type_line": "Creature — Horror",
      "oracle_text": "When this creature enters, each player discards a card.", "keywords": []},
     {"name": "Choice Imp", "mana_cost": "{1}{B}", "type_line": "Creature — Imp",
@@ -303,6 +300,10 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Wheel Imp", "mana_cost": "{1}{U}", "type_line": "Creature — Imp",
      "oracle_text": "When this creature enters, target player draws two cards, then discards a "
                     "card.", "keywords": []},
+    # Its "target player discards" is a pass case, but the draw-then-discard around it rejects.
+    {"name": "Wheel Twin", "mana_cost": "{1}{U}", "type_line": "Creature — Imp",
+     "oracle_text": "When this creature enters, target player draws two cards, then target "
+                    "player discards a card.", "keywords": []},
     {"name": "Ward Wall", "mana_cost": "{1}{U}", "type_line": "Creature — Wall",
      "oracle_text": "Ward—Discard a card.", "keywords": ["Ward"]},
     # Unlike Threshold Bird's count, it cares what the graveyard's cards are.
@@ -446,9 +447,6 @@ LOOKUP_CARDS = [
     (49, "TST", "Night Wolf", "common", "Creature - Werewolf", 0),
     (52, "TST", "Grave Digger", "common", "Creature - Zombie", 4),
     (53, "TST", "Mill Spell", "common", "Sorcery", 1),
-    (54, "TST", "Jailer", "uncommon", "Creature - Human", 3),
-    (55, "TST", "Growth Pact", "common", "Sorcery", 1),
-    (56, "TST", "Upkeep Imp", "common", "Creature - Imp", 1),
     (57, "TST", "Plunder", "common", "Sorcery", 2),
     (58, "TST", "Rescue Aura", "common", "Enchantment - Aura", 2),
     (59, "TST", "Partings", "common", "Instant", 3),

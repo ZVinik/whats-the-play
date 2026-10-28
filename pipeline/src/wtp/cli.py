@@ -235,7 +235,8 @@ def _expert_lines(args: argparse.Namespace) -> int:
                     start = time.monotonic()
                     row = _expert_turn(helper, game, n, rebuilt[n], lk, args)
                     add(row | {"seconds": round(each + time.monotonic() - start, 2)})
-                    if row["reason"] == "helper_died":
+                    # A rebuild's death was `_rebuild`'s to restart, and its rows carry no position.
+                    if row["reason"] == "helper_died" and rebuilt[n].position is not None:
                         helper.__exit__()
                         helper = ForgeHelper().__enter__()
         finally:

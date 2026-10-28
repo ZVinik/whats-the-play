@@ -343,6 +343,19 @@ def run_history(data: Path, *extra: str) -> tuple[list[dict], dict]:
     return rows, json.loads((out / "TST-funnel.json").read_text("utf-8"))
 
 
+def test_helper_dead_in_the_rebuild_is_restarted_once(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+
+    def rebuilt(k: int, turns):
+        raise HelperError("helper_died")
+
+    log = stub_run(monkeypatch, rebuilt=rebuilt)
+    rows, _ = run_expert_lines(data)
+    assert [r["reason"] for r in rows] == ["helper_died"] * 2
+    # `_rebuild` replaced it; the game's rows only report that death.
+    assert [e for e in log if isinstance(e, str)] == ["start", "exit", "start", "exit"]
+
+
 def test_history_command_rebuilds_each_game_once(tmp_path, monkeypatch, capsys):
     data = history_data(tmp_path)
     log = stub_history(monkeypatch)

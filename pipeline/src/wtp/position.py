@@ -45,10 +45,12 @@ _COUNT_WORD = re.compile(
 # The opponent's hidden cards are placeholders, so a discard from their hand (a looter of theirs)
 # would throw away a placeholder instead of one of their cards. A discard the opponent's card makes
 # the expert pay reads the expert's known hand; "target player" too, since a wrong target changes
-# the hands the end check compares. Any other discard wording fails closed.
+# the hands the end check compares. Any other discard wording fails closed. A draw-then-discard
+# rejects whatever its subject, even a pass wording ("then target player discards"): the player
+# who drew discards, and that may be the opponent.
 _DISCARD = re.compile(r"\bdiscard", re.I)
 _OWN_DISCARD = re.compile(
-    r"\b(?:you|each player)(?: may)? discards?\b|\bdraws?\b[^.]*\bthen discards?\b", re.I
+    r"\b(?:you|each player)(?: may)? discards?\b|\bdraws?\b[^.]*\bthen\b[^.]*\bdiscards?\b", re.I
 )
 _THEIR_DISCARD = re.compile(r"\b(?:each opponent|target (?:opponent|player)) discards\b", re.I)
 _QUALITY = re.compile(
@@ -213,10 +215,11 @@ def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups) -> Iterator[s
 def _opponent_discards(text: str, sick: bool) -> bool:
     """Whether the opponent's permanent could make them discard from their hidden hand. A sick
     creature can't pay a {T} cost; `sick` is a creature's flag only, so a noncreature's or a hasty
-    creature's {T} ability still counts."""
+    creature's {T} ability still counts. A quoted ability is granted to other creatures, whose
+    sickness this flag doesn't know (the same guard as `matching._abilities`)."""
     for ability in _REMINDER.sub("", text).split("\n"):
         cost, colon, _ = ability.partition(":")
-        if colon and sick and "{T}" in cost:
+        if colon and sick and "{T}" in cost and '"' not in cost:
             continue
         if colon and _DISCARD.search(cost):
             return True

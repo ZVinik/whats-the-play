@@ -82,9 +82,11 @@ def rebuilt(
         ({}, rebuilt(oppo_battlefield=("Loot Dwarf",), oppo_sick=True), ()),
         ({}, rebuilt(oppo_battlefield=("Loot Dwarf",)), ("hidden_zone",)),
         ({}, rebuilt(oppo_battlefield=("Rage Dwarf",), oppo_sick=True), ("hidden_zone",)),
+        ({}, rebuilt(oppo_battlefield=("Loot Lord",), oppo_sick=True), ("hidden_zone",)),
         ({}, rebuilt(oppo_battlefield=("Grim Tithe",)), ("hidden_zone",)),
         ({}, rebuilt(oppo_battlefield=("Choice Imp",)), ("hidden_zone",)),
         ({}, rebuilt(oppo_battlefield=("Wheel Imp",)), ("hidden_zone",)),
+        ({}, rebuilt(oppo_battlefield=("Wheel Twin",)), ("hidden_zone",)),
         # An unknown wording fails closed, even where the expert would pay.
         ({}, rebuilt(oppo_battlefield=("Ward Wall",)), ("hidden_zone",)),
         # The expert's own looter discards from a hand the position knows.
