@@ -50,6 +50,7 @@ import forge.game.cost.CostRemoveCounter;
 import forge.game.cost.CostReveal;
 import forge.game.cost.CostSacrifice;
 import forge.game.cost.CostTap;
+import forge.game.cost.CostTapType;
 import forge.game.cost.CostUntap;
 import forge.game.cost.PaymentDecision;
 import forge.game.keyword.Keyword;
@@ -830,6 +831,13 @@ public class EnumeratingController extends PlayerControllerAi {
      * reveal's type, but the real card may have, so "can't pay" would be a guess.
      */
     private boolean payable(Cost cost, SpellAbility sa, boolean reveal) {
+        // Under no_mana, whether this player can pay depends on which of their lands are untapped, which the
+        // merged roots disagree on: judged on the kept root, "can't pay" would silently drop a history that
+        // could. Refused before canPay, whatever this root can afford. A tap-type part may tap a land too.
+        if (noMana && (!ComputerUtilMana.calculateManaCost(cost, sa, player, true, 0, true).isPaid()
+                || cost.getCostParts().stream().anyMatch(p -> p instanceof CostTapType))) {
+            throw new Unsupported("land_profile_payment");
+        }
         for (CostPart part : cost.getCostParts()) {
             if (part instanceof CostReveal r && player.getCardsIn(r.getRevealFrom()).stream().anyMatch(c -> hidden.contains(c.getId()))) {
                 throw new Unsupported("cost:hidden");

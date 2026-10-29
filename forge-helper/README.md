@@ -76,8 +76,9 @@ Commands:
   enumerate gives `{"kind":"rejected","reason":...}`. A path past the end is `bad_request`. Without `allow`,
   the players are the graph's (the expert enumerated, Forge's AI for the opponent); with it, replay mode (below).
   `no_mana` (`"expert"` or `"opponent"`, optional, replay mode only) rejects the run with reason
-  `land_profile_payment` when that player pays any mana: history.py sends it on a turn whose roots it merged
-  over that player's land taps.
+  `land_profile_payment` when that player pays any mana, and when an optional or combat cost with a mana or
+  tap-type part is put to them, affordable or not (whether they could pay depends on the merged land taps).
+  history.py sends it on a turn whose roots it merged over that player's land taps.
 - `export {"position","seed","path","allow","no_mana"}` -> `{"position":<position>,"fingerprint":<hex>}`: the game at the
   `end` the path reaches (`step`'s fields, `allow` and `no_mana` optional), as a position with the same `turn` and `active`,
   for the next turn to start from (below). `fingerprint` is that end's, as `step` gives it. A path that stops

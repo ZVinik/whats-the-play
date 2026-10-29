@@ -334,6 +334,29 @@ public class ReplayTest extends ForgeTest {
         assertEquals(last.get("reason").getAsString(), "land_profile_payment");
     }
 
+    /**
+     * Tapped out in this root, the expert can't pay Rhystic Lightning's {2}, but a merged root with the Forests
+     * untapped could have: "didn't pay" would be a guess, so the run rejects before asking.
+     */
+    @Test
+    public void noManaRejectsAnUnlessCostTheKeptRootCantPay() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\",\"tapped\":true},"
+                + "{\"id\":2,\"name\":\"Forest\",\"tapped\":true}]},\"opponent\":{\"battlefield\":[{\"id\":3,\"name\":\"Mountain\"},"
+                + "{\"id\":4,\"name\":\"Mountain\"},{\"id\":5,\"name\":\"Mountain\"}],\"hand\":[{\"id\":6,\"name\":\"Rhystic Lightning\"}]}}";
+        String allow = "{\"expert\":[],\"opponent\":[\"Rhystic Lightning\"]}";
+        List<JsonObject> w = walk(board, allow, "expert", List.of(), r -> {
+            if (r.get("kind").getAsString().equals("targets")) {
+                for (int i = 0; i < options(r).size(); i++) if (options(r).get(i).toString().equals("{\"targets\":[\"expert\"]}")) return i;
+            }
+            if (r.get("kind").getAsString().equals("priority") && r.get("player").getAsString().equals("opponent")
+                    && holds(r, "opponent")) return index(r, "cast");
+            return r.get("kind").getAsString().equals("priority") ? index(r, "pass") : 0;
+        });
+        JsonObject last = w.get(w.size() - 1);
+        assertEquals(last.get("kind").getAsString(), "rejected", last.toString());
+        assertEquals(last.get("reason").getAsString(), "land_profile_payment");
+    }
+
     /** Oblivion Ring on the Bears and Journey on the Giant, or the other way: two ends, never one merge key. */
     @Test
     public void whichHostHoldsWhichCardSplitsEnds() {
