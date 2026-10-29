@@ -388,4 +388,55 @@ public class ReplayTest extends ForgeTest {
         }
         assertNotEquals(keys.get(0), keys.get(1));
     }
+
+    /** Casts whenever it can, never attacks, answers a "may" with {@code yes}, and otherwise passes. */
+    static Function<JsonObject, Integer> castThenPass(boolean yes) {
+        return r -> {
+            List<JsonObject> o = options(r);
+            for (int i = 0; i < o.size(); i++) {
+                String label = o.get(i).toString();
+                if ((o.get(i).has("action") && o.get(i).get("action").getAsString().equals("cast"))
+                        || label.equals("{\"attackers\":[]}") || label.equals("{\"yes\":" + yes + "}")) return i;
+            }
+            return index(r, "pass");
+        };
+    }
+
+    static List<String> fired(List<JsonObject> replies) {
+        List<String> out = new ArrayList<>();
+        replies.forEach(r -> out.add(r.get("fired").toString()));
+        return out;
+    }
+
+    /** Pridemate can attack here, so the turn has a decision after the sorcery resolves. */
+    @Test
+    public void stepRepliesCarryFired() {
+        String board = GraphTest.PRIDEMATE.replace(",\"sick\":true", "");
+        List<String> f = fired(walk(board, "{\"expert\":[\"Chaplain's Blessing\"],\"opponent\":[]}", List.of(), castThenPass(true)));
+        assertEquals(f, List.of("[]", GraphTest.PRIDEMATE_FIRED, "[]"));
+    }
+
+    @Test
+    public void opponentTriggerNamesTheOpponent() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\",\"opponent\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},"
+                + "{\"id\":2,\"name\":\"Ajani's Pridemate\"}],\"hand\":[{\"id\":3,\"name\":\"Chaplain's Blessing\"}],\"library_count\":2}}";
+        List<String> f = fired(walk(board, "{\"expert\":[],\"opponent\":[\"Chaplain's Blessing\"]}", List.of(), castThenPass(true)));
+        List<String> firings = f.stream().filter(x -> !x.equals("[]")).toList();
+        assertEquals(firings, List.of("[{\"player\":\"opponent\",\"card\":\"Ajani's Pridemate\"}]"), f.toString());
+    }
+
+    /** Forge puts a "may" trigger on the stack and asks at resolution, so the answer can't hide the firing. */
+    @Test
+    public void declinedMayTriggerStillFires() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
+                + "{\"id\":3,\"name\":\"Auriok Champion\",\"sick\":true}],\"hand\":[{\"id\":4,\"name\":\"Grizzly Bears\"}]}}";
+        String allow = "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}";
+        for (boolean yes : List.of(true, false)) {
+            List<JsonObject> w = walk(board, allow, List.of(), castThenPass(yes));
+            List<String> firings = fired(w).stream().filter(x -> !x.equals("[]")).toList();
+            assertEquals(firings, List.of("[{\"player\":\"expert\",\"card\":\"Auriok Champion\"}]"), "yes=" + yes);
+            JsonObject end = w.get(w.size() - 1).getAsJsonObject("state");
+            assertEquals(end.getAsJsonObject("expert").get("life").getAsInt(), yes ? 21 : 20);
+        }
+    }
 }

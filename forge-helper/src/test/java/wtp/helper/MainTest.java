@@ -31,6 +31,20 @@ public class MainTest extends ForgeTest {
         assertEquals(rejected.get("reason").getAsString(), "chooseSingleReplacementEffect");
     }
 
+    /** Casting in MAIN1, then not attacking, ends where not attacking, then casting in MAIN2, does; only the latter's last step fired. */
+    @Test
+    public void firedIsNotInTheFingerprint() {
+        String board = GraphTest.PRIDEMATE.replace(",\"sick\":true", "");
+        List<JsonObject> early = ReplayTest.walk(board, null, List.of(), ReplayTest.castThenPass(true));
+        List<JsonObject> late = ReplayTest.walk(board, null, List.of(), r ->
+                r.get("phase").getAsString().equals("MAIN1") ? ReplayTest.index(r, "pass") : ReplayTest.castThenPass(true).apply(r));
+        JsonObject a = early.get(early.size() - 1);
+        JsonObject b = late.get(late.size() - 1);
+        assertEquals(a.get("fired").toString(), "[]");
+        assertEquals(b.get("fired").toString(), GraphTest.PRIDEMATE_FIRED);
+        assertEquals(a.get("fingerprint").getAsString(), b.get("fingerprint").getAsString());
+    }
+
     @Test
     public void stepRefusesAMalformedAllowList() {
         JsonObject r = ServeTest.serve("{\"id\":1,\"cmd\":\"step\",\"seed\":1,\"path\":[],\"position\":" + RunnerTest.BEARS

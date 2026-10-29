@@ -172,6 +172,10 @@ public final class Combat {
         /** The view where blockers would have been declared, when Forge skipped asking because nobody can block. */
         private JsonObject unasked;
         private String unaskedKey;
+        private JsonArray unaskedFired;
+
+        /** The run's firings, set by TurnRunner.drive, which subscribes after this controller is built. */
+        TurnRunner.Firings fired;
 
         Opponent(Games.Loaded l, long seed, Map<String, JsonObject> overrides, Chooser stopAfter) {
             super(l.game(), l.opponent(), l.opponent().getController().getLobbyPlayer());
@@ -191,13 +195,14 @@ public final class Combat {
                     && !combat.getAttackers().isEmpty()) {
                 unasked = View.of(l);
                 unaskedKey = View.mergeKey(l, unasked);
+                unaskedFired = fired.since(stopAfter.consumed().size());
             }
         }
 
         /** The blocks stop for a combat Forge asked no blocks for, or null. */
         TurnRunner.AtChoice unblockable(Chooser chooser) {
             return unasked == null ? null
-                    : new TurnRunner.AtChoice(unasked, unaskedKey, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
+                    : new TurnRunner.AtChoice(unasked, unaskedKey, unaskedFired, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
                             chooser.consumed());
         }
 

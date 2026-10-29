@@ -66,8 +66,9 @@ Commands:
 - `step {"position":<position>,"seed":1,"path":[...],"allow":{...},"no_mana":...}` -> where `path` (option
   indices, as in the graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,
   "player":"expert"|"opponent","phase":<phase>,"state":<view>,"fingerprint":<hex>,"merge_key":<hex>,
-  "options":[labels]}`; extend the path with an option's index to follow it. At the active player's cleanup:
-  `{"kind":"end","state","fingerprint","merge_key"}`. `merge_key` is the fingerprint with `tapped` cleared only
+  "fired":[firings],"options":[labels]}`; extend the path with an option's index to follow it. At the active player's cleanup:
+  `{"kind":"end","state","fingerprint","merge_key","fired"}`. `fired` is the triggers that fired after the path's
+  last choice was applied (since the run started, for `[]`), in the order they fired (Firings, below). `merge_key` is the fingerprint with `tapped` cleared only
   on the non-active player's lands that their next untap step will untap, so ends that differ only in which of
   those paid share it. The active player's lands keep their taps: the mana a player leaves up is a real choice
   the other player's turn can prove. A tap is kept on a land Forge says won't untap (exert, "doesn't untap
@@ -105,10 +106,10 @@ trigger is on the stack, so a recorded response to one's own spell or trigger is
 
 ### Graph
 
-    {"status":"complete","reason":null,"seed":1,"root":0,"root_options":2,
+    {"status":"complete","reason":null,"seed":1,"root":0,"root_options":2,"root_fired":[],
      "nodes":[{"id":0,"path":[],"kind":"priority","phase":"MAIN1","fingerprint":<hex>,"state":<view>,
-               "options":[{"label":{"action":"cast","card":12,...},"index":0,"child":1},
-                          {"label":{"action":"pass"},"index":1,"child":3}]},
+               "options":[{"label":{"action":"cast","card":12,...},"index":0,"child":1,"fired":[...]},
+                          {"label":{"action":"pass"},"index":1,"child":3,"fired":[]}]},
               ...]}
 
 A priority option's label is `{"action":"pass"}` or `{"action":"cast"|"play_land"|"activate","card":id,"ability":text}`; a `cast`
@@ -138,6 +139,24 @@ effects on it, and a library card's place (the top Forest and the third card are
 `status` is `complete`, `too_large` (building another node would pass `max_nodes`), or `unsupported` (some
 line reaches a decision or card the helper can't enumerate; `reason` names it, e.g. `chooseSingleReplacementEffect`). A
 graph that stops early still lists the nodes built so far, for debugging only: it is not a partial answer.
+
+### Firings
+
+A firing is `{"player":"expert"|"opponent","card":<host card name>}`, plus `"token":true` for a token host.
+`player` is the trigger's controller, and `card` is named as view cards are, so `matching.view_name` applies.
+Each graph option has `"fired":[firings]`: the firings on the run of the path through that option, after
+its choice. The graph's `"root_fired"` holds the firings before the first decision (an upkeep trigger, say).
+`step` gives the same list as `fired`. Firings are evidence about the line, not state, so they are never part
+of the view, `fingerprint` or `merge_key`. Two lines that reach one position are still one node, and an
+edge's firings depend only on its parent position and option.
+
+A firing is a trigger put on the stack (Forge's `GameEventSpellAbilityCast`). A "may" trigger goes on the
+stack before Forge asks it, so a declined one is still reported, as it has fired. Two kinds never reach the
+stack and are never reported:
+- `Static$ True` triggers, including optional ones.
+- A targeted trigger with no legal target (CR 603.3d).
+
+If 17Lands logged one of these, the line shows `trigger_unfired`, and the evidence audit gate lists those.
 
 ### Looking at a graph
 

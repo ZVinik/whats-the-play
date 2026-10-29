@@ -99,6 +99,7 @@ public final class Main {
                 r.add("state", at.view());
                 r.addProperty("fingerprint", View.fingerprint(at.view()));
                 r.addProperty("merge_key", at.mergeKey());
+                r.add("fired", at.fired());
                 JsonArray options = new JsonArray();
                 at.choice().options().forEach(opt -> options.add(opt.label()));
                 r.add("options", options);
@@ -107,6 +108,7 @@ public final class Main {
                 r.add("state", end.view());
                 r.addProperty("fingerprint", View.fingerprint(end.view()));
                 r.addProperty("merge_key", end.mergeKey());
+                r.add("fired", end.fired());
             } else if (o instanceof TurnRunner.Rejected rj) {
                 r.addProperty("kind", "rejected");
                 r.addProperty("reason", rj.reason());

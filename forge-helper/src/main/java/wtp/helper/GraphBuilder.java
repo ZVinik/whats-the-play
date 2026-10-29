@@ -43,6 +43,9 @@ public final class GraphBuilder {
     private final Map<String, Integer> settled = new HashMap<>();
     private final Deque<Frame> stack = new ArrayDeque<>();
     private int rootOptions;
+    private JsonArray rootFired = new JsonArray();
+    /** The firings of visit's run: the edge into the node it returns, whether that node is new or merged. */
+    private JsonArray fired;
 
     private GraphBuilder(Position p, long seed, int maxNodes, Map<String, JsonObject> blockOverrides) {
         this.p = p;
@@ -60,6 +63,7 @@ public final class GraphBuilder {
         String reason = null;
         try {
             visit(List.of());
+            rootFired = fired;
             while (!stack.isEmpty()) {
                 Frame f = stack.peek();
                 if (f.next[0] == f.choice.options().size()) {
@@ -78,6 +82,7 @@ public final class GraphBuilder {
                 // positions in this list.
                 o.addProperty("index", i);
                 o.addProperty("child", child);
+                o.add("fired", fired);
                 f.node.getAsJsonArray("options").add(o);
             }
         } catch (Stop s) {
@@ -93,6 +98,7 @@ public final class GraphBuilder {
             rootOptions = nodes.get(0).getAsJsonObject().getAsJsonArray("options").size();
         }
         g.addProperty("root_options", rootOptions);
+        g.add("root_fired", rootFired);
         g.add("nodes", nodes);
         return g;
     }
@@ -118,6 +124,7 @@ public final class GraphBuilder {
         if (o instanceof TurnRunner.RolledBack) return -1;
         TurnRunner.AtChoice at = o instanceof TurnRunner.AtChoice c ? c : null;
         JsonObject view = at != null ? at.view() : ((TurnRunner.AtEnd) o).view();
+        fired = at != null ? at.fired() : ((TurnRunner.AtEnd) o).fired();
         String kind = at != null ? at.choice().kind() : "end";
         String fingerprint = View.fingerprint(view);
         // Kind is part of the key so a priority node can never stand in for an attack declaration.
