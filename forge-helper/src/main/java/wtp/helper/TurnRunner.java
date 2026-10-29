@@ -58,6 +58,10 @@ public final class TurnRunner {
      * A "may" trigger goes on the stack before it is asked (WrappedAbility.resolve calls confirmTrigger), so
      * declining it still reports it, as a declined trigger has fired. Two kinds never reach the stack and are never
      * reported: Static$ True triggers, optional or not, and a targeted trigger with no legal target (CR 603.3d).
+     *
+     * A trigger whose trip to the stack asks a decision (trigger_order, its own targets) fires after that decision,
+     * so its firing sits on that decision's edges, not on the edge that caused it. Only the union of root_fired and
+     * every fired along a whole line is exact; consumers must never match firings per edge.
      */
     static final class Firings {
         private record Firing(int tag, JsonObject label) {}
@@ -65,6 +69,8 @@ public final class TurnRunner {
         private final Games.Loaded l;
         private final Chooser chooser;
         private final List<Firing> all = new ArrayList<>();
+        /** Set when an event could not be read. Guava's bus would log and swallow the exception, dropping a firing. */
+        private boolean unread;
 
         Firings(Games.Loaded l, Chooser chooser) {
             this.l = l;
@@ -75,13 +81,17 @@ public final class TurnRunner {
         /** Reads views, all the event carries; the host's name is View's card name, so matching.view_name applies. */
         @Subscribe
         public void onCast(GameEventSpellAbilityCast e) {
-            if (!e.si().isTrigger()) return;
-            CardView host = e.si().getSourceCard();
-            JsonObject f = new JsonObject();
-            f.addProperty("player", e.si().getActivatingPlayer().getId() == l.expert().getId() ? "expert" : "opponent");
-            f.addProperty("card", host.getCurrentState().getOracleName());
-            if (host.isToken()) f.addProperty("token", true);
-            all.add(new Firing(chooser.consumed().size(), f));
+            try {
+                if (!e.si().isTrigger()) return;
+                CardView host = e.si().getSourceCard();
+                JsonObject f = new JsonObject();
+                f.addProperty("player", e.si().getActivatingPlayer().getId() == l.expert().getId() ? "expert" : "opponent");
+                f.addProperty("card", host.getCurrentState().getOracleName());
+                if (host.isToken()) f.addProperty("token", true);
+                all.add(new Firing(chooser.consumed().size(), f));
+            } catch (RuntimeException ex) {
+                unread = true;
+            }
         }
 
         JsonArray since(int tag) {
@@ -159,6 +169,14 @@ public final class TurnRunner {
         if (ph.is(PhaseType.MAIN1)) ph.onStackResolved();
         Firings fired = new Firings(l, chooser);
         if (l.opponent().getController() instanceof Combat.Opponent o) o.fired = fired;
+        Outcome out = steps(l, chooser, seed, prefixLength, fired);
+        // A dropped firing would show a trigger 17Lands logged as unfired and kill the real line, so a run with
+        // one rejects instead.
+        return fired.unread ? new Rejected("firing_unread") : out;
+    }
+
+    private static Outcome steps(Games.Loaded l, Chooser chooser, long seed, int prefixLength, Firings fired) {
+        PhaseHandler ph = l.game().getPhaseHandler();
         try {
             for (int step = 0; step < MAX_STEPS; step++) {
                 JsonObject view = View.of(l);

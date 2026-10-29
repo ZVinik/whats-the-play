@@ -150,6 +150,17 @@ its choice. The graph's `"root_fired"` holds the firings before the first decisi
 of the view, `fingerprint` or `merge_key`. Two lines that reach one position are still one node, and an
 edge's firings depend only on its parent position and option.
 
+A firing is reported on the edge where the trigger reaches the stack, which is not always the edge that
+caused it. Putting a trigger on the stack can ask a decision first: `trigger_order` for simultaneous
+triggers, or the trigger's own `targets`. The firing then sits on that decision's edges. For example, a pass
+resolves a creature whose enters trigger has two legal targets: the pass edge has `[]`, and each option of
+the `targets` node that follows carries the firing. Two simultaneous triggers can spread across the order and
+target edges. Only the union of `root_fired` and every `fired` along a whole line is exact. Consumers must
+match against that union, never edge by edge.
+
+A run whose firing can't be read rejects with reason `firing_unread`. A dropped firing would show a logged
+trigger as unfired.
+
 A firing is a trigger put on the stack (Forge's `GameEventSpellAbilityCast`). A "may" trigger goes on the
 stack before Forge asks it, so a declined one is still reported, as it has fired. Two kinds never reach the
 stack and are never reported:

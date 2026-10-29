@@ -229,6 +229,23 @@ public class RunnerTest extends ForgeTest {
         assertEquals(at.path(), List.of(1));
     }
 
+    /** Guava's bus would log and swallow a firing the recorder can't read; the run must reject by name instead. */
+    @Test
+    public void unreadableFiringRejectsTheRun() {
+        Games.Loaded l = Games.load(pos(BEARS), 1);
+        Chooser chooser = new Chooser(List.of(1));
+        l.expert().dangerouslySetController(new EnumeratingController(l.game(), l.expert(), chooser));
+        l.opponent().dangerouslySetController(new forge.ai.PlayerControllerAi(l.game(), l.opponent(),
+                l.opponent().getController().getLobbyPlayer()) {
+            @Override
+            public List<forge.game.spellability.SpellAbility> chooseSpellAbilityToPlay() {
+                l.game().fireEvent(new forge.game.event.GameEventSpellAbilityCast(null, null, 0, null));
+                return super.chooseSpellAbilityToPlay();
+            }
+        });
+        assertEquals(TurnRunner.drive(l, chooser, 1, 1), new TurnRunner.Rejected("firing_unread"));
+    }
+
     @Test(expectedExceptions = StackOverflowError.class)
     public void vmErrorsAreNotRejections() {
         opponentThrows(new StackOverflowError());
