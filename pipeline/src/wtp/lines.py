@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from wtp.filters import Lookups
-from wtp.forge import HelperError
+from wtp.forge import Helper, HelperError
 from wtp.matching import (
     Line,
     Outcome,
@@ -96,7 +96,7 @@ def _uncompared(graph: dict, path: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(out)
 
 
-def _graph(helper: Any, position: dict, seed: int, max_nodes: int, **overrides: Any) -> dict:
+def _graph(helper: Helper, position: dict, seed: int, max_nodes: int, **overrides: Any) -> dict:
     return helper.request("graph", position=position, seed=seed, max_nodes=max_nodes, **overrides)
 
 
@@ -128,7 +128,7 @@ def _stopped(graph: dict) -> Verdict | None:
 
 
 def expert_line(
-    helper: Any, position: dict, rec: Recorded, lk: Lookups, seed: int, max_nodes: int
+    helper: Helper, position: dict, rec: Recorded, lk: Lookups, seed: int, max_nodes: int
 ) -> Verdict:
     # A record that can't be replayed (an activation that may have been a trigger) could pin a
     # wrong line, since the end board can't tell them apart; no graph is worth building for it.

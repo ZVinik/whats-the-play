@@ -27,7 +27,7 @@ from itertools import count
 from typing import Any
 
 from wtp.filters import Lookups
-from wtp.forge import HelperError
+from wtp.forge import Helper, HelperError
 from wtp.matching import (
     Progress,
     Recorded,
@@ -78,7 +78,7 @@ def allow_lists(game: Game, side: Side, n: int, lk: Lookups) -> dict[str, list[s
 
 
 def replay_turn(
-    helper: Any,
+    helper: Helper,
     position: dict,
     rec: Recorded,
     allow: dict,
@@ -380,7 +380,9 @@ def _no_mana(player: str | None) -> dict:
     return {} if player is None else {"no_mana": player}
 
 
-def _root(helper: Any, p: dict, seed: int, allow: dict | None, no_mana: str | None) -> dict | str:
+def _root(
+    helper: Helper, p: dict, seed: int, allow: dict | None, no_mana: str | None
+) -> dict | str:
     fields = ({} if allow is None else {"allow": allow}) | _no_mana(no_mana)
     try:
         r = helper.request("step", position=p, seed=seed, path=[], **fields)
@@ -392,7 +394,7 @@ def _root(helper: Any, p: dict, seed: int, allow: dict | None, no_mana: str | No
 
 
 def _export(
-    helper: Any, p: dict, seed: int, path: tuple[int, ...], allow: dict, no_mana: str | None
+    helper: Helper, p: dict, seed: int, path: tuple[int, ...], allow: dict, no_mana: str | None
 ) -> dict | str:
     try:
         r = helper.request(
@@ -439,7 +441,7 @@ def _differs(a: dict, b: dict) -> str:
 
 
 def rebuild_game(
-    helper: Any, game: Game, turns: Iterable[int], lk: Lookups, seed: int, max_steps: int
+    helper: Helper, game: Game, turns: Iterable[int], lk: Lookups, seed: int, max_steps: int
 ) -> dict[int, Rebuilt]:
     """Replays the game once, both sides, up to the last of the user turns `turns`, and gives
     each its starting position: the common start of every history consistent with the record.
