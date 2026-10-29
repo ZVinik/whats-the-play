@@ -14,7 +14,6 @@ from wtp.filters import Lookups
 from wtp.forge import HelperError
 from wtp.matching import (
     Line,
-    Match,
     Outcome,
     Recorded,
     blocks_consistent,
@@ -42,7 +41,7 @@ class Verdict:
     # library or graveyards, which no Outcome holds, or in the hand, where `end_matches` keeps
     # only the line the record proves; so they never make a turn ambiguous.
     uncompared: tuple[int, ...] = ()
-    # Some end of the turn's counted graphs (the override graphs on an attacking turn) that fit
+    # Some end on the turn's counted lines (the overridden lines on an attacking turn) that fit
     # the record otherwise was removed only by the logged trigger check, so the audit can look at
     # what that check decided.
     trigger_pruned: bool = False
@@ -106,7 +105,7 @@ def _verdict(
     graph: dict,
     line: Line | None = None,
     overrides: dict | None = None,
-    matches: list[Match] | None = None,
+    pruned: bool = False,
 ) -> Verdict:
     return Verdict(
         reason,
@@ -117,7 +116,7 @@ def _verdict(
         graph["root_options"],
         graph,
         _uncompared(graph, line.path) if line else (),
-        any(m.unfired for m in matches or ()),
+        pruned,
     )
 
 
@@ -141,9 +140,9 @@ def expert_line(
     if any(n.get("phase") in _BEFORE_MAIN for n in ai["nodes"]):
         return _verdict("upkeep_decision", ai)
     first = match_lines(ai, rec, lk)
-    # The Matches whose lines can count, and so the only ones whose `unfired` may label the turn:
-    # on an attacking turn the AI's blocks are a guess, so only the override graphs count.
-    matches = [] if rec.attackers else [first]
+    # Only ends on lines that can count may label the turn: on an attacking turn the AI's blocks
+    # are a guess, so only the override graphs' overridden lines count, as for `found`.
+    pruned = not rec.attackers and bool(first.unfired)
     found: list[tuple[Line, dict, dict]] = []  # line, its graph, that graph's overrides
     if not rec.attackers:
         found = [(ln, ai, {}) for ln in first.lines]
@@ -179,17 +178,13 @@ def expert_line(
             g = _graph(helper, position, seed, max_nodes, block_overrides=hyp)
             if stop := _stopped(g):
                 return stop
-            matches.append(match_lines(g, rec, lk))
+            m = match_lines(g, rec, lk)
             # A line whose checkpoint is unknown or got no override was blocked by the AI.
-            found += [
-                (ln, g, hyp)
-                for ln in matches[-1].lines
-                if fingerprint.get(ln.checkpoint or ()) in hyp
-            ]
+            found += [(ln, g, hyp) for ln in m.lines if fingerprint.get(ln.checkpoint or ()) in hyp]
+            pruned = pruned or any(fingerprint.get(cp or ()) in hyp for cp in m.unfired)
     outcomes = {ln.outcome for ln, _, _ in found}
     if len(outcomes) != 1:
-        unfired = any(m.unfired for m in matches)
-        why = "ambiguous" if outcomes else "trigger_unfired" if unfired else "no_match"
-        return _verdict(why, ai, matches=matches)
+        why = "ambiguous" if outcomes else "trigger_unfired" if pruned else "no_match"
+        return _verdict(why, ai, pruned=pruned)
     ln, g, hyp = found[0]
-    return _verdict("pinned", g, ln, hyp, matches)
+    return _verdict("pinned", g, ln, hyp, pruned)

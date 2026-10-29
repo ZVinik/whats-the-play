@@ -129,8 +129,9 @@ class Line:
 class Match:
     lines: tuple[Line, ...]
     checkpoints: tuple[tuple[int, ...], ...]
-    # Some end matched only once the trigger check was left out.
-    unfired: bool = False
+    # The checkpoints of the ends that matched only once the trigger check was left out, so a
+    # caller counting only some checkpoints' lines can count only theirs; empty is false.
+    unfired: tuple[tuple[int, ...] | None, ...] = ()
 
 
 def _names(ids: Ids, lk: Lookups) -> Names:
@@ -483,7 +484,7 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
     # searches first has the AI's blocks, so the real line's end may only match once the real
     # blocks are put in. The memo key includes the checkpoint, so none is skipped before it lands.
     checkpoints: dict[tuple[int, ...], None] = {}
-    unfired = False
+    unfired: dict[tuple[int, ...] | None, None] = {}
     seen: set[tuple] = set()
     # Depth-first with an explicit stack, options pushed in reverse so the first path found is
     # Forge's order. The memo key leaves out the path: a merged node with the same progress has
@@ -505,8 +506,8 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
             if end_matches(state, used, attacked, rec):
                 line = Line(outcome(state, lk), path, checkpoint)
                 found.setdefault((line.outcome, checkpoint), line)
-            else:
-                unfired = unfired or end_matches(state, used, attacked, rec, triggers=False)
+            elif end_matches(state, used, attacked, rec, triggers=False):
+                unfired.setdefault(checkpoint)
             continue
         names = card_names(state)
         # A 3a graph is the expert's turn, and its nodes are the expert's decisions.
@@ -528,4 +529,4 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
                 cp = p
             stack.append((o["child"], p, step, now, cp))
 
-    return Match(tuple(found.values()), tuple(checkpoints), unfired)
+    return Match(tuple(found.values()), tuple(checkpoints), tuple(unfired))

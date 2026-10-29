@@ -321,3 +321,17 @@ def test_ai_blocked_ends_raise_no_trigger_flag(lk):
     )
     v = expert_line(h, POSITION, logged, lk, 7, 100)
     assert (v.reason, v.trigger_pruned) == ("no_match", False)
+
+
+def test_an_unfired_end_counts_only_on_an_overridden_line(lk):
+    # The acting line (checkpoint (0, 1, 0)) got no override, so its blocks are the AI's and its
+    # end, unfired or not, says nothing; the overridden line's own end decides the reason.
+    logged = replace(ATTACKED, triggers=(GAIN,))
+    consistent = {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", {})}
+    off = view(olife=1)
+    h = Helper(attacks(AI_END, AI_END), consistent, attacks(off, REAL_END))
+    v = expert_line(h, POSITION, logged, lk, 7, 100)
+    assert (v.reason, v.trigger_pruned) == ("no_match", False)
+    h = Helper(attacks(AI_END, AI_END), consistent, attacks(REAL_END, off))
+    v = expert_line(h, POSITION, logged, lk, 7, 100)
+    assert (v.reason, v.trigger_pruned) == ("trigger_unfired", True)
