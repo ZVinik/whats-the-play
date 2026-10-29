@@ -87,7 +87,8 @@ Plan 3 is split four ways. Each detailed plan is written just before it starts, 
 - [ ] Random effects in replay (discard at random, coin flips) are decided by Forge's seeded RNG, a silent guess: reject them by name or enumerate them.
 - [ ] When several logged ability texts fit, the first-sorted one is taken; matching the label's `ability` text instead would win back yield.
 - [ ] RF3 vs RF4: a card sampled for an unproven origin is hidden on reaching the graveyard, which costs yield.
-- [ ] history.py imports private helpers (`_is_land`, `_front`, `_identities`, `_name`) and is large: make them public and split it when plan 4 touches these files.
+- [ ] history.py imports private helpers (`_is_land`, `_front`, `_identities`, `_name`) and is large: make them public and split it when plan 4 touches these files. In the same pass, untangle `rebuild_game`: its ~120-line turn loop ends through a `dead` flag and nested `break`s; a per-turn function that stops with a private exception carrying the `Rebuilt` reads top to bottom (design review, 2026-10-29).
+- [ ] Positions and views travel through history.py, position.py and cli.py as untyped dicts, with the schema only in forge-helper/README.md. `TypedDict`s for the top level (players, zones, a card) would let pyright catch key typos. No runtime cost; can be adopted gradually (design review, 2026-10-29).
 - [ ] A mandatory search whose only candidates are hidden placeholders finds nothing. Very rare, but the kept position can lack a card.
 - [ ] Opponent permanents that read their own library, and opponent-discard wordings beyond Task 9a's rules: phase 2.
 - [ ] A dangling `exiled_with` link is dropped on reload, as Forge's own loader drops it. So the 4 Forge cards that read who exiled a card (Evelyn the Covetous, Gonti, Haldan, Shared Fate) would lose that silently. None is in HOB; reject them by name when a set brings one.

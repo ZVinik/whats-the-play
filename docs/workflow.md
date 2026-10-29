@@ -31,4 +31,7 @@ Every helper or Java task brief says: read [forge-helper/NOTES.md](../forge-help
 - Keep reviews token-efficient: narrow scope, small budget.
 - **Large downloads:** before any download over a few MB (a 17Lands replay file is ~179 MB), name it and its size and get a yes. To inspect a file's shape, fetch a bounded slice (an HTTP Range of a few hundred KB).
 - **Branches:** merged branches are kept on purpose since the 2026-10-26 data loss; don't offer to delete them. Never delete branches or data without an explicit go-ahead.
+- **Line endings:** the repo is LF. On Windows, Python's `Path.write_text` and text-mode `open` write CRLF; when a script edits files, use `write_bytes` or `newline="
+"`, and check with `file` before committing.
+- **Proving a refactor changes nothing:** run `expert-lines --set HOB --sample 50 --seed 1` with the old jar and the new one, and compare the rows ignoring `seconds`. Write both runs outside `data/`, so measurements are untouched: a small wrapper that sets `paths.helper_jar` and `paths.expert_lines_dir` before calling `cli.main` does it. Used for the controller split (2026-10-29): 50 of 50 identical, about 4 minutes per run with `--jobs 8`.
 - **Worktrees:** see CLAUDE.md. On 2026-10-26 a forced removal of the plan-2 worktree emptied the main checkout's `data/` and `vendor/` through junctions. Before deleting any directory that may hold links, list its reparse points first.
