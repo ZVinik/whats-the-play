@@ -329,6 +329,9 @@ ORACLE_CARDS: list[dict] = [
     # no evidence of the trigger.
     {"name": "Owl", "mana_cost": "{1}{U}", "type_line": "Creature — Bird",
      "oracle_text": "When this creature enters, draw a card.", "keywords": []},
+    # Its trigger's tail is Late Saga's chapter I, so that chapter's firing must satisfy it too.
+    {"name": "Life Imp", "mana_cost": "{1}{W}", "type_line": "Creature — Imp",
+     "oracle_text": "When this creature enters, you gain 1 life.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -487,6 +490,7 @@ LOOKUP_CARDS = [
     (83, "TST", "Pridemate", "common", "Creature - Cat Soldier", 2),
     (84, "TST", "Twin Lynx", "common", "Creature - Cat", 3),
     (85, "TST", "Owl", "common", "Creature - Bird", 2),
+    (86, "TST", "Life Imp", "common", "Creature - Imp", 2),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -517,6 +521,7 @@ LOOKUP_ABILITIES = [
     (314, "Basic landcycling {o1oG}"),
     (315, "Whenever you gain life, put a +1/+1 counter on CARDNAME."),  # Pridemate's trigger
     (316, "Draw a card."),  # Owl's trigger tail, or a cantrip's text
+    (317, "You gain 1 life."),  # Late Saga's chapter I, or Life Imp's trigger tail
 ]
 
 

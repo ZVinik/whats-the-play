@@ -1,9 +1,11 @@
 from conftest import qualifying_row, write_replay
 from wtp.matching import (
+    _TRIGGER,
     EndState,
     Line,
     Progress,
     Recorded,
+    _abilities,
     end_matches,
     end_state,
     fired_progress,
@@ -492,3 +494,34 @@ def test_on_the_opponents_turn_its_firings_are_the_active_players(lk):
     wrong = [firing(), firing("Twin Lynx", "opponent")]
     p = fired_progress(wrong, "opponent", Progress(), r, lk)
     assert (p.trigs, p.other_trigs) == ((), ())
+
+
+GAIN_1 = normalise("You gain 1 life.", "Late Saga")
+
+
+def test_a_sagas_chapters_are_triggers(lk):
+    # CR 714.2b: each chapter is kept as its whole line and as its effect.
+    activated, triggered = _abilities("Late Saga", lk)
+    assert activated == set()
+    assert {"i — you gain 1 life.", GAIN_1} <= triggered
+    assert {
+        "iii, iv — return target creature card from your graveyard to your hand.",
+        "return target creature card from your graveyard to your hand.",
+    } <= triggered
+    # An ability word before a static ability is still no trigger, and before "whenever" is one.
+    assert _abilities("Threshold Bird", lk)[1] == set()
+    assert _TRIGGER.match(normalise("Landfall — Whenever a land you control enters, scry 1.", "x"))
+
+
+def test_a_sagas_chapter_firing_satisfies_its_logged_effect(lk, tmp_path):
+    # The Saga is cast, its chapter I logged, and Life Imp in hand has that effect as a tail.
+    row = qualifying_row(
+        user_turn_3_non_creatures_cast="61",
+        user_turn_3_eot_user_non_creatures_in_play="61",
+        user_turn_3_eot_user_cards_in_hand="86",
+        user_turn_3_user_abilities="317",
+    )
+    (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    assert recorded_turn(game, 3, lk).triggers == (GAIN_1,)
+    m = match_lines(two_lines([firing("Late Saga")]), rec(UNTAPPED_END, triggers=(GAIN_1,)), lk)
+    assert [line.path for line in m.lines] == [(0,)]

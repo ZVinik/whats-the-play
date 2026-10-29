@@ -156,7 +156,9 @@ def normalise(text: str, card_name: str) -> str:
     return " ".join(t.split())
 
 
-_TRIGGER = re.compile(r"(?:[^—]*— )?(?:when|whenever|at)\b")
+# A Saga's chapter ("i — ", "iii, iv — ") is a triggered ability too (CR 714.2b).
+_CHAPTER = re.compile(r"[ivx]+(?:, [ivx]+)* — ")
+_TRIGGER = re.compile(rf"{_CHAPTER.pattern}|(?:[^—]*— )?(?:when|whenever|at)\b")
 
 
 def _abilities(name: str, lk: Lookups) -> tuple[set[str], set[str]]:
@@ -178,7 +180,8 @@ def _abilities(name: str, lk: Lookups) -> tuple[set[str], set[str]]:
         elif _ACTIVATED_KEYWORD.match(whole):
             activated.add(whole)
         elif _TRIGGER.match(whole):
-            triggered |= _tails(whole)
+            chapter = _CHAPTER.match(whole)
+            triggered |= _tails(whole) | (_tails(whole[chapter.end() :]) if chapter else set())
     return activated, triggered
 
 
