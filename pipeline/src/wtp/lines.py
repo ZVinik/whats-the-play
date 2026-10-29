@@ -42,8 +42,9 @@ class Verdict:
     # library or graveyards, which no Outcome holds, or in the hand, where `end_matches` keeps
     # only the line the record proves; so they never make a turn ambiguous.
     uncompared: tuple[int, ...] = ()
-    # Some end of the turn's graphs that fit the record otherwise was removed only by the logged
-    # trigger check, so the audit can look at what that check decided.
+    # Some end of the turn's counted graphs (the override graphs on an attacking turn) that fit
+    # the record otherwise was removed only by the logged trigger check, so the audit can look at
+    # what that check decided.
     trigger_pruned: bool = False
 
 
@@ -140,7 +141,9 @@ def expert_line(
     if any(n.get("phase") in _BEFORE_MAIN for n in ai["nodes"]):
         return _verdict("upkeep_decision", ai)
     first = match_lines(ai, rec, lk)
-    matches = [first]
+    # The Matches whose lines can count, and so the only ones whose `unfired` may label the turn:
+    # on an attacking turn the AI's blocks are a guess, so only the override graphs count.
+    matches = [] if rec.attackers else [first]
     found: list[tuple[Line, dict, dict]] = []  # line, its graph, that graph's overrides
     if not rec.attackers:
         found = [(ln, ai, {}) for ln in first.lines]

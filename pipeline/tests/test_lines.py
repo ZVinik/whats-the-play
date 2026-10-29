@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from test_matching import (
     FOREST,
@@ -306,3 +308,16 @@ def test_trigger_pruned_is_set(lk):
     assert (v.reason, v.path, v.trigger_pruned) == ("pinned", (0,), True)
     v = expert_line(Helper(g), POSITION, rec(UNTAPPED_END), lk, 7, 100)
     assert (v.reason, v.trigger_pruned) == ("ambiguous", False)
+
+
+def test_ai_blocked_ends_raise_no_trigger_flag(lk):
+    # Lines played with the AI's blocks never count, so an end the trigger check alone removed
+    # there says nothing about the turn: the real-blocks graph's plain mismatch is the reason.
+    logged = replace(ATTACKED, triggers=(GAIN,))
+    h = Helper(
+        attacks(AI_END),
+        {(0, 0): blocks("fpA", BLOCKED)},
+        attacks(hawk(tapped=True) | {"opponent": {**START["opponent"], "life": 19}}),
+    )
+    v = expert_line(h, POSITION, logged, lk, 7, 100)
+    assert (v.reason, v.trigger_pruned) == ("no_match", False)
