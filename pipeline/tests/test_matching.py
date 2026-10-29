@@ -6,6 +6,7 @@ from wtp.matching import (
     Recorded,
     end_matches,
     end_state,
+    fired_progress,
     logged_activations,
     match_lines,
     normalise,
@@ -480,3 +481,14 @@ def test_the_other_players_firing_satisfies_only_other_triggers(lk):
     assert match_lines(theirs, expert_logged, lk).lines == ()
     assert [line.path for line in match_lines(theirs, other_logged, lk).lines] == [(0,)]
     assert match_lines(mine, other_logged, lk).lines == ()
+
+
+def test_on_the_opponents_turn_its_firings_are_the_active_players(lk):
+    r = rec(UNTAPPED_END, triggers=(GAIN,), other_triggers=(LYNX_ENTERS,))
+    right = [firing(player="opponent"), firing("Twin Lynx")]
+    p = fired_progress(right, "opponent", Progress(), r, lk)
+    assert (p.trigs, p.other_trigs) == ((GAIN,), (LYNX_ENTERS,))
+    # A firing satisfies only its own player's logged texts.
+    wrong = [firing(), firing("Twin Lynx", "opponent")]
+    p = fired_progress(wrong, "opponent", Progress(), r, lk)
+    assert (p.trigs, p.other_trigs) == ((), ())

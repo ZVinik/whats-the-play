@@ -372,6 +372,19 @@ def test_replay_turn_reason_trigger_unfired(lk):
     assert replay(off, r, lk).reason == "no_match"
 
 
+def test_on_the_opponents_turn_the_active_players_firing_satisfies_triggers(lk):
+    def stub(player: str) -> Stub:
+        fired = [firing(player=player)]
+        return Stub({(): decision(PASS, player="opponent"), (0,): end(START, "x", fired=fired)})
+
+    r = rec(START, triggers=(GAIN,))
+    assert replay(stub("opponent"), r, lk, OPPONENT_TURN).ends == (("x", (0,)),)
+    assert replay(stub("expert"), r, lk, OPPONENT_TURN).reason == "trigger_unfired"
+    other = rec(START, other_triggers=(GAIN,))
+    assert replay(stub("expert"), other, lk, OPPONENT_TURN).ends == (("x", (0,)),)
+    assert replay(stub("opponent"), other, lk, OPPONENT_TURN).reason == "trigger_unfired"
+
+
 def test_expert_line_rejects_an_ambiguous_record_before_any_graph(lk):
 
     h = Helper(ai={})
