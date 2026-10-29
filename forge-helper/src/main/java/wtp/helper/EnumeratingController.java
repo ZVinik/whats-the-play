@@ -150,30 +150,37 @@ public class EnumeratingController extends PlayerControllerAi {
     /** Unseen cards (Wastes placeholders) are never a recorded play, whatever the list holds. */
     private final Set<Integer> hidden;
 
+    /**
+     * Replay mode's {@code no_mana} for this player: the run's roots were merged over which of their lands are
+     * tapped (View.mergeKey), so a payment by them could draw on mana that only some merged histories have.
+     */
+    private final boolean noMana;
+
     /** Set while a chosen payment activates a filter: the colors its own mana cost is to be paid with. */
     private List<Byte> filterPayment;
 
     public EnumeratingController(Game game, Player expert, Chooser chooser) {
-        this(game, expert, expert, chooser, null, Set.of());
+        this(game, expert, expert, chooser, null, Set.of(), false);
     }
 
     /** The expert alone, with the position's hidden cards known (they have no identity). */
     public EnumeratingController(Games.Loaded l, Chooser chooser) {
-        this(l.game(), l.expert(), l.expert(), chooser, null, l.hiddenIds());
+        this(l.game(), l.expert(), l.expert(), chooser, null, l.hiddenIds(), false);
     }
 
     /** Replay mode: decides for {@code self}, offering only the plays {@code allow} still holds. */
-    public EnumeratingController(Games.Loaded l, Player self, Chooser chooser, List<String> allow) {
-        this(l.game(), self, l.expert(), chooser, new ArrayList<>(allow), l.hiddenIds());
+    public EnumeratingController(Games.Loaded l, Player self, Chooser chooser, List<String> allow, boolean noMana) {
+        this(l.game(), self, l.expert(), chooser, new ArrayList<>(allow), l.hiddenIds(), noMana);
     }
 
     private EnumeratingController(Game game, Player self, Player expert, Chooser chooser, List<String> allow,
-                                  Set<Integer> hidden) {
+                                  Set<Integer> hidden, boolean noMana) {
         super(game, self, self.getController().getLobbyPlayer());
         this.chooser = chooser;
         this.expert = expert;
         this.allow = allow;
         this.hidden = hidden;
+        this.noMana = noMana;
     }
 
     private String who() {
@@ -406,6 +413,7 @@ public class EnumeratingController extends PlayerControllerAi {
     public boolean payManaCost(ManaCost toPay, CostPartMana costPartMana, SpellAbility sa, String prompt,
             ManaConversionMatrix matrix, boolean effect) {
         ManaCostBeingPaid cost = ComputerUtilMana.calculateManaCost(new Cost(toPay, effect), sa, player, false, 0, effect);
+        if (noMana && !cost.isPaid()) throw new Unsupported("land_profile_payment");
         List<Byte> planned = filterPayment;
         filterPayment = null;
         if (planned != null) {

@@ -179,6 +179,7 @@ REAL_CARDS = [
     (2, "TST", "Swamp", "basic", "Land - Swamp", 0),
     (3, "TST", "Plains", "basic", "Land - Plains", 0),
     (4, "TST", "Mountain", "basic", "Land - Mountain", 0),
+    (5, "TST", "Island", "basic", "Land - Island", 0),
     (60, "TST", "Grizzly Bears", "common", "Creature - Bear", 2),
     (61, "TST", "Attended Knight", "common", "Creature - Human Knight", 3),
     (63, "TST", "Battlegrowth", "common", "Instant", 1),
@@ -188,11 +189,12 @@ REAL_CARDS = [
     (67, "TST", "Gray Ogre", "common", "Creature - Ogre", 3),
     (68, "TST", "Stir Up Trouble", "common", "Sorcery", 1),
     (69, "TST", "Banisher Priest", "uncommon", "Creature - Human Cleric", 3),
+    (70, "TST", "Shore Up", "common", "Instant", 1),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
     {"name": n, "mana_cost": "", "type_line": f"Basic Land — {n}", "oracle_text": "",
-     "keywords": []} for n in ("Forest", "Swamp", "Plains", "Mountain")
+     "keywords": []} for n in ("Forest", "Swamp", "Plains", "Mountain", "Island")
 ] + [
     {"name": "Grizzly Bears", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
      "oracle_text": "", "keywords": []},
@@ -216,6 +218,10 @@ REAL_ORACLE = [
     {"name": "Banisher Priest", "mana_cost": "{1}{W}{W}", "type_line": "Creature — Human Cleric",
      "oracle_text": "When Banisher Priest enters, exile target creature an opponent controls until "
                     "Banisher Priest leaves the battlefield.", "keywords": []},
+    {"name": "Shore Up", "mana_cost": "{U}", "type_line": "Instant",
+     "oracle_text": "Target creature you control gets +1/+1 and gains hexproof until end of turn. "
+                    "Untap it. (It can't be the target of spells or abilities your opponents "
+                    "control.)", "keywords": []},
 ]  # fmt: skip
 
 
@@ -302,12 +308,16 @@ def test_real_helper_token_names_match(tmp_path):
 
 
 def _quiet(side: str, n: int, hand: str, forests: int, mountains: int, bears: str = "",
-           land: str = "1", **plays: str) -> dict[str, str]:  # fmt: skip
-    """One turn's columns: the expert has `forests` of their `land`, the opponent `mountains`."""
+           land: str = "1", expert_lands: str | None = None,
+           **plays: str) -> dict[str, str]:  # fmt: skip
+    """One turn's columns: the expert has `forests` of their `land` (or the IDs `expert_lands`),
+    the opponent `mountains`."""
     p = f"{side}_turn_{n}_"
     eot = {
         "eot_user_cards_in_hand": hand,
-        "eot_user_lands_in_play": "|".join([land] * forests),
+        "eot_user_lands_in_play": "|".join([land] * forests)
+        if expert_lands is None
+        else expert_lands,
         "eot_user_creatures_in_play": bears,
         "eot_oppo_lands_in_play": "|".join(["4"] * mountains),
         "eot_oppo_cards_in_hand": "7.0",
@@ -317,7 +327,7 @@ def _quiet(side: str, n: int, hand: str, forests: int, mountains: int, bears: st
     return {p + k: v for k, v in (eot | plays).items()}
 
 
-def _rebuild(tmp_path, cols: dict[str, str], turn: int, abilities=()):
+def _rebuild(tmp_path, cols: dict[str, str], turn: int, abilities=(), calls=None):
     data = build_data_dir_real(tmp_path, [game_row(**cols)], abilities)
     lk = Lookups.load(
         "TST",
@@ -327,7 +337,68 @@ def _rebuild(tmp_path, cols: dict[str, str], turn: int, abilities=()):
     )
     (g,) = iter_games(paths.replay_file("TST", data))
     with ForgeHelper() as h:
-        return rebuild_game(h, g, [turn], lk, 1, 3000)[turn]
+        return rebuild_game(h if calls is None else _Recording(h, calls), g, [turn], lk, 1, 3000)[
+            turn
+        ]
+
+
+class _Recording:
+    """A helper that notes each request's command and the game turn of its position."""
+
+    def __init__(self, helper: ForgeHelper, calls: list[tuple[str, int]]):
+        self.helper, self.calls = helper, calls
+
+    def request(self, cmd: str, **fields) -> dict:
+        self.calls.append((cmd, fields["position"]["turn"]))
+        return self.helper.request(cmd, **fields)
+
+
+def _mana_left_up(shore_up: bool) -> dict[str, str]:
+    """On the play: Forest, Forest, Island, then Grizzly Bears on user turn 3, payable leaving
+    the Island or a Forest up. With `shore_up`, the expert casts Shore Up ({U}) on the Bears on
+    the opponent's turn 3."""
+    held = "|70"
+    cast, after = ({"user_instants_sorceries_cast": "70"}, "") if shore_up else ({}, held)
+    return {
+        "opening_hand": "1|1|1|1|5|60|70",
+        "deck_Forest": "16", "deck_Island": "1", "deck_Grizzly Bears": "1", "deck_Shore Up": "1",
+        **_quiet("user", 1, "1|1|1|5|60" + held, 1, 0, lands_played="1"),
+        **_quiet("oppo", 1, "1|1|1|5|60" + held, 1, 1, lands_played="4"),
+        **_quiet("user", 2, "1|1|1|5|60" + held, 2, 1, cards_drawn="1", lands_played="1"),
+        **_quiet("oppo", 2, "1|1|1|5|60" + held, 2, 2, lands_played="4"),
+        **_quiet("user", 3, "1|1|1|1" + held, 0, 2, "60", expert_lands="1|1|5", cards_drawn="1",
+                 lands_played="5", creatures_cast="60"),
+        **_quiet("oppo", 3, "1|1|1|1" + after, 0, 3, "60", expert_lands="1|1|5",
+                 lands_played="4", **cast),
+        **_quiet("user", 4, "1|1|1|1" + after, 0, 3, "60", expert_lands="1|1|1|5",
+                 cards_drawn="1", lands_played="1"),
+    }  # fmt: skip
+
+
+# Game turns of user turn 3 and opponent turn 3 on the play.
+USER_3, OPPO_3 = 5, 6
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_keeps_the_mana_left_up(tmp_path):
+    """Review Focus 1: leaving the Island up and leaving a Forest up are two histories, and only
+    the one that left the Island up can cast Shore Up on the opponent's turn."""
+    calls: list[tuple[str, int]] = []
+    r = _rebuild(tmp_path, _mana_left_up(True), 4, calls=calls)
+    assert (r.reason, r.histories) == (None, 1)
+    assert calls.count(("export", USER_3)) == 2
+    assert calls.count(("export", OPPO_3)) == 1
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_land_profiles_merge_when_the_expert_has_no_plays(tmp_path):
+    """Without the instant, which land the expert left up can't matter on the opponent's turn:
+    its two starts are one root, so one history is replayed and exported."""
+    calls: list[tuple[str, int]] = []
+    r = _rebuild(tmp_path, _mana_left_up(False), 4, calls=calls)
+    assert (r.reason, r.histories) == (None, 1)
+    assert calls.count(("export", USER_3)) == 2
+    assert calls.count(("export", OPPO_3)) == 1
 
 
 # On the play: Forest; Forest and Grizzly Bears; Battlegrowth on the Bears. The opponent plays a

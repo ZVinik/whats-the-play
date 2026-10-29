@@ -171,6 +171,7 @@ public final class Combat {
 
         /** The view where blockers would have been declared, when Forge skipped asking because nobody can block. */
         private JsonObject unasked;
+        private String unaskedKey;
 
         Opponent(Games.Loaded l, long seed, Map<String, JsonObject> overrides, Chooser stopAfter) {
             super(l.game(), l.opponent(), l.opponent().getController().getLobbyPlayer());
@@ -189,13 +190,14 @@ public final class Combat {
             if (e.phase() == PhaseType.COMBAT_DECLARE_BLOCKERS && stopAfter.done() && combat != null
                     && !combat.getAttackers().isEmpty()) {
                 unasked = View.of(l);
+                unaskedKey = View.mergeKey(l, unasked);
             }
         }
 
         /** The blocks stop for a combat Forge asked no blocks for, or null. */
         TurnRunner.AtChoice unblockable(Chooser chooser) {
             return unasked == null ? null
-                    : new TurnRunner.AtChoice(unasked, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
+                    : new TurnRunner.AtChoice(unasked, unaskedKey, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
                             chooser.consumed());
         }
 

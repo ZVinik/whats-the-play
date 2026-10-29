@@ -9,7 +9,14 @@ matching rule stays in one place (`matching.option_progress`), shared with 3a's 
 starts from it with what that turn's record proves put where the turn will look for it. Every
 consistent history is carried, up to MAX_HISTORIES; a puzzle turn is used only if all of them
 start it the same way. What the record can't say (library order, the opponent's hidden cards)
-is sampled or hidden, never guessed into a kept position: a wrong guess fails a later check."""
+is sampled or hidden, never guessed into a kept position: a wrong guess fails a later check.
+
+Ends of a turn merge (the helper's `merge_key`) only over the taps of the non-active player's
+lands that will untap: the mana the active player left up is a real choice the next turn can
+prove. The next turn's roots may merge over the taps of the player who was just active too, but
+only while that player has no recorded play on it, since then the merged histories differ only
+in mana nothing spends. A payment of theirs (a ward tax, an "unless you pay") would spend it, so
+that turn is replayed with `no_mana` and such a payment rejects as `land_profile_payment`."""
 
 import copy
 import random
@@ -47,8 +54,9 @@ _MEMO_KINDS = frozenset({"priority", "attackers", "blocks", "end"})
 @dataclass(frozen=True)
 class TurnReplay:
     reason: str | None
-    # The first path to each distinct end `merge_key`. Payment variants share one, so they are one
-    # history. `Outcome` would merge too much: it ignores graveyards, exile and effects.
+    # The first path to each distinct end `merge_key`. Variants that differ only in which of the
+    # non-active player's lands paid share one, so they are one history. `Outcome` would merge
+    # too much: it ignores graveyards, exile and effects.
     ends: tuple[tuple[str, tuple[int, ...]], ...]
     steps: int
 
@@ -76,6 +84,7 @@ def replay_turn(
     lk: Lookups,
     seed: int,
     max_steps: int,
+    no_mana: str | None = None,
 ) -> TurnReplay:
     if rec.rejected:
         return TurnReplay(rec.rejected, (), 0)
@@ -91,7 +100,14 @@ def replay_turn(
         path, used, attacked = stack.pop()
         steps += 1
         try:
-            r = helper.request("step", position=position, seed=seed, path=list(path), allow=allow)
+            r = helper.request(
+                "step",
+                position=position,
+                seed=seed,
+                path=list(path),
+                allow=allow,
+                **_no_mana(no_mana),
+            )
         except HelperError as e:
             # A dead helper is the batch's problem (it restarts it), not this turn's verdict.
             if e.code == "helper_died":
@@ -348,8 +364,12 @@ def _reveal(
     return True
 
 
-def _root(helper: Any, p: dict, seed: int, allow: dict | None) -> dict | str:
-    fields = {} if allow is None else {"allow": allow}
+def _no_mana(player: str | None) -> dict:
+    return {} if player is None else {"no_mana": player}
+
+
+def _root(helper: Any, p: dict, seed: int, allow: dict | None, no_mana: str | None) -> dict | str:
+    fields = ({} if allow is None else {"allow": allow}) | _no_mana(no_mana)
     try:
         r = helper.request("step", position=p, seed=seed, path=[], **fields)
     except HelperError as e:
@@ -359,9 +379,13 @@ def _root(helper: Any, p: dict, seed: int, allow: dict | None) -> dict | str:
     return f"unsupported:{r['reason']}" if r["kind"] == "rejected" else r
 
 
-def _export(helper: Any, p: dict, seed: int, path: tuple[int, ...], allow: dict) -> dict | str:
+def _export(
+    helper: Any, p: dict, seed: int, path: tuple[int, ...], allow: dict, no_mana: str | None
+) -> dict | str:
     try:
-        r = helper.request("export", position=p, seed=seed, path=list(path), allow=allow)
+        r = helper.request(
+            "export", position=p, seed=seed, path=list(path), allow=allow, **_no_mana(no_mana)
+        )
     except HelperError as e:
         if e.code == "helper_died":
             raise
@@ -372,7 +396,7 @@ def _export(helper: Any, p: dict, seed: int, path: tuple[int, ...], allow: dict)
 
 def _lands_tapped(p: dict, lk: Lookups) -> dict:
     """`opponent_provably_tapped_out` proved every opponent land tapped at a candidate turn, but
-    the payment representative a history kept can show a different land untapped."""
+    a history the replay kept can show one untapped: the record never says which lands paid."""
     battlefield = [
         {**c, "tapped": True} if "name" in c and _is_land(c["name"], lk) else c
         for c in p["opponent"]["battlefield"]
@@ -443,6 +467,11 @@ def rebuild_game(
         if "hidden_until_leaves" in reasons:
             dead = Rebuilt(f"hidden_until_leaves@{side}{n}", None, 0, played, steps)
             break
+        # The player active last turn. With no recorded play this turn, their land taps can't
+        # matter except through a payment, which `no_mana` rejects, so roots merge over them. A
+        # requested turn keeps its graph-mode start, where `_lands_tapped` already evens them out.
+        last = "expert" if side == "oppo" else "opponent"
+        no_mana = last if k > 1 and not requested and not allow[last] else None
         roots: dict[str, tuple[dict, dict]] = {}
         for p in starts:
             if isinstance(p, str):
@@ -451,11 +480,11 @@ def rebuild_game(
                 p = _lands_tapped(p, lk)
             # At a requested turn the roots are compared in the mode the puzzle's graph runs in;
             # between turns, in the turn's replay mode. Either way all histories share one mode.
-            r = _root(helper, p, seed, None if requested else allow)
+            r = _root(helper, p, seed, None if requested else allow, no_mana)
             if isinstance(r, str):
                 dead = Rebuilt(f"{r}@{side}{n}", None, 0, played, steps)
                 break
-            roots.setdefault(r["fingerprint"], (p, r["state"]))
+            roots.setdefault(r["merge_key" if no_mana else "fingerprint"], (p, r["state"]))
         if dead:
             break
         views = [v for _, v in roots.values()]
@@ -487,7 +516,7 @@ def rebuild_game(
         rec = recorded_turn(game, n, lk, side)
         exports, reasons = [], []
         for p, _ in roots.values():
-            replayed = replay_turn(helper, p, rec, allow, lk, seed, max_steps)
+            replayed = replay_turn(helper, p, rec, allow, lk, seed, max_steps, no_mana)
             steps += replayed.steps
             if replayed.reason not in (None, "no_match"):
                 dead = Rebuilt(f"{replayed.reason}@{side}{n}", None, 0, played + 1, steps)
@@ -495,7 +524,7 @@ def rebuild_game(
             if replayed.reason:
                 reasons.append(replayed.reason)
             for _, path in replayed.ends:
-                x = _export(helper, p, seed, path, allow)
+                x = _export(helper, p, seed, path, allow, no_mana)
                 if isinstance(x, str):
                     dead = Rebuilt(f"{x}@{side}{n}", None, 0, played + 1, steps)
                     break

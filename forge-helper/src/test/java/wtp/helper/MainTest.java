@@ -37,4 +37,14 @@ public class MainTest extends ForgeTest {
                 + ",\"allow\":{\"expert\":[\"Grizzly Bears\"]}}").get(0);
         assertEquals(r.get("error").getAsString(), "bad_request");
     }
+
+    /** 3a's mode never merges roots; a no_mana it ignored would let a payment through unnoticed. */
+    @Test
+    public void stepRefusesNoManaWithoutAllowOrWithAnotherValue() {
+        String req = "{\"id\":1,\"cmd\":\"step\",\"seed\":1,\"path\":[],\"position\":" + RunnerTest.BEARS;
+        for (String tail : List.of(",\"no_mana\":\"expert\"}", ",\"allow\":{\"expert\":[],\"opponent\":[]},\"no_mana\":\"both\"}")) {
+            JsonObject r = ServeTest.serve(req + tail).get(0);
+            assertEquals(r.get("error").getAsString(), "bad_request", r.toString());
+        }
+    }
 }

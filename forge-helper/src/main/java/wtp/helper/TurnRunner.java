@@ -25,12 +25,21 @@ public final class TurnRunner {
 
     public sealed interface Outcome permits AtChoice, AtEnd, Rejected, RolledBack {}
 
-    /** {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. */
-    public record AtChoice(JsonObject view, Choice choice, List<Integer> path) implements Outcome {}
+    /**
+     * {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. {@code mergeKey} is
+     * View.mergeKey there: history.py merges a turn's roots by it.
+     */
+    public record AtChoice(JsonObject view, String mergeKey, Choice choice, List<Integer> path) implements Outcome {
+        static AtChoice of(Games.Loaded l, Choice choice, List<Integer> path) {
+            JsonObject view = View.of(l);
+            return new AtChoice(view, View.mergeKey(l, view), choice, path);
+        }
+    }
 
     /**
-     * {@code mergeKey}: View.mergeKey of the end, so ends that differ only in which lands paid share it. {@code game}
-     * is the live game there, which export reads.
+     * {@code mergeKey}: View.mergeKey of the end, so ends that differ only in the taps of the non-active player's
+     * lands that will untap share it; the active player's taps, the mana they left up, still split ends.
+     * {@code game} is the live game there, which export reads.
      */
     public record AtEnd(JsonObject view, String mergeKey, Games.Loaded game) implements Outcome {}
 
@@ -79,12 +88,14 @@ public final class TurnRunner {
     /**
      * Replay mode: both players enumerated on one Chooser, each under its allow-list ({@code allow} has
      * "expert" and "opponent"), so the path holds both players' decisions in the order Forge asks them.
+     * {@code noMana} ("expert", "opponent" or null) is the player any mana payment of whose rejects the run.
      */
-    static Outcome replay(Position p, long seed, List<Integer> prefix, Map<String, List<String>> allow) {
+    static Outcome replay(Position p, long seed, List<Integer> prefix, Map<String, List<String>> allow, String noMana) {
         Games.Loaded l = Games.load(p, seed);
         Chooser chooser = new Chooser(prefix);
-        l.expert().dangerouslySetController(new EnumeratingController(l, l.expert(), chooser, allow.get("expert")));
-        l.opponent().dangerouslySetController(new EnumeratingController(l, l.opponent(), chooser, allow.get("opponent")));
+        l.expert().dangerouslySetController(new EnumeratingController(l, l.expert(), chooser, allow.get("expert"), "expert".equals(noMana)));
+        l.opponent().dangerouslySetController(
+                new EnumeratingController(l, l.opponent(), chooser, allow.get("opponent"), "opponent".equals(noMana)));
         return drive(l, chooser, seed, prefix.size());
     }
 
@@ -119,7 +130,7 @@ public final class TurnRunner {
         } catch (NeedChoice n) {
             AtChoice skipped = unblockable(l, chooser);
             if (skipped != null) return skipped; // a choice later in the step that skipped the blocks
-            return new AtChoice(View.of(l), n.choice, chooser.consumed());
+            return AtChoice.of(l, n.choice, chooser.consumed());
         } catch (Unsupported u) {
             return new Rejected(u.reason);
         } catch (EnumeratingController.Rollback r) {
@@ -131,7 +142,7 @@ public final class TurnRunner {
         } catch (Throwable t) {
             // Forge sometimes wraps what it catches; our own signals keep their meaning.
             for (Throwable c = t.getCause(); c != null; c = c.getCause()) {
-                if (c instanceof NeedChoice n) return new AtChoice(View.of(l), n.choice, chooser.consumed());
+                if (c instanceof NeedChoice n) return AtChoice.of(l, n.choice, chooser.consumed());
                 if (c instanceof Unsupported u) return new Rejected(u.reason);
                 if (c instanceof EnumeratingController.Rollback) return new RolledBack();
             }

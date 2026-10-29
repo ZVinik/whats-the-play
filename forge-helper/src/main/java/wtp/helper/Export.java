@@ -43,8 +43,8 @@ final class Export {
         ZoneType.Hand, ZoneType.Battlefield, ZoneType.Graveyard, ZoneType.Exile, ZoneType.Library
     };
 
-    static JsonObject run(Position p, long seed, List<Integer> path, Map<String, List<String>> allow) {
-        TurnRunner.Outcome o = allow == null ? TurnRunner.run(p, seed, path) : TurnRunner.replay(p, seed, path, allow);
+    static JsonObject run(Position p, long seed, List<Integer> path, Map<String, List<String>> allow, String noMana) {
+        TurnRunner.Outcome o = allow == null ? TurnRunner.run(p, seed, path) : TurnRunner.replay(p, seed, path, allow, noMana);
         if (o instanceof TurnRunner.Rejected rj) throw new Main.Failure("rejected", rj.reason());
         if (!(o instanceof TurnRunner.AtEnd end)) {
             throw new Main.Failure("not_at_end", o instanceof TurnRunner.AtChoice c ? "stopped at a " + c.choice().kind()
@@ -86,6 +86,11 @@ final class Export {
                 if (bad != null) throw unsupported("leaves_play", c.getName() + ": " + bad);
                 if (!isEmpty(field(Card.class, "changeControllerCommandList", c))) throw unsupported("change_controller", c.getName());
                 for (String list : COMMAND_LISTS) if (!isEmpty(field(Card.class, list, c))) throw unsupported("command_list", list);
+                // A reload untaps it at the next untap step: GameState saves neither the keyword nor an exert.
+                if (c.hasKeyword("This card doesn't untap during your next untap step.")
+                        || c.isExertedBy(l.expert()) || c.isExertedBy(l.opponent())) {
+                    throw unsupported("next_untap", c.getName());
+                }
                 String choice = unsavedChoice(c);
                 if (choice != null) throw unsupported("chosen", c.getName() + ": " + choice);
             }

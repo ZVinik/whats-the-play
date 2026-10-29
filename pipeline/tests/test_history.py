@@ -38,9 +38,12 @@ PUMPS = view(bf=(PUMP_BEAR,))
 _fps = count()
 
 
-def decision(*options: dict, kind="priority", player="expert", state=START, fp=None) -> dict:
-    return {"kind": kind, "player": player, "phase": "MAIN1", "state": state,
-            "fingerprint": fp or f"fp{next(_fps)}", "options": list(options)}  # fmt: skip
+def decision(
+    *options: dict, kind="priority", player="expert", state=START, fp=None, key=None
+) -> dict:
+    fp = fp or f"fp{next(_fps)}"
+    return {"kind": kind, "player": player, "phase": "MAIN1", "state": state, "fingerprint": fp,
+            "merge_key": key or fp, "options": list(options)}  # fmt: skip
 
 
 def end(state: dict, merge_key: str, fp: str | None = None) -> dict:
@@ -596,16 +599,21 @@ def _without_ids(x):
 class Forge:
     """The helper for whole-game tests. Each turn is one choice among `branches(start)`, the ends
     it can reach (no choice for one end), and `export` gives the end chosen, or raises the error
-    `export_error` names for it. Like Forge's, the fingerprint leaves card IDs out."""
+    `export_error` names for it. Like Forge's, the fingerprint leaves card IDs out, and the root's
+    merge key leaves out the taps of the non-active player's basic lands. A turn whose `allow`
+    holds a play first offers its cast, the one option, and then plays out as above."""
 
     def __init__(self, branches=lambda p: [p], export_error=lambda end: None):
         self.branches, self.export_error = branches, export_error
         self.calls: list[tuple[str, int, tuple[int, ...], bool]] = []
+        self.no_mana: list[tuple[str, int, str | None]] = []
 
-    def request(self, cmd: str, position: dict, seed: int, path: list[int], **allow) -> dict:
-        self.calls.append((cmd, position["turn"], tuple(path), "allow" in allow))
+    def request(self, cmd: str, position: dict, seed: int, path: list[int], **fields) -> dict:
+        self.calls.append((cmd, position["turn"], tuple(path), "allow" in fields))
+        self.no_mana.append((cmd, position["turn"], fields.get("no_mana")))
+        plays = [n for names in fields.get("allow", {}).values() for n in names]
         ends = self.branches(position)
-        chosen = ends[path[0]] if path else ends[0]
+        chosen = ends[path[-1]] if path else ends[0]
         if cmd == "export":
             if error := self.export_error(chosen):
                 raise HelperError(error)
@@ -614,9 +622,26 @@ class Forge:
         def fp(p: dict) -> str:
             return json.dumps(_without_ids(_view(p)), sort_keys=True)
 
-        if path or len(ends) == 1:
-            return end(_view(chosen), merge_key=str(path), fp=fp(chosen))
-        return decision(*[PASS] * len(ends), state=_view(position), fp=fp(position))
+        def key(p: dict) -> str:
+            other = "opponent" if p.get("active", "expert") == "expert" else "expert"
+            lands = [
+                {k: v for k, v in c.items() if k != "tapped"} if c.get("name") in BASICS else c
+                for c in p[other]["battlefield"]
+            ]
+            return fp({**p, other: {**p[other], "battlefield": lands}})
+
+        if plays and not path:
+            return decision(
+                cast(0, plays[0]), state=_view(position), fp=fp(position), key=key(position)
+            )
+        if len(path) > bool(plays) or len(ends) == 1:
+            return end(_view(chosen), merge_key=str(path) if path else key(chosen), fp=fp(chosen))
+        return decision(
+            *[PASS] * len(ends), state=_view(position), fp=fp(position), key=key(position)
+        )
+
+
+BASICS = ("Forest", "Swamp")
 
 
 QUIET = (("user", 1), ("oppo", 1), ("user", 2))
@@ -683,6 +708,37 @@ def test_histories_with_one_root_fingerprint_merge(lk, tmp_path):
     # Both ends are exported, then one history plays the opponent's turn: the first kept.
     assert [turn for cmd, turn, _, _ in forge.calls if cmd == "export"] == [1, 1, 2]
     assert r.position is not None and r.position["expert"]["hand"][0]["id"] != 999
+
+
+def test_roots_merge_over_land_taps_when_the_player_has_no_plays(lk, tmp_path):
+    # The expert ends user turn 1 with their Forest tapped or untapped. On the opponent's turn 1
+    # those taps can only matter through a payment of the expert's, which `no_mana` rejects.
+    def forest(tapped: bool):
+        return lambda q: q["expert"]["battlefield"].append(
+            {"id": 900, "name": "Forest", "tapped": tapped}
+        )
+
+    lands = {f"{s}_turn_{n}_eot_user_lands_in_play": "1" for s, n in QUIET}
+    for bounce, histories, reason in (("", 1, None), ("37", 2, "ambiguous_history")):
+        g = quiet_game(tmp_path, **lands, oppo_turn_1_user_instants_sorceries_cast=bounce)
+        forge = Forge(on_turn(1, forest(True), forest(False)))
+        r = rebuild_game(forge, g, [2], lk, 5, 100)[2]
+        assert (r.reason, r.histories) == (reason, histories)
+        oppo1 = {(cmd, no_mana) for cmd, turn, no_mana in forge.no_mana if turn == 2}
+        merged = "expert" if not bounce else None
+        assert oppo1 == {("step", merged), ("export", merged)}
+        assert {m for _, turn, m in forge.no_mana if turn != 2} == {None}
+
+
+def test_a_payment_on_a_merged_turn_names_the_turn(lk, tmp_path):
+    class Payer(Forge):
+        def request(self, cmd: str, position: dict, seed: int, path: list[int], **fields) -> dict:
+            if fields.get("no_mana"):
+                return {"kind": "rejected", "reason": "land_profile_payment"}
+            return super().request(cmd, position, seed, path, **fields)
+
+    r = rebuild_game(Payer(), quiet_game(tmp_path), [2], lk, 5, 100)[2]
+    assert (r.reason, r.position) == ("unsupported:land_profile_payment@oppo1", None)
 
 
 def _bear(counters: int):

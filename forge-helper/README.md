@@ -63,16 +63,23 @@ Commands:
   "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
 - `graph {"position":<position>,"seed":1,"max_nodes":5000,"block_overrides":{...}}` -> the expert's whole
   turn as a graph (below). `max_nodes` (default 5000) and `block_overrides` are optional.
-- `step {"position":<position>,"seed":1,"path":[...],"allow":{...}}` -> where `path` (option indices, as in the
-  graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,"player":"expert"|"opponent",
-  "phase":<phase>,"state":<view>,"fingerprint":<hex>,"options":[labels]}`; extend the path with an option's
-  index to follow it. At the active player's cleanup: `{"kind":"end","state","fingerprint","merge_key"}`, where
-  `merge_key` is the fingerprint with every land's `tapped` cleared, so ends that differ only in which lands
-  paid share it. A path through a play Forge rolls back gives `{"kind":"rolled_back"}`; a run the helper can't
+- `step {"position":<position>,"seed":1,"path":[...],"allow":{...},"no_mana":...}` -> where `path` (option
+  indices, as in the graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,
+  "player":"expert"|"opponent","phase":<phase>,"state":<view>,"fingerprint":<hex>,"merge_key":<hex>,
+  "options":[labels]}`; extend the path with an option's index to follow it. At the active player's cleanup:
+  `{"kind":"end","state","fingerprint","merge_key"}`. `merge_key` is the fingerprint with `tapped` cleared only
+  on the non-active player's lands that their next untap step will untap, so ends that differ only in which of
+  those paid share it. The active player's lands keep their taps: the mana a player leaves up is a real choice
+  the other player's turn can prove. A tap is kept on a land Forge says won't untap (exert, "doesn't untap
+  during your next untap step", an Untap replacement), one with a stun counter, a land creature, and every land
+  of a player with `UntapAdjust` or `OnlyUntapChosen`. A path through a play Forge rolls back gives `{"kind":"rolled_back"}`; a run the helper can't
   enumerate gives `{"kind":"rejected","reason":...}`. A path past the end is `bad_request`. Without `allow`,
   the players are the graph's (the expert enumerated, Forge's AI for the opponent); with it, replay mode (below).
-- `export {"position","seed","path","allow"}` -> `{"position":<position>,"fingerprint":<hex>}`: the game at the
-  `end` the path reaches (`step`'s fields, `allow` optional), as a position with the same `turn` and `active`,
+  `no_mana` (`"expert"` or `"opponent"`, optional, replay mode only) rejects the run with reason
+  `land_profile_payment` when that player pays any mana: history.py sends it on a turn whose roots it merged
+  over that player's land taps.
+- `export {"position","seed","path","allow","no_mana"}` -> `{"position":<position>,"fingerprint":<hex>}`: the game at the
+  `end` the path reaches (`step`'s fields, `allow` and `no_mana` optional), as a position with the same `turn` and `active`,
   for the next turn to start from (below). `fingerprint` is that end's, as `step` gives it. A path that stops
   at a decision gets `not_at_end`, a rejected run `rejected`.
 
@@ -263,7 +270,8 @@ find or would load as a placeholder, `stale_host` for a waiting card whose host 
 without running its return), `change_controller` (a command for when it changes control), `command_list` (a
 command in another of Forge's lists, `detail` naming it: an "until it untaps", a face-up rule), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
 `command_zone` (an emblem, a dungeon or a lasting effect card, `detail` its name; an Adventure's permission is
-carried as `on_adventure`), `plotted` (GameState doesn't write it), `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
+carried as `on_adventure`), `plotted` (GameState doesn't write it), `next_untap` (a battlefield card that is
+exerted or "doesn't untap during your next untap step"; GameState saves neither), `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
 copy), `card_text` (a card GameState skips) and `game_over`. The export is then checked by reloading it as
 the next turn's UNTAP start and comparing fingerprints, phase and active left out, with the export's hiding
 applied to the live view; any difference is `export_mismatch`, `detail` naming the first differing card.
