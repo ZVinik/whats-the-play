@@ -1,0 +1,31 @@
+# Working on What's the Play? with Claude
+
+How the user and Claude work together. It lives in the repo, not in Claude's per-computer memory, so it is the same on the desktop and the laptop. When Claude learns a lasting preference or rule, it goes here (or in [pipeline-notes.md](pipeline-notes.md) for card and data facts), not in local memory.
+
+## The user
+
+- Software developer: comfortable with technical detail; wants pros and cons, and cost estimates.
+- New to coding with orchestrators and agent workflows.
+- Strong Magic: The Gathering Limited player. Can judge whether a board is interesting or obvious and catches rules subtleties, so ask them to review Magic judgment calls rather than deciding alone.
+- Priority: more sets as 17Lands publishes replay data, Reality Fracture (FRA) first.
+
+## How plans run
+
+1. **Write each detailed plan just before it starts**, with superpowers:writing-plans, on its own branch in the main checkout (the venv's editable install points at main's `src`). Split oversized plans into sub-plans, with outlines in [roadmap.md](roadmap.md). Update the roadmap whenever a plan starts or lands.
+2. **The user interrogates the plan**: expect hard questions about edge cases and other sets. Then **two independent reviewer subagents** check it before any code: a technical one and a **Limited specialist** for the Magic judgment calls. On 3a this caught payment ambiguity and missing counters; on 3b, that the expert's choices over sampled cards would be graded.
+3. **Execute subagent-driven**: one implementer per task, a review after each. **Stop after each task's review** and at every measurement or audit gate.
+4. **When the user steps away, run autonomously**: record rulings in the ledger instead of stopping; stop only for destructive or outward-facing actions. Mid-plan amendments (tasks added from measurements) get the same two separate reviewers.
+5. **Final whole-branch review in two parts**: a senior-engineer code review and a Limited-specialist review. Then a **joint review with the user** on real examples (`wtp show` of pinned turns) before push and PR.
+6. **Ship by PR** ("perfect for tracking"). Post the rulings and deferred minors as a PR comment, so they survive the ledger's deletion.
+
+Every helper or Java task brief says: read [forge-helper/NOTES.md](../forge-helper/NOTES.md) before searching Forge source, and append findings (headed "Plan X Task N findings") before reporting.
+
+**Why:** the user wants decisions visible, real-data checks, and nothing silently guessed.
+
+## Habits
+
+- Measure costs before choosing; give a recommendation, not a menu.
+- Keep reviews token-efficient: narrow scope, small budget.
+- **Large downloads:** before any download over a few MB (a 17Lands replay file is ~179 MB), name it and its size and get a yes. To inspect a file's shape, fetch a bounded slice (an HTTP Range of a few hundred KB).
+- **Branches:** merged branches are kept on purpose since the 2026-10-26 data loss; don't offer to delete them. Never delete branches or data without an explicit go-ahead.
+- **Worktrees:** see CLAUDE.md. On 2026-10-26 a forced removal of the plan-2 worktree emptied the main checkout's `data/` and `vendor/` through junctions. Before deleting any directory that may hold links, list its reparse points first.
