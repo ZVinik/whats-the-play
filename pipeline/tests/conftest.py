@@ -325,6 +325,10 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Twin Lynx", "mana_cost": "{2}{W}", "type_line": "Creature — Cat",
      "oracle_text": "When this creature enters, you gain 2 life.\nWhenever this creature "
                     "attacks, draw a card.", "keywords": []},
+    # Its trigger's effect is a cantrip's whole text (Peek's, Quest's): a cast spell's own text is
+    # no evidence of the trigger.
+    {"name": "Owl", "mana_cost": "{1}{U}", "type_line": "Creature — Bird",
+     "oracle_text": "When this creature enters, draw a card.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -482,6 +486,7 @@ LOOKUP_CARDS = [
     (82, "TST", "Land Seeker", "common", "Creature - Beast", 5),
     (83, "TST", "Pridemate", "common", "Creature - Cat Soldier", 2),
     (84, "TST", "Twin Lynx", "common", "Creature - Cat", 3),
+    (85, "TST", "Owl", "common", "Creature - Bird", 2),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -511,6 +516,7 @@ LOOKUP_ABILITIES = [
     (313, "Halflingcycling {o2}"),
     (314, "Basic landcycling {o1oG}"),
     (315, "Whenever you gain life, put a +1/+1 counter on CARDNAME."),  # Pridemate's trigger
+    (316, "Draw a card."),  # Owl's trigger tail, or a cantrip's text
 ]
 
 

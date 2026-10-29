@@ -177,9 +177,21 @@ def _abilities(name: str, lk: Lookups) -> tuple[set[str], set[str]]:
         elif _ACTIVATED_KEYWORD.match(whole):
             activated.add(whole)
         elif _TRIGGER.match(whole):
-            parts = whole.split(", ")
-            triggered |= {", ".join(parts[i:]) for i in range(len(parts))}
+            triggered |= _tails(whole)
     return activated, triggered
+
+
+def _tails(whole: str) -> set[str]:
+    parts = whole.split(", ")
+    return {", ".join(parts[i:]) for i in range(len(parts))}
+
+
+def _spell_texts(face: str, lk: Lookups) -> set[str]:
+    """The face's non-trigger lines and their comma tails, normalised."""
+    o = lk.oracle.get(face)
+    text = dict(zip(o.faces, o.face_texts, strict=False)).get(face, o.oracle_text) if o else ""
+    lines = (normalise(line, face) for line in text.splitlines())
+    return set().union(*(_tails(w) for w in lines if not _TRIGGER.match(w)))
 
 
 def _cards_of(game: Game, side: Side, n: int, player: Side) -> set[int]:
@@ -225,11 +237,22 @@ def logged_triggers(
     game: Game, side: Side, n: int, player: Side, lk: Lookups
 ) -> list[tuple[str, list[str]]]:
     """`player`'s logged triggers on turn `(side, n)`, as `logged_activations` gives activations.
-    A text that is also an activation is left to `_ambiguous`, which rejects the turn."""
+    A text that is also an activation is left to `_ambiguous`, which rejects the turn.
+
+    A text that is a spell's own, of a face `player` cast this turn, is no trigger: its effect
+    can equal another card's trigger tail. Leaving it out can only fail to kill a wrong line;
+    counting it can kill the real one."""
+    t = game.turns[(side, n)]
     names = _player_names(game, side, n, player, lk)
+    cast = getattr(t, f"{player}_instants_sorceries_cast")
+    if player == side:
+        cast += t.creatures_cast + t.non_creatures_cast
+    faces = {m for i in cast if (m := lk.cards.name(i))}
     out = []
-    for text in lk.ability_texts(getattr(game.turns[(side, n)], f"{player}_abilities")):
+    for text in lk.ability_texts(getattr(t, f"{player}_abilities")):
         if any(normalise(text, m) in _abilities(m, lk)[0] for m in names):
+            continue
+        if any(normalise(text, f) in _spell_texts(f, lk) for f in faces):
             continue
         if owners := [m for m in names if normalise(text, m) in _abilities(m, lk)[1]]:
             out.append((normalise(text, owners[0]), owners))

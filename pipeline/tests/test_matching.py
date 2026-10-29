@@ -427,6 +427,34 @@ def test_one_firing_satisfies_a_text_logged_twice(lk, tmp_path):
         assert [line.path for line in m.lines] == [(0,)], logged
 
 
+DRAW = normalise("Draw a card.", "Owl")
+
+
+def _turn_triggers(tmp_path, lk, **columns: str) -> tuple[str, ...] | None:
+    # The Owl is on the battlefield, and the logged "Draw a card." is its trigger's tail.
+    row = qualifying_row(
+        user_turn_3_eot_user_creatures_in_play="10|85", user_turn_3_user_abilities="316", **columns
+    )
+    (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    return recorded_turn(game, 3, lk).triggers
+
+
+def test_a_cast_spells_own_text_is_no_trigger_evidence(lk, tmp_path):
+    # Ruling R10: the cantrip's "Draw a card." doesn't say the Owl entered; Quest is the face cast.
+    for cantrip in ("63", "18"):
+        assert _turn_triggers(tmp_path, lk, user_turn_3_user_instants_sorceries_cast=cantrip) == ()
+
+
+def test_a_logged_text_with_no_such_spell_cast_is_the_trigger(lk, tmp_path):
+    assert _turn_triggers(tmp_path, lk) == (DRAW,)
+    # Hero is Quest's card but not its face: Hero's own text is "Lifelink".
+    assert _turn_triggers(tmp_path, lk, user_turn_3_creatures_cast="47") == (DRAW,)
+
+
+def test_a_cast_creatures_own_trigger_still_counts(lk, tmp_path):
+    assert _turn_triggers(tmp_path, lk, user_turn_3_creatures_cast="85") == (DRAW,)
+
+
 def test_one_firing_of_a_two_trigger_card_satisfies_either_text(lk):
     # Review Focus 2: a firing names its card, not which of its triggers fired.
     g = two_lines([firing("Twin Lynx")])
