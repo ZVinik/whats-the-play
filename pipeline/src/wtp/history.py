@@ -22,7 +22,7 @@ import copy
 import random
 from collections import Counter
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import count
 from typing import Any
 
@@ -34,6 +34,7 @@ from wtp.matching import (
     _is_land,
     card_names,
     end_matches,
+    fired_progress,
     logged_activations,
     option_progress,
     recorded_turn,
@@ -90,6 +91,7 @@ def replay_turn(
         return TurnReplay(rec.rejected, (), 0)
     active = position.get("active", "expert")
     ends: dict[str, tuple[int, ...]] = {}
+    unfired = False
     seen: set[tuple] = set()
     # Depth-first, options pushed in reverse so the first path to each end is Forge's order.
     stack: list[tuple[tuple[int, ...], Progress, bool]] = [((), Progress(), False)]
@@ -118,6 +120,7 @@ def replay_turn(
             continue
         if kind == "rejected":
             return TurnReplay(f"unsupported:{r['reason']}", (), steps)
+        used = fired_progress(r["fired"], active, used, rec, lk)
         if kind in _MEMO_KINDS:
             # The view has no priority holder: after a pass that changes nothing, the other
             # player's decision has the same fingerprint, so the player is part of the key.
@@ -127,6 +130,8 @@ def replay_turn(
         if kind == "end":
             if end_matches(r["state"], used, attacked, rec):
                 ends.setdefault(r["merge_key"], path)
+            else:
+                unfired = unfired or end_matches(r["state"], used, attacked, rec, triggers=False)
             continue
         names = card_names(r["state"])
         for i in reversed(range(len(r["options"]))):
@@ -134,10 +139,14 @@ def replay_turn(
             step = option_progress(label, r["player"], active, names, used, rec, lk)
             if step is not None:
                 stack.append((path + (i,), step, attacked or "attackers" in label))
-    return TurnReplay(None if ends else "no_match", tuple(ends.items()), steps)
+    reason = None if ends else "trigger_unfired" if unfired else "no_match"
+    return TurnReplay(reason, tuple(ends.items()), steps)
 
 
 MAX_HISTORIES = 8
+# The reasons that drop one history as inconsistent with the record, and the record field each
+# says failed. Any other reason means a history was never compared, so the rebuild ends there.
+_KILLS = {"no_match": "-", "trigger_unfired": "triggers"}
 # A 40-card deck minus a 7-card hand. Each opponent mulligan bottoms one more card.
 OPPONENT_LIBRARY = 33
 _ZONES = ("hand", "battlefield", "graveyard", "exile", "library")
@@ -157,6 +166,9 @@ class Rebuilt:
     # For ambiguous_history and too_many_histories: the first aspect in which the first two
     # histories' root views differ, so the cap can be tuned on data.
     differs: str | None = None
+    # For the audit: "killed:<reason>@<side><n>:<field>" for each history a kill reason dropped
+    # while another history survived that turn, up to the turn this rebuild is for.
+    kills: tuple[str, ...] = ()
 
 
 def _named(cards: list[dict], lk: Lookups) -> Counter[str]:
@@ -447,6 +459,7 @@ def rebuild_game(
     meta = game.meta
     first, second = ("user", "oppo") if meta.on_play else ("oppo", "user")
     exports: list[dict] = []
+    kills: list[str] = []
     played = steps = 0
     dead: Rebuilt | None = None
     for k in range(1, turn_order(meta, "user", todo[-1]) + 1):
@@ -504,12 +517,13 @@ def rebuild_game(
                 _identities(t.cards_discarded, lk) - _explained(p["expert"]["hand"], t, True, lk)
                 for p, _ in roots.values()
             )
-            out[n] = (
+            out[n] = replace(
                 Rebuilt("ambiguous_history", None, len(roots), played, steps, _differs(*views[:2]))
                 if len(roots) > 1
                 else Rebuilt("discard_unattributed", None, 1, played, steps)
                 if unattributed
-                else Rebuilt(None, next(iter(roots.values()))[0], 1, played, steps)
+                else Rebuilt(None, next(iter(roots.values()))[0], 1, played, steps),
+                kills=tuple(kills),
             )
             if n == todo[-1]:
                 break
@@ -518,7 +532,7 @@ def rebuild_game(
         for p, _ in roots.values():
             replayed = replay_turn(helper, p, rec, allow, lk, seed, max_steps, no_mana)
             steps += replayed.steps
-            if replayed.reason not in (None, "no_match"):
+            if replayed.reason is not None and replayed.reason not in _KILLS:
                 dead = Rebuilt(f"{replayed.reason}@{side}{n}", None, 0, played + 1, steps)
                 break
             if replayed.reason:
@@ -537,6 +551,7 @@ def rebuild_game(
         if not exports:
             dead = Rebuilt(f"{reasons[0]}@{side}{n}", None, 0, played, steps)
             break
+        kills += [f"killed:{x}@{side}{n}:{_KILLS[x]}" for x in reasons]
     for n in todo:
         if n not in out and dead is not None:
             out[n] = dead

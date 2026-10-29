@@ -190,6 +190,8 @@ REAL_CARDS = [
     (68, "TST", "Stir Up Trouble", "common", "Sorcery", 1),
     (69, "TST", "Banisher Priest", "uncommon", "Creature - Human Cleric", 3),
     (70, "TST", "Shore Up", "common", "Instant", 1),
+    (71, "TST", "Ajani's Pridemate", "uncommon", "Creature - Cat Soldier", 2),
+    (72, "TST", "Chaplain's Blessing", "common", "Sorcery", 1),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
@@ -222,12 +224,17 @@ REAL_ORACLE = [
      "oracle_text": "Target creature you control gets +1/+1 and gains hexproof until end of turn. "
                     "Untap it. (It can't be the target of spells or abilities your opponents "
                     "control.)", "keywords": []},
+    {"name": "Ajani's Pridemate", "mana_cost": "{1}{W}", "type_line": "Creature — Cat Soldier",
+     "oracle_text": "Whenever you gain life, put a +1/+1 counter on Ajani's Pridemate.",
+     "keywords": []},
+    {"name": "Chaplain's Blessing", "mana_cost": "{W}", "type_line": "Sorcery",
+     "oracle_text": "You gain 5 life.", "keywords": []},
 ]  # fmt: skip
 
 
-def _expert_lines(tmp_path, cols: dict[str, str], turn: int) -> dict:
+def _expert_lines(tmp_path, cols: dict[str, str], turn: int, abilities=()) -> dict:
     """The expert-lines row for user turn `turn` of a one-game replay, through the real helper."""
-    data = build_data_dir_real(tmp_path, [game_row(**cols)])
+    data = build_data_dir_real(tmp_path, [game_row(**cols)], abilities)
     (paths.candidates_dir(data)).mkdir(parents=True)
     row = {"game_key": "d1:1:1", "turn": turn, "rebuild_notes": []}
     (paths.candidates_dir(data) / "TST.jsonl").write_text(json.dumps(row) + "\n", "utf-8")
@@ -589,3 +596,32 @@ def test_real_helper_rebuilds_an_until_leaves_exile(tmp_path):
     (host,) = [c for c in r.position["expert"]["battlefield"] if c["name"] == "Banisher Priest"]
     assert (bears["name"], bears["until_leaves"]) == ("Grizzly Bears", True)
     assert f"|ExiledWith:{host['id']}" in bears["extra"]
+
+
+def _pridemate_game(logged: bool) -> dict[str, str]:
+    """On the play, a Plains each turn; on turn 3 the expert casts Ajani's Pridemate and
+    Chaplain's Blessing. 17Lands keeps no order across the two lists, so only a logged trigger
+    says the Pridemate came first and got the counter."""
+    hand = "3|3|3|3|71|72"
+    return {
+        "opening_hand": "3|3|3|3|3|71|72",
+        "deck_Plains": "16", "deck_Ajani's Pridemate": "1", "deck_Chaplain's Blessing": "1",
+        **_quiet("user", 1, hand, 1, 0, land="3", lands_played="3"),
+        **_quiet("oppo", 1, hand, 1, 1, land="3", lands_played="4"),
+        **_quiet("user", 2, hand, 2, 1, land="3", cards_drawn="3", lands_played="3"),
+        **_quiet("oppo", 2, hand, 2, 2, land="3", lands_played="4"),
+        **_quiet("user", 3, "3|3|3|3", 3, 2, "71", land="3", cards_drawn="3", lands_played="3",
+                 creatures_cast="71", user_instants_sorceries_cast="72", eot_user_life="25.0",
+                 **({"user_abilities": "901"} if logged else {})),
+    }  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_pins_by_a_logged_trigger(tmp_path):
+    gain = [(901, "Whenever you gain life, put a +1/+1 counter on CARDNAME.")]
+    r = _expert_lines(tmp_path / "logged", _pridemate_game(True), 3, gain)
+    assert (r["reason"], r["trigger_pruned"]) == ("pinned", True)
+    (cat,) = [p for p in r["end"]["user_permanents"] if p[0] == "Ajani's Pridemate"]
+    assert cat[2] == [["P1P1", 1]]
+    r = _expert_lines(tmp_path / "unlogged", _pridemate_game(False), 3, gain)
+    assert r["reason"] == "ambiguous"

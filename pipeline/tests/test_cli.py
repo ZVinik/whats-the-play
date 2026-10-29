@@ -169,7 +169,7 @@ def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monk
     assert set(r) == {
         "game_key", "turn", "seed", "reason", "position", "block_overrides", "end", "path",
         "nodes", "root_options", "seconds", "gaps", "histories", "history_turns", "history_steps",
-        "uncompared",
+        "uncompared", "history_kills", "trigger_pruned",
     }  # fmt: skip
     assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
         "pinned", 5, [0, 1], 3, 2,
@@ -211,6 +211,9 @@ def test_failed_verification_is_the_reason_and_the_batch_goes_on(tmp_path, monke
     assert [r["reason"] for r in rows] == ["verify:helper_died"] * 2
 
 
+KILLS = ("killed:trigger_unfired@user2:triggers",)
+
+
 def test_expert_lines_uses_rebuilt_positions(tmp_path, monkeypatch):
     rows = [qualifying_row(game_number=str(g), **DECK) for g in (1, 2)]
     data = build_data_dir(tmp_path, rows)
@@ -221,11 +224,14 @@ def test_expert_lines_uses_rebuilt_positions(tmp_path, monkeypatch):
     def rebuilt(k: int, turns):
         if k == 1:
             # Game 1 rebuilds turn 2, then fails on the opponent's turn 2.
-            return {2: Rebuilt(None, rebuilt_position(), 1, 3, 30),
-                    3: Rebuilt("no_match@oppo2", None, 0, 3, 35)}  # fmt: skip
+            return {2: Rebuilt(None, rebuilt_position(), 1, 3, 30, kills=KILLS),
+                    3: Rebuilt("no_match@oppo2", None, 0, 3, 35, kills=KILLS)}  # fmt: skip
         return {3: Rebuilt(None, digger, 2, 5, 50)}
 
-    log = stub_run(monkeypatch, rebuilt=rebuilt)
+    def line(k: int) -> Verdict:
+        return Verdict("pinned", END, (0, 1), OVERRIDES, 3, 2, PINNED_GRAPH, (1,), True)
+
+    log = stub_run(monkeypatch, line=line, rebuilt=rebuilt)
     out, funnel = run_expert_lines(data, "--seed", "4", "--max-steps", "99")
     # One rebuild per game, for all its sampled turns; Forge plays only the clean rebuilt turn.
     assert [c for c in log if c[0] in ("rebuild", "line")] == [
@@ -241,6 +247,9 @@ def test_expert_lines_uses_rebuilt_positions(tmp_path, monkeypatch):
     ]  # fmt: skip
     assert [r["position"] for r in out] == [rebuilt_position(), None, digger]
     assert [r["uncompared"] for r in out] == [[1], [], []]
+    assert [(r["history_kills"], r["trigger_pruned"]) for r in out] == [
+        (list(KILLS), True), (list(KILLS), False), ([], False),
+    ]  # fmt: skip
     assert (funnel["pinned"], funnel["no_match"], funnel["hidden_zone"]) == (1, 1, 1)
 
 

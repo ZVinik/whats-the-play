@@ -7,7 +7,7 @@ from itertools import count
 import pytest
 from conftest import game_row, write_replay
 from test_lines import Helper
-from test_matching import PASS, START, Graph, activate, attack, card, cast, rec, view
+from test_matching import GAIN, PASS, START, Graph, activate, attack, card, cast, firing, rec, view
 from wtp.forge import HelperError
 from wtp.history import (
     MAX_HISTORIES,
@@ -39,15 +39,16 @@ _fps = count()
 
 
 def decision(
-    *options: dict, kind="priority", player="expert", state=START, fp=None, key=None
+    *options: dict, kind="priority", player="expert", state=START, fp=None, key=None, fired=()
 ) -> dict:
     fp = fp or f"fp{next(_fps)}"
     return {"kind": kind, "player": player, "phase": "MAIN1", "state": state, "fingerprint": fp,
-            "merge_key": key or fp, "options": list(options)}  # fmt: skip
+            "merge_key": key or fp, "fired": list(fired), "options": list(options)}  # fmt: skip
 
 
-def end(state: dict, merge_key: str, fp: str | None = None) -> dict:
-    return {"kind": "end", "state": state, "fingerprint": fp or merge_key, "merge_key": merge_key}
+def end(state: dict, merge_key: str, fp: str | None = None, fired=()) -> dict:
+    return {"kind": "end", "state": state, "fingerprint": fp or merge_key, "merge_key": merge_key,
+            "fired": list(fired)}  # fmt: skip
 
 
 class Stub:
@@ -340,6 +341,37 @@ def test_a_trigger_containing_the_logged_text_spends_no_activation(lk):
     )
 
 
+def test_logged_trigger_texts_are_recorded(lk, tmp_path):
+    g = game(
+        tmp_path,
+        oppo_turn_2_eot_user_life="20.0",
+        oppo_turn_2_eot_oppo_life="20.0",
+        oppo_turn_2_eot_user_lands_in_play="2",
+        oppo_turn_2_eot_user_creatures_in_play="83",
+        user_turn_3_user_abilities="315|1003",  # Pridemate's trigger, the Swamp's mana ability
+        user_turn_3_eot_user_life="20.0",
+        user_turn_3_eot_oppo_life="20.0",
+    )
+    r = recorded_turn(g, 3, lk)
+    assert (r.triggers, r.activations) == ((GAIN,), ())
+    assert (r.other_triggers, r.rejected) == ((), None)
+
+
+def test_replay_turn_reason_trigger_unfired(lk):
+    def stub(fired: list[dict]) -> Stub:
+        return Stub({(): decision(PASS), (0,): end(START, "x", fired=fired)})
+
+    r = rec(START, triggers=(GAIN,))
+    assert replay(stub([]), r, lk) == TurnReplay("trigger_unfired", (), 2)
+    assert replay(stub([firing()]), r, lk).ends == (("x", (0,)),)
+    # A firing reported at the root counts for every line.
+    root = Stub({(): decision(PASS, fired=[firing()]), (0,): end(START, "x")})
+    assert replay(root, r, lk).ends == (("x", (0,)),)
+    # An end that fails on more than the triggers is still no_match.
+    off = Stub({(): decision(PASS), (0,): end(view(olife=19), "x")})
+    assert replay(off, r, lk).reason == "no_match"
+
+
 def test_expert_line_rejects_an_ambiguous_record_before_any_graph(lk):
 
     h = Helper(ai={})
@@ -601,10 +633,11 @@ class Forge:
     it can reach (no choice for one end), and `export` gives the end chosen, or raises the error
     `export_error` names for it. Like Forge's, the fingerprint leaves card IDs out, and the root's
     merge key leaves out the taps of the non-active player's basic lands. A turn whose `allow`
-    holds a play first offers its cast, the one option, and then plays out as above."""
+    holds a play first offers its cast, the one option, and then plays out as above. `fired`
+    gives an end's firings."""
 
-    def __init__(self, branches=lambda p: [p], export_error=lambda end: None):
-        self.branches, self.export_error = branches, export_error
+    def __init__(self, branches=lambda p: [p], export_error=lambda end: None, fired=lambda end: []):
+        self.branches, self.export_error, self.fired = branches, export_error, fired
         self.calls: list[tuple[str, int, tuple[int, ...], bool]] = []
         self.no_mana: list[tuple[str, int, str | None]] = []
 
@@ -635,7 +668,8 @@ class Forge:
                 cast(0, plays[0]), state=_view(position), fp=fp(position), key=key(position)
             )
         if len(path) > bool(plays) or len(ends) == 1:
-            return end(_view(chosen), merge_key=str(path) if path else key(chosen), fp=fp(chosen))
+            merge_key = str(path) if path else key(chosen)
+            return end(_view(chosen), merge_key, fp(chosen), self.fired(chosen))
         return decision(
             *[PASS] * len(ends), state=_view(position), fp=fp(position), key=key(position)
         )
@@ -792,6 +826,35 @@ def test_failure_reason_names_the_turn(lk, tmp_path, columns, export_error, reas
     out = rebuild_game(Forge(export_error=export_error), g, [1, 2, 3], lk, 5, 100)
     assert {n: r.reason for n, r in out.items()} == {1: None, 2: reason, 3: "no_start_board"}
     assert out[2].position is None
+
+
+def test_rebuild_drops_a_history_that_missed_a_logged_trigger(lk, tmp_path):
+    # User turn 1 ends with a Pridemate with or without a counter, two histories. On user turn 2
+    # only the one with the counter fires the logged trigger, so the other is killed there.
+    def pridemate(counters: dict):
+        def change(q: dict) -> None:
+            q["expert"]["battlefield"].append(
+                {"id": 700, "name": "Pridemate", "counters": counters}
+            )
+
+        return change
+
+    def fired(end: dict) -> list[dict]:
+        cats = [c for c in end["expert"]["battlefield"] if c.get("counters")]
+        return [firing()] if end["turn"] == 3 and cats else []
+
+    later = (("oppo", 2), ("user", 3))
+    eot = {"eot_user_cards_in_hand": OPENING, "eot_user_life": "20.0", "eot_oppo_life": "20.0",
+           "eot_oppo_cards_in_hand": "7.0", "eot_user_creatures_in_play": "83"}  # fmt: skip
+    cols = {f"{s}_turn_{n}_{k}": v for s, n in QUIET + later for k, v in eot.items()}
+    g = quiet_game(tmp_path, **cols, user_turn_2_user_abilities="315")
+    forge = Forge(on_turn(1, pridemate({}), pridemate({"P1P1": 1})), fired=fired)
+    r = rebuild_game(forge, g, [3], lk, 5, 100)[3]
+    assert (r.reason, r.histories) == (None, 1)
+    assert r.position is not None
+    (cat,) = r.position["expert"]["battlefield"]
+    assert cat["counters"] == {"P1P1": 1}
+    assert r.kills == ("killed:trigger_unfired@user2:triggers",)
 
 
 def test_a_history_that_fails_to_export_ends_the_rebuild(lk, tmp_path):

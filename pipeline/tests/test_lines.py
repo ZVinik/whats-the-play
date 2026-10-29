@@ -2,14 +2,18 @@ import pytest
 from test_matching import (
     FOREST,
     FOREST2,
+    GAIN,
     HAWK,
     PASS,
     START,
+    UNTAPPED_END,
     Graph,
     activate,
     attack,
     card,
+    firing,
     rec,
+    two_lines,
     view,
 )
 from wtp.forge import HelperError
@@ -284,3 +288,21 @@ def test_sampled_card_taken_into_hand_is_filtered_by_the_record(lk):
     v = expert_line(Helper(done(g)), POSITION, rec(ends[30]), lk, 7, 100)
     assert (v.reason, v.path, v.uncompared) == ("pinned", (0, 0), (1,))
     assert v.outcome == outcome(ends[30], lk)
+
+
+def test_expert_line_reports_trigger_unfired(lk):
+    g = Graph()
+    g.opt(0, PASS, g.end(START))
+    v = expert_line(Helper(done(g)), POSITION, rec(START, triggers=(GAIN,)), lk, 7, 100)
+    assert (v.reason, v.outcome, v.trigger_pruned) == ("trigger_unfired", None, True)
+    # An end that fails on more than the triggers is still no_match.
+    v = expert_line(Helper(done(g)), POSITION, rec(view(olife=19), triggers=(GAIN,)), lk, 7, 100)
+    assert (v.reason, v.trigger_pruned) == ("no_match", False)
+
+
+def test_trigger_pruned_is_set(lk):
+    g = two_lines([firing()]) | {"root_options": 2}
+    v = expert_line(Helper(g), POSITION, rec(UNTAPPED_END, triggers=(GAIN,)), lk, 7, 100)
+    assert (v.reason, v.path, v.trigger_pruned) == ("pinned", (0,), True)
+    v = expert_line(Helper(g), POSITION, rec(UNTAPPED_END), lk, 7, 100)
+    assert (v.reason, v.trigger_pruned) == ("ambiguous", False)

@@ -8,6 +8,7 @@ from wtp.matching import (
     end_state,
     logged_activations,
     match_lines,
+    normalise,
     outcome,
     recorded_turn,
 )
@@ -59,8 +60,9 @@ START = view(hand=[card(1, "Forest"), card(2, "Bear")])
 class Graph:
     """Hand-built turn graphs: options get indices in the order they are added."""
 
-    def __init__(self, state: dict = START, phase: str = "MAIN1"):
+    def __init__(self, state: dict = START, phase: str = "MAIN1", root_fired=()):
         self.nodes: list[dict] = []
+        self.root_fired = list(root_fired)
         self.node(state=state, phase=phase)
 
     def node(self, kind="priority", phase="MAIN1", state: dict = START) -> int:
@@ -72,18 +74,38 @@ class Graph:
     def end(self, state: dict) -> int:
         return self.node("end", "CLEANUP", state)
 
-    def opt(self, parent: int, label: dict, child: int) -> int:
+    def opt(self, parent: int, label: dict, child: int, fired=()) -> int:
         options = self.nodes[parent]["options"]
-        options.append({"label": label, "index": len(options), "child": child})
+        options.append({"label": label, "index": len(options), "child": child,
+                        "fired": list(fired)})  # fmt: skip
         return child
 
     def dict(self) -> dict:
-        return {"status": "complete", "root": 0, "nodes": self.nodes}
+        return {"status": "complete", "root": 0, "root_fired": self.root_fired,
+                "nodes": self.nodes}  # fmt: skip
 
 
 def rec(end: dict, **lists: tuple[str, ...]) -> Recorded:
     empty = ("lands", "creatures", "noncreatures", "spells", "attackers", "blocked", "blocking")
     return Recorded(**{k: () for k in empty} | lists, end=end_state(end))  # type: ignore[arg-type]
+
+
+def firing(card: str = "Pridemate", player: str = "expert") -> dict:
+    return {"player": player, "card": card}
+
+
+GAIN = normalise("Whenever you gain life, put a +1/+1 counter on CARDNAME.", "Pridemate")
+LYNX_ENTERS = normalise("When CARDNAME enters, you gain 2 life.", "Twin Lynx")
+LYNX_ATTACKS = normalise("Whenever CARDNAME attacks, draw a card.", "Twin Lynx")
+# One end board, two outcomes (the Hawk tapped or not), so two lines stay two lines.
+UNTAPPED_END, TAPPED_END = view(), view(bf=(FOREST, FOREST2, {**HAWK, "tapped": True}))
+
+
+def two_lines(fired_on_first: list[dict]) -> dict:
+    g = Graph()
+    g.opt(0, PASS, g.end(UNTAPPED_END), fired=fired_on_first)
+    g.opt(0, PASS, g.end(TAPPED_END))
+    return g.dict()
 
 
 BEAR_DOWN = view(hand=[], bf=(FOREST, FOREST2, card(1, "Forest"), HAWK, card(2, "Bear")))
@@ -367,3 +389,66 @@ def test_nameless_card_is_a_mismatch():
     hidden = view(obf=(OPPO_BEAR, {"id": 30, "hidden": True, "tapped": False}))
     r = rec(view(obf=(OPPO_BEAR, card(30, "Forest"))))
     assert not end_matches(hidden, Progress(), False, r)
+
+
+def test_line_without_the_logged_firing_is_pruned(lk):
+    g = two_lines([firing()])
+    m = match_lines(g, rec(UNTAPPED_END, triggers=(GAIN,)), lk)
+    assert [line.path for line in m.lines] == [(0,)]
+    assert m.unfired
+    # Uncounted, as for activations: both lines match.
+    m = match_lines(g, rec(UNTAPPED_END), lk)
+    assert [line.path for line in m.lines] == [(0,), (1,)]
+    assert not m.unfired
+
+
+def test_root_fired_counts(lk):
+    def graph(root_fired: list[dict]) -> dict:
+        g = Graph(root_fired=root_fired)
+        g.opt(0, PASS, g.end(START))
+        return g.dict()
+
+    r = rec(START, triggers=(GAIN,))
+    assert [line.path for line in match_lines(graph([firing()]), r, lk).lines] == [(0,)]
+    assert match_lines(graph([]), r, lk).lines == ()
+
+
+def test_one_firing_satisfies_a_text_logged_twice(lk, tmp_path):
+    # Review Focus 2: how often 17Lands repeats an entry is unmeasured, so only distinct texts
+    # count, and one firing satisfies a text logged twice.
+    row = qualifying_row(
+        user_turn_3_eot_user_creatures_in_play="10|83", user_turn_3_user_abilities="315|315"
+    )
+    (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    assert recorded_turn(game, 3, lk).triggers == (GAIN,)
+    g = two_lines([firing()])
+    for logged in ((GAIN,), (GAIN, GAIN)):
+        m = match_lines(g, rec(UNTAPPED_END, triggers=logged), lk)
+        assert [line.path for line in m.lines] == [(0,)], logged
+
+
+def test_one_firing_of_a_two_trigger_card_satisfies_either_text(lk):
+    # Review Focus 2: a firing names its card, not which of its triggers fired.
+    g = two_lines([firing("Twin Lynx")])
+    for logged in (LYNX_ENTERS, LYNX_ATTACKS):
+        m = match_lines(g, rec(UNTAPPED_END, triggers=(logged,)), lk)
+        assert [line.path for line in m.lines] == [(0,)], logged
+
+
+def test_a_firing_whose_trigger_contains_the_logged_text_does_not_satisfy_it(lk):
+    # Review Focus 2: Rage Bear's only trigger is "whenever ~ attacks, ~ gets +1/+1 until end of
+    # turn."; the logged text sits inside it and inside none of its comma tails.
+    inside = normalise("Whenever CARDNAME attacks", "Rage Bear")
+    m = match_lines(two_lines([firing("Rage Bear")]), rec(UNTAPPED_END, triggers=(inside,)), lk)
+    assert m.lines == ()
+    assert m.unfired
+
+
+def test_the_other_players_firing_satisfies_only_other_triggers(lk):
+    theirs = two_lines([firing(player="opponent")])
+    mine = two_lines([firing()])
+    expert_logged = rec(UNTAPPED_END, triggers=(GAIN,))
+    other_logged = rec(UNTAPPED_END, triggers=(), other_triggers=(GAIN,))
+    assert match_lines(theirs, expert_logged, lk).lines == ()
+    assert [line.path for line in match_lines(theirs, other_logged, lk).lines] == [(0,)]
+    assert match_lines(mine, other_logged, lk).lines == ()

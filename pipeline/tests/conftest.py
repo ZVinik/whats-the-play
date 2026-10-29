@@ -318,6 +318,13 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Grave Echo", "mana_cost": "{1}{B}", "type_line": "Sorcery",
      "oracle_text": "Return target creature card from your graveyard to your hand.\n"
                     "Flashback {3}{B}", "keywords": ["Flashback"]},
+    # Logged triggers (matching.logged_triggers): one trigger, and two on one card.
+    {"name": "Pridemate", "mana_cost": "{1}{W}", "type_line": "Creature — Cat Soldier",
+     "oracle_text": "Whenever you gain life, put a +1/+1 counter on this creature.",
+     "keywords": []},
+    {"name": "Twin Lynx", "mana_cost": "{2}{W}", "type_line": "Creature — Cat",
+     "oracle_text": "When this creature enters, you gain 2 life.\nWhenever this creature "
+                    "attacks, draw a card.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -473,6 +480,8 @@ LOOKUP_CARDS = [
     (80, "TST", "Fetch Hole", "common", "Land", 0),
     (81, "TST", "Halfling Scout", "common", "Creature - Halfling", 4),
     (82, "TST", "Land Seeker", "common", "Creature - Beast", 5),
+    (83, "TST", "Pridemate", "common", "Creature - Cat Soldier", 2),
+    (84, "TST", "Twin Lynx", "common", "Creature - Cat", 3),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -501,6 +510,7 @@ LOOKUP_ABILITIES = [
     ),
     (313, "Halflingcycling {o2}"),
     (314, "Basic landcycling {o1oG}"),
+    (315, "Whenever you gain life, put a +1/+1 counter on CARDNAME."),  # Pridemate's trigger
 ]
 
 

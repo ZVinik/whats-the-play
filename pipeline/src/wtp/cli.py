@@ -115,6 +115,7 @@ def _blank_row(key: str, n: int, seed: int) -> dict:
     """An expert-lines row for a turn that never reached Forge; the caller adds the reason."""
     row = {"game_key": key, "turn": n, "seed": seed, "position": None, "block_overrides": {}}
     row |= {"gaps": [], "histories": 0, "history_turns": 0, "history_steps": 0}
+    row |= {"history_kills": [], "trigger_pruned": False}
     return row | {"end": None, "path": [], "uncompared": [], "nodes": 0, "root_options": 0,
                   "seconds": 0.0}  # fmt: skip
 
@@ -126,6 +127,7 @@ def _expert_turn(
     turn's reason; the caller restarts a dead helper."""
     row = _blank_row(game.meta.key, n, args.seed)
     row |= {"histories": r.histories, "history_turns": r.turns, "history_steps": r.steps}
+    row |= {"history_kills": list(r.kills)}
     if r.position is None:
         return row | {"reason": r.reason}
     position = r.position
@@ -160,6 +162,7 @@ def _expert_turn(
         "end": asdict(v.outcome) if v.outcome else None,
         "path": list(v.path),
         "uncompared": list(v.uncompared),
+        "trigger_pruned": v.trigger_pruned,
         "nodes": v.nodes,
         "root_options": v.root_options,
     }

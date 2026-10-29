@@ -9,7 +9,8 @@ since two Bears are two cards.
 
 One rule drives both walkers: `match_lines` over a 3a graph (the expert's turn, nodes without a
 `player`) and `history.replay_turn` over `step` replies on either player's turn. `option_progress`
-is that rule, so a change to what counts as consistent changes both.
+is that rule, so a change to what counts as consistent changes both. Logged triggers prune lines as
+logged activations do (`fired_progress`, `end_matches`), and both walkers share that rule too.
 
 Task 4 asks Forge for the real blocks at each line's checkpoint and rebuilds the graph with them,
 so a line's checkpoint is part of its identity here: two lines with one outcome but different
@@ -29,12 +30,16 @@ Names = tuple[str, ...]
 
 
 class Progress(NamedTuple):
-    """How far a line is into lands, creatures, noncreatures, spells and other_spells, and which
-    logged activations (the active player's, the other's) it has used, as sorted multisets."""
+    """How far a line is into lands, creatures, noncreatures, spells and other_spells, which
+    logged activations (the active player's, the other's) it has used, as sorted multisets, and
+    which logged triggers its firings have satisfied, as sorted sets. Being part of the progress,
+    the satisfied triggers are part of every memo key."""
 
     lists: tuple[int, ...] = (0, 0, 0, 0, 0)
     acts: Names = ()
     other_acts: Names = ()
+    trigs: Names = ()
+    other_trigs: Names = ()
 
 
 # The steps a block declaration has already passed: the first option on an attacking line whose
@@ -74,6 +79,9 @@ class Recorded:
     only production source, always gives a tuple, possibly empty, so no real turn skips the
     check.
 
+    `triggers` and `other_triggers` are the distinct logged trigger texts, normalised and sorted,
+    with the same `None`.
+
     `rejected` names why the record can't be replayed at all (`ambiguous_activation`: a logged
     text is both an activation and a trigger). It lives here, not as an exception, so every
     walker given the record reports it as its reason."""
@@ -90,6 +98,8 @@ class Recorded:
     activations: Names | None = None
     other_activations: Names | None = None
     rejected: str | None = None
+    triggers: Names | None = None
+    other_triggers: Names | None = None
 
 
 class Permanent(NamedTuple):
@@ -119,6 +129,8 @@ class Line:
 class Match:
     lines: tuple[Line, ...]
     checkpoints: tuple[tuple[int, ...], ...]
+    # Some end matched only once the trigger check was left out.
+    unfired: bool = False
 
 
 def _names(ids: Ids, lk: Lookups) -> Names:
@@ -209,6 +221,21 @@ def logged_activations(
     return out
 
 
+def logged_triggers(
+    game: Game, side: Side, n: int, player: Side, lk: Lookups
+) -> list[tuple[str, list[str]]]:
+    """`player`'s logged triggers on turn `(side, n)`, as `logged_activations` gives activations.
+    A text that is also an activation is left to `_ambiguous`, which rejects the turn."""
+    names = _player_names(game, side, n, player, lk)
+    out = []
+    for text in lk.ability_texts(getattr(game.turns[(side, n)], f"{player}_abilities")):
+        if any(normalise(text, m) in _abilities(m, lk)[0] for m in names):
+            continue
+        if owners := [m for m in names if normalise(text, m) in _abilities(m, lk)[1]]:
+            out.append((normalise(text, owners[0]), owners))
+    return out
+
+
 def _ambiguous(game: Game, side: Side, n: int, player: Side, lk: Lookups) -> bool:
     """Whether a logged activation's text is also one of the player's triggers. Counting it would
     force an activation the trigger may have stood for, and EndState can't catch the
@@ -228,6 +255,9 @@ def recorded_turn(game: Game, n: int, lk: Lookups, side: Side = "user") -> Recor
 
     def activations(player: Side) -> Names:
         return tuple(sorted(a for a, _ in logged_activations(game, side, n, player, lk)))
+
+    def triggers(player: Side) -> Names:
+        return tuple(sorted({t for t, _ in logged_triggers(game, side, n, player, lk)}))
 
     return Recorded(
         lands=_names(t.lands_played, lk),
@@ -251,6 +281,8 @@ def recorded_turn(game: Game, n: int, lk: Lookups, side: Side = "user") -> Recor
         rejected="ambiguous_activation"
         if any(_ambiguous(game, side, n, p, lk) for p in (side, other))
         else None,
+        triggers=triggers(side),
+        other_triggers=triggers(other),
     )
 
 
@@ -384,13 +416,41 @@ def option_progress(
     return progress
 
 
-def end_matches(view: dict, progress: Progress, attacked: bool, rec: Recorded) -> bool:
+def fired_progress(
+    fired: list[dict], active: str, progress: Progress, rec: Recorded, lk: Lookups
+) -> Progress:
+    """The progress after `fired`: each firing satisfies every logged text of its player that is
+    one of its card's trigger texts. A firing names its card, not which trigger fired, so a card
+    with two triggers satisfies either.
+
+    Set semantics: the log is incomplete, and how often it repeats an entry is unmeasured.
+    Requiring only that each distinct text fired can't kill a real line through a logging quirk.
+    It can only fail to kill a wrong one. Firings belong to the whole line (the helper may tag one
+    on a later decision's edge), so only the union over the line is ever checked."""
+    trigs, other_trigs = set(progress.trigs), set(progress.other_trigs)
+    for f in fired:
+        mine = f["player"] == active
+        logged = rec.triggers if mine else rec.other_triggers
+        own = _abilities(view_name({"name": f["card"], "token": f.get("token")}), lk)[1]
+        (trigs if mine else other_trigs).update(t for t in logged or () if t in own)
+    return progress._replace(trigs=tuple(sorted(trigs)), other_trigs=tuple(sorted(other_trigs)))
+
+
+def end_matches(
+    view: dict, progress: Progress, attacked: bool, rec: Recorded, triggers: bool = True
+) -> bool:
+    """Whether a line ends on the record. `triggers=False` leaves out the logged-trigger check,
+    only to tell `trigger_unfired` from `no_match`."""
     done = Progress(
         tuple(map(len, _lists(rec))),
         tuple(sorted(rec.activations or ())),
         tuple(sorted(rec.other_activations or ())),
+        tuple(sorted(set(rec.triggers or ()))),
+        tuple(sorted(set(rec.other_triggers or ()))),
     )
-    return progress == done and (attacked or not rec.attackers) and end_state(view) == rec.end
+    k = len(done) if triggers else 3
+    reached = progress[:k] == done[:k]
+    return reached and (attacked or not rec.attackers) and end_state(view) == rec.end
 
 
 def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
@@ -400,12 +460,14 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
     # searches first has the AI's blocks, so the real line's end may only match once the real
     # blocks are put in. The memo key includes the checkpoint, so none is skipped before it lands.
     checkpoints: dict[tuple[int, ...], None] = {}
+    unfired = False
     seen: set[tuple] = set()
     # Depth-first with an explicit stack, options pushed in reverse so the first path found is
     # Forge's order. The memo key leaves out the path: a merged node with the same progress has
     # the same future, which keeps stacked splits (payment variants) linear instead of exponential.
+    root = fired_progress(graph["root_fired"], "expert", Progress(), rec, lk)
     stack: list[tuple[int, tuple[int, ...], Progress, bool, tuple[int, ...] | None]] = [
-        (graph["root"], (), Progress(), False, None)
+        (graph["root"], (), root, False, None)
     ]
     while stack:
         nid, path, used, attacked, checkpoint = stack.pop()
@@ -420,6 +482,8 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
             if end_matches(state, used, attacked, rec):
                 line = Line(outcome(state, lk), path, checkpoint)
                 found.setdefault((line.outcome, checkpoint), line)
+            else:
+                unfired = unfired or end_matches(state, used, attacked, rec, triggers=False)
             continue
         names = card_names(state)
         # A 3a graph is the expert's turn, and its nodes are the expert's decisions.
@@ -429,6 +493,7 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
             step = option_progress(label, player, "expert", names, used, rec, lk)
             if step is None:
                 continue
+            step = fired_progress(o["fired"], "expert", step, rec, lk)
             now = attacked or "attackers" in label
             p = path + (o["index"],)
             child = nodes[o["child"]]
@@ -440,4 +505,4 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
                 cp = p
             stack.append((o["child"], p, step, now, cp))
 
-    return Match(tuple(found.values()), tuple(checkpoints))
+    return Match(tuple(found.values()), tuple(checkpoints), unfired)
