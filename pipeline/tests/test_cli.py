@@ -1,3 +1,4 @@
+import itertools
 import json
 import random
 import re
@@ -13,7 +14,7 @@ from conftest import (
     write_cards_csv,
     write_oracle_jsonl,
 )
-from wtp import paths
+from wtp import cli, paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
 from wtp.forge import ForgeHelper, HelperError
@@ -299,16 +300,41 @@ def test_jobs_use_one_helper_per_thread(tmp_path, monkeypatch):
         def __exit__(self, *exc):
             self.closed = True
 
+    # Two calls meet at the barrier, so two distinct threads must hold helpers at once.
+    barrier = threading.Barrier(2, timeout=5)
+    calls = itertools.count()
+
     def fake_rebuild(helper, game, turns, lk, seed, max_steps):
         assert not helper.closed
         users.setdefault(id(helper), set()).add(threading.get_ident())
+        if next(calls) < 2:
+            barrier.wait()
         return {n: Rebuilt(None, rebuilt_position(), 1, 5, 40) for n in turns}
 
     monkeypatch.setattr("wtp.cli.ForgeHelper", Helper)
     monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
     run_expert_lines(data, "--jobs", "2")
-    assert 1 <= len(made) <= 2 and all(h.closed for h in made)
-    assert all(len(t) == 1 for t in users.values())
+    assert len(made) == 2 and all(h.closed for h in made)
+    assert len(users) == 2 and all(len(t) == 1 for t in users.values())
+    assert len({t for ts in users.values() for t in ts}) == 2
+
+
+def test_jobs_write_rows_while_the_replay_is_still_scanned(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path)
+    stub_run(monkeypatch)
+    out = paths.expert_lines_dir(data) / "TST.jsonl"
+    on_disk: list[int] = []
+    real = cli.iter_games
+
+    def watching(*a, **k):
+        for game in real(*a, **k):
+            on_disk.append(len(out.read_text("utf-8").splitlines()))
+            yield game
+
+    monkeypatch.setattr("wtp.cli.iter_games", watching)
+    run_expert_lines(data, "--simple-only", "--jobs", "2")
+    # At most 2 games are in flight, so when the 6th is read at least 4 are done and on disk.
+    assert len(on_disk) == 6 and on_disk[-1] >= 3
 
 
 def test_jobs_restart_a_dead_helper(tmp_path, monkeypatch):

@@ -12,7 +12,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import closing
 from dataclasses import asdict
 from itertools import islice
@@ -274,10 +274,23 @@ def _expert_lines(args: argparse.Namespace) -> int:
                 return list(_play_game(local.slot, game, ns, lk, args))
 
             pool = ThreadPoolExecutor(args.jobs)
+            pending: set[Future] = set()
+
+            def drain(room: int) -> None:
+                # Finished games hit disk while the scan goes on, and at most `jobs` games are in
+                # flight, so the replay is never held whole in memory.
+                while len(pending) > room:
+                    done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                    pending.difference_update(done)
+                    for fut in done:
+                        for row in fut.result():
+                            add(row)
+
             try:
-                for done in as_completed([pool.submit(work, g, ns) for g, ns in games()]):
-                    for row in done.result():
-                        add(row)
+                for game, ns in games():
+                    pending.add(pool.submit(work, game, ns))
+                    drain(args.jobs - 1)
+                drain(0)
             finally:
                 pool.shutdown(cancel_futures=True)
                 for slot in slots:
