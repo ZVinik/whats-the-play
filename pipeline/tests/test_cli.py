@@ -2,6 +2,7 @@ import json
 import random
 import re
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -192,7 +193,7 @@ def test_expert_lines_defaults_take_every_candidate_when_fewer(tmp_path, monkeyp
     assert [(r["game_key"], r["turn"], r["seed"]) for r in rows] == [
         ("d1:1:1", 2, 1), ("d1:1:1", 3, 1), ("d1:1:2", 3, 1),
     ]  # fmt: skip
-    assert set(funnel) == {"pinned", "seconds"}
+    assert set(funnel) == {"pinned", "seconds", "wall_seconds"}
 
 
 def test_unreproduced_graph_is_nondeterministic(tmp_path, monkeypatch):
@@ -261,6 +262,79 @@ def test_dead_helper_is_restarted(tmp_path, monkeypatch):
     ]  # fmt: skip
     # No overrides (no attack) means the verifying graph is built without any, as expert_line did.
     assert log[-2] == ("verify", 1, 1000, None, False)
+
+
+def without_time(rows_or_funnel):
+    drop = ("seconds", "wall_seconds")
+    if isinstance(rows_or_funnel, dict):
+        return {k: v for k, v in rows_or_funnel.items() if k not in drop}
+    return [without_time(r) for r in rows_or_funnel]
+
+
+def test_jobs_give_the_same_rows_as_serial(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path)
+    stub_run(monkeypatch)
+    serial, serial_funnel = run_expert_lines(data, "--jobs", "1")
+    parallel, parallel_funnel = run_expert_lines(data, "--jobs", "3")
+    assert len(serial) == 7
+    assert without_time(parallel) == without_time(serial)
+    assert without_time(parallel_funnel) == without_time(serial_funnel)
+
+
+def test_jobs_use_one_helper_per_thread(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path)
+    stub_run(monkeypatch)
+    made: list = []
+    users: dict[int, set] = {}
+
+    class Helper:
+        closed = False
+
+        def __init__(self):
+            made.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.closed = True
+
+    def fake_rebuild(helper, game, turns, lk, seed, max_steps):
+        assert not helper.closed
+        users.setdefault(id(helper), set()).add(threading.get_ident())
+        return {n: Rebuilt(None, rebuilt_position(), 1, 5, 40) for n in turns}
+
+    monkeypatch.setattr("wtp.cli.ForgeHelper", Helper)
+    monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
+    run_expert_lines(data, "--jobs", "2")
+    assert 1 <= len(made) <= 2 and all(h.closed for h in made)
+    assert all(len(t) == 1 for t in users.values())
+
+
+def test_jobs_restart_a_dead_helper(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=3)
+
+    def line(k: int) -> Verdict:
+        raise HelperError("helper_died")
+
+    stub_run(monkeypatch, line)
+    serial, _ = run_expert_lines(data, "--simple-only")
+    log = stub_run(monkeypatch, line)
+    parallel, _ = run_expert_lines(data, "--simple-only", "--jobs", "2")
+    assert without_time(parallel) == without_time(serial)
+    assert [r["reason"] for r in parallel] == ["helper_died"] * 3
+    # Each of the 3 deaths replaces a helper, so starts and exits balance with the restarts in.
+    assert log.count("start") == log.count("exit") >= 4
+
+
+def test_funnel_has_wall_seconds(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=2)
+    stub_run(monkeypatch)
+    _, funnel = run_expert_lines(data)
+    assert funnel["wall_seconds"] >= 0
+    stub_history(monkeypatch)
+    _, funnel = run_history(data)
+    assert funnel["wall_seconds"] >= 0
 
 
 def test_remove_worktree_command(tmp_path, monkeypatch):
@@ -420,4 +494,4 @@ def test_history_funnel_counts_a_reason_once_whatever_turn_it_failed_on(tmp_path
     stub_history(monkeypatch, answer)
     rows, funnel = run_history(data)
     assert {r["reason"] for r in rows} == {"step:x@user2", "step:x@user3", "step:x@user4"}
-    assert funnel["step:x"] == 5 and set(funnel) == {"step:x", "seconds"}
+    assert funnel["step:x"] == 5 and set(funnel) == {"step:x", "seconds", "wall_seconds"}
