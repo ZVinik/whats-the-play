@@ -5,7 +5,13 @@ Shared orientation for agents working on the helper or reading Forge source. **R
 ## Where things are
 - Forge source (pinned 2.0.15): `vendor/forge/`. Engine: `vendor/forge/forge-game/src/main/java/forge/game/`. AI: `vendor/forge/forge-ai/`. Card scripts: `vendor/forge/forge-gui/res/cardsfolder/<letter>/<name>.txt`. Grep a card script to learn how Forge implements it, e.g. Trigger vs Static, `OptionalDecider$` for "may".
 - Helper: `forge-helper/src/main/java/wtp/helper/`. Tests: `forge-helper/src/test/java/wtp/helper/`.
-- Game events: `forge/game/event/` (e.g. `GameEventSpellAbilityCast.java`). The helper already subscribes to events in `Combat.java` (~line 184: `l.game().subscribeToEvents(this)`). Copy that pattern.
+- Game events: `forge/game/event/` (e.g. `GameEventSpellAbilityCast.java`). The helper already subscribes to events in `Combat.java` (~line 217: `l.game().subscribeToEvents(this)`). Copy that pattern.
+- The helper's controller is split (2026-10-29). `EnumeratingController` holds the decisions it enumerates or routes. `RefusingController`, its base class, holds the overrides that take the only candidate or throw `Unsupported`. Its helpers:
+  - `Combinations`: subsets, permutations and `MAX_OPTIONS`.
+  - `Labels`: option labels and Decision 5's ID-free form.
+  - `Costs`: which cost parts may be paid.
+  - `CreatureTypes`: `chooseSomeType`'s options.
+  - `Combat.damageSplits`.
 - Trigger confirmation: `PlayerController.confirmTrigger` (forge/game/player/PlayerController.java), called through `forge/game/trigger/WrappedAbility.java`. The helper's override is in `EnumeratingController`.
 
 ## Commands and timings (measured 2026-10-28)
@@ -32,7 +38,7 @@ Shared orientation for agents working on the helper or reading Forge source. **R
 
 ## Plan 3c Task 3 findings
 - **The trigger event:** `GameEventSpellAbilityCast(SpellAbilityView sa, StackItemView si, int stackIndex, String targetDescription)` is fired only in `MagicStack.push` (forge/game/zone/MagicStack.java ~565), i.e. when anything goes on the stack. `si.isTrigger()` tells triggers apart. The event holds views only.
-- **How a trigger reaches the stack:** `TriggerHandler.runSingleTriggerInternal` (forge/game/trigger/TriggerHandler.java ~505-530) wraps it as `new WrappedAbility(regtrig, sa, decider)`. Non-static triggers go to `addSimultaneousStackEntry`, then to the controller's `orderAndPlaySimultaneousSa`. The helper's version (EnumeratingController ~990) calls `play(sa)` → `PlaySpellAbility.playSpellAbility`. `Static$ True` triggers (364 card scripts) go to `playTrigger` → `playSpellAbilityNoStack` and never fire the event.
+- **How a trigger reaches the stack:** `TriggerHandler.runSingleTriggerInternal` (forge/game/trigger/TriggerHandler.java ~505-530) wraps it as `new WrappedAbility(regtrig, sa, decider)`. Non-static triggers go to `addSimultaneousStackEntry`, then to the controller's `orderAndPlaySimultaneousSa`. The helper's version (EnumeratingController ~800) calls `play(sa)` → `PlaySpellAbility.playSpellAbility`. `Static$ True` triggers (364 card scripts) go to `playTrigger` → `playSpellAbilityNoStack` and never fire the event.
 - **"May" triggers:** `OptionalDecider$` sets `decider` (or a trigger with a non-zero cost does). `confirmTrigger` has one call site, `WrappedAbility.resolve` (~435), **at resolution**. So a "may" trigger is already on the stack, and has fired the event, before it is asked. A declined "may" trigger is therefore reported by the stack event alone. Recording at `confirmTrigger` adds only optional `Static$ True` triggers, whose resolve runs without the stack.
 - **No legal target (CR 603.3d):** `EnumeratingController.chooseTargetsFor` returns false, `playSpellAbility` fails, and the trigger never goes on the stack. There is no event and no `confirmTrigger`. In graph mode the opponent is `PlayerControllerAi` (Combat.Opponent), so a hook in `EnumeratingController` alone would not see the opponent's triggers there.
 - **Cards:** Forge has Ajani's Pridemate (LifeGained trigger), Chaplain's Blessing ({W} sorcery, gain 5), Phyrexian Arena (upkeep `Mode$ Phase`) and Auriok Champion ("another creature enters, you may gain 1 life", `OptionalDecider$ You`). Leonin Elder is also a match.

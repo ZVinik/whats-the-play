@@ -312,7 +312,7 @@ public final class ManaPayments {
         List<Byte> unchosenPool = pool(p);
         for (Act a : plain) if (a.card() == null) unchosenPool.remove(a.mana().get(0));
         Map<List<List<Byte>>, Payment> out = new LinkedHashMap<>();
-        for (List<Act> order : EnumeratingController.permutations(filters)) {
+        for (List<Act> order : Combinations.permutations(filters)) {
             // Unit classes by (time made, color): plain acts and floating mana at 0, the i-th filter at i + 1.
             List<Integer> time = new ArrayList<>();
             List<Byte> color = new ArrayList<>();

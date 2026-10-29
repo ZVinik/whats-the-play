@@ -243,12 +243,12 @@ public class UnlessCostTest extends ForgeTest {
     /** Parts Forge's resolve-time payment has no branch for (a tap), or would leave to the AI, are named up front. */
     @Test
     public void unpaidPartsAreNamed() {
-        assertEquals(EnumeratingController.unpaidPart(new Cost("T", true), true), "CostTap");
-        assertEquals(EnumeratingController.unpaidPart(new Cost("Q", true), true), "CostUntap");
-        assertEquals(EnumeratingController.unpaidPart(new Cost("Discard<1/Card>", true), true), "CostDiscard");
-        assertEquals(EnumeratingController.unpaidPart(new Cost("Behold<1/Elf>", true), false), "CostBehold");
-        assertEquals(EnumeratingController.unpaidPart(new Cost("Enlist<1/CARDNAME/creature>", true), true), "CostEnlist");
-        assertNull(EnumeratingController.unpaidPart(new Cost("2 PayLife<1> Sac<1/CARDNAME> Sac<1/Creature> Behold<1/Elf>", true), true));
+        assertEquals(Costs.unpaidPart(new Cost("T", true), true), "CostTap");
+        assertEquals(Costs.unpaidPart(new Cost("Q", true), true), "CostUntap");
+        assertEquals(Costs.unpaidPart(new Cost("Discard<1/Card>", true), true), "CostDiscard");
+        assertEquals(Costs.unpaidPart(new Cost("Behold<1/Elf>", true), false), "CostBehold");
+        assertEquals(Costs.unpaidPart(new Cost("Enlist<1/CARDNAME/creature>", true), true), "CostEnlist");
+        assertNull(Costs.unpaidPart(new Cost("2 PayLife<1> Sac<1/CARDNAME> Sac<1/Creature> Behold<1/Elf>", true), true));
     }
 
     /** Graph mode asks the expert the same question. */

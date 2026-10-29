@@ -43,10 +43,10 @@ public final class Combat {
             List<Card> can = new ArrayList<>();
             for (Card a : attackers) if (canBlock(a, b, defender, combat)) can.add(a);
             int most = b.canBlockAny() ? can.size() : 1 + b.canBlockAdditional();
-            List<List<Card>> options = EnumeratingController.subsets(can, 0, most);
+            List<List<Card>> options = Combinations.subsets(can, 0, most);
             perBlocker.add(options);
             count *= options.size();
-            if (count > EnumeratingController.MAX_OPTIONS) throw new Unsupported("too_many_options");
+            if (count > Combinations.MAX_OPTIONS) throw new Unsupported("too_many_options");
         }
         List<Map<Integer, List<Integer>>> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
@@ -155,6 +155,35 @@ public final class Combat {
         JsonObject o = new JsonObject();
         o.add("blocks", m);
         return o;
+    }
+
+    /**
+     * Every division of an attacker's damage among {@code blockers}, by their place in the list, that the rules
+     * EnumeratingController.assignCombatDamage names allow; what a trampler doesn't assign goes to the player.
+     */
+    static List<int[]> damageSplits(List<Card> blockers, int damage, boolean deathtouch, boolean trample) {
+        if (Combinations.binomial(damage + blockers.size(), blockers.size()) > Combinations.MAX_OPTIONS) {
+            throw new Unsupported("too_many_options");
+        }
+        List<int[]> out = new ArrayList<>();
+        addSplits(blockers, deathtouch, trample, new int[blockers.size()], 0, damage, out);
+        return out;
+    }
+
+    private static void addSplits(List<Card> bs, boolean deathtouch, boolean trample, int[] cur, int i, int left, List<int[]> out) {
+        if (i == bs.size()) {
+            boolean allLethal = true;
+            for (int j = 0; j < bs.size(); j++) {
+                int lethal = Math.max(0, bs.get(j).getLethalDamage());
+                allLethal &= cur[j] >= (deathtouch ? Math.min(lethal, 1) : lethal);
+            }
+            if (left == 0 || (trample && allLethal)) out.add(cur.clone());
+            return;
+        }
+        for (int n = 0; n <= left; n++) {
+            cur[i] = n;
+            addSplits(bs, deathtouch, trample, cur, i + 1, left - n, out);
+        }
     }
 
     /**
