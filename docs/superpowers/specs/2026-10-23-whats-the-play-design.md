@@ -76,6 +76,16 @@ Expert-line funnel after the history rebuild (2026-10-28, plan 3b Tasks 1-9a, th
   - and smaller reasons.
 - **Time:** 17 s per turn simple-only, 37 s for all candidates. That makes a 500-turn run about 2.4 or 5.1 hours. The fixed cost per turn (rebuild plus a fresh-process check) is about 10 s.
 
+Expert-line funnel after the evidence work (2026-10-30, plan 3c, the same seed and samples; every new pin hand-checked by the user):
+- **The same 50 simple turns: 32 pinned**, the same 32 as 3b.
+- **The same 50 of all candidate turns: 19 pinned** (3b: 16), and no 3b pin lost. The three new ones:
+  - one from keeping the mana left up apart: a later Quarrel proves which land stayed untapped;
+  - one from a logged trigger that must have fired;
+  - one from a trigger logged twice, which proves a creature was cast before combat.
+- **Still open: 12 turns** (3 `ambiguous`, 5 `ambiguous_history`, 1 `too_many_histories`): 7 a +1/+1 counter target, 4 a mill target or graveyard, 1 an Equipment attachment, none removal pairing.
+- **The mana left up** was graded on no pinned turn: none shows an expert play on the opponent's next turn.
+- **Time:** 109 s per turn for all candidates. Later-turn evidence costs most of it, and one turn alone takes 2,170 s.
+
 ## Approaches considered
 
 | | Approach | Trade-off | Decision |
@@ -255,6 +265,6 @@ The opponent is tapped out, so their only decisions are which creatures block (a
 - How difficulty is estimated and how the daily mix is scheduled.
 - Puzzle archive and navigation (e.g. browsing past days).
 - Visual polish of life totals, phase markers, and choice dialogs.
-- **Open question for plan 3: use later turns as evidence.** Steps 2 and 5 check a turn only against its own summary, but the turns that follow often settle choices the data doesn't record. Example (HOB game `bfdbcb84…`, user turn 8): the expert cast two Enchanted River's Grasp, and the targets are unrecorded. On the next opponent turn, Goblin Army survived (so it wasn't a target, since a Grasp would have removed its counters and killed it), Ravening Warg stayed home, and only one of the two other attackers could have been untapped by Little Bear. That narrows the targets to a few candidates. Requiring later turns to be consistent too could pin down more expert lines and earlier hidden state (such as where a +1/+1 counter went), so more turns survive. The cost: matching spans several turns, including opponent turns that Forge must replay without knowing the opponent's hand. Decide when writing plan 3.
+- **Use later turns as evidence (decided in plan 3c).** Steps 2 and 5 check a turn only against its own summary, but the turns that follow often settle choices the data doesn't record. Example (HOB game `bfdbcb84…`, user turn 8): the expert cast two Enchanted River's Grasp, and the targets are unrecorded. On the next opponent turn, Goblin Army survived (so it wasn't a target, since a Grasp would have removed its counters and killed it), Ravening Warg stayed home, and only one of the two other attackers could have been untapped by Little Bear. That narrows the targets to a few candidates. Requiring later turns to be consistent too could pin down more expert lines and earlier hidden state (such as where a +1/+1 counter went), so more turns survive. The cost: matching spans several turns, including opponent turns that Forge must replay without knowing the opponent's hand. Decided (user, 2026-10-28) and built in plan 3c: up to 2 turns after the puzzle turn, the opponent's next turn and the expert's next, for the puzzle turn's outcomes, ambiguous histories and the mana left up. Evidence only removes hypotheses, and a kill counts only if it is attributable to how the versions differ.
 - **Open question for plan 3: a real "real decision" signal (decided 2026-10-25 to build it there).** The importer's "at least two decisions" (lands played + spells cast + attackers) barely filters: in HOB, 38% of candidates are a land plus one spell with no attack, and 39% are turn 3 or earlier. Plan 3 has Forge and the full turn graph, so it can count the meaningfully different choices directly (distinct castable spells, real land choices, attacks into untapped blockers), and should reject turns where only one line is sensible.
 - **Open question for plan 3: decisions before the main phase.** Saga chapters trigger at the start of the precombat main phase, often with targets (The Mountain-king's Return, chapter II): that is an expert decision before the puzzle starts. Either start the puzzle before the trigger or skip such turns (Puzzle selection 1). Unrecorded state that changes the right play must also be rebuilt or the turn dropped: Equipment attachments, where +1/+1 counters went, which creature an Aura is on, and graveyard contents (graveyard-size payoffs, flashback, graveyard-targeting effects).
