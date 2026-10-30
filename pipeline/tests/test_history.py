@@ -827,7 +827,8 @@ def test_roots_merge_over_land_taps_when_the_player_has_no_plays(lk, tmp_path):
         assert oppo1 == {("step", merged), ("export", merged)}
         # Other turns of the rebuild are never merged. The ambiguous case's evidence replays the
         # puzzle turn (3), which merges over the opponent's taps on its own terms.
-        assert {m for _, turn, m in forge.no_mana if turn < 2} == {None}
+        others = {m for _, turn, m in forge.no_mana if (turn < 2 if bounce else turn != 2)}
+        assert others == {None}
 
 
 def test_a_payment_on_a_merged_turn_names_the_turn(lk, tmp_path):
