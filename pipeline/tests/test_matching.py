@@ -14,6 +14,7 @@ from wtp.matching import (
     match_lines,
     normalise,
     outcome,
+    outcome_differs,
     pruned_field,
     recorded_turn,
 )
@@ -325,6 +326,23 @@ def test_outcome_tells_creature_state_apart_but_not_paid_lands(lk):
         assert outcome(board(hawk), lk) != base, hawk
     # The end-of-turn record can't say which lands paid.
     assert outcome(board({}, {**FOREST, "tapped": True}), lk) == base
+
+
+def test_outcome_differs_names_counters(lk):
+    def board(**hawk):
+        return outcome(view(bf=(FOREST, FOREST2, {**HAWK, **hawk})), lk)
+
+    plus = board(counters={"P1P1": 1}, power=3)
+    assert outcome_differs(plus, board()) == {"counters", "power"}
+    assert outcome_differs(board(tapped=True), board()) == {"tapped"}
+    assert outcome_differs(board(), board()) == {"other"}
+
+
+def test_outcome_differs_names_attachments(lk):
+    sword = card(7, "Sword")
+    a = outcome(view(bf=(FOREST, {**sword, "attached_to": 5}, HAWK)), lk)
+    b = outcome(view(bf=(FOREST, sword, HAWK)), lk)
+    assert outcome_differs(a, b) == {"attachments"}
 
 
 def test_end_state_names_faces_and_counts_hidden_cards():

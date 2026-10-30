@@ -132,7 +132,7 @@ def stub_run(monkeypatch, line=None, verified: dict | HelperError = PINNED_GRAPH
             return rebuilt(sum(1 for c in log if c[0] == "rebuild"), turns)
         return {n: Rebuilt(None, rebuilt_position(), 1, 5, 40) for n in turns}
 
-    def fake_line(helper, position, rec, lk, seed, max_nodes):
+    def fake_line(helper, position, rec, lk, seed, max_nodes, settle=None):
         log.append(("line", position["turn"], rec.lands, seed, max_nodes))
         if line:
             return line(sum(1 for c in log if c[0] == "line"))
@@ -169,7 +169,7 @@ def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monk
     assert set(r) == {
         "game_key", "turn", "seed", "reason", "position", "block_overrides", "end", "path",
         "nodes", "root_options", "seconds", "gaps", "histories", "history_turns", "history_steps",
-        "uncompared", "history_kills", "trigger_pruned",
+        "uncompared", "history_kills", "trigger_pruned", "detail", "differs", "kills",
     }  # fmt: skip
     assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
         "pinned", 5, [0, 1], 3, 2,
@@ -212,6 +212,57 @@ def test_failed_verification_is_the_reason_and_the_batch_goes_on(tmp_path, monke
 
 
 KILLS = ("killed:trigger_unfired@user2:triggers",)
+
+
+def test_expert_lines_rows_carry_detail_differs_and_kills(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=2)
+    settled = Verdict("pinned", END, (0,), {}, 1, 1, PINNED_GRAPH, (), False, "later_turns",
+                      ("counters",), KILLS)  # fmt: skip
+    plain = Verdict("pinned", END, (0,), {}, 1, 1, PINNED_GRAPH)
+    stub_run(monkeypatch)
+    monkeypatch.setattr("wtp.cli.settle_outcomes", lambda *a: (END, KILLS))
+    verdicts = iter([settled, plain])
+
+    def line(helper, position, rec, lk, seed, max_nodes, settle):
+        v = next(verdicts)
+        if v is settled:
+            settle(frozenset({END}))
+        return v
+
+    monkeypatch.setattr("wtp.cli.expert_line", line)
+    rows, _ = run_expert_lines(data, "--simple-only")
+    assert [(r["detail"], r["differs"], r["kills"]) for r in rows] == [
+        ("later_turns", ["counters"], list(KILLS)), (None, [], []),
+    ]  # fmt: skip
+
+
+def test_later_turns_pin_is_rechecked_on_a_fresh_helper(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    log = stub_run(monkeypatch)
+    answers = iter([(END, KILLS), (END, KILLS)])
+
+    def settle_outcomes(helper, game, n, position, outcomes, lk, seed, max_steps):
+        log.append(("settle", n, position["turn"], outcomes, seed, max_steps))
+        return next(answers)
+
+    def line(helper, position, rec, lk, seed, max_nodes, settle):
+        outcome, kills = settle(frozenset({END}))
+        return Verdict("pinned", outcome, (0,), {}, 1, 1, PINNED_GRAPH, (), False, "later_turns",
+                       (), kills)  # fmt: skip
+
+    monkeypatch.setattr("wtp.cli.settle_outcomes", settle_outcomes)
+    monkeypatch.setattr("wtp.cli.expert_line", line)
+    (row,), _ = run_expert_lines(data, "--simple-only", "--seed", "4", "--max-steps", "99")
+    assert row["reason"] == "pinned"
+    # The turn is settled on the long-lived helper, then again on a fresh one.
+    asked = ("settle", 3, 6, frozenset({END}), 4, 99)
+    assert [e for e in log if e[0] == "settle"] == [asked, asked]
+    events = [e if isinstance(e, str) else e[0] for e in log]
+    assert events == ["start", "rebuild", "settle", "verify", "start", "settle", "exit", "exit"]
+    # A fresh process that settles differently is a Forge nondeterminism.
+    answers = iter([(END, KILLS), ("several", ())])
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert row["reason"] == "nondeterministic"
 
 
 def test_expert_lines_uses_rebuilt_positions(tmp_path, monkeypatch):

@@ -335,3 +335,54 @@ def test_an_unfired_end_counts_only_on_an_overridden_line(lk):
     h = Helper(attacks(AI_END, AI_END), consistent, attacks(REAL_END, off))
     v = expert_line(h, POSITION, logged, lk, 7, 100)
     assert (v.reason, v.trigger_pruned) == ("trigger_unfired", True)
+
+
+COUNTERED = hawk(counters={"P1P1": 1})
+
+
+def two_counter_outcomes() -> Helper:
+    return Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", BLOCKED)},
+        attacks(AI_END, COUNTERED),
+    )
+
+
+def test_settled_ambiguity_is_pinned_with_detail(lk):
+    asked = []
+
+    def settle(outcomes):
+        asked.append(outcomes)
+        return outcome(COUNTERED, lk), ("killed:no_match@user4:oppo_life",)
+
+    v = expert_line(two_counter_outcomes(), POSITION, ATTACKED, lk, 7, 100, settle)
+    assert asked == [frozenset({outcome(AI_END, lk), outcome(COUNTERED, lk)})]
+    assert (v.reason, v.outcome, v.detail) == ("pinned", outcome(COUNTERED, lk), "later_turns")
+    assert (v.differs, v.kills) == (("counters",), ("killed:no_match@user4:oppo_life",))
+    # The first found line with the settled Outcome: its graph and block overrides.
+    assert v.path == (0, 1, 0) and v.block_overrides == {
+        "fpA": {"blocks": BLOCKED},
+        "fpB": {"blocks": BLOCKED},
+    }
+    assert v.graph == attacks(AI_END, COUNTERED)
+
+
+def test_unsettled_ambiguity_keeps_the_reason(lk):
+    v = expert_line(
+        two_counter_outcomes(), POSITION, ATTACKED, lk, 7, 100, lambda o: ("several", ())
+    )
+    assert (v.reason, v.outcome, v.detail, v.differs) == (
+        "ambiguous", None, "later_turns:several", ("counters",),
+    )  # fmt: skip
+
+
+def test_without_settle_ambiguous_is_unchanged(lk):
+    v = expert_line(two_counter_outcomes(), POSITION, ATTACKED, lk, 7, 100)
+    assert (v.reason, v.outcome, v.detail, v.differs, v.kills) == (
+        "ambiguous", None, None, ("counters",), (),
+    )  # fmt: skip
+    pinned = expert_line(
+        Helper(attacks(AI_END), {(0, 0): blocks("fpA", BLOCKED)}, attacks(REAL_END)),
+        POSITION, ATTACKED, lk, 7, 100, lambda o: pytest.fail("settled a pinned turn"),
+    )  # fmt: skip
+    assert (pinned.reason, pinned.detail, pinned.differs) == ("pinned", None, None)

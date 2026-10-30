@@ -20,7 +20,7 @@ block declarations are two hypotheses to test, not one.
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from wtp.board import board_at_end
 from wtp.filters import Lookups
@@ -370,6 +370,19 @@ def outcome(view: dict, lk: Lookups) -> Outcome:
         )
 
     return Outcome(end_state(view), permanents(sides[0]), permanents(sides[1]))
+
+
+def outcome_differs(a: Outcome, b: Outcome) -> frozenset[str]:
+    """The aspects of two Outcomes' permanents that differ, in the names `history._RELEVANT` keys
+    on, or `other` when none do (the Outcomes then differ only in `end`)."""
+    fields = {"tapped": 1, "counters": 2, "attachments": 3, "power": 4}
+
+    def sides(o: Outcome, i: int) -> list[list[tuple[str, Any]]]:
+        return [sorted((p[0], p[i]) for p in ps) for ps in (o.user_permanents, o.oppo_permanents)]
+
+    return frozenset(k for k, i in fields.items() if sides(a, i) != sides(b, i)) or frozenset(
+        {"other"}
+    )
 
 
 def card_names(view: dict) -> dict[int, str]:

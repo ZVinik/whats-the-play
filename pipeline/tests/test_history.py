@@ -1175,3 +1175,85 @@ def test_kill_on_the_last_recorded_turn_is_final(lk, tmp_path):
     g = later_game(tmp_path, turns=(("oppo", 4),), oppo_turn_4_user_instants_sorceries_cast="37")
     fit = later(NoCast(), g, lk)
     assert fit.kills == (Kill("no_match", "oppo", 4, "other_spells", True),)
+
+
+# user 3 is the puzzle turn (game turn 5): a Bear on the battlefield, with a counter or without.
+def _bear_end(counters: dict):
+    def change(q: dict) -> None:
+        q["expert"]["battlefield"] = [card(501, "Bear", power=2) | {"counters": counters}]
+
+    return change
+
+
+COUNTER, PLAIN = _bear_end({"P1P1": 1}), _bear_end({})
+KILLED = Kill("no_match", "user", 4, "oppo_life", False)
+
+
+def settle(lk, tmp_path, monkeypatch, fits, only=None, extra=(), turns=None, forge=None):
+    """`settle_outcomes` over a puzzle turn whose two ends are the counter's and the plain Bear's.
+    `fits` stands in for `fits_later`, answering from the counters of a group's first export.
+    Returns the result, the `fits_later` calls, and the counter's and the plain Bear's Outcomes."""
+    calls = []
+
+    def fake(helper, game, exports, side, n, horizon, *rest):
+        counters = [e["expert"]["battlefield"][0]["counters"] for e in exports]
+        calls.append(((side, n), horizon, counters))
+        return fits(counters[0])
+
+    monkeypatch.setattr(history, "fits_later", fake)
+    turns = turns or (("user", 3), ("oppo", 3), ("user", 4))
+    g = later_game(tmp_path, turns=turns, user_turn_3_eot_user_creatures_in_play="10")
+    position = opening(g, lk) | {"turn": 5}
+    counter, plain = (
+        outcome(_view(e), lk) for e in Forge(on_turn(5, COUNTER, PLAIN)).branches(position)
+    )
+    outcomes = frozenset(only(counter, plain) if only else (counter, plain)) | frozenset(extra)
+    forge = forge or Forge(on_turn(5, COUNTER, PLAIN))
+    result = history.settle_outcomes(forge, g, 3, position, outcomes, lk, 5, 100)
+    return result, calls, counter, plain
+
+
+def counter_survives(counters: dict) -> Fit:
+    return _fit() if counters else _fit(False, [KILLED])
+
+
+def test_one_surviving_outcome_settles(lk, tmp_path, monkeypatch):
+    result, calls, counter, _ = settle(lk, tmp_path, monkeypatch, counter_survives)
+    assert result == (counter, (str(KILLED),))
+    assert calls == [
+        (("oppo", 3), history.HORIZON, [{"P1P1": 1}]),
+        (("oppo", 3), history.HORIZON, [{}]),
+    ]
+
+
+def test_no_later_record_leaves_the_turn_ambiguous(lk, tmp_path, monkeypatch):
+    turns = (("user", 3),)
+    result, calls, *_ = settle(lk, tmp_path, monkeypatch, counter_survives, turns=turns)
+    assert result == ("several", ()) and calls == []
+
+
+def test_inconclusive_hypothesis_blocks_the_pin(lk, tmp_path, monkeypatch):
+    def fits(counters: dict) -> Fit:
+        return _fit() if counters else _fit(None, why="too_large@oppo3")
+
+    result, *_ = settle(lk, tmp_path, monkeypatch, fits)
+    assert result == ("too_large@oppo3", ())
+
+
+def test_mode_mismatch_rejects(lk, tmp_path, monkeypatch):
+    # The graph found an Outcome that replay mode never reaches.
+    missing = outcome(view(bf=(card(1, "Hawk", power=2),)), lk)
+    result, calls, *_ = settle(lk, tmp_path, monkeypatch, counter_survives, extra=(missing,))
+    assert result == ("mode_mismatch", ()) and calls == []
+
+
+def test_survivor_outside_the_graph_is_not_pinned(lk, tmp_path, monkeypatch):
+    # Replay mode's survivor is the counter, but the graph only found the plain Bear's Outcome.
+    only = lambda counter, plain: (plain,)  # noqa: E731
+    result, *_ = settle(lk, tmp_path, monkeypatch, counter_survives, only=only)
+    assert result == ("several", (str(KILLED),))
+
+
+def test_a_failed_replay_of_the_puzzle_turn_names_the_turn(lk, tmp_path, monkeypatch):
+    result, calls, *_ = settle(lk, tmp_path, monkeypatch, counter_survives, forge=Rejecting())
+    assert result == ("unsupported:x@user3", ()) and calls == []

@@ -652,3 +652,43 @@ def test_real_helper_pins_by_a_logged_trigger(tmp_path):
     assert cat[2] == [["P1P1", 1]]
     r = _expert_lines(tmp_path / "unlogged", _pridemate_game(False), 3, gain)
     assert r["reason"] == "ambiguous"
+
+
+# On the play: Forest; Forest and Grizzly Bears; a Forest, a Llanowar Elves (summoning sick, so it
+# can't pay) and a Battlegrowth on the Bears or the Elves. The opponent plays a Mountain each turn.
+# The record can't tell the targets apart; user turn 4 can: only the Bears with the counter hits for
+# 3. Opponent turn 4 is recorded, so user turn 4 isn't the game's last recorded turn.
+COUNTER_TARGET_QUIET = {
+    "opening_hand": "1|1|1|1|60|66|63",
+    "deck_Forest": "16", "deck_Grizzly Bears": "2", "deck_Llanowar Elves": "2",
+    "deck_Battlegrowth": "2",
+    **_quiet("user", 1, "1|1|1|60|66|63", 1, 0, lands_played="1"),
+    **_quiet("oppo", 1, "1|1|1|60|66|63", 1, 1, lands_played="4"),
+    **_quiet("user", 2, "1|1|1|66|63", 2, 1, "60", cards_drawn="1", lands_played="1",
+             creatures_cast="60"),
+    **_quiet("oppo", 2, "1|1|1|66|63", 2, 2, "60", lands_played="4"),
+    **_quiet("user", 3, "1|1|1", 3, 2, "60|66", cards_drawn="1", lands_played="1",
+             creatures_cast="66", user_instants_sorceries_cast="63"),
+    **_quiet("oppo", 3, "1|1|1", 3, 3, "60|66", lands_played="4"),
+    **_quiet("user", 4, "1|1|1", 4, 3, "60|66", cards_drawn="1", lands_played="1"),
+    **_quiet("oppo", 4, "1|1|1", 4, 4, "60|66", lands_played="4"),
+}  # fmt: skip
+COUNTER_TARGET_GAME = COUNTER_TARGET_QUIET | _quiet(
+    "user", 4, "1|1|1", 4, 3, "60|66", cards_drawn="1", lands_played="1",
+    creatures_attacked="60", creatures_unblocked="60", eot_oppo_life="17.0",
+)  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_settles_a_counter_target(tmp_path):
+    """The Bears and the Elves are both legal targets; the Bears' 3 damage on user turn 4 kills the
+    Elves' hypothesis, and with a quiet turn 4 nothing settles it."""
+    r = _expert_lines(tmp_path / "hit", COUNTER_TARGET_GAME, 3)
+    assert (r["reason"], r["detail"], r["differs"]) == (
+        "pinned", "later_turns", ["counters", "power"],
+    )  # fmt: skip
+    counters = {p[0]: dict(p[2]) for p in r["end"]["user_permanents"]}
+    assert counters["Grizzly Bears"] == {"P1P1": 1}
+    assert "killed:no_match@user4:oppo_life" in r["kills"]
+    quiet = _expert_lines(tmp_path / "quiet", COUNTER_TARGET_QUIET, 3)
+    assert (quiet["reason"], quiet["detail"]) == ("ambiguous", "later_turns:several")

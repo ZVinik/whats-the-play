@@ -34,6 +34,7 @@ from wtp.filters import Lookups
 from wtp.forge import Helper, HelperError
 from wtp.matching import (
     FIELDS,
+    Outcome,
     Progress,
     Recorded,
     _is_land,
@@ -43,6 +44,8 @@ from wtp.matching import (
     fired_progress,
     logged_activations,
     option_progress,
+    outcome,
+    outcome_differs,
     pruned_field,
     recorded_turn,
 )
@@ -732,6 +735,54 @@ def fits_later(
         return fit
     first = min(sampled(fit), key=lambda k: turn_order(game.meta, k.side, k.n))
     return Fit(None, why=f"seed_dependent@{first.side}{first.n}")
+
+
+def settle_outcomes(
+    helper: Helper,
+    game: Game,
+    n: int,
+    position: dict,
+    outcomes: frozenset[Outcome],
+    lk: Lookups,
+    seed: int,
+    max_steps: int,
+) -> tuple[Outcome | str, tuple[str, ...]]:
+    """Which of an ambiguous puzzle turn's `outcomes` the later turns' record leaves standing, or
+    why none does, and every kill the evidence made.
+
+    The graph that found `outcomes` runs the opponent as Forge's AI, but later turns are replayed
+    from replay mode's ends, which enumerate both players. So a replay-mode Outcome the graph
+    missed is harmless, but one the graph found and replay mode didn't means the two modes disagree
+    about the turn, and a survivor the graph never found can't be the puzzle's line: both reject."""
+    allow = allow_lists(game, "user", n, lk)
+    replayed = replay_turn(helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps)
+    if replayed.reason is not None:
+        return f"{replayed.reason}@user{n}", ()
+    groups: dict[Outcome, list[tuple[tuple[int, ...], dict]]] = {}
+    for _, path, end in replayed.ends:
+        groups.setdefault(outcome(end["state"], lk), []).append((path, end))
+    if not outcomes <= groups.keys():
+        return "mode_mismatch", ()
+    later = next_turn(game.meta, "user", n)
+    if later not in game.turns:
+        return "several", ()
+    if any(end.get("game_over") for _, end in sum(groups.values(), [])):
+        return _game_over("user", n), ()
+    fits = []
+    for ends in groups.values():
+        exports = []
+        for path, _ in ends:
+            x = _export(helper, position, seed, path, allow, None)
+            if isinstance(x, str):
+                return f"{x}@user{n}", ()
+            exports.append(x)
+        fits.append(fits_later(helper, game, exports, *later, HORIZON, lk, seed, max_steps))
+    keys = list(groups)
+    kills = tuple(str(k) for f in fits for k in f.kills)
+    chosen = _choose(fits, lambda i, j: outcome_differs(keys[i], keys[j]))
+    if isinstance(chosen, str):
+        return chosen, kills
+    return (keys[chosen], kills) if keys[chosen] in outcomes else ("several", kills)
 
 
 def rebuild_game(

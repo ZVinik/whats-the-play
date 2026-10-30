@@ -7,6 +7,7 @@ agree with the record); `blocks` lists what the opponent could declare at each; 
 rebuilt with the recorded-consistent blocks as overrides decide the turn. A turn is used only if all
 of that leaves exactly one outcome (spec, Puzzle selection 3)."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,6 +20,7 @@ from wtp.matching import (
     blocks_consistent,
     card_names,
     match_lines,
+    outcome_differs,
 )
 
 # Each hypothesis is one more graph; past this many the turn costs more than it is likely worth.
@@ -45,6 +47,17 @@ class Verdict:
     # the record otherwise was removed only by the logged trigger check, so the audit can look at
     # what that check decided.
     trigger_pruned: bool = False
+    # `later_turns` when a later turn's record settled an ambiguous turn, `later_turns:<why>` when
+    # it couldn't. `differs` is what the first two Outcomes of an ambiguous turn differ in, and
+    # `kills` the later-turn evidence that removed hypotheses.
+    detail: str | None = None
+    differs: tuple[str, ...] | None = None
+    kills: tuple[str, ...] = ()
+
+
+# Decides between a turn's Outcomes from the turns after it: the settled Outcome or why not, and
+# the kills that decided it.
+Settle = Callable[[frozenset[Outcome]], tuple[Outcome | str, tuple[str, ...]]]
 
 
 # Before the main phase the puzzle has no position to show; in these steps the helper stops only
@@ -106,6 +119,9 @@ def _verdict(
     line: Line | None = None,
     overrides: dict | None = None,
     pruned: bool = False,
+    detail: str | None = None,
+    differs: tuple[str, ...] | None = None,
+    kills: tuple[str, ...] = (),
 ) -> Verdict:
     return Verdict(
         reason,
@@ -117,6 +133,9 @@ def _verdict(
         graph,
         _uncompared(graph, line.path) if line else (),
         pruned,
+        detail,
+        differs,
+        kills,
     )
 
 
@@ -128,7 +147,13 @@ def _stopped(graph: dict) -> Verdict | None:
 
 
 def expert_line(
-    helper: Helper, position: dict, rec: Recorded, lk: Lookups, seed: int, max_nodes: int
+    helper: Helper,
+    position: dict,
+    rec: Recorded,
+    lk: Lookups,
+    seed: int,
+    max_nodes: int,
+    settle: Settle | None = None,
 ) -> Verdict:
     # A record that can't be replayed (an activation that may have been a trigger) could pin a
     # wrong line, since the end board can't tell them apart; no graph is worth building for it.
@@ -182,9 +207,20 @@ def expert_line(
             # A line whose checkpoint is unknown or got no override was blocked by the AI.
             found += [(ln, g, hyp) for ln in m.lines if fingerprint.get(ln.checkpoint or ()) in hyp]
             pruned = pruned or any(fingerprint.get(cp or ()) in hyp for cp in m.unfired)
-    outcomes = {ln.outcome for ln, _, _ in found}
-    if len(outcomes) != 1:
-        why = "ambiguous" if outcomes else "trigger_unfired" if pruned else "no_match"
-        return _verdict(why, ai, pruned=pruned)
+    outcomes = list(dict.fromkeys(ln.outcome for ln, _, _ in found))
+    if not outcomes:
+        return _verdict("trigger_unfired" if pruned else "no_match", ai, pruned=pruned)
+    if len(outcomes) > 1:
+        differs = tuple(sorted(outcome_differs(*outcomes[:2])))
+        if settle is None:
+            return _verdict("ambiguous", ai, pruned=pruned, differs=differs)
+        settled, kills = settle(frozenset(outcomes))
+        if isinstance(settled, str):
+            detail = f"later_turns:{settled}"
+            return _verdict(
+                "ambiguous", ai, pruned=pruned, detail=detail, differs=differs, kills=kills
+            )
+        ln, g, hyp = next(f for f in found if f[0].outcome == settled)
+        return _verdict("pinned", g, ln, hyp, pruned, "later_turns", differs, kills)
     ln, g, hyp = found[0]
     return _verdict("pinned", g, ln, hyp, pruned)

@@ -25,7 +25,7 @@ from wtp.cards import AbilityDb, CardDb
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
 from wtp.filters import Lookups
 from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards, without_envelope
-from wtp.history import Rebuilt, rebuild_game
+from wtp.history import Rebuilt, rebuild_game, settle_outcomes
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
@@ -115,7 +115,13 @@ def _blank_row(key: str, n: int, seed: int) -> dict:
     """An expert-lines row for a turn that never reached Forge; the caller adds the reason."""
     row = {"game_key": key, "turn": n, "seed": seed, "position": None, "block_overrides": {}}
     row |= {"gaps": [], "histories": 0, "history_turns": 0, "history_steps": 0}
-    row |= {"history_kills": [], "trigger_pruned": False}
+    row |= {
+        "history_kills": [],
+        "trigger_pruned": False,
+        "detail": None,
+        "differs": [],
+        "kills": [],
+    }
     return row | {"end": None, "path": [], "uncompared": [], "nodes": 0, "root_options": 0,
                   "seconds": 0.0}  # fmt: skip
 
@@ -136,8 +142,17 @@ def _expert_turn(
     row |= {"position": position, "gaps": list(gaps)}
     if gaps:
         return row | {"reason": gaps[0]}
+    settled: list[tuple[frozenset, tuple]] = []
+
+    def settle(outcomes: frozenset) -> tuple:
+        result = settle_outcomes(helper, game, n, position, outcomes, lk, args.seed, args.max_steps)
+        settled.append((outcomes, result))
+        return result
+
     try:
-        v = expert_line(helper, position, recorded_turn(game, n, lk), lk, args.seed, args.max_nodes)
+        v = expert_line(
+            helper, position, recorded_turn(game, n, lk), lk, args.seed, args.max_nodes, settle
+        )
     except HelperError as e:
         return row | {"reason": e.code}
     reason = v.reason
@@ -154,6 +169,13 @@ def _expert_turn(
                 helper_factory=ForgeHelper,
             )
             reason = "pinned" if again == without_envelope(v.graph) else "nondeterministic"
+            if reason == "pinned" and v.detail == "later_turns":
+                # The settled turn rests on replay-mode replays too, which the graph check above
+                # doesn't cover.
+                ((outcomes, result),) = settled
+                with ForgeHelper() as fresh:
+                    args_ = (fresh, game, n, position, outcomes, lk, args.seed, args.max_steps)
+                    reason = "pinned" if settle_outcomes(*args_) == result else "nondeterministic"
         except HelperError as e:
             reason = f"verify:{e.code}"
     return row | {
@@ -163,6 +185,9 @@ def _expert_turn(
         "path": list(v.path),
         "uncompared": list(v.uncompared),
         "trigger_pruned": v.trigger_pruned,
+        "detail": v.detail,
+        "differs": [] if v.differs is None else list(v.differs),
+        "kills": list(v.kills),
         "nodes": v.nodes,
         "root_options": v.root_options,
     }
