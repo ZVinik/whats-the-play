@@ -672,6 +672,26 @@ Kill attribution (Global Constraints (a)) needs the record field a dead hypothes
 
 Then Task 8 Step 1 runs again from the new head, and Step 2 audits against that run.
 
+### Task 8a (amendment, user 2026-10-30): at most 8 Outcomes go to later turns
+
+**Why.** In Task 8's run, `07faa424…:5:1` turn 6 had 22 replay-mode Outcomes, one per placement of a +1/+1 counter combined with the turn's other choices. `settle_outcomes` replayed every one of them for 3 turns. That took 2,292 s, 40% of the run's compute, and all 22 were killed, so the turn was rejected anyway. The user's 3b rule ("keep up to 8 consistent histories", `MAX_HISTORIES`) already caps `rebuild_game`'s roots (`settle_roots` never sees more than 8). Here it caps the puzzle turn's Outcomes the same way.
+
+**The rule.** If replay mode gives more than `MAX_HISTORIES` Outcome groups, `settle_outcomes` returns `("too_many_outcomes", ())` before any export or `fits_later` call. The row's detail becomes `later_turns:too_many_outcomes`. Nothing is guessed: the turn stays rejected, by name.
+
+**Measured cost.** In Task 8's samples, every settled or pinned turn had far fewer than 8 Outcomes, so no pin changes. Projected 500-turn compute falls from ~16 h to ~10 h summed.
+
+**Files and code locations** (checked against 009a009):
+- `pipeline/src/wtp/history.py`: `MAX_HISTORIES`, ~line 180; `settle_outcomes`, ~lines 746-791. The check goes after the `mode_mismatch`, `several` (no later record) and game-over checks (~770-776), before the export loop (~777).
+- `pipeline/tests/test_history.py`: the `settle` helper, ~line 1266, and its tests ~1294-1330.
+
+- [ ] **Step 1: Write the failing test** `test_too_many_outcomes_skip_later_turns`. Monkeypatch `history.MAX_HISTORIES` to 1 and use the two-Outcome `settle` fixture. The result is `("too_many_outcomes", ())`, and `calls == []`.
+- [ ] **Step 2: Run; expect FAIL.**
+- [ ] **Step 3: Implement.** `settle_outcomes`'s docstring gains one sentence: more Outcomes than `MAX_HISTORIES` reject without replaying, as `rebuild_game` caps its roots.
+- [ ] **Step 4: Run the full suite; expect PASS.**
+- [ ] **Step 5: Commit** — `feat(pipeline): at most 8 outcomes go to later turns`
+
+Then the controller re-runs the all-candidates sample. Every pinned row must be identical, and `07faa424` must read `later_turns:too_many_outcomes`.
+
 ### Task 8: The yield, the audit, and the removal-pairing gate
 
 **Files:**
