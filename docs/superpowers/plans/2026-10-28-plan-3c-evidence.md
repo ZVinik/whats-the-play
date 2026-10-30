@@ -56,7 +56,7 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
 - **Ends merge only over what can't matter.** Two ends of a turn are one history only if they differ in nothing but the taps of the non-active player's lands, and only for lands that player's next untap step will untap.
   - Roots of the next turn may also merge over the taps of the player who was active, but only while that player has no recorded play that turn. Any mana that player pays then rejects as `land_profile_payment`.
   - This replaces 3b's Review Focus 1 claim that a wrong land-tap representative "can only drop a game". That was false when several histories exist. No representative is chosen any more, so every kill on the next turn is sound by construction.
-- **Evidence only removes hypotheses.** In `fits_later`, a hypothesis is killed only by `KILLS` = `no_match`, `trigger_unfired`, `library_mismatch` or `reveal_mismatch`, and only if all three of these hold:
+- **Evidence only removes hypotheses.** In `fits_later`, a hypothesis is killed only by `KILLS` = `no_match`, `trigger_unfired`, `library_mismatch` or `reveal_mismatch`, and only if all three of these hold (one measured exception: a logged trigger's count, under Logged triggers):
   - **(a)** Each kill's failed record field is one that the ways the killed hypothesis differs from the survivor can change: the union of `_RELEVANT` over the set of differing aspects (Task 6a).
   - **(b)** A `library_mismatch` or `reveal_mismatch` kill reproduces, as the same reason on the same turn, with seed `seed + 1`. That re-run includes the first redraw.
   - **(c)** A kill on the game's last recorded turn (the latest `turn_order` in `game.turns`) counts only if every fitting end of the survivor on that turn is game over. A concession can cut that turn's record short.
@@ -65,7 +65,7 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
 
   Any other failure, or a kill failing (a)-(c), leaves the turn rejected with the cause named in `detail`.
 - **Logged triggers:** a logged trigger means a trigger fired. A trigger that fired need not be logged.
-  - A logged text is required as many times as it was logged (Task 4b), except a text whose owning card's trigger line has two or more `btargetb` matches, which is required once. Each firing credits each logged text its card owns once, up to the required count; more firings than entries is fine.
+  - A logged text is required as many times as it was logged (Task 4b), except a text whose owning card's trigger line has two or more `\btarget\b` matches, which is required once. Each firing credits each logged text its card owns once, up to the required count; more firings than entries is fine.
   - **Measured exception** to "never guess silently" and "evidence only removes hypotheses": a text logged more often than it fired (~0.1-0.2% of a text's turns, ~1% for Dáin's Company and Iron Hills Blacksmith's Axe) kills the real line, by name (`trigger_unfired`). Task 8's audit lists every kill and pin that a required count above 1 decided, for hand-checking.
   - The match is by equality with one of the firing card's trigger texts, never containment.
   - A declined "may" trigger has fired.

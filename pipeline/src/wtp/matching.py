@@ -206,6 +206,8 @@ def _tails(whole: str) -> set[str]:
 
 
 def _two_targets(text: str, owners: list[str], lk: Lookups) -> bool:
+    """Whether any owner's whole trigger line giving `text` has two or more targets. The whole
+    line decides, since 17Lands may log only a comma tail, and a tail can lack the word."""
     return any(
         len(re.findall(r"\btarget\b", whole)) >= 2
         for m in owners
