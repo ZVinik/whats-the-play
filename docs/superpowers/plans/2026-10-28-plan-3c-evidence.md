@@ -613,6 +613,64 @@ Kill attribution (Global Constraints (a)) needs the record field a dead hypothes
 - [ ] **Step 4: Run the full suite and the `WTP_FORGE=1` tests; expect PASS.**
 - [ ] **Step 5: Commit** — `feat(pipeline): later turns settle ambiguous histories`
 
+### Task 4b (amendment, user 2026-10-30): a trigger logged k times fired at least k times
+
+**Why.** Task 8's audit turned up `450dc0f0…:4:1` turn 4. A Lakeshore Apothecary was on the battlefield, the expert cast a second one, and Bilbo's combat loot was their second draw. The log shows the Apothecary trigger twice, so the second Apothecary was on the battlefield at the loot: it was cast before combat. The distinct-text rule threw that evidence away. One firing satisfied the text, so the turn stayed `ambiguous`. Later turns then settled it the long way round, and they would have failed if the Apothecaries hadn't attacked the next turn.
+
+**Measured (docs/pipeline-notes.md, "Trigger log counts"; first 40,000 HOB games).** For each text, the measurement counts the turns where the log shows more entries than the firings that can be seen. Enters triggers are checked against casts; "each turn" triggers against the copies on the battlefield.
+- Almost every text, targeted or not, is at or below ~0.2%. "When ~ enters, put a +1/+1 counter on target creature." is 0.11%; recruit 0.08%; the Apothecary's text 0.08%.
+- The one clear outlier is the only text with two targets: Iron Hills Stalwart's "attach target Equipment you control to up to one target creature you control", at 5.1%. That is not one entry per target, which would be near 100%.
+- Two untargeted texts sit near 1%: Dáin's Company's "look at the top four … you may reveal" (0.97%) and Iron Hills Blacksmith's Axe (0.92%). They are accepted as risk below.
+
+**The rule (user, 2026-10-30). It replaces "only distinct logged texts count" in the Global Constraints.**
+- A logged trigger text is required as many times as it was logged.
+- **Exception: a trigger with two or more targets is required once.** The test reads the whole trigger line of the owning card, not the logged text, because 17Lands may log only a comma tail, and a tail can lack the word. Concretely: the text is required once if any owner's trigger line that produces it (whole line or one of its comma tails, as `_abilities` builds them) has two or more `\btarget\b` matches.
+- Each firing credits each logged text of its player that its card owns, by one, up to that text's required count. One firing of a card with two triggers still credits either text, and both. That is lenient: it can only fail to kill a wrong line.
+- More firings than entries is fine: a trigger that fired need not be logged.
+- Everything that matches through `fired_progress` changes together: the puzzle turn (`match_lines`), histories (`replay_turn`) and later turns (`fits_later`).
+
+**Risk accepted. This is a measured exception to "never guess silently" and to "evidence only removes hypotheses", recorded in the Global Constraints.**
+- A text logged more often than it fired kills the real line. That happens on ~0.1–0.2% of a text's turns, and on ~1% for the two texts above. On its own, that rejects by name (`trigger_unfired`).
+- It can pin a wrong line only if another history or Outcome fires the trigger that many times and also fits the rest of the record.
+- Under a merged graph node, a subtree's firings come from its first parent's run. They are exact for the other parent only if `View.fingerprint` captures every trigger-relevant state, such as "first time each turn" flags and delayed triggers. That exposure already existed under the set rule; counting raises it.
+- Limits, documented rather than built: a copied trigger (Panharmonicon-style) credits whatever card Forge names as its source. Delayed and reflexive triggers credit the host card.
+- **Safeguard:** Task 8's audit lists every kill and every pin that a count above 1 decided, with the trigger text, so the user hand-checks exactly those. The audit script finds them: a turn whose logged texts include a count of 2 or more that is required more than once.
+
+**Files and code locations** (checked against 827c81c):
+- `pipeline/src/wtp/matching.py`:
+  - the `Progress` docstring, ~line 32: `trigs`/`other_trigs` become sorted multisets;
+  - the `Recorded` docstring, ~line 82: `triggers` are the required texts, as a sorted multiset;
+  - `logged_triggers`, ~line 240: already returns each entry, repeats included, with its `owners`;
+  - `recorded_turn`'s `triggers()`, ~line 286: replace the set comprehension; texts keep their count, except multi-target ones, kept once;
+  - `fired_progress`, ~line 467: credits up to the required count; replace its "Set semantics" paragraph;
+  - `_failures`, ~lines 503-504: `done` takes `rec.triggers` as given, with no `set(...)`;
+  - `_abilities`/`_tails`, ~lines 162-200: read for the multi-target test; a small helper that gives the whole trigger lines producing a text is fine.
+- Tests:
+  - `pipeline/tests/test_matching.py`: `test_one_firing_satisfies_a_text_logged_twice`, ~line 453; `test_one_firing_of_a_two_trigger_card_satisfies_either_text`, ~line 495;
+  - `pipeline/tests/test_history.py`: near `test_replay_turn_reason_trigger_unfired`, ~line 370;
+  - `pipeline/tests/test_forge.py`: next to `_pridemate_game`, ~line 628, and `test_real_helper_pins_by_a_logged_trigger`, ~line 647;
+  - `pipeline/tests/conftest.py`: Pridemate's trigger is ability 315, ~line 522. Grave Digger (card 52, ~lines 157 and 462) has a single-target trigger and needs a `LOOKUP_ABILITIES` row. Add a TST card with a two-target trigger and its ability row. Don't reuse 311 (it rejects as `ambiguous_activation`).
+- Docs: this plan's Global Constraints (the logged-trigger bullet, plus the carve-out under "Never guess silently" / "Evidence only removes hypotheses") and Review Focus 2; `docs/pipeline-notes.md`, the "Trigger log counts" bullet (it says 3c counts only distinct texts).
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_a_text_logged_twice_needs_two_firings`: Pridemate's trigger logged `315|315`. `recorded_turn(...).triggers == (GAIN, GAIN)`. One firing gives no line and a non-empty `unfired`. Two firings match, and so do three.
+  - `test_a_single_target_text_logged_twice_needs_two_firings`: Grave Digger's trigger, the same three cases.
+  - `test_a_two_target_text_logged_twice_is_required_once` replaces `test_one_firing_satisfies_a_text_logged_twice`: recorded once, and one firing satisfies it. Add a case where only a target-free comma tail of the two-target line is logged: still recorded once.
+  - `test_one_firing_of_a_two_trigger_card_satisfies_either_text` gains a case: both Lynx texts logged once each, one firing, matches (lenient by design).
+  - `test_replay_turn_counts_a_trigger` (`test_history.py`): a step-mode replay that fires a logged-twice text once ends `trigger_unfired`, and one that fires it twice fits.
+  - `test_real_helper_pins_by_a_trigger_logged_twice` (`WTP_FORGE=1`), a `_pridemate_game` variant:
+    - `deck_Ajani's Pridemate: "2"`, opening hand `3|3|3|3|71|71|72`;
+    - turn 2: `creatures_cast="71"`, eot battlefield with `71`;
+    - turn 3: the second Pridemate and Chaplain's Blessing, eot battlefield `71|71`, trigger logged `901|901`.
+    - Result: `pinned`, `trigger_pruned` true, and both Pridemates end with `P1P1: 1`. With `901` logged once, the turn is `ambiguous`, because the turn-2 Pridemate fires in either order.
+    - The docstring says the two simultaneous firings sit on the `trigger_order` decision's edges, and only the union over the line is checked. Nobody should "simplify" it to per-edge checks.
+- [ ] **Step 2: Run; expect FAIL.**
+- [ ] **Step 3: Implement,** and update the docs listed above.
+- [ ] **Step 4: Run the full suite and the `WTP_FORGE=1` tests; expect PASS.**
+- [ ] **Step 5: Commit** — `feat(pipeline): a trigger logged k times fired k times`
+
+Then Task 8 Step 1 runs again from the new head, and Step 2 audits against that run.
+
 ### Task 8: The yield, the audit, and the removal-pairing gate
 
 **Files:**
