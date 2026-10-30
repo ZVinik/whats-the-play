@@ -111,6 +111,12 @@ public final class Main {
                 r.add("fired", end.fired());
                 // A concession can cut a turn's record short, so only a game that is really over proves a kill on the last turn.
                 r.addProperty("game_over", end.game().game().isGameOver());
+                // Outside the view so it can't enter the fingerprint: which lands stay up is a real choice, but ends
+                // sharing a profile are one end to everything that compares them.
+                JsonObject up = new JsonObject();
+                up.add("expert", ManaUp.of(end.game().expert()));
+                up.add("opponent", ManaUp.of(end.game().opponent()));
+                r.add("mana_up", up);
             } else if (o instanceof TurnRunner.Rejected rj) {
                 r.addProperty("kind", "rejected");
                 r.addProperty("reason", rj.reason());

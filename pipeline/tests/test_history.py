@@ -686,10 +686,21 @@ class Forge:
     `export_error` names for it. Like Forge's, the fingerprint leaves card IDs out, and the root's
     merge key leaves out the taps of the non-active player's basic lands. A turn whose `allow`
     holds a play first offers its cast, the one option, and then plays out as above. `fired`
-    gives an end's firings."""
+    gives an end's firings and `mana` its `mana_up`."""
 
-    def __init__(self, branches=lambda p: [p], export_error=lambda end: None, fired=lambda end: []):
-        self.branches, self.export_error, self.fired = branches, export_error, fired
+    def __init__(
+        self,
+        branches=lambda p: [p],
+        export_error=lambda end: None,
+        fired=lambda end: [],
+        mana=lambda end: {"expert": [], "opponent": []},
+    ):
+        self.branches, self.export_error, self.fired, self.mana = (
+            branches,
+            export_error,
+            fired,
+            mana,
+        )
         self.calls: list[tuple[str, int, tuple[int, ...], bool]] = []
         self.no_mana: list[tuple[str, int, str | None]] = []
 
@@ -721,7 +732,8 @@ class Forge:
             )
         if len(path) > bool(plays) or len(ends) == 1:
             merge_key = str(path) if path else key(chosen)
-            return end(_view(chosen), merge_key, fp(chosen), self.fired(chosen))
+            r = end(_view(chosen), merge_key, fp(chosen), self.fired(chosen))
+            return r | {"mana_up": self.mana(chosen)}
         return decision(
             *[PASS] * len(ends), state=_view(position), fp=fp(position), key=key(position)
         )
@@ -1257,3 +1269,122 @@ def test_survivor_outside_the_graph_is_not_pinned(lk, tmp_path, monkeypatch):
 def test_a_failed_replay_of_the_puzzle_turn_names_the_turn(lk, tmp_path, monkeypatch):
     result, calls, *_ = settle(lk, tmp_path, monkeypatch, counter_survives, forge=Rejecting())
     assert result == ("unsupported:x@user3", ()) and calls == []
+
+
+# Task 6c. Puzzle turn user 3 ends with a Bear and two lands, one tapped: the ends differ only in
+# which land is up, which no Outcome holds. The fake helper's mana profile follows the tapped land.
+LANDS = {
+    "user_turn_3_eot_user_creatures_in_play": "10",
+    "user_turn_3_eot_user_lands_in_play": "1|2",
+}
+SPELL = {"oppo_turn_3_user_instants_sorceries_cast": "37"}
+NEXT = (("user", 3), ("oppo", 3), ("user", 4))
+BLUE, GREEN = (("G", "U"),), (("G", "G"),)
+
+
+def _tapped(p: dict) -> str:
+    return next(
+        c["name"] for c in p["expert"]["battlefield"] if c["tapped"] and c["name"] != "Bear"
+    )
+
+
+def _lands_end(tapped: str):
+    def change(q: dict) -> None:
+        q["expert"]["battlefield"] = [
+            card(501, "Bear", power=2),
+            card(502, "Forest", tapped == "Forest"),
+            card(503, "Swamp", tapped == "Swamp"),
+        ]
+
+    return change
+
+
+def settle_mana(
+    lk, tmp_path, monkeypatch, profiles, fits, forge=None, pinned=None, turns=NEXT, **cols
+):
+    """`settle_mana` over two ends, the Swamp tapped and the Forest tapped, whose mana profiles are
+    `profiles` by tapped land. `fits` stands in for `fits_later`, answering by the tapped land.
+    Returns the result and the `fits_later` calls."""
+    calls = []
+
+    def fake(helper, game, exports, side, n, horizon, *rest):
+        calls.append(((side, n), horizon, sorted(_tapped(e) for e in exports)))
+        return fits(_tapped(exports[0]))
+
+    monkeypatch.setattr(history, "fits_later", fake)
+    g = later_game(tmp_path, turns=turns, **LANDS, **(SPELL | cols))
+    position = opening(g, lk) | {"turn": 5}
+    branches = on_turn(5, _lands_end("Swamp"), _lands_end("Forest"))
+    mana = lambda p: {"expert": profiles[_tapped(p)], "opponent": []}  # noqa: E731
+    forge = forge or Forge(branches, mana=mana)
+    pinned = pinned or outcome(_view(branches(position)[0]), lk)
+    return history.settle_mana(forge, g, 3, position, pinned, lk, 5, 100), calls
+
+
+def only_swamp_tapped(tapped: str) -> Fit:
+    return (
+        _fit()
+        if tapped == "Swamp"
+        else _fit(False, [Kill("no_match", "oppo", 4, "oppo_life", False)])
+    )
+
+
+def test_mana_left_up_is_graded_when_the_next_turn_proves_it(lk, tmp_path, monkeypatch):
+    profiles = {"Swamp": BLUE, "Forest": GREEN}
+    result, calls = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped)
+    assert result == (BLUE, "proven")
+    assert calls == [(("oppo", 3), 1, ["Swamp"]), (("oppo", 3), 1, ["Forest"])]
+
+
+def test_mana_kill_is_attributed_to_any_field(lk, tmp_path, monkeypatch):
+    profiles = {"Swamp": BLUE, "Forest": GREEN}
+    result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped)
+    assert result == (BLUE, "proven")  # the killed group's field is oppo_life
+
+
+def test_mana_groups_of_different_amounts_are_compared_whole(lk, tmp_path, monkeypatch):
+    profiles = {"Swamp": (("C", "C", "G"),), "Forest": GREEN}
+    result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped)
+    assert result == ((("C", "C", "G"),), "proven")
+
+
+def test_mana_left_up_ungraded_without_a_recorded_play(lk, tmp_path, monkeypatch):
+    profiles = {"Swamp": BLUE, "Forest": GREEN}
+    forge = Forge(on_turn(5, _lands_end("Swamp")))
+    result, calls = settle_mana(
+        lk, tmp_path, monkeypatch, profiles, only_swamp_tapped, forge=forge,
+        oppo_turn_3_user_instants_sorceries_cast="",
+    )  # fmt: skip
+    assert result == (None, "ungraded:no_play") and calls == [] and forge.calls == []
+
+
+def test_mana_left_up_ungraded_when_two_profiles_fit(lk, tmp_path, monkeypatch):
+    profiles = {"Swamp": BLUE, "Forest": GREEN}
+    result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, lambda tapped: _fit())
+    assert result == (None, "ungraded:several")
+
+
+def test_mana_left_up_ungraded_with_too_many_sources(lk, tmp_path, monkeypatch):
+    profiles = {"Swamp": "too_many_sources", "Forest": GREEN}
+    result, calls = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped)
+    assert result == (None, "ungraded:too_many_sources") and calls == []
+
+
+def test_mana_left_up_ungraded_when_no_end_has_the_pinned_outcome(lk, tmp_path, monkeypatch):
+    other = outcome(view(bf=(card(1, "Hawk", power=2),)), lk)
+    profiles = {"Swamp": BLUE, "Forest": GREEN}
+    result, calls = settle_mana(
+        lk, tmp_path, monkeypatch, profiles, only_swamp_tapped, pinned=other
+    )
+    assert result == (None, "ungraded:mode_mismatch") and calls == []
+
+
+def test_mana_kill_on_the_final_turn_is_not_proof(lk, tmp_path, monkeypatch):
+    def fits(tapped: str) -> Fit:
+        if tapped == "Swamp":
+            return _fit(over=False)
+        return _fit(False, [Kill("no_match", "oppo", 4, "oppo_life", True)], over=False)
+
+    profiles = {"Swamp": BLUE, "Forest": GREEN}
+    result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, fits)
+    assert result == (None, "ungraded:final_turn@oppo4")

@@ -67,8 +67,13 @@ Commands:
   indices, as in the graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,
   "player":"expert"|"opponent","phase":<phase>,"state":<view>,"fingerprint":<hex>,"merge_key":<hex>,
   "fired":[firings],"options":[labels]}`; extend the path with an option's index to follow it. At the active player's cleanup:
-  `{"kind":"end","state","fingerprint","merge_key","fired","game_over"}`. `game_over` is Forge's `game.isGameOver()` at that
-  end: a turn that ended because the game did. `fired` is the triggers that fired after the path's
+  `{"kind":"end","state","fingerprint","merge_key","fired","game_over","mana_up"}`. `game_over` is Forge's `game.isGameOver()` at that
+  end: a turn that ended because the game did. `mana_up` is `{"expert":P,"opponent":P}`, the mana each player's
+  untapped, non-summoning-sick sources can make together: P is the sorted list of maximal pools (each a sorted
+  list of `B C G R U W`, `"-"` for restricted mana, which counts toward the amount but names no colour), or
+  the string `"too_many_sources"` (more than 10 sources) or `"unsupported_source"` (a mana ability ManaUp
+  doesn't model). Filters and Signets pay their cost from other sources' output; each source is used once.
+  It is not in `state` and not in the fingerprint. `fired` is the triggers that fired after the path's
   last choice was applied (since the run started, for `[]`), in the order they fired (Firings, below). `merge_key` is the fingerprint with `tapped` cleared only
   on the non-active player's lands that their next untap step will untap, so ends that differ only in which of
   those paid share it. The active player's lands keep their taps: the mana a player leaves up is a real choice

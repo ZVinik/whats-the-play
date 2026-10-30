@@ -184,10 +184,11 @@ public final class ManaPayments {
      * One act per thing the ability can make: one color for "any color", each combination for combination
      * mana. Only sources used up by their activation ({T} or sacrificing themselves) are modeled; anything
      * repeatable or variable rejects the graph (Decision 6), as does any other cost, which would be a choice.
+     * A null {@code sa} lists the acts whatever they may be spent on (ManaUp has no spell to spend on).
      */
-    private static List<Act> acts(Card c, SpellAbility ma, SpellAbility sa) {
+    static List<Act> acts(Card c, SpellAbility ma, SpellAbility sa) {
         AbilityManaPart mp = ma.getManaPart();
-        if (mp == null || !mp.meetsManaRestrictions(sa)) return List.of();
+        if (mp == null || (sa != null && !mp.meetsManaRestrictions(sa))) return List.of();
         boolean tap = false;
         boolean sacrifice = false;
         int life = 0;

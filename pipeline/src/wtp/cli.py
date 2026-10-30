@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import closing
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from itertools import islice
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,7 +25,7 @@ from wtp.cards import AbilityDb, CardDb
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
 from wtp.filters import Lookups
 from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards, without_envelope
-from wtp.history import Rebuilt, rebuild_game, settle_outcomes
+from wtp.history import Rebuilt, rebuild_game, settle_mana, settle_outcomes
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
@@ -121,6 +121,8 @@ def _blank_row(key: str, n: int, seed: int) -> dict:
         "detail": None,
         "differs": [],
         "kills": [],
+        "mana_left_up": None,
+        "mana_detail": None,
     }
     return row | {"end": None, "path": [], "uncompared": [], "nodes": 0, "root_options": 0,
                   "seconds": 0.0}  # fmt: skip
@@ -176,6 +178,14 @@ def _expert_turn(
                 with ForgeHelper() as fresh:
                     args_ = (fresh, game, n, position, outcomes, lk, args.seed, args.max_steps)
                     reason = "pinned" if settle_outcomes(*args_) == result else "nondeterministic"
+            if reason == "pinned" and (pinned := v.outcome):
+                mana = settle_mana(helper, game, n, position, pinned, lk, args.seed, args.max_steps)
+                v = replace(v, mana_left_up=mana[0], mana_detail=mana[1])
+                if mana[0] is not None:
+                    # The proof rests on replay-mode replays that the checks above don't cover.
+                    with ForgeHelper() as fresh:
+                        args_ = (fresh, game, n, position, pinned, lk, args.seed, args.max_steps)
+                        reason = "pinned" if settle_mana(*args_) == mana else "nondeterministic"
         except HelperError as e:
             reason = f"verify:{e.code}"
     return row | {
@@ -188,6 +198,8 @@ def _expert_turn(
         "detail": v.detail,
         "differs": [] if v.differs is None else list(v.differs),
         "kills": list(v.kills),
+        "mana_left_up": None if v.mana_left_up is None else [list(p) for p in v.mana_left_up],
+        "mana_detail": v.mana_detail,
         "nodes": v.nodes,
         "root_options": v.root_options,
     }

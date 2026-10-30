@@ -148,6 +148,7 @@ def stub_run(monkeypatch, line=None, verified: dict | HelperError = PINNED_GRAPH
     monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
     monkeypatch.setattr("wtp.cli.expert_line", fake_line)
     monkeypatch.setattr("wtp.cli.build_graph", fake_build)
+    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: (None, "ungraded:no_play"))
     return log
 
 
@@ -170,6 +171,7 @@ def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monk
         "game_key", "turn", "seed", "reason", "position", "block_overrides", "end", "path",
         "nodes", "root_options", "seconds", "gaps", "histories", "history_turns", "history_steps",
         "uncompared", "history_kills", "trigger_pruned", "detail", "differs", "kills",
+        "mana_left_up", "mana_detail",
     }  # fmt: skip
     assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
         "pinned", 5, [0, 1], 3, 2,
@@ -261,6 +263,37 @@ def test_later_turns_pin_is_rechecked_on_a_fresh_helper(tmp_path, monkeypatch):
     assert events == ["start", "rebuild", "settle", "verify", "start", "settle", "exit", "exit"]
     # A fresh process that settles differently is a Forge nondeterminism.
     answers = iter([(END, KILLS), ("several", ())])
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert row["reason"] == "nondeterministic"
+
+
+POOLS = (("G", "U"),)
+
+
+def test_rows_carry_mana_left_up(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=2)
+    log = stub_run(monkeypatch)
+    answers = iter([(POOLS, "proven"), (POOLS, "proven"), (None, "ungraded:several")])
+
+    def settle_mana(helper, game, n, position, pinned, lk, seed, max_steps):
+        log.append(("mana", n, pinned, seed, max_steps))
+        return next(answers)
+
+    monkeypatch.setattr("wtp.cli.settle_mana", settle_mana)
+    rows, _ = run_expert_lines(data, "--simple-only", "--seed", "4", "--max-steps", "99")
+    assert [(r["reason"], r["mana_left_up"], r["mana_detail"]) for r in rows] == [
+        ("pinned", [["G", "U"]], "proven"), ("pinned", None, "ungraded:several"),
+    ]  # fmt: skip
+    # A graded pin is proven again on a fresh helper; an ungraded one isn't.
+    assert [e[:4] for e in log if e[0] == "mana"] == [("mana", 3, END, 4)] * 3
+    assert [e if isinstance(e, str) else e[0] for e in log].count("start") == 2
+
+
+def test_a_mana_grade_a_fresh_helper_disagrees_with_is_nondeterministic(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    stub_run(monkeypatch)
+    answers = iter([(POOLS, "proven"), (None, "ungraded:several")])
+    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: next(answers))
     (row,), _ = run_expert_lines(data, "--simple-only")
     assert row["reason"] == "nondeterministic"
 

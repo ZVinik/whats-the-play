@@ -692,3 +692,50 @@ def test_real_helper_settles_a_counter_target(tmp_path):
     assert "killed:no_match@user4:oppo_life" in r["kills"]
     quiet = _expert_lines(tmp_path / "quiet", COUNTER_TARGET_QUIET, 3)
     assert (quiet["reason"], quiet["detail"]) == ("ambiguous", "later_turns:several")
+
+
+def _mana_game(instant: bool, attack: bool = False) -> dict[str, str]:
+    """On the play: Forests on turns 1-3, an Island and a Grizzly Bears on turn 4, which leaves
+    Forest and Island or two Forests up. On opponent turn 4 the expert casts Shore Up ({U}) on the
+    Bears if `instant`. With `attack`, the opponent's Gray Ogre (cast on their turn 3) first hits
+    the expert unblocked on opponent turn 4. User turn 5 is recorded and quiet, so opponent turn 4
+    isn't the game's last recorded turn."""
+    ogre = {"eot_oppo_creatures_in_play": "67", "eot_oppo_cards_in_hand": "6.0"} if attack else {}
+    hit = {"creatures_attacked": "67", "creatures_unblocked": "67"} if attack else {}
+    life = "18.0" if attack else "20.0"
+    f4 = "1|1|1|5"
+    return {
+        "num_turns": "5",
+        "opening_hand": "1|1|1|1|5|60|70",
+        "deck_Forest": "9", "deck_Island": "2", "deck_Grizzly Bears": "2", "deck_Shore Up": "2",
+        "deck_Gray Ogre": "2",
+        **_quiet("user", 1, "1|1|1|5|60|70", 1, 0, lands_played="1"),
+        **_quiet("oppo", 1, "1|1|1|5|60|70", 1, 1, lands_played="4"),
+        **_quiet("user", 2, "1|1|1|5|60|70", 2, 1, cards_drawn="1", lands_played="1"),
+        **_quiet("oppo", 2, "1|1|1|5|60|70", 2, 2, lands_played="4"),
+        **_quiet("user", 3, "1|1|1|5|60|70", 3, 2, cards_drawn="1", lands_played="1"),
+        **_quiet("oppo", 3, "1|1|1|5|60|70", 3, 3, lands_played="4",
+                 **({"creatures_cast": "67"} | ogre if attack else {})),
+        **_quiet("user", 4, "1|1|1|1|70", 4, 3, "60", expert_lands=f4, cards_drawn="1",
+                 lands_played="5", creatures_cast="60", **ogre),
+        **_quiet("oppo", 4, "1|1|1|1" if instant else "1|1|1|1|70", 4, 4, "60", expert_lands=f4,
+                 lands_played="4", eot_user_life=life, **ogre, **hit,
+                 **({"user_instants_sorceries_cast": "70"} if instant else {})),
+        **_quiet("user", 5, "1|1|1|1" if instant else "1|1|1|1|70", 5, 4, "60",
+                 expert_lands="1|1|1|1|5", cards_drawn="1", lands_played="1",
+                 eot_user_life=life, **ogre),
+    }  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+@pytest.mark.parametrize("attack", [False, True])
+def test_real_helper_grades_the_mana_left_up(tmp_path, attack):
+    """Bears paid from two of Forest, Forest, Forest and Island leaves Forest and Island or two
+    Forests up. Only Forest and Island can cast the {U} instant the record shows next turn, and
+    the opponent's unblocked attacker before it mustn't change that."""
+    r = _expert_lines(tmp_path / "instant", _mana_game(True, attack), 4)
+    assert (r["reason"], r["mana_left_up"], r["mana_detail"]) == ("pinned", [["G", "U"]], "proven")
+    r = _expert_lines(tmp_path / "none", _mana_game(False, attack), 4)
+    assert (r["reason"], r["mana_left_up"], r["mana_detail"]) == (
+        "pinned", None, "ungraded:no_play",
+    )  # fmt: skip

@@ -785,6 +785,61 @@ def settle_outcomes(
     return (keys[chosen], kills) if keys[chosen] in outcomes else ("several", kills)
 
 
+def settle_mana(
+    helper: Helper,
+    game: Game,
+    n: int,
+    position: dict,
+    pinned: Outcome,
+    lk: Lookups,
+    seed: int,
+    max_steps: int,
+) -> tuple[tuple[tuple[str, ...], ...] | None, str]:
+    """The mana the expert left up at the end of puzzle turn `n`, if the opponent's next turn
+    proves it, else why not, as `(profile, detail)`.
+
+    The user's rule: payment is never graded, only the mana left up, as colours and amount and
+    never which lands, and only when the next turn proves it. The ends that reach `pinned` are
+    grouped by their whole profile, since Outcome ignores land taps and so can't say what was left
+    up; a group is proven only if it alone fits the opponent's next turn. With no expert play in
+    that turn's record every group fits, so nothing is proven."""
+    later = next_turn(game.meta, "user", n)
+    rec = recorded_turn(game, later[1], lk, later[0]) if later in game.turns else None
+    if rec is None or not (rec.other_spells or rec.other_activations):
+        return None, "ungraded:no_play"
+    allow = allow_lists(game, "user", n, lk)
+    replayed = replay_turn(helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps)
+    if replayed.reason is not None:
+        return None, f"ungraded:{replayed.reason}@user{n}"
+    kept = [(path, end) for _, path, end in replayed.ends if outcome(end["state"], lk) == pinned]
+    if not kept:
+        return None, "ungraded:mode_mismatch"
+    if named := next(
+        (e["mana_up"]["expert"] for _, e in kept if isinstance(e["mana_up"]["expert"], str)), None
+    ):
+        return None, f"ungraded:{named}"
+    if any(end.get("game_over") for _, end in kept):
+        return None, f"ungraded:{_game_over('user', n)}"
+    groups: dict[tuple[tuple[str, ...], ...], list[tuple[int, ...]]] = {}
+    for path, end in kept:
+        groups.setdefault(tuple(map(tuple, end["mana_up"]["expert"])), []).append(path)
+    fits = []
+    for paths in groups.values():
+        exports = []
+        for path in paths:
+            x = _export(helper, position, seed, path, allow, None)
+            if isinstance(x, str):
+                return None, f"ungraded:{x}@user{n}"
+            exports.append(x)
+        fits.append(fits_later(helper, game, exports, *later, 1, lk, seed, max_steps))
+    # The groups share one Outcome, so they differ only in what each left untapped, which any
+    # record field can show.
+    chosen = _choose(fits, lambda i, j: frozenset({"mana"}))
+    if isinstance(chosen, str):
+        return None, f"ungraded:{chosen}"
+    return list(groups)[chosen], "proven"
+
+
 def rebuild_game(
     helper: Helper, game: Game, turns: Iterable[int], lk: Lookups, seed: int, max_steps: int
 ) -> dict[int, Rebuilt]:
