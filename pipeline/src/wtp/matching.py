@@ -430,7 +430,15 @@ def option_progress(
         # Only the card's own activated abilities: its whole text could contain a trigger's.
         own = _abilities(names.get(label["card"], ""), lk)[0]
         # Each use spends one logged activation, or 0, 1 or 2 pumps would all match one log line.
-        hit = next((a for a in sorted(Counter(logged) - Counter(used)) if a in own), None)
+        # The label's own text goes first: another card's ability may share a fitting text, and
+        # spending that one would leave its real activation unmatched. Forge's `ability` is not
+        # oracle text, so where it normalises to neither form the first fitting text is taken.
+        unused = sorted(Counter(logged) - Counter(used))
+        mine_text = normalise(label.get("ability", ""), names.get(label["card"], ""))
+        preferred = {mine_text, mine_text.partition(":")[2].strip()}
+        hit = next((a for a in unused if a in own and a in preferred), None) or next(
+            (a for a in unused if a in own), None
+        )
         if hit is None:
             return None
         acts = tuple(sorted((*used, hit)))

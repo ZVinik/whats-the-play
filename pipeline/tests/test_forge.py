@@ -17,6 +17,7 @@ from wtp.cards import AbilityDb, CardDb
 from wtp.filters import Lookups
 from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards
 from wtp.history import rebuild_game
+from wtp.matching import _abilities, normalise
 from wtp.oracle import OracleDb
 from wtp.replay import iter_games
 
@@ -192,6 +193,7 @@ REAL_CARDS = [
     (70, "TST", "Shore Up", "common", "Instant", 1),
     (71, "TST", "Ajani's Pridemate", "uncommon", "Creature - Cat Soldier", 2),
     (72, "TST", "Chaplain's Blessing", "common", "Sorcery", 1),
+    (73, "TST", "Frozen Shade", "common", "Creature - Shade", 3),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
@@ -229,6 +231,8 @@ REAL_ORACLE = [
      "keywords": []},
     {"name": "Chaplain's Blessing", "mana_cost": "{W}", "type_line": "Sorcery",
      "oracle_text": "You gain 5 life.", "keywords": []},
+    {"name": "Frozen Shade", "mana_cost": "{2}{B}", "type_line": "Creature — Shade",
+     "oracle_text": "{B}: Frozen Shade gets +1/+1 until end of turn.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -275,6 +279,29 @@ def build_data_dir_real(tmp_path, rows: list[dict[str, str]], abilities=()):
     write_oracle_jsonl(paths.oracle_file(data), REAL_ORACLE)
     write_replay(paths.replay_file("TST", data), rows)
     return data
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_label_ability_normalises_to_the_oracle_text(tmp_path):
+    # matching.option_progress prefers the logged text equal to the label's own ability, which
+    # only works if Forge's ability text normalises like the oracle line or its effect.
+    data = build_data_dir_real(tmp_path, [])
+    lk = Lookups.load(
+        "TST",
+        CardDb.from_csv(paths.cards_csv(data)),
+        AbilityDb.from_csv(paths.abilities_csv(data)),
+        OracleDb.from_jsonl_gz(paths.oracle_file(data)),
+    )
+    battlefield = [{"id": 1, "name": "Swamp"}, {"id": 2, "name": "Frozen Shade"}]
+    expert = {"life": 20, "hand": [], "battlefield": battlefield}
+    graph = build_graph({"turn": 3, "expert": expert, "opponent": {"life": 20}}, seed=1)
+    (ability,) = {
+        o["label"]["ability"]
+        for n in graph["nodes"]
+        for o in n["options"]
+        if o["label"].get("action") == "activate"
+    }
+    assert normalise(ability, "Frozen Shade") in _abilities("Frozen Shade", lk)[0]
 
 
 @pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")

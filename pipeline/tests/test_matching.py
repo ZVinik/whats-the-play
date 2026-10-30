@@ -189,6 +189,20 @@ def test_two_lines_two_outcomes_both_reported(lk):
     ]
 
 
+def test_activation_spends_its_own_logged_text(lk):
+    # Both dwarves' loot text sorts before Rage Dwarf's pump, so taking the first fitting text
+    # would let the pump spend the loot and leave Loot Dwarf's own activation unmatched.
+    loot = "{1}, {T}, Discard a card: Draw a card."
+    pump = "{2}, Discard a card: Rage Dwarf gets +2/+0 until end of turn."
+    dwarves = view(bf=(FOREST, FOREST2, card(6, "Rage Dwarf"), card(7, "Loot Dwarf")))
+    g = Graph(state=dwarves)
+    n = g.opt(0, activate(6, pump), g.node(state=dwarves))
+    g.opt(n, activate(7, loot), g.end(dwarves))
+    logged = (normalise(loot, "Loot Dwarf"), normalise(pump, "Rage Dwarf"))
+    m = match_lines(g.dict(), rec(dwarves, activations=logged), lk)
+    assert [line.path for line in m.lines] == [(0, 0)]
+
+
 def test_checkpoint_extends_through_declare_attackers_pass(lk):
     g = Graph()
     a = g.opt(0, PASS, g.node("attackers", "COMBAT_DECLARE_ATTACKERS"))
