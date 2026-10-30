@@ -692,6 +692,56 @@ Then Task 8 Step 1 runs again from the new head, and Step 2 audits against that 
 
 Then the controller re-runs the all-candidates sample. Every pinned row must be identical, and `07faa424` must read `later_turns:too_many_outcomes`.
 
+### Task 8b (amendment, user 2026-10-30): offer a spell whose target makes it affordable
+
+**Why.** Task 8's slowest turn, `07faa424…:5:1` turn 6, spent ~2,000 s in later turns, and every version died on user turn 7's `other_spells`. On that turn the opponent cast Magnificent End ({4}{W}: "This spell costs {3} less to cast if it targets a tapped creature") for 2 mana on the attacking Bilbo, Luckwearer. The helper never offered it.
+- The priority filter offers a spell only if `canPay(sa)` holds (`EnumeratingController`, ~line 207). `canPay` (~lines 231 and 245) prices the spell with `ComputerUtilMana.calculateManaCost` before any target is chosen.
+- Forge applies a target-conditioned reduction (`S:Mode$ ReduceCost | ValidTarget$ …`) only once targets exist. So the helper priced {4}{W} against 2 open lands.
+
+**Measured (HOB, 2026-10-30).**
+- Two HOB cards have such a cost: Magnificent End and Uneasy Partings ({3}{U}, {1} less if it targets an attacking nontoken creature).
+- 3,948 of 9,018 candidate games (44%) have one in the expert's deck.
+- One was cast, by either side, on 4,129 turns of those games.
+- Every turn where only the reduced cost was affordable loses the real line: `no_match` on the puzzle turn, a dead history, or every version dying in later turns. It costs yield and time, never a wrong pin.
+- Forge has 1,816 card scripts with `ValidTarget$`; not all are cost reductions, so other sets bring more.
+
+**The rule.**
+- A spell is offered if it can be paid for **some legal choice of targets**, not only untargeted.
+- Pricing for that check sets each candidate target set on the spell, computes the cost as `canPay` does, and clears the targets again. The check runs only for spells whose cost can depend on targets, so the common case costs nothing extra.
+- Once targets are chosen for real, payment works as today. A chosen target that doesn't make the spell affordable (e.g. an untapped creature for Magnificent End with 2 lands) makes `playChosenSpellAbility` roll the play back (~lines 323-332), and the graph drops that option. That rollback path already exists for a cost raised by the chosen target.
+- The same "priced before targets" gap may sit in `getAbilityToPlay`'s `payable.removeIf(sa -> !canPay(sa))` (~line 749). Check it and apply the same rule there if so.
+- It applies to both controllers' enumerated players: the expert in graph mode, and both players in replay mode.
+
+**Files and code locations** (checked against d757ac1):
+- `forge-helper/src/main/java/wtp/helper/EnumeratingController.java`:
+  - the priority filter, ~lines 195-215;
+  - `canPay`, ~lines 225-248;
+  - `Rollback` / `playChosenSpellAbility`, ~lines 316-345;
+  - `chooseTargetsFor`, ~line 349, for how legal targets are listed (`legal`) and assigned;
+  - `getAbilityToPlay`, ~lines 735-755;
+  - `getCostDecisionMaker`, ~line 830, for how `CostAdjustment.adjust` is already used.
+- `forge-helper/NOTES.md`: read before searching Forge source. Append findings under "Plan 3c Task 8b findings".
+- Helper tests: the `forge-helper/src/test/java/wtp/helper/` suite (TestNG). Python real-Forge tests: `pipeline/tests/test_forge.py` (`WTP_FORGE=1`), its `REAL_CARDS` / `REAL_ORACLE` fixtures (~line 178) and the `_quiet` game builder.
+
+- [ ] **Step 1: Write the failing tests:**
+  - **Helper (graph mode):** the expert has Magnificent End and two untapped Plains; the opponent has one tapped and one untapped creature.
+    - The priority options include Magnificent End.
+    - Its target options lead to one surviving line, on the tapped creature. The untapped choice rolls back and is dropped.
+    - With one Plains, Magnificent End is not offered.
+  - **Helper (replay mode):** the expert attacks with a creature; the opponent has Magnificent End in hand, two untapped Plains and `allow` `{"opponent": ["Magnificent End"]}`. The opponent is offered Magnificent End after attackers are declared, and the attacker dies.
+  - **Python (`WTP_FORGE=1`), `test_real_helper_replays_a_target_reduced_spell`:** a `_quiet`-built game where the opponent casts Magnificent End on the expert's turn against the attacker, for 2 mana. `replay_turn` fits that turn (it does not end `no_match`).
+  - One case with Uneasy Partings ({1} less against an attacking nontoken creature) in whichever suite is cheapest.
+- [ ] **Step 2: Run; expect FAIL.**
+- [ ] **Step 3: Implement.** Rebuild the jar: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml package -DskipTests`. Update forge-helper/README.md where it describes which plays are offered.
+- [ ] **Step 4: Run the helper suite, the full Python suite, and the full `WTP_FORGE=1 test_forge.py`; expect PASS.**
+- [ ] **Step 5: Commit** — `fix(helper): offer a spell whose target makes it affordable`
+
+**Then (a measurement gate):**
+1. The controller re-runs both 50-turn samples. The fix can change 3c's numbers: `07faa424` may now settle its counter target.
+2. Task 8's audit repeats for every newly pinned or settled turn, and the user hand-checks them.
+3. The roadmap's 3c row and the spec's 3c funnel are updated.
+4. The roadmap's "one slow, fruitless later-turn check" item is closed or re-measured.
+
 ### Task 8: The yield, the audit, and the removal-pairing gate
 
 **Files:**
