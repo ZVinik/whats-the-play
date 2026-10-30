@@ -123,6 +123,7 @@ def _blank_row(key: str, n: int, seed: int) -> dict:
         "kills": [],
         "mana_left_up": None,
         "mana_detail": None,
+        "history_detail": None,
     }
     return row | {"end": None, "path": [], "uncompared": [], "nodes": 0, "root_options": 0,
                   "seconds": 0.0}  # fmt: skip
@@ -135,9 +136,11 @@ def _expert_turn(
     turn's reason; the caller restarts a dead helper."""
     row = _blank_row(game.meta.key, n, args.seed)
     row |= {"histories": r.histories, "history_turns": r.turns, "history_steps": r.steps}
-    row |= {"history_kills": list(r.kills)}
+    # The rebuild's own detail stays apart from the verdict's, so a history settled by later turns
+    # and then pinned is still visible to the audit.
+    row |= {"history_kills": list(r.kills), "history_detail": r.detail}
     if r.position is None:
-        return row | {"reason": r.reason}
+        return row | {"reason": r.reason, "detail": r.detail, "differs": list(r.differs or ())}
     position = r.position
     # The position is kept even when a gap rejects it, so a reject can be opened and looked at.
     gaps = rebuilt_gaps(game, n, position, lk)
@@ -178,6 +181,13 @@ def _expert_turn(
                 with ForgeHelper() as fresh:
                     args_ = (fresh, game, n, position, outcomes, lk, args.seed, args.max_steps)
                     reason = "pinned" if settle_outcomes(*args_) == result else "nondeterministic"
+            if reason == "pinned" and r.detail == "later_turns":
+                # The rebuild settled the history by replaying later turns, which the checks above
+                # don't cover.
+                with ForgeHelper() as fresh:
+                    again_ = rebuild_game(fresh, game, [n], lk, args.seed, args.max_steps)[n]
+                if (again_.reason, again_.position) != (r.reason, r.position):
+                    reason = "nondeterministic"
             if reason == "pinned" and (pinned := v.outcome):
                 mana = settle_mana(helper, game, n, position, pinned, lk, args.seed, args.max_steps)
                 v = replace(v, mana_left_up=mana[0], mana_detail=mana[1])
@@ -355,6 +365,7 @@ def _history(args: argparse.Namespace) -> int:
         row = {"game_key": key, "turn": n, "seed": args.seed, "reason": r.reason or "ok"}
         row |= {"histories": r.histories, "turns": r.turns, "steps": r.steps}
         row["differs"] = None if r.differs is None else list(r.differs)
+        row |= {"detail": r.detail, "kills": list(r.kills)}
         return row | {"seconds": seconds}
 
     # Rows go to disk as each game finishes, as in expert-lines: a run takes hours.

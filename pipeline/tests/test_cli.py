@@ -4,6 +4,7 @@ import random
 import re
 import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -171,7 +172,7 @@ def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monk
         "game_key", "turn", "seed", "reason", "position", "block_overrides", "end", "path",
         "nodes", "root_options", "seconds", "gaps", "histories", "history_turns", "history_steps",
         "uncompared", "history_kills", "trigger_pruned", "detail", "differs", "kills",
-        "mana_left_up", "mana_detail",
+        "mana_left_up", "mana_detail", "history_detail",
     }  # fmt: skip
     assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
         "pinned", 5, [0, 1], 3, 2,
@@ -265,6 +266,43 @@ def test_later_turns_pin_is_rechecked_on_a_fresh_helper(tmp_path, monkeypatch):
     answers = iter([(END, KILLS), ("several", ())])
     (row,), _ = run_expert_lines(data, "--simple-only")
     assert row["reason"] == "nondeterministic"
+
+
+def test_rows_keep_the_history_detail_apart_from_the_verdicts(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=2)
+    seen = Rebuilt(None, rebuilt_position(), 1, 5, 40, ("counters",), KILLS, "later_turns")
+    stub_run(monkeypatch, rebuilt=lambda k, turns: {n: seen for n in turns})
+    monkeypatch.setattr("wtp.cli.settle_outcomes", lambda *a: (END, ()))
+    rows, _ = run_expert_lines(data, "--simple-only")
+    assert [(r["history_detail"], r["detail"], r["history_kills"], r["kills"]) for r in rows] == [
+        ("later_turns", None, list(KILLS), [])
+    ] * 2
+    # A rebuild that gives only the reason brings its detail and differs onto the row.
+    gave = Rebuilt("ambiguous_history", None, 2, 5, 40, ("counters",), (), "later_turns:several")
+    stub_run(monkeypatch, rebuilt=lambda k, turns: {n: gave for n in turns})
+    rows, _ = run_expert_lines(data, "--simple-only")
+    assert [(r["reason"], r["detail"], r["differs"], r["history_detail"]) for r in rows] == [
+        ("ambiguous_history", "later_turns:several", ["counters"], "later_turns:several")
+    ] * 2
+
+
+def test_a_history_settled_by_later_turns_is_rebuilt_on_a_fresh_helper(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    settled = Rebuilt(None, rebuilt_position(), 1, 5, 40, ("counters",), (), "later_turns")
+    moved = replace(settled, position=rebuilt_position() | {"turn": 7})
+    answers = iter([settled, moved])
+    log = stub_run(monkeypatch, rebuilt=lambda k, turns: {n: next(answers) for n in turns})
+    (row,), _ = run_expert_lines(data, "--simple-only", "--seed", "4", "--max-steps", "99")
+    assert row["reason"] == "nondeterministic"
+    assert [e if isinstance(e, str) else e[0] for e in log].count("start") == 2
+    assert [e for e in log if e[0] == "rebuild"][1] == ("rebuild", "d1:1:1", [3], 4, 99)
+    # The same rebuild twice is a pin; a history not settled by later turns isn't rebuilt again.
+    answers = iter([settled, settled])
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert row["reason"] == "pinned"
+    log = stub_run(monkeypatch)
+    run_expert_lines(data, "--simple-only")
+    assert len([e for e in log if e[0] == "rebuild"]) == 1
 
 
 POOLS = (("G", "U"),)
@@ -562,12 +600,21 @@ def test_history_command_rebuilds_each_game_once(tmp_path, monkeypatch, capsys):
     assert [e for e in log if isinstance(e, str)] == ["start", "exit"]
     assert set(rows[0]) == {
         "game_key", "turn", "seed", "reason", "histories", "turns", "steps", "seconds", "differs",
+        "detail", "kills",
     }  # fmt: skip
     assert (rows[0]["reason"], rows[0]["histories"], rows[0]["steps"], rows[0]["differs"]) == (
         "ok", 1, 10, ["root"],
     )  # fmt: skip
     assert funnel["ok"] == 5 and funnel["seconds"] >= 0
     assert '"ok": 5' in capsys.readouterr().out
+
+
+def test_history_rows_carry_detail_and_kills(tmp_path, monkeypatch):
+    data = history_data(tmp_path)
+    r = Rebuilt(None, {"turn": 2}, 1, 2, 10, ("counters",), KILLS, "later_turns")
+    stub_history(monkeypatch, lambda k, turns: {n: r for n in turns})
+    rows, _ = run_history(data)
+    assert {(x["detail"], tuple(x["kills"])) for x in rows} == {("later_turns", KILLS)}
 
 
 def test_history_simple_only_reproduces_the_expert_lines_sample(tmp_path, monkeypatch):

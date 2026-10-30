@@ -207,6 +207,9 @@ class Rebuilt:
     # For the audit: "killed:<reason>@<side><n>:<field>" for each history a kill reason dropped
     # while another history survived that turn, up to the turn this rebuild is for.
     kills: tuple[str, ...] = ()
+    # For a requested turn with several roots: "later_turns" if the later turns' record chose one,
+    # else "later_turns:<why>" for why they could not.
+    detail: str | None = None
 
 
 def _named(cards: list[dict], lk: Lookups) -> Counter[str]:
@@ -572,15 +575,18 @@ def _merged_taps(game: Game, side: Side, n: int, allow: dict) -> str | None:
 
 def _roots(
     helper: Helper, ps: list[dict], seed: int, allow: dict | None, no_mana: str | None
-) -> dict[str, tuple[dict, dict]] | str:
-    """The distinct roots of `ps`, each with its view, or the first root's failure. All share one
-    mode, so their fingerprints (or merge keys, under `no_mana`) compare."""
-    roots: dict[str, tuple[dict, dict]] = {}
-    for p in ps:
+) -> dict[str, tuple[dict, dict, list[int]]] | str:
+    """The distinct roots of `ps`, each with its first start, its view and the indices in `ps` of
+    every start that gave it, or the first root's failure. All share one mode, so their
+    fingerprints (or merge keys, under `no_mana`) compare."""
+    roots: dict[str, tuple[dict, dict, list[int]]] = {}
+    for i, p in enumerate(ps):
         r = _root(helper, p, seed, allow, no_mana)
         if isinstance(r, str):
             return r
-        roots.setdefault(r["merge_key" if no_mana else "fingerprint"], (p, r["state"]))
+        roots.setdefault(r["merge_key" if no_mana else "fingerprint"], (p, r["state"], []))[
+            2
+        ].append(i)
     return roots
 
 
@@ -597,7 +603,7 @@ def _last_turn(game: Game) -> tuple[Side, int]:
 
 def _replay_roots(
     helper: Helper,
-    roots: dict[str, tuple[dict, dict]],
+    roots: dict[str, tuple[dict, dict, list[int]]],
     game: Game,
     side: Side,
     n: int,
@@ -611,7 +617,7 @@ def _replay_roots(
     rec = recorded_turn(game, n, lk, side)
     final = _last_turn(game) == (side, n)
     played = Played([], [], None, 0)
-    for p, _ in roots.values():
+    for p, *_ in roots.values():
         replayed = replay_turn(helper, p, rec, allow, lk, seed, max_steps, no_mana)
         played = played._replace(steps=played.steps + replayed.steps)
         if replayed.reason is not None and replayed.reason not in KILLS:
@@ -785,6 +791,26 @@ def settle_outcomes(
     return (keys[chosen], kills) if keys[chosen] in outcomes else ("several", kills)
 
 
+def settle_roots(
+    helper: Helper,
+    game: Game,
+    n: int,
+    roots: list[tuple[dict, dict, list[dict]]],
+    lk: Lookups,
+    seed: int,
+    max_steps: int,
+) -> tuple[int | str, tuple[str, ...]]:
+    """Which of requested turn `n`'s `roots` (each with its view and the previous turn's exports
+    that start it) the record of the puzzle turn and the turns after it leaves standing, or why
+    none does, and every kill the evidence made."""
+    fits = [
+        fits_later(helper, game, ex, "user", n, 1 + HORIZON, lk, seed, max_steps, tap_opponent=True)
+        for _, _, ex in roots
+    ]
+    kills = tuple(str(k) for f in fits for k in f.kills)
+    return _choose(fits, lambda i, j: _differs(roots[i][1], roots[j][1])), kills
+
+
 def settle_mana(
     helper: Helper,
     game: Game,
@@ -847,7 +873,11 @@ def rebuild_game(
     each its starting position: the common start of every history consistent with the record.
 
     The caller must already have proven `opponent_provably_tapped_out` for every turn in
-    `turns`: their positions tap every opponent land."""
+    `turns`: their positions tap every opponent land.
+
+    A requested turn with several roots is settled outside the main loop, because each root already
+    is a hypothesis that starts the puzzle turn: `settle_roots` replays that turn and the next two
+    from the exports that gave each root."""
     wanted = sorted(set(turns))
     out = {
         n: Rebuilt("no_start_board", None, 0, 0, 0) for n in wanted if ("user", n) not in game.turns
@@ -886,12 +916,13 @@ def rebuild_game(
         # opponent's land taps out, and is compared in the mode the puzzle's graph runs in;
         # between turns, in the turn's replay mode.
         no_mana = None if requested else _merged_taps(game, side, n, allow)
-        ps = [_lands_tapped(p, lk) if requested else p for p in starts if not isinstance(p, str)]
+        kept = [(i, p) for i, p in enumerate(starts) if not isinstance(p, str)]
+        ps = [_lands_tapped(p, lk) if requested else p for _, p in kept]
         roots = _roots(helper, ps, seed, None if requested else allow, no_mana)
         if isinstance(roots, str):
             dead = Rebuilt(f"{roots}@{side}{n}", None, 0, played, steps)
             break
-        views = [v for _, v in roots.values()]
+        views = [v for _, v, _ in roots.values()]
         if len(roots) > MAX_HISTORIES:
             dead = Rebuilt(
                 "too_many_histories",
@@ -907,27 +938,29 @@ def rebuild_game(
             break
         if requested:
             t = game.turns[(side, n)]
-            # A discard the expert's cards can't explain was revealed into the opponent's hand,
-            # and no export hides it again before the puzzle shows it.
-            unattributed = any(
-                _identities(t.cards_discarded, lk) - _explained(p["expert"]["hand"], t, True, lk)
-                for p, _ in roots.values()
-            )
-            out[n] = replace(
-                Rebuilt(
-                    "ambiguous_history",
-                    None,
-                    len(roots),
-                    played,
-                    steps,
-                    tuple(sorted(_differs(*views[:2]))),
+            chosen: int | str = 0
+            found: tuple[str, ...] = ()
+            differs = tuple(sorted(_differs(*views[:2]))) if len(roots) > 1 else None
+            if len(roots) > 1:
+                members = [(p, v, [exports[kept[j][0]] for j in js]) for p, v, js in roots.values()]
+                chosen, found = settle_roots(helper, game, n, members, lk, seed, max_steps)
+            detail = None if len(roots) == 1 else "later_turns"
+            if isinstance(chosen, str):
+                r, detail = (
+                    Rebuilt("ambiguous_history", None, len(roots), played, steps),
+                    f"later_turns:{chosen}",
                 )
-                if len(roots) > 1
-                else Rebuilt("discard_unattributed", None, 1, played, steps)
-                if unattributed
-                else Rebuilt(None, next(iter(roots.values()))[0], 1, played, steps),
-                kills=tuple(kills),
-            )
+            else:
+                start = list(roots.values())[chosen][0]
+                # A discard the expert's cards can't explain was revealed into the opponent's
+                # hand, and no export hides it again before the puzzle shows it.
+                if _identities(t.cards_discarded, lk) - _explained(
+                    start["expert"]["hand"], t, True, lk
+                ):
+                    r = Rebuilt("discard_unattributed", None, 1, played, steps)
+                else:
+                    r = Rebuilt(None, start, 1, played, steps)
+            out[n] = replace(r, differs=differs, kills=(*kills, *found), detail=detail)
             if n == todo[-1]:
                 break
         result = _replay_roots(helper, roots, game, side, n, lk, seed, max_steps, allow, no_mana)

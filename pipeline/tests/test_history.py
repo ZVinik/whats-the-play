@@ -825,7 +825,9 @@ def test_roots_merge_over_land_taps_when_the_player_has_no_plays(lk, tmp_path):
         oppo1 = {(cmd, no_mana) for cmd, turn, no_mana in forge.no_mana if turn == 2}
         merged = "expert" if not bounce else None
         assert oppo1 == {("step", merged), ("export", merged)}
-        assert {m for _, turn, m in forge.no_mana if turn != 2} == {None}
+        # Other turns of the rebuild are never merged. The ambiguous case's evidence replays the
+        # puzzle turn (3), which merges over the opponent's taps on its own terms.
+        assert {m for _, turn, m in forge.no_mana if turn < 2} == {None}
 
 
 def test_a_payment_on_a_merged_turn_names_the_turn(lk, tmp_path):
@@ -876,6 +878,55 @@ def test_ambiguous_history(lk, tmp_path):
     assert (r.reason, r.position, r.histories, r.differs) == (
         "ambiguous_history", None, 2, ("attachments",),
     )  # fmt: skip
+
+
+def evidence(lk, tmp_path, monkeypatch, fits, roots=2):
+    """User turn 2's rebuild over `roots` ends of user turn 1 (a Bear with 0, 1, ... counters),
+    with `fits_later` stubbed to answer from the counters of a root's first export. Returns the
+    rebuild and the calls."""
+    calls = []
+
+    def fake(helper, game, exports, side, n, horizon, lk, seed, max_steps, tap_opponent=False):
+        counters = [e["expert"]["battlefield"][0]["counters"] for e in exports]
+        calls.append(((side, n), horizon, counters, tap_opponent))
+        return fits(counters[0])
+
+    monkeypatch.setattr(history, "fits_later", fake)
+    bears = {f"{s}_turn_{n}_eot_user_creatures_in_play": "10" for s, n in QUIET}
+    forge = Forge(on_turn(1, *map(_bear, range(roots))))
+    r = rebuild_game(forge, quiet_game(tmp_path, **bears), [2], lk, 5, 100)[2]
+    return r, calls
+
+
+def test_later_turns_settle_ambiguous_history(lk, tmp_path, monkeypatch):
+    killed = Kill("no_match", "user", 2, "oppo_life", False)
+    r, calls = evidence(
+        lk, tmp_path, monkeypatch, lambda c: _fit() if not c else _fit(False, [killed])
+    )
+    h = 1 + history.HORIZON
+    assert calls == [(("user", 2), h, [{}], True), (("user", 2), h, [{"P1P1": 1}], True)]
+    assert (r.reason, r.histories, r.differs, r.detail) == (None, 1, ("counters",), "later_turns")
+    assert r.position is not None and r.position["expert"]["battlefield"][0]["counters"] == {}
+    assert r.kills == (str(killed),)
+
+
+def test_inconclusive_root_keeps_ambiguous_history(lk, tmp_path, monkeypatch):
+    def fits(counters: dict) -> Fit:
+        return _fit() if not counters else _fit(None, why="too_large@oppo4")
+
+    r, _ = evidence(lk, tmp_path, monkeypatch, fits)
+    assert (r.reason, r.position, r.histories) == ("ambiguous_history", None, 2)
+    assert (r.detail, r.differs) == ("later_turns:too_large@oppo4", ("counters",))
+
+
+def test_two_surviving_roots_stay_ambiguous(lk, tmp_path, monkeypatch):
+    r, _ = evidence(lk, tmp_path, monkeypatch, lambda c: _fit())
+    assert (r.reason, r.detail) == ("ambiguous_history", "later_turns:several")
+
+
+def test_a_single_root_needs_no_evidence(lk, tmp_path, monkeypatch):
+    r, calls = evidence(lk, tmp_path, monkeypatch, lambda c: _fit(), roots=1)
+    assert (r.reason, r.detail, r.differs, calls) == (None, None, None, [])
 
 
 @pytest.mark.parametrize(

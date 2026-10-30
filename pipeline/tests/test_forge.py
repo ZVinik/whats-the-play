@@ -694,6 +694,34 @@ def test_real_helper_settles_a_counter_target(tmp_path):
     assert (quiet["reason"], quiet["detail"]) == ("ambiguous", "later_turns:several")
 
 
+# The counter's target is settled for user turn 4 by what follows it: the opponent's quiet turn 4,
+# then the expert's turn 5, where only the Bears with the counter hit for 3. Opponent turn 5 is
+# recorded, so the hit isn't on the game's last recorded turn.
+LATER_TURNS = COUNTER_TARGET_QUIET | {
+    **_quiet("user", 5, "1|1|1|1", 4, 4, "60|66", cards_drawn="1", creatures_attacked="60",
+             creatures_unblocked="60", eot_oppo_life="17.0"),
+    **_quiet("oppo", 5, "1|1|1|1", 4, 5, "60|66", lands_played="4"),
+    "num_turns": "5",
+}  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_settles_an_ambiguous_history(tmp_path):
+    """Battlegrowth on the Bears or the Elves (user turn 3) leaves two histories at the start of
+    user turn 4; the Bears' 3 damage on user turn 5 settles it."""
+    r = _rebuild(tmp_path, LATER_TURNS, 4)
+    assert (r.reason, r.detail) == (None, "later_turns")
+    assert r.position is not None
+    bears = [c for c in r.position["expert"]["battlefield"] if c["name"] == "Grizzly Bears"]
+    assert [c.get("counters") for c in bears] == [{"P1P1": 1}]
+    assert r.kills == ("killed:no_match@user5:oppo_life",)
+    # With a quiet turn 5 nothing tells the targets apart.
+    calm = {"user_turn_5_creatures_attacked": "", "user_turn_5_creatures_unblocked": "",
+            "user_turn_5_eot_oppo_life": "20.0"}  # fmt: skip
+    quiet = _rebuild(tmp_path / "quiet", LATER_TURNS | calm, 4)
+    assert (quiet.reason, quiet.detail) == ("ambiguous_history", "later_turns:several")
+
+
 def _mana_game(instant: bool, attack: bool = False) -> dict[str, str]:
     """On the play: Forests on turns 1-3, an Island and a Grizzly Bears on turn 4, which leaves
     Forest and Island or two Forests up. On opponent turn 4 the expert casts Shore Up ({U}) on the
