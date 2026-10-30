@@ -32,8 +32,9 @@ Names = tuple[str, ...]
 class Progress(NamedTuple):
     """How far a line is into lands, creatures, noncreatures, spells and other_spells, which
     logged activations (the active player's, the other's) it has used, as sorted multisets, and
-    which logged triggers its firings have satisfied, as sorted sets. Being part of the progress,
-    the satisfied triggers are part of every memo key."""
+    which logged triggers its firings have satisfied, as sorted multisets (a text credited once per
+    firing, up to its required count). Being part of the progress, the satisfied triggers are part
+    of every memo key."""
 
     lists: tuple[int, ...] = (0, 0, 0, 0, 0)
     acts: Names = ()
@@ -79,8 +80,9 @@ class Recorded:
     only production source, always gives a tuple, possibly empty, so no real turn skips the
     check.
 
-    `triggers` and `other_triggers` are the distinct logged trigger texts, normalised and sorted,
-    with the same `None`.
+    `triggers` and `other_triggers` are the required trigger texts, normalised, as sorted multisets,
+    with the same `None`: a text logged k times is required k times, except a multi-target one,
+    required once (`recorded_turn` decides; everything else only reads).
 
     `rejected` names why the record can't be replayed at all (`ambiguous_activation`: a logged
     text is both an activation and a trigger). It lives here, not as an exception, so every
@@ -161,33 +163,55 @@ _CHAPTER = re.compile(r"[ivx]+(?:, [ivx]+)* — ")
 _TRIGGER = re.compile(rf"{_CHAPTER.pattern}|(?:[^—]*— )?(?:when|whenever|at)\b")
 
 
+def _activated(whole: str) -> set[str]:
+    """The texts 17Lands may log for a non-mana activated ability line, empty for any other."""
+    cost, colon, effect = whole.partition(":")
+    if colon and cost and '"' not in cost and not effect.strip().startswith("add"):
+        return {whole, effect.strip()}
+    return {whole} if _ACTIVATED_KEYWORD.match(whole) else set()
+
+
+def _trigger_lines(name: str, lk: Lookups) -> list[tuple[str, set[str]]]:
+    """Each trigger line of the card, normalised, with the texts 17Lands may log for it: the whole
+    line and every tail after a comma, which covers its effect however long the condition is."""
+    o = lk.oracle.get(name)
+    out = []
+    for line in o.oracle_text.splitlines() if o else ():
+        whole = normalise(line, name)
+        if not _activated(whole) and _TRIGGER.match(whole):
+            chapter = _CHAPTER.match(whole)
+            tails = _tails(whole) | (_tails(whole[chapter.end() :]) if chapter else set())
+            out.append((whole, tails))
+    return out
+
+
 def _abilities(name: str, lk: Lookups) -> tuple[set[str], set[str]]:
     """(activated, triggered) normalised texts.
 
     Each non-mana activated ability is kept as its whole line and as its effect, since 17Lands
     logs either. Mana abilities are payment, never an option, so they never count.
 
-    Each trigger is kept as its whole line and as every tail after a comma. That covers its
-    effect however long the condition is. Extra tails can only reject a turn, never keep one."""
+    Each trigger is kept as its whole line and as every tail after a comma. Extra tails can only
+    reject a turn, never keep one."""
     o = lk.oracle.get(name)
-    activated: set[str] = set()
-    triggered: set[str] = set()
-    for line in o.oracle_text.splitlines() if o else ():
-        whole = normalise(line, name)
-        cost, colon, effect = whole.partition(":")
-        if colon and cost and '"' not in cost and not effect.strip().startswith("add"):
-            activated |= {whole, effect.strip()}
-        elif _ACTIVATED_KEYWORD.match(whole):
-            activated.add(whole)
-        elif _TRIGGER.match(whole):
-            chapter = _CHAPTER.match(whole)
-            triggered |= _tails(whole) | (_tails(whole[chapter.end() :]) if chapter else set())
+    lines = (normalise(line, name) for line in o.oracle_text.splitlines()) if o else ()
+    activated = set().union(*map(_activated, lines))
+    triggered = set().union(*(texts for _, texts in _trigger_lines(name, lk)))
     return activated, triggered
 
 
 def _tails(whole: str) -> set[str]:
     parts = whole.split(", ")
     return {", ".join(parts[i:]) for i in range(len(parts))}
+
+
+def _two_targets(text: str, owners: list[str], lk: Lookups) -> bool:
+    return any(
+        len(re.findall(r"\btarget\b", whole)) >= 2
+        for m in owners
+        for whole, texts in _trigger_lines(m, lk)
+        if text in texts
+    )
 
 
 def _spell_texts(face: str, lk: Lookups) -> set[str]:
@@ -284,7 +308,16 @@ def recorded_turn(game: Game, n: int, lk: Lookups, side: Side = "user") -> Recor
         return tuple(sorted(a for a, _ in logged_activations(game, side, n, player, lk)))
 
     def triggers(player: Side) -> Names:
-        return tuple(sorted({t for t, _ in logged_triggers(game, side, n, player, lk)}))
+        """A text logged k times fired at least k times: measured, a text is logged more often
+        than it fired on ~0.1-0.2% of its turns, so counting is worth the rare wrong kill. The one
+        outlier is the only two-target text (5.1%), required once. The whole trigger line decides,
+        since 17Lands may log only a comma tail, and a tail can lack the word."""
+        out: list[str] = []
+        for text, owners in logged_triggers(game, side, n, player, lk):
+            if text in out and _two_targets(text, owners, lk):
+                continue
+            out.append(text)
+        return tuple(sorted(out))
 
     return Recorded(
         lands=_names(t.lands_played, lk),
@@ -471,17 +504,22 @@ def fired_progress(
     one of its card's trigger texts. A firing names its card, not which trigger fired, so a card
     with two triggers satisfies either.
 
-    Set semantics: the log is incomplete, and how often it repeats an entry is unmeasured.
-    Requiring only that each distinct text fired can't kill a real line through a logging quirk.
-    It can only fail to kill a wrong one. Firings belong to the whole line (the helper may tag one
+    A text is credited once per firing, up to the times `rec` requires it. One firing of a card
+    with two triggers credits both texts, which is lenient: it can only fail to kill a wrong line.
+    More firings than entries is fine. Firings belong to the whole line (the helper may tag one
     on a later decision's edge), so only the union over the line is ever checked."""
-    trigs, other_trigs = set(progress.trigs), set(progress.other_trigs)
+    trigs, other_trigs = Counter(progress.trigs), Counter(progress.other_trigs)
     for f in fired:
         mine = f["player"] == active
-        logged = rec.triggers if mine else rec.other_triggers
+        have = trigs if mine else other_trigs
+        need = Counter(rec.triggers if mine else rec.other_triggers)
         own = _abilities(view_name({"name": f["card"], "token": f.get("token")}), lk)[1]
-        (trigs if mine else other_trigs).update(t for t in logged or () if t in own)
-    return progress._replace(trigs=tuple(sorted(trigs)), other_trigs=tuple(sorted(other_trigs)))
+        for t in need:
+            if t in own and have[t] < need[t]:
+                have[t] += 1
+    return progress._replace(
+        trigs=tuple(sorted(trigs.elements())), other_trigs=tuple(sorted(other_trigs.elements()))
+    )
 
 
 # The record fields a turn can fail on, in the order `end_failure` reports them. History's
@@ -500,8 +538,8 @@ def _failures(view: dict, progress: Progress, attacked: bool, rec: Recorded) -> 
         tuple(map(len, _lists(rec))),
         tuple(sorted(rec.activations or ())),
         tuple(sorted(rec.other_activations or ())),
-        tuple(sorted(set(rec.triggers or ()))),
-        tuple(sorted(set(rec.other_triggers or ()))),
+        tuple(sorted(rec.triggers or ())),
+        tuple(sorted(rec.other_triggers or ())),
     )
     failed = [f for f, a, b in zip(FIELDS, progress.lists, done.lists, strict=False) if a != b]
     failed += [

@@ -322,6 +322,9 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Pridemate", "mana_cost": "{1}{W}", "type_line": "Creature — Cat Soldier",
      "oracle_text": "Whenever you gain life, put a +1/+1 counter on this creature.",
      "keywords": []},
+    {"name": "Rigger", "mana_cost": "{2}", "type_line": "Creature — Human",
+     "oracle_text": "When this creature enters, attach target Equipment you control to up to one "
+                    "target creature you control, then draw a card.", "keywords": []},
     {"name": "Twin Lynx", "mana_cost": "{2}{W}", "type_line": "Creature — Cat",
      "oracle_text": "When this creature enters, you gain 2 life.\nWhenever this creature "
                     "attacks, draw a card.", "keywords": []},
@@ -490,6 +493,7 @@ LOOKUP_CARDS = [
     (83, "TST", "Pridemate", "common", "Creature - Cat Soldier", 2),
     (84, "TST", "Twin Lynx", "common", "Creature - Cat", 3),
     (85, "TST", "Owl", "common", "Creature - Bird", 2),
+    (87, "TST", "Rigger", "common", "Creature - Human", 2),
     (86, "TST", "Life Imp", "common", "Creature - Imp", 2),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
@@ -522,6 +526,14 @@ LOOKUP_ABILITIES = [
     (315, "Whenever you gain life, put a +1/+1 counter on CARDNAME."),  # Pridemate's trigger
     (316, "Draw a card."),  # Owl's trigger tail, or a cantrip's text
     (317, "You gain 1 life."),  # Late Saga's chapter I, or Life Imp's trigger tail
+    (318, "When CARDNAME enters, return target creature card from your graveyard to your hand."),
+    # Rigger's trigger has two targets: whole, and its target-free tail.
+    (
+        319,
+        "When CARDNAME enters, attach target Equipment you control to up to one target creature "
+        "you control, then draw a card.",
+    ),
+    (320, "Then draw a card."),
 ]
 
 

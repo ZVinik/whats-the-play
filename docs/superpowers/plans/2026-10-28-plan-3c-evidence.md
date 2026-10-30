@@ -65,7 +65,8 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
 
   Any other failure, or a kill failing (a)-(c), leaves the turn rejected with the cause named in `detail`.
 - **Logged triggers:** a logged trigger means a trigger fired. A trigger that fired need not be logged.
-  - Only distinct logged texts count, never how many times each was logged.
+  - A logged text is required as many times as it was logged (Task 4b), except a text whose owning card's trigger line has two or more `btargetb` matches, which is required once. Each firing credits each logged text its card owns once, up to the required count; more firings than entries is fine.
+  - **Measured exception** to "never guess silently" and "evidence only removes hypotheses": a text logged more often than it fired (~0.1-0.2% of a text's turns, ~1% for Dáin's Company and Iron Hills Blacksmith's Axe) kills the real line, by name (`trigger_unfired`). Task 8's audit lists every kill and pin that a required count above 1 decided, for hand-checking.
   - The match is by equality with one of the firing card's trigger texts, never containment.
   - A declined "may" trigger has fired.
 - **Every newly pinned or settled turn is hand-checked by the user** before its numbers count: the audit gates in Tasks 4 and 8.
@@ -78,10 +79,10 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
    - A tapped land that won't untap at its controller's next untap step is never merged over.
    - Owner: Task 2 (`test_real_helper_keeps_the_mana_left_up`, `mergeKeyOneForTwoForestsEitherWay`, `mergeKeyKeepsALandThatWontUntap`).
 2. **A trigger logged twice for one firing, or a card with two triggers that fired once.**
-   - One firing satisfies a distinct logged text, so duplicate logging never kills the real line.
+   - A text logged k times needs k firings, except a multi-target text, needed once. Task 4b's measured risk: a text logged more often than it fired kills the real line.
    - A card that fired once satisfies a logged text of either of its triggers.
    - A logged text that only sits *inside* the firing card's trigger text is not satisfied.
-   - Owner: Task 4 (`test_one_firing_satisfies_a_text_logged_twice`, `test_one_firing_of_a_two_trigger_card_satisfies_either_text`, `test_a_firing_whose_trigger_contains_the_logged_text_does_not_satisfy_it`).
+   - Owner: Task 4 (`test_a_text_logged_twice_needs_two_firings`, `test_a_two_target_text_logged_twice_is_required_once`, `test_one_firing_of_a_two_trigger_card_satisfies_either_text`, `test_a_firing_whose_trigger_contains_the_logged_text_does_not_satisfy_it`).
 3. **The game ends before the horizon, or by a concession.**
    - Evidence uses only the turns that have a record, and never exports a game-over end.
    - With no later turn, the turn stays `ambiguous` with detail `later_turns:several`.

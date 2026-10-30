@@ -382,6 +382,16 @@ def test_replay_turn_reason_trigger_unfired(lk):
     assert replay(off, r, lk).reason == "no_match"
 
 
+def test_replay_turn_counts_a_trigger(lk):
+    def stub(n: int) -> Stub:
+        fired = [firing()] * n
+        return Stub({(): decision(PASS), (0,): end(START, "x", fired=fired)})
+
+    r = rec(START, triggers=(GAIN, GAIN))
+    assert replay(stub(1), r, lk) == TurnReplay("trigger_unfired", (), 2, "triggers")
+    assert pairs(replay(stub(2), r, lk)) == (("x", (0,)),)
+
+
 def test_on_the_opponents_turn_the_active_players_firing_satisfies_triggers(lk):
     def stub(player: str) -> Stub:
         fired = [firing(player=player)]

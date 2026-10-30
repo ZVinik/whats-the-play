@@ -654,6 +654,38 @@ def test_real_helper_pins_by_a_logged_trigger(tmp_path):
     assert r["reason"] == "ambiguous"
 
 
+def _two_pridemates_game(logged: str) -> dict[str, str]:
+    """Turn 2: a Pridemate. Turn 3: the second Pridemate and Chaplain's Blessing, with the
+    trigger logged as `logged`."""
+    return {
+        "opening_hand": "3|3|3|3|71|71|72",
+        "deck_Plains": "16", "deck_Ajani's Pridemate": "2", "deck_Chaplain's Blessing": "1",
+        **_quiet("user", 1, "3|3|3|71|71|72", 1, 0, land="3", lands_played="3"),
+        **_quiet("oppo", 1, "3|3|3|71|71|72", 1, 1, land="3", lands_played="4"),
+        **_quiet("user", 2, "3|3|3|71|72", 2, 1, "71", land="3", cards_drawn="3",
+                 lands_played="3", creatures_cast="71"),
+        **_quiet("oppo", 2, "3|3|3|71|72", 2, 2, "71", land="3", lands_played="4"),
+        **_quiet("user", 3, "3|3|3", 3, 2, "71|71", land="3", cards_drawn="3", lands_played="3",
+                 creatures_cast="71", user_instants_sorceries_cast="72", eot_user_life="25.0",
+                 user_abilities=logged),
+    }  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_pins_by_a_trigger_logged_twice(tmp_path):
+    """The gain makes both Pridemates fire at once, so the two firings sit on the edges of the
+    `trigger_order` decision, and only the union over the line is checked. Nobody should
+    "simplify" this to per-edge checks. Logged twice, the second Pridemate was out first and both
+    got a counter; logged once, the turn-2 Pridemate fires in either order."""
+    gain = [(901, "Whenever you gain life, put a +1/+1 counter on Ajani's Pridemate.")]
+    r = _expert_lines(tmp_path / "twice", _two_pridemates_game("901|901"), 3, gain)
+    assert (r["reason"], r["trigger_pruned"]) == ("pinned", True)
+    cats = [p for p in r["end"]["user_permanents"] if p[0] == "Ajani's Pridemate"]
+    assert [p[2] for p in cats] == [[["P1P1", 1]]] * 2
+    r = _expert_lines(tmp_path / "once", _two_pridemates_game("901"), 3, gain)
+    assert r["reason"] == "ambiguous"
+
+
 # On the play: Forest; Forest and Grizzly Bears; a Forest, a Llanowar Elves (summoning sick, so it
 # can't pay) and a Battlegrowth on the Bears or the Elves. The opponent plays a Mountain each turn.
 # The record can't tell the targets apart; user turn 4 can: only the Bears with the counter hits for

@@ -450,18 +450,55 @@ def test_root_fired_counts(lk):
     assert match_lines(graph([]), r, lk).lines == ()
 
 
-def test_one_firing_satisfies_a_text_logged_twice(lk, tmp_path):
-    # Review Focus 2: how often 17Lands repeats an entry is unmeasured, so only distinct texts
-    # count, and one firing satisfies a text logged twice.
+def _logged_twice(tmp_path, lk, creature: str, ability: str) -> tuple[str, ...] | None:
     row = qualifying_row(
-        user_turn_3_eot_user_creatures_in_play="10|83", user_turn_3_user_abilities="315|315"
+        user_turn_3_eot_user_creatures_in_play=f"10|{creature}",
+        user_turn_3_user_abilities=f"{ability}|{ability}",
     )
     (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
-    assert recorded_turn(game, 3, lk).triggers == (GAIN,)
-    g = two_lines([firing()])
-    for logged in ((GAIN,), (GAIN, GAIN)):
-        m = match_lines(g, rec(UNTAPPED_END, triggers=logged), lk)
-        assert [line.path for line in m.lines] == [(0,)], logged
+    return recorded_turn(game, 3, lk).triggers
+
+
+def _needs_two_firings(lk, text: str, card: str) -> None:
+    for fired, lines in ((1, 0), (2, 1), (3, 1)):
+        g = two_lines([firing(card)] * fired)
+        m = match_lines(g, rec(UNTAPPED_END, triggers=(text, text)), lk)
+        assert len(m.lines) == lines, fired
+        assert lines or m.unfired, fired
+
+
+def test_a_text_logged_twice_needs_two_firings(lk, tmp_path):
+    assert _logged_twice(tmp_path, lk, "83", "315") == (GAIN, GAIN)
+    _needs_two_firings(lk, GAIN, "Pridemate")
+
+
+def test_a_single_target_text_logged_twice_needs_two_firings(lk, tmp_path):
+    assert _logged_twice(tmp_path, lk, "52", "318") == (DIGGER, DIGGER)
+    _needs_two_firings(lk, DIGGER, "Grave Digger")
+
+
+def test_a_two_target_text_logged_twice_is_required_once(lk, tmp_path):
+    # Measured: the one two-target text is logged on 5.1% of its turns more often than it fired,
+    # so counting it would kill real lines. The whole trigger line decides, because 17Lands may
+    # log only a comma tail, and a tail can lack the word "target".
+    assert _logged_twice(tmp_path, lk, "87", "319") == (RIGGER,)
+    assert _logged_twice(tmp_path, lk, "87", "320") == (RIGGER_TAIL,)
+    g = two_lines([firing("Rigger")])
+    for text in (RIGGER, RIGGER_TAIL):
+        m = match_lines(g, rec(UNTAPPED_END, triggers=(text,)), lk)
+        assert [line.path for line in m.lines] == [(0,)], text
+
+
+DIGGER = normalise(
+    "When CARDNAME enters, return target creature card from your graveyard to your hand.",
+    "Grave Digger",
+)
+RIGGER = normalise(
+    "When CARDNAME enters, attach target Equipment you control to up to one target creature you "
+    "control, then draw a card.",
+    "Rigger",
+)
+RIGGER_TAIL = "then draw a card."
 
 
 DRAW = normalise("Draw a card.", "Owl")
@@ -498,6 +535,9 @@ def test_one_firing_of_a_two_trigger_card_satisfies_either_text(lk):
     for logged in (LYNX_ENTERS, LYNX_ATTACKS):
         m = match_lines(g, rec(UNTAPPED_END, triggers=(logged,)), lk)
         assert [line.path for line in m.lines] == [(0,)], logged
+    # Both texts logged, one firing: lenient by design, it can only fail to kill a wrong line.
+    both = rec(UNTAPPED_END, triggers=(LYNX_ATTACKS, LYNX_ENTERS))
+    assert [line.path for line in match_lines(g, both, lk).lines] == [(0,)]
 
 
 def test_a_firing_whose_trigger_contains_the_logged_text_does_not_satisfy_it(lk):
