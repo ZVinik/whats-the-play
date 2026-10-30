@@ -1321,6 +1321,12 @@ def test_mode_mismatch_rejects(lk, tmp_path, monkeypatch):
     assert result == ("mode_mismatch", ()) and calls == []
 
 
+def test_too_many_outcomes_skip_later_turns(lk, tmp_path, monkeypatch):
+    monkeypatch.setattr(history, "MAX_HISTORIES", 1)
+    result, calls, *_ = settle(lk, tmp_path, monkeypatch, counter_survives)
+    assert result == ("too_many_outcomes", ()) and calls == []
+
+
 def test_survivor_outside_the_graph_is_not_pinned(lk, tmp_path, monkeypatch):
     # Replay mode's survivor is the counter, but the graph only found the plain Bear's Outcome.
     only = lambda counter, plain: (plain,)  # noqa: E731

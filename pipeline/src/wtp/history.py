@@ -759,7 +759,8 @@ def settle_outcomes(
     The graph that found `outcomes` runs the opponent as Forge's AI, but later turns are replayed
     from replay mode's ends, which enumerate both players. So a replay-mode Outcome the graph
     missed is harmless, but one the graph found and replay mode didn't means the two modes disagree
-    about the turn, and a survivor the graph never found can't be the puzzle's line: both reject."""
+    about the turn, and a survivor the graph never found can't be the puzzle's line: both reject.
+    More Outcomes than `MAX_HISTORIES` reject without replaying, as `rebuild_game` caps roots."""
     allow = allow_lists(game, "user", n, lk)
     replayed = replay_turn(helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps)
     if replayed.reason is not None:
@@ -774,6 +775,8 @@ def settle_outcomes(
         return "several", ()
     if any(end.get("game_over") for _, end in sum(groups.values(), [])):
         return _game_over("user", n), ()
+    if len(groups) > MAX_HISTORIES:
+        return "too_many_outcomes", ()
     fits = []
     for ends in groups.values():
         exports = []
