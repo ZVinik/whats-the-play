@@ -5,13 +5,19 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 
 import com.google.gson.JsonObject;
+import forge.game.player.Player;
 import java.util.List;
 import org.testng.annotations.Test;
 
 /** The mana each player's untapped sources can make together on the next turn, as the maximal pools. */
 public class ManaUpTest extends ForgeTest {
+    /** The live game at the end of the expert's turn, for calling ManaUp directly. */
+    static Games.Loaded game(String... cards) {
+        return ((TurnRunner.AtEnd) TurnRunner.run(PositionTest.pos(position(cards)), 1, List.of())).game();
+    }
+
     /** A card is a name, {@code name!} for a summoning-sick one, or {@code T:name} for a token. */
-    static JsonObject end(String... cards) {
+    static String position(String... cards) {
         StringBuilder bf = new StringBuilder();
         int id = 100;
         for (String c : cards) {
@@ -21,7 +27,11 @@ public class ManaUpTest extends ForgeTest {
             bf.append("{\"id\":").append(id++).append(",\"name\":\"").append(sick ? c.substring(0, c.length() - 1) : c.replace("T:", ""))
                     .append('"').append(sick ? ",\"sick\":true" : "").append(token ? ",\"token\":true" : "").append('}');
         }
-        String pos = "{\"turn\":3,\"expert\":{\"battlefield\":[" + bf + "]}}";
+        return "{\"turn\":3,\"expert\":{\"battlefield\":[" + bf + "]}}";
+    }
+
+    static JsonObject end(String... cards) {
+        String pos = position(cards);
         JsonObject r = ReplayTest.step(pos, null, List.of());
         // A creature that can attack asks first; not attacking leaves the same mana up.
         return r.get("kind").getAsString().equals("attackers") ? ReplayTest.step(pos, null, List.of(0)) : r;
@@ -89,5 +99,33 @@ public class ManaUpTest extends ForgeTest {
     public void manaUpIsNotInTheFingerprint() {
         JsonObject e = end("Island", "Forest");
         assertEquals(e.get("fingerprint").getAsString(), View.fingerprint(e.getAsJsonObject("state")));
+    }
+
+    /** Without costed sources the product shortcut must agree with the full search. */
+    @Test
+    public void theFastPathAgreesWithTheFullSearch() {
+        List<String[]> boards = List.of(new String[] {"Island", "Forest"}, new String[] {"T:c_a_treasure_sac"},
+                new String[] {"Forest", "Sol Ring"}, new String[] {"Forest", "Llanowar Elves!"},
+                new String[] {"Forest", "Ancient Ziggurat"}, new String[] {"Forest", "Forest", "Island", "T:c_a_treasure_sac"});
+        for (String[] b : boards) {
+            Games.Loaded g = game(b);
+            assertEquals(ManaUp.of(g.expert(), false).toString(), ManaUp.of(g.expert(), true).toString(), String.join(",", b));
+        }
+    }
+
+    /** Ten sources: eight lands, a Treasure and a Signet (slow path) or a Sol Ring (fast path). */
+    @Test
+    public void tenSourcesAreFast() {
+        String[] slow = {"Forest", "Forest", "Forest", "Island", "Island", "Island", "Plains", "Mountain",
+                "T:c_a_treasure_sac", "Azorius Signet"};
+        String[] fast = slow.clone();
+        fast[9] = "Sol Ring";
+        for (String[] b : List.of(fast, slow)) {
+            Player p = game(b).expert();
+            ManaUp.of(p);
+            long t = System.nanoTime();
+            for (int i = 0; i < 5; i++) ManaUp.of(p);
+            System.out.println("mana_up " + (b == fast ? "fast" : "slow") + " ms: " + (System.nanoTime() - t) / 5_000_000.0);
+        }
     }
 }

@@ -37,6 +37,11 @@ public final class ManaUp {
 
     /** The pools as sorted symbol lists, or a string naming why there is no profile. */
     public static JsonElement of(Player p) {
+        return of(p, false);
+    }
+
+    /** {@code full} forces the subset search even where the product shortcut applies (tests compare the two). */
+    static JsonElement of(Player p, boolean full) {
         List<List<ManaPayments.Act>> sources = new ArrayList<>();
         try {
             for (Card c : p.getCardsIn(ZoneType.Battlefield)) {
@@ -53,9 +58,33 @@ public final class ManaUp {
             return new JsonPrimitive("unsupported_source");
         }
         if (sources.size() > MAX_SOURCES) return new JsonPrimitive("too_many_sources");
+        boolean costed = sources.stream().anyMatch(acts -> acts.stream().anyMatch(a -> !a.cost().isEmpty()));
         Set<List<Byte>> pools = new HashSet<>();
-        explore(sources, 0, List.of(), new HashSet<>(), pools);
+        if (costed || full) explore(sources, 0, List.of(), new HashSet<>(), pools);
+        else pools = product(sources);
         return maximal(pools);
+    }
+
+    /**
+     * With no costs nothing is spent, so activating a source never loses mana and each source simply
+     * contributes one of its acts; the search over subsets and orders would only revisit these pools.
+     * This runs on every {@code end} of every replay, which is why the costed search is kept to boards that need it.
+     */
+    private static Set<List<Byte>> product(List<List<ManaPayments.Act>> sources) {
+        Set<List<Byte>> pools = Set.of(List.of());
+        for (List<ManaPayments.Act> acts : sources) {
+            Set<List<Byte>> next = new HashSet<>();
+            for (List<Byte> pool : pools) {
+                for (ManaPayments.Act a : acts) {
+                    List<Byte> grown = new ArrayList<>(pool);
+                    for (byte b : a.mana()) grown.add(restricted(a) ? RESTRICTED : b);
+                    Collections.sort(grown);
+                    next.add(grown);
+                }
+            }
+            pools = next;
+        }
+        return pools;
     }
 
     /** Every reachable (sources used, pool) once; each pool along the way is one thing the player could stop at. */

@@ -1337,9 +1337,23 @@ def test_mana_left_up_is_graded_when_the_next_turn_proves_it(lk, tmp_path, monke
 
 
 def test_mana_kill_is_attributed_to_any_field(lk, tmp_path, monkeypatch):
+    # `user_hand` is outside `power`'s fields: this fails if `mana` is narrowed to one aspect.
+    def fits(tapped: str) -> Fit:
+        return (
+            _fit()
+            if tapped == "Swamp"
+            else _fit(False, [Kill("no_match", "oppo", 4, "user_hand", False)])
+        )
+
     profiles = {"Swamp": BLUE, "Forest": GREEN}
-    result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped)
-    assert result == (BLUE, "proven")  # the killed group's field is oppo_life
+    result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, fits)
+    assert result == (BLUE, "proven")
+
+
+def test_mana_left_up_ungraded_with_a_named_unsupported_source(lk, tmp_path, monkeypatch):
+    profiles = {"Swamp": "unsupported_source", "Forest": GREEN}
+    result, calls = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped)
+    assert result == (None, "ungraded:unsupported_source") and calls == []
 
 
 def test_mana_groups_of_different_amounts_are_compared_whole(lk, tmp_path, monkeypatch):
