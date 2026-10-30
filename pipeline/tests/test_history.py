@@ -994,6 +994,12 @@ def later(forge, g, lk, exports=None, turns=2, seed=5, max_steps=100, side: Side
     return fits_later(forge, g, exports, side, n, turns, lk, seed, max_steps)
 
 
+def _buried(q: dict) -> None:
+    """A second end that differs from the first (the record ignores graveyards), so the walk's
+    memo keeps both."""
+    q["expert"]["graveyard"].append({"id": 900, "name": "Hawk"})
+
+
 class NoCast(Forge):
     """A turn whose recorded instant Forge never offers: the first decision is only a pass."""
 
@@ -1040,7 +1046,7 @@ def test_fits_later_kills_carry_turn_reason_and_field(lk, tmp_path):
 @pytest.mark.parametrize(
     "forge, max_steps, why",
     [
-        (Forge(on_turn(8, lambda q: None, lambda q: None)), 1, "too_large@oppo4"),
+        (Forge(on_turn(8, lambda q: None, _buried)), 1, "too_large@oppo4"),
         (Rejecting(), 100, "unsupported:x@oppo4"),
     ],
 )
@@ -1075,7 +1081,7 @@ def test_fits_later_stops_at_a_missing_record(lk, tmp_path):
 
 def test_fits_later_over_needs_every_fitting_end_game_over(lk, tmp_path):
     g = later_game(tmp_path, turns=(("oppo", 4),))
-    two = on_turn(8, lambda q: None, lambda q: q["expert"].update(life=20))
+    two = on_turn(8, lambda q: None, _buried)
     both = GameOver({"[0]", "[1]"}, branches=two)
     assert later(both, g, lk) == Fit(True, (), None, True)
     one = GameOver({"[1]"}, branches=two)
@@ -1149,3 +1155,23 @@ def test_choose_reports_none_and_several():
     assert (
         _choose([_fit(), _fit(None, why="too_large@oppo4")], _aspects("power")) == "too_large@oppo4"
     )
+
+
+def test_a_fitting_game_over_end_stops_the_rebuild_by_name(lk, tmp_path):
+    # One of user turn 1's two fitting ends is game over; dropping it silently would let the
+    # other stand for the turn alone.
+    forge = GameOver({"[1]"}, branches=on_turn(1, lambda q: None, _buried))
+    r = rebuild_game(forge, quiet_game(tmp_path), [2], lk, 5, 100)[2]
+    assert (r.reason, r.position) == ("game_over@user1", None)
+
+
+def test_fits_later_game_over_before_the_last_record_is_inconclusive(lk, tmp_path):
+    two = on_turn(8, lambda q: None, _buried)
+    fit = later(GameOver({"[0]", "[1]"}, branches=two), later_game(tmp_path), lk)
+    assert (fit.fits, fit.why) == (None, "game_over@oppo4")
+
+
+def test_kill_on_the_last_recorded_turn_is_final(lk, tmp_path):
+    g = later_game(tmp_path, turns=(("oppo", 4),), oppo_turn_4_user_instants_sorceries_cast="37")
+    fit = later(NoCast(), g, lk)
+    assert fit.kills == (Kill("no_match", "oppo", 4, "other_spells", True),)

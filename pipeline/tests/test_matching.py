@@ -14,6 +14,7 @@ from wtp.matching import (
     match_lines,
     normalise,
     outcome,
+    pruned_field,
     recorded_turn,
 )
 from wtp.replay import iter_games
@@ -551,3 +552,11 @@ def test_end_failure_names_the_first_failing_field():
     attacking = rec(START, attackers=("Hawk",))
     assert end_failure(START, Progress(), False, attacking) == "attackers"
     assert end_failure(START, Progress(), True, attacking) is None
+
+
+def test_pruned_field_names_the_list_only_when_the_record_does():
+    r = rec(START, creatures=("Bear",), other_spells=("Bounce",))
+    assert pruned_field(cast(2, "Bear"), "expert", "expert", r) == "creatures"
+    assert pruned_field(cast(7, "Bounce"), "expert", "opponent", r) == "other_spells"
+    # A face in no list could be a creature or a spell, so no field is claimed.
+    assert pruned_field(cast(9, "Hawk"), "expert", "expert", r) == "-"

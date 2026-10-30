@@ -531,7 +531,9 @@ def pruned_field(label: dict, player: str, active: str, rec: Recorded) -> str | 
                 for f in ("creatures", "noncreatures", "spells")
                 if label["face"] in getattr(rec, f)
             ]
-            return (held or ["spells"])[-1] if mine else "other_spells"
+            # A face in no list could be a creature or a spell: claiming one could wrongly
+            # attribute a kill, so none is.
+            return (held or ["-"])[-1] if mine else "other_spells"
         case "activate":
             return "activations" if mine else "other_activations"
     return "attackers" if "attackers" in label else "blocks" if "blocks" in label else None

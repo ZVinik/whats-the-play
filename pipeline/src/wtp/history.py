@@ -164,7 +164,13 @@ def replay_turn(
     if ends:
         return TurnReplay(None, tuple((k, p, e) for k, (p, e) in ends.items()), steps)
     fields = end_fails or dead_fields
-    failed = "triggers" if unfired else max(fields, key=FIELDS.index, default="-")
+    failed = (
+        "triggers"
+        if unfired
+        else "-"
+        if "-" in fields
+        else max(fields, key=FIELDS.index, default="-")
+    )
     return TurnReplay("trigger_unfired" if unfired else "no_match", (), steps, failed)
 
 
@@ -575,6 +581,13 @@ def _roots(
     return roots
 
 
+def _game_over(side: Side, n: int) -> str:
+    """The reason for a fitting end that is game over on a turn the record says went on: the end
+    contradicts the record rather than one hypothesis, and exporting around it would drop its
+    history without a name."""
+    return f"game_over@{side}{n}"
+
+
 def _last_turn(game: Game) -> tuple[Side, int]:
     return max(game.turns, key=lambda t: turn_order(game.meta, *t))
 
@@ -680,7 +693,7 @@ def _fits(
             return Fit(False, tuple(kills))
         # A fitting game over before the last record contradicts the record, not a hypothesis.
         if played.ended and (side, n) != last:
-            return Fit(None, why=f"game_over@{side}{n}")
+            return Fit(None, why=_game_over(side, n))
         over = played.ended == played.fitting
         if not more:
             break
@@ -816,9 +829,11 @@ def rebuild_game(
         if result.fatal:
             dead = Rebuilt(f"{result.fatal}@{side}{n}", None, 0, played, steps)
             break
+        if result.ended:
+            dead = Rebuilt(_game_over(side, n), None, 0, played, steps)
+            break
         if not result.exports:
-            reason = result.kills[0].reason if result.kills else "game_over"
-            dead = Rebuilt(f"{reason}@{side}{n}", None, 0, played, steps)
+            dead = Rebuilt(f"{result.kills[0].reason}@{side}{n}", None, 0, played, steps)
             break
         exports = result.exports
         kills += map(str, result.kills)
