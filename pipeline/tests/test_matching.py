@@ -6,6 +6,7 @@ from wtp.matching import (
     Progress,
     Recorded,
     _abilities,
+    end_failure,
     end_matches,
     end_state,
     fired_progress,
@@ -539,3 +540,14 @@ def test_a_sagas_chapter_firing_satisfies_its_logged_effect(lk, tmp_path):
     assert recorded_turn(game, 3, lk).triggers == (GAIN_1,)
     m = match_lines(two_lines([firing("Late Saga")]), rec(UNTAPPED_END, triggers=(GAIN_1,)), lk)
     assert [line.path for line in m.lines] == [(0,)]
+
+
+def test_end_failure_names_the_first_failing_field():
+    r = rec(START, other_spells=("Bounce",))
+    assert end_failure(view(olife=19), Progress(), False, r) == "other_spells"
+    assert end_failure(START, Progress((0, 0, 0, 0, 1)), False, r) is None
+    drained = {**START, "opponent": {**START["opponent"], "life": 19}}
+    assert end_failure(drained, Progress((0, 0, 0, 0, 1)), False, r) == "oppo_life"
+    attacking = rec(START, attackers=("Hawk",))
+    assert end_failure(START, Progress(), False, attacking) == "attackers"
+    assert end_failure(START, Progress(), True, attacking) is None

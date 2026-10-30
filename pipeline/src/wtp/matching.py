@@ -471,11 +471,18 @@ def fired_progress(
     return progress._replace(trigs=tuple(sorted(trigs)), other_trigs=tuple(sorted(other_trigs)))
 
 
-def end_matches(
-    view: dict, progress: Progress, attacked: bool, rec: Recorded, triggers: bool = True
-) -> bool:
-    """Whether a line ends on the record. `triggers=False` leaves out the logged-trigger check,
-    only to tell `trigger_unfired` from `no_match`."""
+# The record fields a turn can fail on, in the order `end_failure` reports them. History's
+# `_RELEVANT` names fields from here, so a rename must reach both.
+FIELDS = (
+    "lands", "creatures", "noncreatures", "spells", "other_spells", "activations",
+    "other_activations", "attackers", "blocks", "triggers", "user_hand", "user_battlefield",
+    "oppo_battlefield", "user_life", "oppo_life", "oppo_hand_count",
+)  # fmt: skip
+
+
+def _failures(view: dict, progress: Progress, attacked: bool, rec: Recorded) -> list[str]:
+    """Every field the end fails, in `FIELDS` order. `blocks` is checked at the declaration
+    (`option_progress`), never at the end, so it is not among them."""
     done = Progress(
         tuple(map(len, _lists(rec))),
         tuple(sorted(rec.activations or ())),
@@ -483,9 +490,51 @@ def end_matches(
         tuple(sorted(set(rec.triggers or ()))),
         tuple(sorted(set(rec.other_triggers or ()))),
     )
-    k = len(done) if triggers else 3
-    reached = progress[:k] == done[:k]
-    return reached and (attacked or not rec.attackers) and end_state(view) == rec.end
+    failed = [f for f, a, b in zip(FIELDS, progress.lists, done.lists, strict=False) if a != b]
+    failed += [
+        f
+        for f, bad in (
+            ("activations", progress.acts != done.acts),
+            ("other_activations", progress.other_acts != done.other_acts),
+            ("attackers", bool(rec.attackers) and not attacked),
+            ("triggers", progress[3:] != done[3:]),
+        )
+        if bad
+    ]
+    got = end_state(view)
+    return failed + [f for f in FIELDS[10:] if getattr(got, f) != getattr(rec.end, f)]
+
+
+def end_failure(view: dict, progress: Progress, attacked: bool, rec: Recorded) -> str | None:
+    """The first field of `FIELDS` a line's end fails on the record, or None if it matches."""
+    return next(iter(_failures(view, progress, attacked, rec)), None)
+
+
+def end_matches(
+    view: dict, progress: Progress, attacked: bool, rec: Recorded, triggers: bool = True
+) -> bool:
+    """Whether a line ends on the record. `triggers=False` leaves out the logged-trigger check,
+    only to tell `trigger_unfired` from `no_match`."""
+    return all(f == "triggers" and not triggers for f in _failures(view, progress, attacked, rec))
+
+
+def pruned_field(label: dict, player: str, active: str, rec: Recorded) -> str | None:
+    """The record field an option that `option_progress` pruned failed on, `None` for a label
+    kind it never prunes."""
+    mine = player == active
+    match label.get("action"):
+        case "play_land":
+            return "lands"
+        case "cast":
+            held = [
+                f
+                for f in ("creatures", "noncreatures", "spells")
+                if label["face"] in getattr(rec, f)
+            ]
+            return (held or ["spells"])[-1] if mine else "other_spells"
+        case "activate":
+            return "activations" if mine else "other_activations"
+    return "attackers" if "attackers" in label else "blocks" if "blocks" in label else None
 
 
 def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:

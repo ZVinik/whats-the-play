@@ -75,6 +75,10 @@ def replay(stub: Stub, r, lk, position=None, max_steps=100) -> TurnReplay:
     return replay_turn(stub, position or {"stub": True}, r, ALLOW, lk, 7, max_steps)
 
 
+def pairs(t: TurnReplay) -> tuple[tuple[str, tuple[int, ...]], ...]:
+    return tuple((key, path) for key, path, _ in t.ends)
+
+
 def game(tmp_path, **columns: str):
     (g,) = iter_games(write_replay(tmp_path / "g.csv.gz", [game_row(**columns)]))
     return g
@@ -124,7 +128,7 @@ def test_other_players_cast_advances_other_spells(lk):
             (1, 1): end(START, "passed"),
         }
     )
-    assert replay(stub, r, lk, OPPONENT_TURN).ends == (("cast", (1, 0)),)
+    assert pairs(replay(stub, r, lk, OPPONENT_TURN)) == (("cast", (1, 0)),)
     assert (0,) not in stub.paths
 
 
@@ -163,7 +167,7 @@ def test_activations_are_counted(lk):
         }
     )
     t = replay_turn(stub, {}, rec(PUMPS, activations=(PUMP,)), ALLOW, lk, 7, 100)
-    assert t == TurnReplay(None, (("one", (0, 1)),), 4)
+    assert pairs(t) == (("one", (0, 1)),) and t.steps == 4
     assert (0, 0) not in stub.paths
 
 
@@ -185,7 +189,7 @@ def test_ends_differing_in_graveyard_stay_apart(lk):
     kept = {**START, "expert": {**START["expert"], "graveyard": []}}
     assert outcome(milled, lk) == outcome(kept, lk)
     stub = Stub({(): decision(PASS, PASS), (0,): end(milled, "m"), (1,): end(kept, "k")})
-    assert replay(stub, rec(START), lk).ends == (("m", (0,)), ("k", (1,)))
+    assert pairs(replay(stub, rec(START), lk)) == (("m", (0,)), ("k", (1,)))
 
 
 def test_replay_turn_follows_only_consistent_options(lk):
@@ -195,7 +199,7 @@ def test_replay_turn_follows_only_consistent_options(lk):
             (0,): end(START, "attacked"),
         }
     )
-    assert replay(stub, rec(START, attackers=("Hawk",)), lk).ends == (("attacked", (0,)),)
+    assert pairs(replay(stub, rec(START, attackers=("Hawk",)), lk)) == (("attacked", (0,)),)
     assert stub.paths == [(), (0,)]
 
 
@@ -210,14 +214,14 @@ def test_payment_variants_are_one_end(lk):
         }
     )
     t = replay(stub, rec(bear, creatures=("Bear",)), lk)
-    assert t.ends == (("bear", (0, 0)),) and t.steps == 4
+    assert pairs(t) == (("bear", (0, 0)),) and t.steps == 4
 
 
 def test_blocks_node_filtered_by_record(lk):
     blocks = ({"blocks": {}}, {"blocks": {"21": [5]}}, {"blocks": {"21": [5, 3]}})
     stub = Stub({(): decision(*blocks, kind="blocks"), (1,): end(START, "blocked")})
     r = rec(START, blocked=("Bear",), blocking=("Hawk",))
-    assert replay(stub, r, lk, OPPONENT_TURN).ends == (("blocked", (1,)),)
+    assert pairs(replay(stub, r, lk, OPPONENT_TURN)) == (("blocked", (1,)),)
     assert stub.paths == [(), (1,)]
 
 
@@ -256,7 +260,7 @@ def test_same_view_confirms_on_one_path_are_each_walked(lk):
             (1, 1): end(START, "neither"),
         }
     )
-    assert [k for k, _ in replay(stub, rec(START), lk).ends] == [
+    assert [k for k, *_ in replay(stub, rec(START), lk).ends] == [
         "both",
         "first",
         "second",
@@ -275,7 +279,7 @@ def test_a_search_repeated_with_fewer_options_is_walked(lk):
             (1, 0): end(START, "both"),
         }
     )
-    assert replay(stub, rec(START), lk).ends == (("both", (0, 0)),)
+    assert pairs(replay(stub, rec(START), lk)) == (("both", (0, 0)),)
 
 
 def test_one_view_on_two_branches_is_two_searches(lk):
@@ -293,7 +297,7 @@ def test_one_view_on_two_branches_is_two_searches(lk):
             (1, 1): end(START, "b"),
         }
     )
-    assert [k for k, _ in replay(stub, rec(START), lk).ends] == ["a", "b"]
+    assert [k for k, *_ in replay(stub, rec(START), lk).ends] == ["a", "b"]
 
 
 def test_both_players_priority_on_one_view_are_two_decisions(lk):
@@ -308,7 +312,7 @@ def test_both_players_priority_on_one_view_are_two_decisions(lk):
             (0, 1): end(START, "passed"),
         }
     )
-    assert replay(stub, r, lk, OPPONENT_TURN).ends == (("cast", (0, 0)),)
+    assert pairs(replay(stub, r, lk, OPPONENT_TURN)) == (("cast", (0, 0)),)
 
 
 def test_logged_text_that_is_also_a_trigger_rejects_the_turn(lk, tmp_path):
@@ -362,11 +366,11 @@ def test_replay_turn_reason_trigger_unfired(lk):
         return Stub({(): decision(PASS), (0,): end(START, "x", fired=fired)})
 
     r = rec(START, triggers=(GAIN,))
-    assert replay(stub([]), r, lk) == TurnReplay("trigger_unfired", (), 2)
-    assert replay(stub([firing()]), r, lk).ends == (("x", (0,)),)
+    assert replay(stub([]), r, lk) == TurnReplay("trigger_unfired", (), 2, "triggers")
+    assert pairs(replay(stub([firing()]), r, lk)) == (("x", (0,)),)
     # A firing reported at the root counts for every line.
     root = Stub({(): decision(PASS, fired=[firing()]), (0,): end(START, "x")})
-    assert replay(root, r, lk).ends == (("x", (0,)),)
+    assert pairs(replay(root, r, lk)) == (("x", (0,)),)
     # An end that fails on more than the triggers is still no_match.
     off = Stub({(): decision(PASS), (0,): end(view(olife=19), "x")})
     assert replay(off, r, lk).reason == "no_match"
@@ -378,11 +382,40 @@ def test_on_the_opponents_turn_the_active_players_firing_satisfies_triggers(lk):
         return Stub({(): decision(PASS, player="opponent"), (0,): end(START, "x", fired=fired)})
 
     r = rec(START, triggers=(GAIN,))
-    assert replay(stub("opponent"), r, lk, OPPONENT_TURN).ends == (("x", (0,)),)
+    assert pairs(replay(stub("opponent"), r, lk, OPPONENT_TURN)) == (("x", (0,)),)
     assert replay(stub("expert"), r, lk, OPPONENT_TURN).reason == "trigger_unfired"
     other = rec(START, other_triggers=(GAIN,))
-    assert replay(stub("expert"), other, lk, OPPONENT_TURN).ends == (("x", (0,)),)
+    assert pairs(replay(stub("expert"), other, lk, OPPONENT_TURN)) == (("x", (0,)),)
     assert replay(stub("opponent"), other, lk, OPPONENT_TURN).reason == "trigger_unfired"
+
+
+def test_failed_ignores_pruned_blocks_when_an_end_was_reached(lk):
+    # The real line prunes the other block declarations too, so they can't be what failed.
+    blocks = ({"blocks": {}}, {"blocks": {"21": [5]}})
+    stub = Stub({(): decision(*blocks, kind="blocks"), (1,): end(START, "x")})
+    r = rec(START, blocked=("Bear",), blocking=("Hawk",), other_spells=("Bounce",))
+    t = replay(stub, r, lk, OPPONENT_TURN)
+    assert (t.reason, t.failed) == ("no_match", "other_spells")
+
+
+def test_failed_takes_the_latest_end_failure(lk):
+    drained = {**START, "opponent": {**START["opponent"], "life": 19}}
+    stub = Stub(
+        {
+            (): decision(PASS, cast(7, "Bounce")),
+            (0,): end(START, "uncast"),
+            (1,): end(drained, "cast"),
+        }
+    )
+    t = replay(stub, rec(START, other_spells=("Bounce",)), lk, OPPONENT_TURN)
+    assert (t.reason, t.failed) == ("no_match", "oppo_life")
+
+
+def test_failed_uses_a_dead_branch_when_no_end_was_reached(lk):
+    blocks = ({"blocks": {}}, {"blocks": {"21": [5]}})
+    stub = Stub({(): decision(*blocks, kind="blocks")})
+    t = replay(stub, rec(START, blocked=("Bear",)), lk, OPPONENT_TURN)
+    assert (t.reason, t.ends, t.failed) == ("no_match", (), "blocks")
 
 
 def test_expert_line_rejects_an_ambiguous_record_before_any_graph(lk):
