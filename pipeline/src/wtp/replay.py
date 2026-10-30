@@ -201,10 +201,16 @@ def turn_order(meta: GameMeta, side: Side, n: int) -> int:
     return 2 * n - 1 if side == first else 2 * n
 
 
-def previous_turn(meta: GameMeta, side: Side, n: int) -> tuple[Side, int] | None:
-    order = turn_order(meta, side, n) - 1
-    if order == 0:
-        return None
+def _turn_at(meta: GameMeta, order: int) -> tuple[Side, int]:
     first: Side = "user" if meta.on_play else "oppo"
     second: Side = "oppo" if meta.on_play else "user"
     return (first, (order + 1) // 2) if order % 2 else (second, order // 2)
+
+
+def previous_turn(meta: GameMeta, side: Side, n: int) -> tuple[Side, int] | None:
+    order = turn_order(meta, side, n) - 1
+    return _turn_at(meta, order) if order else None
+
+
+def next_turn(meta: GameMeta, side: Side, n: int) -> tuple[Side, int]:
+    return _turn_at(meta, turn_order(meta, side, n) + 1)

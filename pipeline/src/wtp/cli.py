@@ -316,7 +316,8 @@ def _history(args: argparse.Namespace) -> int:
 
     def row_for(key: str, n: int, r: Rebuilt, seconds: float) -> dict:
         row = {"game_key": key, "turn": n, "seed": args.seed, "reason": r.reason or "ok"}
-        row |= {"histories": r.histories, "turns": r.turns, "steps": r.steps, "differs": r.differs}
+        row |= {"histories": r.histories, "turns": r.turns, "steps": r.steps}
+        row["differs"] = None if r.differs is None else list(r.differs)
         return row | {"seconds": seconds}
 
     # Rows go to disk as each game finishes, as in expert-lines: a run takes hours.

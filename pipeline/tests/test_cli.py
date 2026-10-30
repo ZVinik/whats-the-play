@@ -438,7 +438,7 @@ def stub_history(monkeypatch, answer=None) -> list:
         log.append(("rebuild", game.meta.key, list(turns), seed, max_steps))
         if answer:
             return answer(len([c for c in log if c[0] == "rebuild"]), turns)
-        return {n: Rebuilt(None, {"turn": n}, 1, 2, 10, "root") for n in turns}
+        return {n: Rebuilt(None, {"turn": n}, 1, 2, 10, ("root",)) for n in turns}
 
     monkeypatch.setattr("wtp.cli.ForgeHelper", lambda: StubHelper(log))
     monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
@@ -480,7 +480,7 @@ def test_history_command_rebuilds_each_game_once(tmp_path, monkeypatch, capsys):
         "game_key", "turn", "seed", "reason", "histories", "turns", "steps", "seconds", "differs",
     }  # fmt: skip
     assert (rows[0]["reason"], rows[0]["histories"], rows[0]["steps"], rows[0]["differs"]) == (
-        "ok", 1, 10, "root",
+        "ok", 1, 10, ["root"],
     )  # fmt: skip
     assert funnel["ok"] == 5 and funnel["seconds"] >= 0
     assert '"ok": 5' in capsys.readouterr().out
@@ -500,7 +500,7 @@ def test_history_dead_helper_is_restarted_and_game_rows_say_so(tmp_path, monkeyp
     def answer(k: int, turns):
         if k == 1:
             raise HelperError("helper_died")
-        return {n: Rebuilt("ambiguous_history", None, 2, 1, 5, "hand") for n in turns}
+        return {n: Rebuilt("ambiguous_history", None, 2, 1, 5, ("hand",)) for n in turns}
 
     log = stub_history(monkeypatch, answer)
     rows, funnel = run_history(data)

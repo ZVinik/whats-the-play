@@ -31,6 +31,17 @@ public class MainTest extends ForgeTest {
         assertEquals(rejected.get("reason").getAsString(), "chooseSingleReplacementEffect");
     }
 
+    @Test
+    public void endReplyHasGameOver() {
+        JsonObject end = ReplayTest.step(RunnerTest.BEARS, null, List.of(0));
+        assertTrue(end.has("game_over"));
+        assertEquals(end.get("game_over").getAsBoolean(), false);
+        // An expert with nothing to draw loses at the draw step, and the turn ends there.
+        JsonObject decked = ReplayTest.step("{\"turn\":3,\"phase\":\"UNTAP\",\"expert\":{\"hand\":[]}}", null, List.of());
+        assertEquals(decked.get("kind").getAsString(), "end", decked.toString());
+        assertEquals(decked.get("game_over").getAsBoolean(), true);
+    }
+
     /** Casting in MAIN1, then not attacking, ends where not attacking, then casting in MAIN2, does; only the latter's last step fired. */
     @Test
     public void firedIsNotInTheFingerprint() {

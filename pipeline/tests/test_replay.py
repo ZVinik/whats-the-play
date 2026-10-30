@@ -1,5 +1,5 @@
 from conftest import META_DEFAULTS, game_row, write_replay
-from wtp.replay import GameMeta, ReadStats, iter_games, previous_turn
+from wtp.replay import GameMeta, ReadStats, Side, iter_games, next_turn, previous_turn
 
 
 def test_iter_games_parses_meta(tmp_path):
@@ -84,3 +84,17 @@ def test_previous_turn_on_play_and_draw():
     assert previous_turn(on_play, "oppo", 3) == ("user", 3)
     assert previous_turn(on_draw, "user", 3) == ("oppo", 3)
     assert previous_turn(on_draw, "oppo", 1) is None
+
+
+def test_next_turn_inverts_previous_turn():
+    for on_play in (True, False):
+        meta = GameMeta(**META_DEFAULTS, on_play=on_play)
+        turns: list[tuple[Side, int]] = [("user", 1), ("oppo", 1), ("user", 4), ("oppo", 4)]
+        for side, n in turns:
+            after = next_turn(meta, side, n)
+            assert previous_turn(meta, *after) == (side, n)
+    on_play = GameMeta(**META_DEFAULTS, on_play=True)
+    assert next_turn(on_play, "user", 1) == ("oppo", 1)
+    assert next_turn(on_play, "oppo", 1) == ("user", 2)
+    on_draw = GameMeta(**META_DEFAULTS, on_play=False)
+    assert next_turn(on_draw, "oppo", 1) == ("user", 1)

@@ -57,3 +57,9 @@ Shared orientation for agents working on the helper or reading Forge source. **R
 ## Plan 3c Task 4 fix 2 findings
 - **No Saga in `test_forge.REAL_CARDS`.** Cheap Forge Sagas with a decision-free chapter I are few: most chapter I's scry, make a token (needs a token row), or sit on a transform DFC (Kumano Faces Kakkazan). Grep `Types:.*Saga` in `cardsfolder/` with `ManaCost:` to list them.
 - **Chapter lines can carry a name:** "I, II, III — Pain — You draw a card and you lose 1 life." `_abilities` keeps the whole line and "pain — you draw ...", not the bare effect after the second dash.
+
+## Plan 3c Task 6a findings
+- **`game_over` on the `step` `end` reply** is `end.game().game().isGameOver()` (`TurnRunner.AtEnd` holds the `Games.Loaded`, whose `game()` is Forge's `Game`). `TurnRunner.steps` already ends the run at `l.game().isGameOver()` (TurnRunner.java ~183), so a game that ends mid-turn returns an `end` there rather than at cleanup.
+- **A cheap real game over for a test:** a position with `"phase":"UNTAP"` and an empty expert library. The draw step loses the game and `step` replies `end` with `game_over: true` (`MainTest.endReplyHasGameOver`). A position that starts in MAIN1 never draws, so `BEARS` ends with `game_over: false`.
+- **`Export` refuses a game-over end** (`export_unsupported:game_over`, Export.java ~54), so history.py never exports one and skips it before asking.
+- **Python `fits_later` fakes:** `test_history.Forge` has no `game_over`; its subclass `GameOver` sets it by merge key. `next_position`'s `library_mismatch` / `reveal_mismatch` come from Python, not Forge, so seed-dependence tests monkeypatch `history.next_position`.

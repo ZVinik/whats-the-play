@@ -8,12 +8,18 @@ import pytest
 from conftest import game_row, write_replay
 from test_lines import Helper
 from test_matching import GAIN, PASS, START, Graph, activate, attack, card, cast, firing, rec, view
+from wtp import history
 from wtp.forge import HelperError
 from wtp.history import (
     MAX_HISTORIES,
     OPPONENT_LIBRARY,
+    Fit,
+    Kill,
     TurnReplay,
+    _choose,
+    _differs,
     allow_lists,
+    fits_later,
     kept_hand,
     next_position,
     opening_position,
@@ -30,7 +36,7 @@ from wtp.matching import (
     outcome,
     recorded_turn,
 )
-from wtp.replay import iter_games
+from wtp.replay import Side, iter_games
 
 PUMP = normalise("CARDNAME gets +1/+1 until end of turn.", "Pump Bear")
 PUMP_BEAR = card(12, "Pump Bear", power=2)
@@ -834,7 +840,7 @@ def test_too_many_histories(lk, tmp_path):
     forge = Forge(on_turn(1, *map(_bear, range(MAX_HISTORIES + 1))))
     r = rebuild_game(forge, quiet_game(tmp_path, **bears), [2], lk, 5, 100)[2]
     assert (r.reason, r.position, r.histories, r.differs) == (
-        "too_many_histories", None, MAX_HISTORIES + 1, "counters",
+        "too_many_histories", None, MAX_HISTORIES + 1, ("counters",),
     )  # fmt: skip
 
 
@@ -856,7 +862,7 @@ def test_ambiguous_history(lk, tmp_path):
     forge = Forge(on_turn(1, sword_on(501), sword_on(502)))
     r = rebuild_game(forge, quiet_game(tmp_path, **board), [2], lk, 5, 100)[2]
     assert (r.reason, r.position, r.histories, r.differs) == (
-        "ambiguous_history", None, 2, "attachments",
+        "ambiguous_history", None, 2, ("attachments",),
     )  # fmt: skip
 
 
@@ -950,3 +956,196 @@ def test_proven_hand_card_loses_sampled(lk, tmp_path):
     p["expert"]["graveyard"] = [p["expert"]["hand"].pop()]
     q = next_position(p, at(tmp_path, "oppo", 2), "oppo", 2, lk, 7)
     assert isinstance(q, dict) and q["expert"]["graveyard"] == [{"id": 1, "name": "Bear"}]
+
+
+def _board(*cards: dict) -> dict:
+    side = {"battlefield": list(cards), "graveyard": [], "exile": []}
+    return {"expert": side, "opponent": {"battlefield": [], "graveyard": [], "exile": []}}
+
+
+def test_differs_returns_every_differing_aspect():
+    bear = {"id": 1, "name": "Bear"}
+    sword = {"id": 2, "name": "Short Sword"}
+    a = _board(bear | {"counters": {"P1P1": 1}}, sword | {"attached_to": 1})
+    b = _board(bear, sword)
+    assert _differs(a, b) == {"counters", "attachments"}
+    assert _differs(a, a) == {"other"}
+
+
+# The turns fits_later replays after a puzzle turn; the export it starts from is user 3's.
+LATER = (("oppo", 4), ("user", 5))
+
+
+def later_game(tmp_path, turns=LATER, **columns: str):
+    eot = {"eot_user_cards_in_hand": OPENING, "eot_user_life": "20.0", "eot_oppo_life": "20.0",
+           "eot_oppo_cards_in_hand": "7.0"}  # fmt: skip
+    cols = {f"{s}_turn_{n}_{k}": v for s, n in (("user", 1), *turns) for k, v in eot.items()}
+    return game(tmp_path, opening_hand=OPENING, num_turns="10", **DECK, **(cols | columns))
+
+
+def opening(g, lk) -> dict:
+    p = opening_position(g, lk, 5)
+    assert isinstance(p, dict)
+    return p
+
+
+def later(forge, g, lk, exports=None, turns=2, seed=5, max_steps=100, side: Side = "oppo", n=4):
+    exports = exports or [opening(g, lk)]
+    return fits_later(forge, g, exports, side, n, turns, lk, seed, max_steps)
+
+
+class NoCast(Forge):
+    """A turn whose recorded instant Forge never offers: the first decision is only a pass."""
+
+    def request(self, cmd: str, position: dict, seed: int, path: list[int], **fields) -> dict:
+        if cmd == "step" and not path and any(fields["allow"].values()):
+            return decision(PASS, state=_view(position))
+        return super().request(cmd, position, seed, path, **fields)
+
+
+class GameOver(Forge):
+    """Ends whose merge key is in `over` are game over."""
+
+    def __init__(self, over: set[str], **kw):
+        super().__init__(**kw)
+        self.over = over
+
+    def request(self, cmd: str, position: dict, seed: int, path: list[int], **fields) -> dict:
+        r = super().request(cmd, position, seed, path, **fields)
+        if r.get("kind") == "end":
+            r["game_over"] = r["merge_key"] in self.over
+        return r
+
+
+class Rejecting(Forge):
+    def request(self, cmd: str, position: dict, seed: int, path: list[int], **fields) -> dict:
+        return {"kind": "rejected", "reason": "x"}
+
+
+def test_fits_later_true_when_the_last_turn_has_an_end(lk, tmp_path):
+    forge = Forge()
+    fit = later(forge, later_game(tmp_path), lk)
+    assert fit == Fit(True, (), None, False)
+    assert {turn for _, turn, *_ in forge.calls} == {8, 9}
+
+
+def test_fits_later_kills_carry_turn_reason_and_field(lk, tmp_path):
+    g = later_game(tmp_path, oppo_turn_4_user_instants_sorceries_cast="37")
+    fit = later(NoCast(), g, lk)
+    assert fit.fits is False and fit.why is None
+    assert fit.kills == (Kill("no_match", "oppo", 4, "other_spells", False),)
+    assert str(fit.kills[0]) == "killed:no_match@oppo4:other_spells"
+
+
+@pytest.mark.parametrize(
+    "forge, max_steps, why",
+    [
+        (Forge(on_turn(8, lambda q: None, lambda q: None)), 1, "too_large@oppo4"),
+        (Rejecting(), 100, "unsupported:x@oppo4"),
+    ],
+)
+def test_fits_later_names_a_failure(lk, tmp_path, forge, max_steps, why):
+    fit = later(forge, later_game(tmp_path), lk, max_steps=max_steps)
+    assert (fit.fits, fit.kills, fit.why) == (None, (), why)
+
+
+def test_fits_later_names_too_many_histories_and_a_next_position_failure(lk, tmp_path):
+    g = later_game(tmp_path)
+    exports = []
+    for life in range(MAX_HISTORIES + 1):
+        e = opening(g, lk)
+        e["expert"]["life"] = life
+        exports.append(e)
+    fit = later(Forge(), g, lk, exports=exports)
+    assert (fit.fits, fit.why) == (None, "too_many_histories@oppo4")
+    hidden = opening(g, lk)
+    hidden["expert"]["exile"] = [{"id": 3, "name": "Bear", "sampled": True, "until_leaves": True}]
+    assert later(Forge(), g, lk, exports=[hidden]).why == "hidden_until_leaves@oppo4"
+
+
+def test_fits_later_stops_at_a_missing_record(lk, tmp_path):
+    g = later_game(tmp_path, turns=(("oppo", 4),))
+    forge = Forge()
+    assert later(forge, g, lk, turns=2) == Fit(True, (), None, False)
+    # user 5 has no record, so oppo 4's ends are never exported.
+    assert [cmd for cmd, *_ in forge.calls if cmd == "export"] == []
+    nothing = Forge()
+    assert later(nothing, g, lk, side="user", n=5).fits is True and nothing.calls == []
+
+
+def test_fits_later_over_needs_every_fitting_end_game_over(lk, tmp_path):
+    g = later_game(tmp_path, turns=(("oppo", 4),))
+    two = on_turn(8, lambda q: None, lambda q: q["expert"].update(life=20))
+    both = GameOver({"[0]", "[1]"}, branches=two)
+    assert later(both, g, lk) == Fit(True, (), None, True)
+    one = GameOver({"[1]"}, branches=two)
+    assert later(one, g, lk) == Fit(True, (), None, False)
+    assert [cmd for cmd, *_ in both.calls if cmd == "export"] == []
+
+
+_REAL_NEXT_POSITION = history.next_position
+
+
+def _library_at(monkeypatch, *failures: tuple[int, int]):
+    """`next_position` fails with `library_mismatch` for each (seed, game turn)."""
+    real = _REAL_NEXT_POSITION
+
+    def fake(export, game, side, n, lk, seed):
+        if (seed, history.turn_order(game.meta, side, n)) in failures:
+            return "library_mismatch"
+        return real(export, game, side, n, lk, seed)
+
+    monkeypatch.setattr(history, "next_position", fake)
+
+
+def test_library_kill_must_reproduce_under_a_second_seed(lk, tmp_path, monkeypatch):
+    g = later_game(tmp_path)
+    killed = Kill("library_mismatch", "oppo", 4, "library", False)
+    _library_at(monkeypatch, (5, 8))
+    assert later(Forge(), g, lk).why == "seed_dependent@oppo4"
+    _library_at(monkeypatch, (5, 8), (6, 8))
+    assert later(Forge(), g, lk) == Fit(False, (killed,), None, False)
+    # The second seed fails too, but on another turn.
+    _library_at(monkeypatch, (5, 8), (6, 9))
+    assert later(Forge(), g, lk).why == "seed_dependent@oppo4"
+
+
+def _fit(fits: bool | None = True, kills=(), over=True, why=None) -> Fit:
+    return Fit(fits, tuple(kills), why, over)
+
+
+def _kill(field: str, final=False) -> Kill:
+    return Kill("no_match", "user", 4, field, final)
+
+
+def _aspects(*names: str):
+    return lambda killed, survivor: frozenset(names)
+
+
+def test_choose_picks_the_one_survivor():
+    fits = [_fit(False, [_kill("oppo_life")]), _fit()]
+    assert _choose(fits, _aspects("counters")) == 1
+
+
+def test_choose_unions_the_aspects():
+    fits = [_fit(), _fit(False, [_kill("other_activations")])]
+    assert _choose(fits, _aspects("power", "attachments")) == 0
+
+
+def test_choose_rejects_an_unattributed_kill():
+    fits = [_fit(False, [_kill("user_hand")]), _fit()]
+    assert _choose(fits, _aspects("power")) == "unattributed:killed:no_match@user4:user_hand"
+
+
+def test_kill_on_the_final_turn_needs_a_game_over_survivor():
+    kill = _kill("oppo_life", final=True)
+    assert _choose([_fit(False, [kill]), _fit(over=False)], _aspects("power")) == "final_turn@user4"
+    assert _choose([_fit(False, [kill]), _fit(over=True)], _aspects("power")) == 1
+
+
+def test_choose_reports_none_and_several():
+    assert _choose([_fit(False, [_kill("oppo_life")])] * 2, _aspects("power")) == "none"
+    assert _choose([_fit(), _fit()], _aspects("power")) == "several"
+    assert (
+        _choose([_fit(), _fit(None, why="too_large@oppo4")], _aspects("power")) == "too_large@oppo4"
+    )

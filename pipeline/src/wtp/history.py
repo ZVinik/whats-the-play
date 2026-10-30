@@ -16,7 +16,11 @@ lands that will untap: the mana the active player left up is a real choice the n
 prove. The next turn's roots may merge over the taps of the player who was just active too, but
 only while that player has no recorded play on it, since then the merged histories differ only
 in mana nothing spends. A payment of theirs (a ward tax, an "unless you pay") would spend it, so
-that turn is replayed with `no_mana` and such a payment rejects as `land_profile_payment`."""
+that turn is replayed with `no_mana` and such a payment rejects as `land_profile_payment`.
+
+`fits_later` replays one hypothesis over the turns after a puzzle turn, as evidence: a hypothesis
+is removed only by a `KILLS` reason, and `_choose` accepts the removal only when the killed
+field is one the hypotheses' difference can change (`_RELEVANT`)."""
 
 import copy
 import random
@@ -24,7 +28,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from itertools import count
-from typing import Any
+from typing import Any, NamedTuple
 
 from wtp.filters import Lookups
 from wtp.forge import Helper, HelperError
@@ -43,7 +47,7 @@ from wtp.matching import (
     recorded_turn,
 )
 from wtp.position import _front, _identities, _name, card_identity
-from wtp.replay import Game, Side, TurnSummary, turn_order
+from wtp.replay import Game, Side, TurnSummary, next_turn, previous_turn, turn_order
 
 # The kinds whose fingerprint fixes the future given the progress. Decisions inside a cast or
 # resolution (targets, payment, cards, confirm) are never memoized: part of their state is the
@@ -167,7 +171,11 @@ def replay_turn(
 MAX_HISTORIES = 8
 # The reasons that drop one history as inconsistent with the record. Any other reason means a
 # history was never compared, so the rebuild ends there.
-_KILLS = frozenset({"no_match", "trigger_unfired"})
+KILLS = frozenset({"no_match", "trigger_unfired", "library_mismatch", "reveal_mismatch"})
+# The kills that come from a sampled library, so a second seed must reproduce them.
+_SAMPLED = frozenset({"library_mismatch", "reveal_mismatch"})
+# How many turns after the puzzle turn can serve as evidence: the opponent's next and the expert's.
+HORIZON = 2
 # A 40-card deck minus a 7-card hand. Each opponent mulligan bottoms one more card.
 OPPONENT_LIBRARY = 33
 _ZONES = ("hand", "battlefield", "graveyard", "exile", "library")
@@ -184,9 +192,9 @@ class Rebuilt:
     histories: int
     turns: int
     steps: int
-    # For ambiguous_history and too_many_histories: the first aspect in which the first two
+    # For ambiguous_history and too_many_histories: the aspects in which the first two
     # histories' root views differ, so the cap can be tuned on data.
-    differs: str | None = None
+    differs: tuple[str, ...] | None = None
     # For the audit: "killed:<reason>@<side><n>:<field>" for each history a kill reason dropped
     # while another history survived that turn, up to the turn this rebuild is for.
     kills: tuple[str, ...] = ()
@@ -439,7 +447,9 @@ def _lands_tapped(p: dict, lk: Lookups) -> dict:
     return {**p, "opponent": {**p["opponent"], "battlefield": battlefield}}
 
 
-def _differs(a: dict, b: dict) -> str:
+def _differs(a: dict, b: dict) -> frozenset[str]:
+    """The aspects in which two root views differ, `other` only when none of the rest do."""
+
     def aspects(view: dict) -> dict[str, list]:
         names = card_names(view)
 
@@ -458,7 +468,257 @@ def _differs(a: dict, b: dict) -> str:
         }
 
     x, y = aspects(a), aspects(b)
-    return next((k for k in x if x[k] != y[k]), "other")
+    return frozenset(k for k in x if x[k] != y[k]) or frozenset({"other"})
+
+
+class Kill(NamedTuple):
+    reason: str
+    side: Side
+    n: int
+    field: str
+    # The turn is the game's last recorded one, where a concession can cut the record short.
+    final: bool
+
+    def __str__(self) -> str:
+        return f"killed:{self.reason}@{self.side}{self.n}:{self.field}"
+
+
+class Fit(NamedTuple):
+    """Whether one hypothesis fits the turns after it: `None` is inconclusive, for `why`. `kills`
+    are its dead continuations when it does not fit; `over` is whether every fitting end on the
+    game's last recorded turn is game over."""
+
+    fits: bool | None
+    kills: tuple[Kill, ...] = ()
+    why: str | None = None
+    over: bool = False
+
+
+class Played(NamedTuple):
+    """One turn played from several positions: the exports of every fitting end, the kills, the
+    first fatal reason (one not in `KILLS`, which stops the walk), the steps, and how many ends
+    fit and how many of those were game over. A game-over end is never exported."""
+
+    exports: list[dict]
+    kills: list[Kill]
+    fatal: str | None
+    steps: int
+    fitting: int = 0
+    ended: int = 0
+
+
+_POWER = frozenset({"attackers", "blocks", "triggers", "user_battlefield", "oppo_battlefield",
+                    "user_life", "oppo_life"})  # fmt: skip
+_ACTIVATIONS = frozenset({"activations", "other_activations"})
+_INSTANTS = frozenset({"spells", "other_spells"})
+# The record fields a kill may fail on, by the aspect in which the killed hypothesis differs from
+# the survivor: only a field that difference can change attributes the kill to it.
+_RELEVANT: dict[str, frozenset[str]] = {
+    # Life and damage, deaths, and that creature's own board state.
+    "power": _POWER,
+    # Counters are removed as costs, enable abilities and change what spells target.
+    "counters": _POWER | _ACTIVATIONS | _INSTANTS | {"user_hand", "oppo_hand_count"},
+    # Equip, an Aura's granted ability.
+    "attachments": _POWER | _ACTIVATIONS,
+    # {T} abilities, crew, convoke.
+    "tapped": _POWER | _INSTANTS | _ACTIVATIONS,
+    # Flashback, escape, delve, graveyard counts and exile-matters cards reach nearly every field.
+    "graveyard": frozenset(FIELDS[:5])
+    | _ACTIVATIONS
+    | _POWER
+    | {"user_hand", "oppo_hand_count", "library"},
+    # The groups differ only in which lands are untapped, so any field can fail.
+    "mana": frozenset(FIELDS) | {"library"},
+    "other": frozenset(),
+}
+_RELEVANT["exile"] = _RELEVANT["graveyard"]
+
+
+def _choose(fits: list[Fit], aspects: Callable[[int, int], frozenset[str]]) -> int | str:
+    """The index of the one hypothesis that fits the later turns, or why none is pinned.
+
+    "Fits" is only the record agreeing, never proof of the line, so the pin needs every other
+    hypothesis killed, each by a record field its difference from the survivor can change."""
+    if why := next((f.why for f in fits if f.why), None):
+        return why
+    alive = [i for i, f in enumerate(fits) if f.fits]
+    if len(alive) != 1:
+        return "several" if alive else "none"
+    (survivor,) = alive
+    kills = [(i, k) for i, f in enumerate(fits) if i != survivor for k in f.kills]
+    for i, k in kills:
+        if k.field not in frozenset().union(*(_RELEVANT[a] for a in aspects(i, survivor))):
+            return f"unattributed:{k}"
+    final = next((k for _, k in kills if k.final), None)
+    return f"final_turn@{final.side}{final.n}" if final and not fits[survivor].over else survivor
+
+
+def _merged_taps(game: Game, side: Side, n: int, allow: dict) -> str | None:
+    """The player active last turn, when the turn's roots may merge over their land taps: with no
+    recorded play this turn, those taps can only matter through a payment, which `no_mana`
+    rejects."""
+    last = "expert" if side == "oppo" else "opponent"
+    return last if previous_turn(game.meta, side, n) and not allow[last] else None
+
+
+def _roots(
+    helper: Helper, ps: list[dict], seed: int, allow: dict | None, no_mana: str | None
+) -> dict[str, tuple[dict, dict]] | str:
+    """The distinct roots of `ps`, each with its view, or the first root's failure. All share one
+    mode, so their fingerprints (or merge keys, under `no_mana`) compare."""
+    roots: dict[str, tuple[dict, dict]] = {}
+    for p in ps:
+        r = _root(helper, p, seed, allow, no_mana)
+        if isinstance(r, str):
+            return r
+        roots.setdefault(r["merge_key" if no_mana else "fingerprint"], (p, r["state"]))
+    return roots
+
+
+def _last_turn(game: Game) -> tuple[Side, int]:
+    return max(game.turns, key=lambda t: turn_order(game.meta, *t))
+
+
+def _replay_roots(
+    helper: Helper,
+    roots: dict[str, tuple[dict, dict]],
+    game: Game,
+    side: Side,
+    n: int,
+    lk: Lookups,
+    seed: int,
+    max_steps: int,
+    allow: dict,
+    no_mana: str | None,
+    export: bool = True,
+) -> Played:
+    rec = recorded_turn(game, n, lk, side)
+    final = _last_turn(game) == (side, n)
+    played = Played([], [], None, 0)
+    for p, _ in roots.values():
+        replayed = replay_turn(helper, p, rec, allow, lk, seed, max_steps, no_mana)
+        played = played._replace(steps=played.steps + replayed.steps)
+        if replayed.reason is not None and replayed.reason not in KILLS:
+            return played._replace(fatal=replayed.reason)
+        if replayed.reason:
+            field = replayed.failed or "-"
+            played.kills.append(Kill(replayed.reason, side, n, field, final))
+        for _, path, end in replayed.ends:
+            over = bool(end.get("game_over"))
+            played = played._replace(fitting=played.fitting + 1, ended=played.ended + over)
+            if over or not export:
+                continue
+            x = _export(helper, p, seed, path, allow, no_mana)
+            if isinstance(x, str):
+                return played._replace(fatal=x)
+            played.exports.append(x)
+    return played
+
+
+def play_turn(
+    helper: Helper,
+    positions: list[dict],
+    game: Game,
+    side: Side,
+    n: int,
+    lk: Lookups,
+    seed: int,
+    max_steps: int,
+    export: bool = True,
+) -> Played:
+    """Roots the turn's start `positions`, merges the roots, and replays and exports each. A
+    root's failure or `too_many_histories` is the fatal reason. `export=False` leaves the ends of
+    the last turn that will be looked at unexported."""
+    allow = allow_lists(game, side, n, lk)
+    no_mana = _merged_taps(game, side, n, allow)
+    roots = _roots(helper, positions, seed, allow, no_mana)
+    if isinstance(roots, str):
+        return Played([], [], roots, 0)
+    if len(roots) > MAX_HISTORIES:
+        return Played([], [], "too_many_histories", 0)
+    return _replay_roots(helper, roots, game, side, n, lk, seed, max_steps, allow, no_mana, export)
+
+
+def _fits(
+    helper: Helper,
+    game: Game,
+    exports: list[dict],
+    side: Side,
+    n: int,
+    turns: int,
+    lk: Lookups,
+    seed: int,
+    max_steps: int,
+    tap_opponent: bool,
+) -> Fit:
+    last = _last_turn(game)
+    kills: list[Kill] = []
+    over = False
+    for i in range(turns):
+        if (side, n) not in game.turns:
+            break
+        starts = []
+        for e in exports:
+            p = next_position(e, game, side, n, lk, seed)
+            if not isinstance(p, str):
+                starts.append(p)
+            elif p in KILLS:
+                kills.append(Kill(p, side, n, "library", (side, n) == last))
+            else:
+                return Fit(None, why=f"{p}@{side}{n}")
+        if not starts:
+            return Fit(False, tuple(kills))
+        if tap_opponent and i == 0:
+            starts = [_lands_tapped(p, lk) for p in starts]
+        # The ends of a turn nobody reads next are never exported.
+        more = i + 1 < turns and next_turn(game.meta, side, n) in game.turns
+        played = play_turn(helper, starts, game, side, n, lk, seed, max_steps, more)
+        kills += played.kills
+        if played.fatal:
+            return Fit(None, why=f"{played.fatal}@{side}{n}")
+        if not played.fitting:
+            return Fit(False, tuple(kills))
+        # A fitting game over before the last record contradicts the record, not a hypothesis.
+        if played.ended and (side, n) != last:
+            return Fit(None, why=f"game_over@{side}{n}")
+        over = played.ended == played.fitting
+        if not more:
+            break
+        exports, (side, n) = played.exports, next_turn(game.meta, side, n)
+    return Fit(True, over=over)
+
+
+def fits_later(
+    helper: Helper,
+    game: Game,
+    exports: list[dict],
+    side: Side,
+    n: int,
+    turns: int,
+    lk: Lookups,
+    seed: int,
+    max_steps: int,
+    tap_opponent: bool = False,
+) -> Fit:
+    """Whether one hypothesis's `exports` (from the turn before `(side, n)`) fit the record of the
+    next `turns` turns. It stops at the first turn with no record. `tap_opponent` taps the
+    opponent's lands at the first turn, as a requested turn's start does.
+
+    A library or reveal kill rests on a sampled library, so it counts only if the same kill comes
+    again under `seed + 1`, redraw included; otherwise the result is inconclusive."""
+    args = (helper, game, exports, side, n, turns, lk)
+
+    def sampled(fit: Fit) -> list[Kill]:
+        return [k for k in fit.kills if k.reason in _SAMPLED]
+
+    fit = _fits(*args, seed, max_steps, tap_opponent)
+    if fit.fits is not False or not sampled(fit):
+        return fit
+    again = _fits(*args, seed + 1, max_steps, tap_opponent)
+    if again.fits is False and set(sampled(fit)) <= set(sampled(again)):
+        return fit
+    first = min(sampled(fit), key=lambda k: turn_order(game.meta, k.side, k.n))
+    return Fit(None, why=f"seed_dependent@{first.side}{first.n}")
 
 
 def rebuild_game(
@@ -503,30 +763,24 @@ def rebuild_game(
         if "hidden_until_leaves" in reasons:
             dead = Rebuilt(f"hidden_until_leaves@{side}{n}", None, 0, played, steps)
             break
-        # The player active last turn. With no recorded play this turn, their land taps can't
-        # matter except through a payment, which `no_mana` rejects, so roots merge over them. A
-        # requested turn keeps its graph-mode start, where `_lands_tapped` already evens them out.
-        last = "expert" if side == "oppo" else "opponent"
-        no_mana = last if k > 1 and not requested and not allow[last] else None
-        roots: dict[str, tuple[dict, dict]] = {}
-        for p in starts:
-            if isinstance(p, str):
-                continue
-            if requested:
-                p = _lands_tapped(p, lk)
-            # At a requested turn the roots are compared in the mode the puzzle's graph runs in;
-            # between turns, in the turn's replay mode. Either way all histories share one mode.
-            r = _root(helper, p, seed, None if requested else allow, no_mana)
-            if isinstance(r, str):
-                dead = Rebuilt(f"{r}@{side}{n}", None, 0, played, steps)
-                break
-            roots.setdefault(r["merge_key" if no_mana else "fingerprint"], (p, r["state"]))
-        if dead:
+        # A requested turn keeps its graph-mode start, where `_lands_tapped` already evens the
+        # opponent's land taps out, and is compared in the mode the puzzle's graph runs in;
+        # between turns, in the turn's replay mode.
+        no_mana = None if requested else _merged_taps(game, side, n, allow)
+        ps = [_lands_tapped(p, lk) if requested else p for p in starts if not isinstance(p, str)]
+        roots = _roots(helper, ps, seed, None if requested else allow, no_mana)
+        if isinstance(roots, str):
+            dead = Rebuilt(f"{roots}@{side}{n}", None, 0, played, steps)
             break
         views = [v for _, v in roots.values()]
         if len(roots) > MAX_HISTORIES:
             dead = Rebuilt(
-                "too_many_histories", None, len(roots), played, steps, _differs(*views[:2])
+                "too_many_histories",
+                None,
+                len(roots),
+                played,
+                steps,
+                tuple(sorted(_differs(*views[:2]))),
             )
             break
         if not roots:
@@ -541,7 +795,14 @@ def rebuild_game(
                 for p, _ in roots.values()
             )
             out[n] = replace(
-                Rebuilt("ambiguous_history", None, len(roots), played, steps, _differs(*views[:2]))
+                Rebuilt(
+                    "ambiguous_history",
+                    None,
+                    len(roots),
+                    played,
+                    steps,
+                    tuple(sorted(_differs(*views[:2]))),
+                )
                 if len(roots) > 1
                 else Rebuilt("discard_unattributed", None, 1, played, steps)
                 if unattributed
@@ -550,31 +811,17 @@ def rebuild_game(
             )
             if n == todo[-1]:
                 break
-        rec = recorded_turn(game, n, lk, side)
-        exports, replay_kills = [], []
-        for p, _ in roots.values():
-            replayed = replay_turn(helper, p, rec, allow, lk, seed, max_steps, no_mana)
-            steps += replayed.steps
-            if replayed.reason is not None and replayed.reason not in _KILLS:
-                dead = Rebuilt(f"{replayed.reason}@{side}{n}", None, 0, played + 1, steps)
-                break
-            if replayed.reason:
-                replay_kills.append((replayed.reason, replayed.failed))
-            for _, path, _ in replayed.ends:
-                x = _export(helper, p, seed, path, allow, no_mana)
-                if isinstance(x, str):
-                    dead = Rebuilt(f"{x}@{side}{n}", None, 0, played + 1, steps)
-                    break
-                exports.append(x)
-            if dead:
-                break
-        played += 1
-        if dead:
+        result = _replay_roots(helper, roots, game, side, n, lk, seed, max_steps, allow, no_mana)
+        steps, played = steps + result.steps, played + 1
+        if result.fatal:
+            dead = Rebuilt(f"{result.fatal}@{side}{n}", None, 0, played, steps)
             break
-        if not exports:
-            dead = Rebuilt(f"{replay_kills[0][0]}@{side}{n}", None, 0, played, steps)
+        if not result.exports:
+            reason = result.kills[0].reason if result.kills else "game_over"
+            dead = Rebuilt(f"{reason}@{side}{n}", None, 0, played, steps)
             break
-        kills += [f"killed:{x}@{side}{n}:{field}" for x, field in replay_kills]
+        exports = result.exports
+        kills += map(str, result.kills)
     for n in todo:
         if n not in out and dead is not None:
             out[n] = dead

@@ -109,6 +109,8 @@ public final class Main {
                 r.addProperty("fingerprint", View.fingerprint(end.view()));
                 r.addProperty("merge_key", end.mergeKey());
                 r.add("fired", end.fired());
+                // A concession can cut a turn's record short, so only a game that is really over proves a kill on the last turn.
+                r.addProperty("game_over", end.game().game().isGameOver());
             } else if (o instanceof TurnRunner.Rejected rj) {
                 r.addProperty("kind", "rejected");
                 r.addProperty("reason", rj.reason());
