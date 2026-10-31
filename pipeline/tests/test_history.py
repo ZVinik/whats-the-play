@@ -36,6 +36,7 @@ from wtp.matching import (
     outcome,
     recorded_turn,
 )
+from wtp.oracle import OracleCard
 from wtp.replay import Side, iter_games
 
 PUMP = normalise("CARDNAME gets +1/+1 until end of turn.", "Pump Bear")
@@ -1701,6 +1702,7 @@ def test_held_up_ungraded_when_the_puzzle_turn_fails_to_replay(lk, tmp_path):
         # "this turn costs" is another spell's reduction, not a card's own.
         ("The next instant or sorcery spell you cast this turn costs {1} less to cast.", True),
         ("This spell costs {1} less to cast for each attacking creature.", False),
+        ("This land costs {1} less to cast.", False),
     ],
 )
 def test_what_counts_as_gaining_mana(text, gains):
@@ -1722,3 +1724,24 @@ def test_a_doesnt_untap_clause_is_no_untap():
 def test_untapping_anything_gains_mana_only_where_it_can_be_reused():
     assert history._gains_mana("Untap target creature.") is False
     assert history._gains_mana("Untap target creature.", reuse=True) is True
+
+
+def _perm(name: str, text: str) -> OracleCard:
+    return OracleCard(name, "{2}", "Creature", text, (), "normal", (name,))
+
+
+@pytest.mark.parametrize(
+    ("text", "gain"),
+    [
+        ("When this creature enters or dies, create a Treasure token.", True),
+        ("Whenever this creature attacks or blocks, add {R}.", True),
+        ("Whenever this creature or another creature enters, create a Treasure token.", True),
+        ("When this creature enters, create a Treasure token.", False),
+        ("Whenever this creature attacks, add {R}.", False),
+        # An untap trigger in a modal bullet is still a trigger.
+        ("Choose one — • When this creature dies, untap target land.", True),
+        ("Choose one --\n• Whenever an opponent draws, untap all lands you control.", True),
+    ],
+)
+def test_their_turn_gain_reads_whole_trigger_conditions(text, gain):
+    assert history._their_turn_gain(_perm("Noggle Robber", text)) is gain

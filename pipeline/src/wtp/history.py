@@ -871,7 +871,7 @@ def _gains_mana(text: str, name: str = "", reuse: bool = False) -> bool:
     {1} less" is another spell's reduction, and is."""
     me = "|" + re.escape(name) if name else ""
     own = re.sub(
-        rf"(?:this (?:spell|card|creature|artifact|enchantment|permanent|ability)|cardname{me})"
+        rf"(?:this (?!turn\b)\w+|cardname{me})"
         r" costs?\b[^.]*",
         "",
         text,
@@ -892,13 +892,14 @@ def _their_turn_gain(o: OracleCard) -> bool:
     """Whether a permanent the expert kept makes mana or Treasures, or untaps lands or permanents,
     on a trigger or an ability that the opponent's turn can use. A trigger that fires only on the
     expert's side (entering, "your upkeep", this creature attacking or dealing combat damage) is
-    spent by then."""
+    spent by then, but only when that event is the whole condition ("enters or dies" is not).
+    Modal bullets are read as sentences of their own."""
     me = re.escape(o.name.lower())
     own_side = re.compile(
         rf"(?:when|whenever) (?:this \w+|{me}) (?:enters(?: the battlefield)?|attacks"
-        r"|deals combat damage to a player)\b|at the beginning of your\b"
+        r"|deals combat damage to a player),|at the beginning of your\b"
     )
-    for sentence in re.split(r"[.\n]", o.oracle_text):
+    for sentence in re.split(r"[.\n•]", o.oracle_text):
         s = sentence.strip().lower()
         triggered = re.match(r"(?:when|whenever|at the beginning of)\b", s)
         if (
