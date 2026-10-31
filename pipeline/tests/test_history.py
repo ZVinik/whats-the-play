@@ -1470,3 +1470,36 @@ def test_mana_kill_on_the_final_turn_is_not_proof(lk, tmp_path, monkeypatch):
     profiles = {"Swamp": BLUE, "Forest": GREEN}
     result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, fits)
     assert result == (None, "ungraded:final_turn@oppo4")
+
+
+class Every(set[str]):
+    def __contains__(self, key: object) -> bool:
+        return True
+
+
+EVERY = Every()
+
+
+def test_a_replayed_game_over_end_names_the_puzzle_turn(lk, tmp_path, monkeypatch):
+    forge = GameOver(EVERY, branches=on_turn(5, COUNTER, PLAIN))
+    result, calls, *_ = settle(lk, tmp_path, monkeypatch, counter_survives, forge=forge)
+    assert result == ("game_over@user3", ()) and calls == []
+
+
+def test_game_over_is_judged_after_several_and_before_too_many_outcomes(lk, tmp_path, monkeypatch):
+    forge = GameOver(EVERY, branches=on_turn(5, COUNTER, PLAIN))
+    result, *_ = settle(
+        lk, tmp_path, monkeypatch, counter_survives, forge=forge, turns=(("user", 3),)
+    )
+    assert result == ("several", ())
+    monkeypatch.setattr(history, "MAX_HISTORIES", 1)
+    result, *_ = settle(lk, tmp_path, monkeypatch, counter_survives, forge=forge)
+    assert result == ("game_over@user3", ())
+
+
+def test_mana_left_up_ungraded_when_a_kept_end_is_game_over(lk, tmp_path, monkeypatch):
+    profiles = {"Swamp": BLUE, "Forest": GREEN}
+    branches = on_turn(5, _lands_end("Swamp"), _lands_end("Forest"))
+    forge = GameOver(EVERY, branches=branches, mana=lambda p: {"expert": BLUE, "opponent": []})
+    result, calls = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped, forge=forge)
+    assert result == (None, "ungraded:game_over@user3") and calls == []
