@@ -114,7 +114,8 @@ public class ManaUpTest extends ForgeTest {
     }
 
     /** Ten sources: eight lands, a Treasure and a Signet (slow path) or a Sol Ring (fast path). */
-    @Test
+    // The bound is loose on purpose: it catches a path that went exponential, not a slow machine.
+    @Test(timeOut = 10_000)
     public void tenSourcesAreFast() {
         String[] slow = {"Forest", "Forest", "Forest", "Island", "Island", "Island", "Plains", "Mountain",
                 "T:c_a_treasure_sac", "Azorius Signet"};
@@ -123,9 +124,7 @@ public class ManaUpTest extends ForgeTest {
         for (String[] b : List.of(fast, slow)) {
             Player p = game(b).expert();
             ManaUp.of(p);
-            long t = System.nanoTime();
             for (int i = 0; i < 5; i++) ManaUp.of(p);
-            System.out.println("mana_up " + (b == fast ? "fast" : "slow") + " ms: " + (System.nanoTime() - t) / 5_000_000.0);
         }
     }
 }
