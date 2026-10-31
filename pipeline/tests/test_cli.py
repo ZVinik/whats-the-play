@@ -661,3 +661,22 @@ def test_history_funnel_counts_a_reason_once_whatever_turn_it_failed_on(tmp_path
     rows, funnel = run_history(data)
     assert {r["reason"] for r in rows} == {"step:x@user2", "step:x@user3", "step:x@user4"}
     assert funnel["step:x"] == 5 and set(funnel) == {"step:x", "seconds", "wall_seconds"}
+
+
+def test_helper_dead_in_settle_mana_is_restarted_for_the_next_turn(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    log = stub_run(monkeypatch)
+    calls = []
+
+    def settle_mana(helper, *a):
+        calls.append(helper)
+        if len(calls) == 1:
+            raise HelperError("helper_died")
+        return None, "ungraded:no_play"
+
+    monkeypatch.setattr("wtp.cli.settle_mana", settle_mana)
+    rows, _ = run_expert_lines(data)
+    # A bare `helper_died` (not `verify:`) is what makes `_play_game` restart the helper.
+    assert [r["reason"] for r in rows] == ["helper_died", "pinned"]
+    assert [e for e in log if isinstance(e, str)] == ["start", "exit", "start", "exit"]
+    assert calls[0] is not calls[1]

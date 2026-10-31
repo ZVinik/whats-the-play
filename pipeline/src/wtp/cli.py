@@ -189,7 +189,14 @@ def _expert_turn(
                 if (again_.reason, again_.position) != (r.reason, r.position):
                     reason = "nondeterministic"
             if reason == "pinned" and (pinned := v.outcome):
-                mana = settle_mana(helper, game, n, position, pinned, lk, args.seed, args.max_steps)
+                try:
+                    mana = settle_mana(
+                        helper, game, n, position, pinned, lk, args.seed, args.max_steps
+                    )
+                except HelperError as e:
+                    # The game's long-lived helper died, so `_play_game` must see a bare
+                    # `helper_died` to restart it; the fresh-helper checks keep `verify:`.
+                    reason, mana = e.code, (None, "")
                 v = replace(v, mana_left_up=mana[0], mana_detail=mana[1])
                 if mana[0] is not None:
                     # The proof rests on replay-mode replays that the checks above don't cover.
