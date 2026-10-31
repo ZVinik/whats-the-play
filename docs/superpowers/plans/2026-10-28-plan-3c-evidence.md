@@ -762,7 +762,7 @@ Then the controller re-runs the all-candidates sample. Every pinned row must be 
 
 **Why.** The user clarified the goal of grading mana (2026-10-30), replacing the 2026-10-28 decision "grade the
 mana left up, as colours and amount, only when the opponent's next turn proves it" (Task 6c):
-- The grade is **did the expert hold this card up going into the opponent's turn**, not "did they cast it
+- The grade is **did the expert hold this play up going into the opponent's turn**, not "did they cast it
   there". Holding {1}{W} for Magnificent End has value even if the opponent, afraid of it, never attacks.
 - Costs that vary count at their real value: End held at {1}{W} for an attacker is the point of the card.
 - What happens on the opponent's turn is not graded or played through. What the expert drew there is
@@ -771,109 +771,159 @@ mana left up, as colours and amount, only when the opponent's next turn proves i
 - Scope: the goal is to match the expert, never to evaluate Magic in general.
 
 Task 6c's design cannot express this: it grades a profile only when a replay of the opponent's turn kills every
-other profile, so it grades nothing when the opponent doesn't give the expert a reason to cast (0 HOB pins
-graded), and a card drawn on that turn can decide the proof (Limited final review, Important 1).
+other profile, so it graded nothing on HOB, and a card drawn on that turn can decide the proof (Limited final
+review, Important 1). Plan reviews: `.superpowers/sdd/2026-10-28-plan-3c-evidence/task-9-plan-review-{technical,limited}.md`
+(rulings R32-R35 in progress.md).
+
+**User rulings (2026-10-30).**
+- Price each play at **the cheapest it could cost on the opponent's turn**.
+- A cost or casting condition the opponent's turn could make true counts as met ("if a creature died this
+  turn", "only during combat", "only during an opponent's turn", a target-conditioned reduction): it is still
+  held up for the option.
+- Activated abilities count, including Food, Clue and similar tokens, cycling and channel from hand, and crew.
+- X: held if X = 1 is affordable; the entry carries the largest affordable X.
+- Convoke, improvise and delve are bounded: priced from the expert's end-of-turn creatures, artifacts and
+  graveyard.
 
 **The rule.**
-- **Held plays.** At the end of puzzle turn `n`, the expert's plays that can be made on the opponent's turn:
-  - spells in hand that can be cast at instant speed (instants, flash, or a static granting flash);
-  - instant-speed spells castable from the expert's graveyard or exile (flashback and similar);
-  - non-mana activated abilities of permanents the expert controls, and of cards in hand (cycling,
-    channel), that can be activated on the opponent's turn (user, 2026-10-30).
+- **Where.** A new `forge-helper/src/main/java/wtp/helper/HeldUp.java`, called from `Main` (~113-119) on every
+  `end` reply with the expert's `EnumeratingController` (always the expert's: `TurnRunner` ~141, ~154). It reads
+  the end's live game. The reply gains `held_up`: `{"plays": [...], "unpriced": [...]}`, each entry
+  `{"name": <playName(sa), the face>, "ability": <the label's ability text> | null, "x": <int> | null}`, sorted
+  and deduplicated; or the string `"unsupported_source"` (a `ManaPayments` `mana_source…` Unsupported, which every
+  play would hit). Outside the view and the fingerprint.
+- **Which plays.** The expert's cards in hand, graveyard, exile and command zone, and the permanents they control
+  (as `ComputerUtilAbility.getAvailableCards` ~69-81, without any library). Their abilities from
+  `c.getAllPossibleAbilities(expert, false)` (Card.java ~7376-7462; includes flashback-style alternative costs),
+  minus mana abilities and land plays. For each:
+  - `getRestrictions().isPlayerTurn()` ("only during your turn"): not held.
+  - Sorcery speed (equip, loyalty, "activate only as a sorcery", a sorcery without a flash grant): not held.
+    `sa.canPlay()` at the end point answers this correctly for instants, flash, `CastWithFlash` statics and
+    activated abilities (SpellAbility.java ~2596-2624).
+  - **Conditions the opponent's turn could make true count as met (R33).** `OpponentTurn$`, `ActivationPhases$`
+    and the per-turn activation limit would fail at the expert's cleanup (SpellAbilityRestriction.java
+    ~286-297; per-turn counts reset only after the end point, Game.java ~1226-1241). Evaluate them as met by
+    removing the param (`CardTraitBase.removeParam` / `putParam`, ~103-107) in a `try`/`finally`, or by the
+    equivalent for the limit. Any condition that can't be forced this way makes the play **unpriced**, never
+    not held.
+  - **Target legality is not checked.** A counterspell with an empty stack, or End with no creature on the
+    board, can still be held.
+- **Price (R33).**
+  - A target-conditioned `ReduceCost` static (`ValidTarget$`, no `UnlessValidTarget$`) hosted on the play's own
+    card (44 of Forge's 57): remove `ValidTarget` in a `try`/`finally`, then price with `calculateManaCost`, so
+    Forge's own requirement check and `Amount$` apply. End is {1}{W}, Uneasy Partings {2}{U}.
+  - One hosted elsewhere ("spells that target CARDNAME"), and ability-level `ReduceCost$`: the existing
+    current-board `payableWithATarget` (its target is a permanent that exists now; the ability-level amount
+    needs a target).
+  - `RaiseCost` + `UnlessValidTarget$` (Mavinda only): unpriced.
+  - X: `ComputerUtilMana.calculateManaCost(cost, sa, p, true, X, false)` for X = 1, 2, … while affordable.
+  - Alternative costs (flashback, 601.2b) each priced; kicker unkicked; Phyrexian, `{2/W}`, snow and anything
+    `ManaPayments` refuses: unpriced.
+- **Affordable (R32)** iff `ManaPayments.options(expert, price, sa)` is non-empty on the live game, as
+  `EnumeratingController.canPay` (~314-317), so restrictions are checked against the real spell and a mana
+  creature can't pay its own `{T}` ability (`hostBusy`, ManaPayments.java ~155-161). Non-mana costs:
+  `CostPayment.canPayAdditionalCosts` (summoning-sick creatures can't pay `{T}`; one that entered this turn is
+  still sick on the opponent's turn).
+- **Convoke, improvise, delve, crew and other tap or sacrifice costs (R35).** A pricing-mode flag on the
+  controller, set in a `try`/`finally`; outside it `RefusingController` keeps throwing (~155-162), so graph runs
+  and pins don't change.
+  - Delve: return `min(generic, graveyard size)` graveyard cards.
+  - Convoke and improvise: `HeldUp` tries subsets of the untapped creatures or artifacts (summoning-sick
+    creatures may convoke), at most 6 candidates, else unpriced; each chosen card pays an unpaid coloured shard
+    of its colour if there is one, else generic.
+  - `ManaPayments.options` gains an excluded-cards parameter, skipped in `groups` beside `hostBusy`, so a
+    creature or artifact used for convoke, improvise, crew or a tap/sacrifice cost can't also make mana. Crew and
+    "tap an untapped creature you control" use the same subset search; a sacrifice cost that needs a mana source
+    (a lone Treasure for "sacrifice an artifact") excludes it the same way.
+  - Any `Unsupported` while pricing one play makes that play alone unpriced.
+- **Python (`settle_mana`, history.py ~817-869).** Replay turn `n` and keep the ends whose Outcome is the pinned
+  one (as today). Delete the `no_play` early return and the export / `fits_later` loop.
+  1. Any kept end's `held_up` a string: `ungraded:<it>`. Keep `mode_mismatch`, `game_over@user{n}` and the
+     replay-failure `@user{n}` details.
+  2. Group the ends by `frozenset(plays)`. One group: graded, detail `determined`.
+  3. Several: evidence from the opponent's next turn (`recorded_turn(game, m, lk, "oppo")`, `m` per R2). A spell
+     in `other_spells` matches a held play by name; an activation in `other_activations` matches by
+     `normalise(ability, card)`, as matching.py ~483-488. Only plays some group lists count. A group lacking an
+     evidence play is impossible; exactly one left: `proven`. Otherwise `ungraded:several` (also with no next-turn
+     record), or `ungraded:none` (pricing missed something, or mana gained on that turn).
+  4. **Evidence is void (R34), `ungraded:mana_gained`,** when on that opponent turn a permanent with a mana
+     ability entered under the expert's control (a Treasure made there), or any expert play that turn adds mana,
+     untaps, or reduces costs (oracle text). The turn's record is unordered, so such a cast can't prove the held
+     price.
+  5. Evidence counts only for names held in hand or on the battlefield at the end of turn `n`; a name held only in
+     the graveyard or exile gives none (a drawn hand copy could have cost less).
+  6. Flash permanents give no evidence (`other_spells` is instants and sorceries only, matching.py ~340), and
+     groups differing only in X can't be split: both `ungraded:several` when they disagree.
+- **Verdict and rows.** `lines.py` `Verdict` (~55-60): `mana_left_up` / `mana_detail` become
+  `held_up: tuple[str, ...] | None`, `held_unpriced: tuple[str, ...]` (the union over the kept ends) and
+  `held_detail: str | None`. Python builds the strings: `"Opt"`, `"Stroke of Genius (X=3)"`,
+  `"Gideon's Lawkeeper: <ability text>"`. cli.py: `_blank_row` ~122-123, the `settle_mana` call and its
+  `helper_died` ~192-199 (leaves `held_detail` `None`, not `""`), the fresh-helper re-check ~200-204 (stays; a
+  mismatch sets the row `nondeterministic`, which unpins the turn), rows ~215-216.
+- **Delete the dead code.** `ManaUp.java`, `ManaUpTest`, the `mana_up` reply field and its README text have no
+  reader once `settle_mana` prices from `held_up` (R32). Delete Task 6c's obsolete Python tests by name:
+  `…without_a_recorded_play`, `…when_two_profiles_fit`, `…compared_whole`, `…kill_is_attributed_to_any_field`,
+  `…kill_on_the_final_turn_is_not_proof`, `…too_many_sources`; keep and rename the mode_mismatch and game_over
+  ones.
+- **Limited final-review minor 5.** Until-end-of-turn effects end before the end point (PhaseHandler.java ~406),
+  so granted haste is already gone: pin it with a test. Skip `isPlayerTurn` mana abilities in
+  `ManaPayments.groups`. Write the remaining gaps in NOTES.md: `Condition$ PlayerTurn` haste and flash statics
+  (Bello, Blacksmith's Talent) still apply at cleanup and over-credit; an opponent's "can't cast spells during
+  your turn" static doesn't apply at cleanup.
+- **Docs.** forge-helper/README.md (`end` reply), forge-helper/NOTES.md ("Plan 3c Task 9 findings"),
+  docs/pipeline-notes.md, roadmap line ~62 (the 2026-10-28 decision, superseded), this plan's User decisions and
+  Global Constraints.
 
-  A play is named by its card name (abilities: card name and ability text, as the labels name them).
-- **Price: the cheapest the play could cost on the opponent's turn** (user, 2026-10-30). Forge's price on the
-  current board, with every target-conditioned reduction that can apply to it taken as applying (the Task 8b
-  statics: `ReduceCost` + `ValidTarget$` without `UnlessValidTarget$`, ability-level `ReduceCost$`), and a
-  `RaiseCost` that a target lifts (`UnlessValidTarget$`) taken as lifted. Magnificent End is {1}{W}, Uneasy
-  Partings {2}{U}.
-  - **X (user, 2026-10-30):** a play with X is held if X = 1 is affordable, and how much is held matters: its
-    entry carries the largest affordable X, as `"Name (X=3)"`.
-  - **Convoke, delve, improvise and similar (user, 2026-10-30) are bounded:** they are priced from what the
-    expert has at the end of turn `n`: untapped creatures for convoke (each pays {1} or one of its colours),
-    artifacts for improvise, graveyard cards for delve. A source used for convoke or improvise can't also make
-    mana, so these are checked together with the pools, not added after.
-  - A play whose cost Forge can't compute this way (anything this list doesn't cover) is **unpriced**: left out
-    of the grade alone, named in the detail, never guessed. The rest of the set is still graded.
-- **Held up** for one end: the held plays whose cheapest price one pool of that end's `mana_up["expert"]`
-  profile pays (Task 6c's pools: restricted `-` mana pays only creature spells). Each play is judged alone;
-  whether two could both be cast is not graded.
-- **Graded set.** `settle_mana` replays turn `n` (as today) and keeps the ends whose Outcome is the pinned one.
-  Ends differ only in payment, so they can disagree on what was held up:
-  1. All kept ends give the same set: graded, detail `determined`. No opponent-turn evidence is needed.
-  2. They disagree: group the ends by set. A held play the expert made on the opponent's next turn
-     (`other_spells` / `other_activations` of `recorded_turn(game, m, lk, "oppo")`, `m` per R2; only names
-     the expert held at the end of turn `n`) is evidence: a group whose set lacks it is impossible, because the
-     real price was at least the cheapest. Exactly one group left: graded, detail `proven`. Otherwise
-     `ungraded:several` (or `ungraded:none`, which means the pricing missed something).
-  3. No Forge replay of the opponent's turn: the evidence is set logic over recorded names.
-- **Ungraded by name:** `too_many_sources`, `unsupported_source`, `mode_mismatch`, a game over during turn `n`
-  (R20), a replay failure, as today.
-
-**Also from the Limited final review (minor 5).** The profile is computed at the expert's cleanup
-(`TurnRunner` ~183, `Main` ~113-119). A source whose mana ability is restricted to the expert's own turn, or
-that works only through an until-end-of-turn effect (granted haste), must not count. Check when Forge ends
-those effects relative to that point and pin it with a test; refuse such sources by name if the order is wrong.
-
-**Files and code locations** (checked against 54ba73a; re-check before dispatch):
-- `forge-helper/src/main/java/wtp/helper/ManaUp.java`: `of(Player)` ~38-60 (source scan), the pool search
-  below it; add the held-up computation here (it needs the pools).
-- `forge-helper/src/main/java/wtp/helper/EnumeratingController.java` `targetCanLowerCost` ~263-285: move the
-  static scan into `Costs.java` so the controller and ManaUp share it.
-- `forge-helper/src/main/java/wtp/helper/Main.java` ~113-119: the `end` reply gains `held_up`:
-  `{"plays": [names], "unpriced": [names]}` or a string naming why there is none. Outside the view and the
-  fingerprint, like `mana_up`.
-- `forge-helper/README.md` (the `end` reply), `forge-helper/NOTES.md` ("Plan 3c Task 9 findings").
-- `pipeline/src/wtp/history.py` `settle_mana` ~817-869: rewritten as above; its docstring states the user's
-  rule. `fits_later` is no longer called from it.
-- `pipeline/src/wtp/lines.py` `Verdict` ~55-60: `mana_left_up` and `mana_detail` become
-  `held_up: tuple[str, ...] | None` and `held_detail: str | None` (no field kept for the old grade).
-- `pipeline/src/wtp/cli.py` ~120-125, ~195-205, ~215-220: rows carry `held_up` and `held_detail`; the
-  fresh-helper re-check of a graded set stays. A `helper_died` from `settle_mana` (~192-199, fix round 1)
-  leaves `held_detail` `None`, not `""`, as on every other unrun row.
-- Docs: roadmap line ~62 (the 2026-10-28 decision, superseded), the plan's User decisions and Global
-  Constraints, docs/pipeline-notes.md.
-
-- [ ] **Step 1: Write the failing tests:**
-  - Helper (`ManaUpTest` or a new `HeldUpTest`), the expert at the end of their turn:
-    - Island up, Opt in hand: `plays` `["Opt"]`. Forest up instead: `[]`.
-    - Plains + one other land up, Magnificent End in hand, no tapped creature anywhere: `["Magnificent End"]`
-      ({1}{W}). One Plains up: `[]`.
-    - Three Islands, Uneasy Partings: held ({2}{U}).
-    - A sorcery in hand with mana up: not held. A creature with flash: held. A flashback instant in the
-      graveyard: held at its flashback cost.
-    - A convoke instant with one land and two untapped creatures: held; with the creatures tapped: not held. A
-      mana creature used for convoke can't also make mana.
-    - A delve instant priced from the graveyard count.
-    - An X instant with 4 mana up after paying the rest: `"Name (X=3)"`-style entry; with only X = 0
-      affordable: not held.
-    - An activated ability ("{1}{W}, {T}: tap target creature") on an untapped creature with {1}{W} up: held;
-      with the creature tapped: not held. Cycling from hand: held.
-    - A creature-only restricted land pays a flash creature, not an instant.
-    - Minor 5: a mana source usable only during its controller's turn, and a creature given haste until end of
-      turn, add nothing.
+- [ ] **Step 1: Write the failing tests** (real cards, all in Forge's cardsfolder):
+  - Helper (`HeldUpTest`), the expert at the end of their turn:
+    - Opt with an Island up: held; with a Forest: not. A counterspell with an empty stack: held.
+    - Magnificent End over Plains + one land, no creature anywhere: held; one Plains: not.
+    - Ambush Viper (flash creature): held. A sorcery: not; with Leyline of Anticipation: held.
+    - Think Twice in the graveyard: 2 Islands not held (flashback {2}{U}), 3 held.
+    - Sprout Swarm ({1}{G}, convoke): one Forest + one untapped creature held; a lone Llanowar Elves doesn't hold
+      it (it can't make mana and convoke both); Elves + another creature does; a summoning-sick creature can
+      convoke.
+    - Murderous Cut (delve): Swamp + 4 graveyard cards held, 3 not.
+    - Stroke of Genius: 6 Islands gives X=3; 3 Islands not held.
+    - Gideon's Lawkeeper ({W},{T}: tap target creature): untapped held, tapped not, cast this turn not. A mana
+      creature's own other `{T}` ability isn't paid by its own mana.
+    - Tranquil Thicket cycling from hand: held. A Food's {2}, sacrifice: held with {2}, and a Treasure may pay it;
+      "Sacrifice an artifact" against a lone Treasure that must also pay the mana: not held.
+    - A crew ability with an untapped non-mana creature of enough power: held.
+    - An "only during combat" instant and an "activate only once each turn" pump already used this turn: held.
+    - Cinderhaze Wretch (`{T}`, only during your turn): not held.
+    - Ancient Ziggurat + Forest: Ambush Viper held, Plummet ({1}{G}) not.
+    - Gut Shot ({R/P}): unpriced.
+    - Expedite on a Llanowar Elves cast this turn: the Elves adds nothing.
+    - Determinism: after `held_up`, `View.of` and the fingerprint are unchanged, targets and params restored, and
+      two runs byte-identical.
   - Python (`test_history.py`, stubbed replies):
-    - `test_held_up_is_determined_when_every_payment_agrees`: two ends, different profiles, same set.
-    - `test_held_up_is_proven_by_a_held_play_on_the_next_turn`: sets `{End}` and `{}`; the expert cast End
-      on the opponent's turn: `proven`, `("Magnificent End",)`.
-    - `test_a_play_drawn_on_the_next_turn_is_not_evidence`: the user's Opt example. Sets `{Opt}` and `{}`;
-      the expert casts Opt, then a card not held at turn `n`. The second cast is ignored and Opt alone gives
-      `proven`, `("Opt",)`.
-    - `test_held_up_ungraded_when_groups_disagree_without_evidence`: `ungraded:several`.
-    - `test_held_up_ungraded_when_evidence_kills_every_group`: `ungraded:none`.
-    - The existing too_many_sources / mode_mismatch / game_over tests, renamed to the new fields.
-  - `test_cli.py`: rows carry `held_up` and `held_detail`.
-  - `WTP_FORGE=1`: Task 6c's real game (Forest/Island, the {U} instant) gives `held_up` `["<instant>"]`,
-    `determined` or `proven` as the payments allow; the variant where the opponent never attacks and the
-    expert holds End over Plains + land gives `["Magnificent End"]`, `determined`.
+    - `test_held_up_is_determined_when_every_payment_agrees`;
+    - `test_held_up_is_proven_by_a_held_play_on_the_next_turn` (End);
+    - `test_an_activation_is_evidence` (by normalised text);
+    - `test_a_play_drawn_on_the_next_turn_is_not_evidence` (the user's Opt example: Opt alone gives `proven`);
+    - `test_evidence_is_void_when_mana_was_gained` (a Treasure made that turn: `ungraded:mana_gained`);
+    - `test_a_graveyard_only_name_is_not_evidence`;
+    - `test_held_up_ungraded_when_groups_disagree_without_evidence`, and on X alone;
+    - `test_held_up_ungraded_when_evidence_kills_every_group` (`ungraded:none`);
+    - ends differing only in unpriced plays are one group; `held_unpriced` is their union;
+    - the renamed mode_mismatch and game_over tests; `held_detail` is `None` on `helper_died`.
+  - `test_cli.py`: rows carry `held_up`, `held_unpriced`, `held_detail`.
+  - `WTP_FORGE=1`, through the fresh-helper re-check: user lands Forest, Forest, Plains, Plains; on turn 4 the
+    expert casts Grizzly Bears (leaving Plains+Plains or Forest+Plains up) with Magnificent End in hand; the
+    opponent never attacks: `["Magnificent End"]`, `determined`. Task 6c's Forest/Island game with the {U}
+    instant cast on the opponent's turn: the instant is held, `determined` or `proven` as the payments allow.
 - [ ] **Step 2: Run; expect FAIL.**
-- [ ] **Step 3: Implement.** Rebuild the jar.
+- [ ] **Step 3: Implement.** Rebuild the jar (`vendor/maven/bin/mvn -q -f forge-helper/pom.xml package -DskipTests`).
+  Memoize `options` by price string within one end.
 - [ ] **Step 4: Run the helper suite, the full Python suite and `WTP_FORGE=1`; expect PASS.**
-- [ ] **Step 5: Commit** — `feat: grade the held cards the expert kept castable`
+- [ ] **Step 5: Commit** — `feat: grade the held plays the expert kept castable`
 
-**Then (a measurement gate):** both 50-turn samples. Pins must be unchanged (this task touches only the mana
-columns). Report how many pinned turns get a graded set, how many `determined` / `proven` / ungraded by reason,
-and list every pinned turn with a non-empty graded set or an `unpriced` play for the user to hand-check.
+**Then (a measurement gate):** both 50-turn samples. Pins must be unchanged, except a turn the fresh re-check
+makes `nondeterministic` (report it). Report how many pinned turns get a graded set, how many `determined` /
+`proven` / ungraded by reason, the unpriced plays by name, and the time per turn against Task 8b's (`held_up`
+runs on every `end` of every replay; if it is noticeably slower, compute it only when the step request asks).
+List every pinned turn with a non-empty graded set or an unpriced play for the user to hand-check.
 
 ### Task 8: The yield, the audit, and the removal-pairing gate
 
