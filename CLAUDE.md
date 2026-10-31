@@ -20,7 +20,7 @@ Read [docs/workflow.md](docs/workflow.md) (who the user is, how plans run) and [
 - Pin dependency versions. Add a dependency only when the standard library can't do the job. Get Forge only from the official Card-Forge repository at a pinned release, built from source; never use prebuilt engine bundles from third-party projects.
 - Worktrees: never symlink or junction `data/`, `vendor/` (or anything else) into a worktree; the pipeline, the pre-commit hook and Maven use the main checkout's `data/` and `vendor/` from any worktree. Remove worktrees only with `python -m wtp remove-worktree PATH`, never `git worktree remove --force` or `rm -rf`: a forced removal deletes through links, which lost both on 2026-10-26.
 - Destructive or outward-facing actions (force-pushing, deleting branches or data, changing repo visibility, deploying the site) need the user's explicit go-ahead each time.
-- The user works across multiple computers.  Preference using non-memory storage locations for
+- The user works across multiple computers. Prefer storage that travels with the repo (committed docs and plans) over Claude's local memory or files outside the repo, for anything a later session needs: preferences, rulings, plan state.
 
 ## Hard rules: third-party terms
 
