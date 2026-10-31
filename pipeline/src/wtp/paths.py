@@ -35,9 +35,10 @@ def forge_checkout() -> Path:
 
 
 def helper_jar() -> Path:
-    # A sample run can use a copied jar while the real one is rebuilt.
+    # A sample run can use a copied jar while the real one is rebuilt. Absolute, so a different
+    # working directory can't change which jar a relative override names.
     if override := os.environ.get("WTP_HELPER_JAR"):
-        return Path(override)
+        return Path(override).resolve()
     return repo_root() / "forge-helper" / "target" / "forge-helper.jar"
 
 

@@ -870,8 +870,11 @@ def test_real_helper_replays_a_target_reduced_spell(tmp_path):
     assert [c["name"] for c in r.position["opponent"]["graveyard"]] == ["Magnificent End"]
 
 
-def test_helper_jar_env_var_overrides_the_default(monkeypatch):
+def test_helper_jar_env_var_overrides_the_default(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("WTP_HELPER_JAR", raising=False)
-    assert ForgeHelper()._cmd[-1] == str(paths.helper_jar())
+    assert paths.helper_jar() == paths.repo_root() / "forge-helper" / "target" / "forge-helper.jar"
     monkeypatch.setenv("WTP_HELPER_JAR", "copy.jar")
-    assert ForgeHelper()._cmd == ["java", "-jar", "copy.jar"]
+    # Absolute, so the helper's working directory can't change which jar it names.
+    assert paths.helper_jar() == (tmp_path / "copy.jar").resolve()
+    assert ForgeHelper()._cmd == ["java", "-jar", str((tmp_path / "copy.jar").resolve())]
