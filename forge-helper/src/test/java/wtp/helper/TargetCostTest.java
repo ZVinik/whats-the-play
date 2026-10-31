@@ -124,15 +124,14 @@ public class TargetCostTest extends ForgeTest {
         assertEquals(options(first(g, "targets")).size(), 2);
     }
 
-    @Test
-    public void theCheckLeavesNoTargetsAndTheGraphIsDeterministic() {
-        String b = board(2, "", creature(20, "Grizzly Bears", true));
-        Games.Loaded l = Games.load(PositionTest.pos(b), 1);
+    /** Runs the priority filter once and fails if any ability of the expert's hand keeps a target. */
+    private static void assertNoTargetsAfterPricing(String board) {
+        Games.Loaded l = Games.load(PositionTest.pos(board), 1);
         EnumeratingController c = new EnumeratingController(l.game(), l.expert(), new Chooser(List.of()));
         try {
             c.chooseSpellAbilityToPlay();
-        } catch (NeedChoice expected) {
-            // the priority choice; the pricing before it is what is under test
+        } catch (NeedChoice | Unsupported expected) {
+            // the priority choice, or the two-reducer rejection: the pricing before either is what is under test
         }
         for (forge.game.card.Card card : l.expert().getCardsIn(forge.game.zone.ZoneType.Hand)) {
             for (forge.game.spellability.SpellAbility sa : card.getAllPossibleAbilities(l.expert(), true)) {
@@ -141,7 +140,32 @@ public class TargetCostTest extends ForgeTest {
                 }
             }
         }
+    }
+
+    @Test
+    public void theCheckLeavesNoTargetsAndTheGraphIsDeterministic() {
+        String b = board(2, "", creature(20, "Grizzly Bears", true));
+        assertNoTargetsAfterPricing(b);
         assertEquals(build(b, 5000).toString(), build(b, 5000).toString());
+    }
+
+    @Test
+    public void aRejectedPricingLeavesNoTargets() {
+        assertNoTargetsAfterPricing(board(3, "{\"id\":20,\"name\":\"Killian, Ink Duelist\"},", creature(21, "Grizzly Bears", true)));
+    }
+
+    /** A plain RaiseCost with a ValidTarget isn't gated: the play is offered at its untargeted price, and the cast rolls back. */
+    @Test
+    public void aPlayWhoseEveryTargetCostsMoreIsPruned() {
+        String b = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Swamp\"}],"
+                + "\"hand\":[{\"id\":50,\"name\":\"Disfigure\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":60,\"name\":\"Icefall Regent\"}]}}";
+        JsonObject g = build(b, 5000);
+        complete(g);
+        assertEquals(casts(g, "Disfigure"), 0);
+        // The same spell at an ordinary target is a line, so the missing cast is the {2} surcharge.
+        String bears = b.replace("Icefall Regent", "Grizzly Bears");
+        assertTrue(casts(build(bears, 5000), "Disfigure") > 0);
     }
 
     private static final String ALLOW = "{\"expert\":[],\"opponent\":[\"" + END + "\"]}";
@@ -165,6 +189,8 @@ public class TargetCostTest extends ForgeTest {
     public void theOpponentCastsItAgainstAnAttacker() {
         String board = attack(END, 2, "Plains", "{\"id\":1,\"name\":\"Grizzly Bears\"}");
         int attack = attackWith(board, ALLOW);
+        // Precombat nobody has a tapped target, so the End isn't offered and the first decision is the attack.
+        assertEquals(step(board, ALLOW, List.of()).get("kind").getAsString(), "attackers");
         JsonObject priority = step(board, ALLOW, List.of(attack));
         assertEquals(priority.get("player").getAsString(), "opponent");
         List<Integer> path = new ArrayList<>(List.of(attack, index(priority, "cast")));
