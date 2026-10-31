@@ -9,6 +9,8 @@ import com.google.gson.JsonPrimitive;
 import forge.ai.ComputerUtilMana;
 import forge.card.CardStateName;
 import forge.game.Game;
+import forge.game.ability.AbilityUtils;
+import forge.util.Expressions;
 import forge.game.GameActionUtil;
 import forge.game.card.Card;
 import forge.game.card.CardLists;
@@ -97,7 +99,7 @@ public final class HeldUp {
         EnumeratingController controller = (EnumeratingController) expert.getController();
         Set<Play> held = new TreeSet<>(ORDER);
         Set<Play> unpriced = new TreeSet<>(ORDER);
-        try {
+        try (OpponentsTurn view = new OpponentsTurn(expert)) {
             for (Card c : cards(l.game(), expert)) {
                 for (SpellAbility sa : abilities(c, expert)) {
                     if (fault != null) fault.accept(sa);
@@ -337,12 +339,17 @@ public final class HeldUp {
         try {
             for (StaticAbility st : host.getStaticAbilities()) {
                 if (!st.checkMode(StaticAbilityMode.ReduceCost) || !"Card.Self".equals(st.getParam("ValidCard"))) continue;
+                // Its amount is a count (attackers, graveyard cards, affinity, harmonize) that the opponent's turn sets.
+                if (!constant(st.getParam("Amount")) && st.matchesValidParam("ValidSpell", sa)
+                        && (sa.isSpell() || !"Spell".equals(st.getParam("Type")))) {
+                    throw new Unsupported("held_up:scaled_reduction");
+                }
                 List<String> keys = new ArrayList<>(GATES);
                 if (!st.hasParam("UnlessValidTarget")) keys.add("ValidTarget");
                 Map<String, String> saved = new HashMap<>();
                 forced.put(st, saved);
                 for (String k : keys) {
-                    if (!st.hasParam(k)) continue;
+                    if (!st.hasParam(k) || judgedOnTheBoard(st, k)) continue;
                     saved.put(k, st.getParam(k));
                     st.removeParam(k);
                 }
@@ -355,6 +362,103 @@ public final class HeldUp {
             return best > 0 ? new Verdict(Kind.HELD, best) : NOT_HELD;
         } finally {
             forced.forEach((st, saved) -> saved.forEach(st::putParam));
+        }
+    }
+
+    private static boolean constant(String amount) {
+        return amount == null || amount.matches("\\d+") || amount.equals("Undaunted");
+    }
+
+    private static boolean own(String filter) {
+        return filter.contains("YouCtrl") || filter.contains("YouOwn") || filter.contains("Self");
+    }
+
+    /**
+     * Conditions the opponent's turn can't change, so the end board answers them: what the expert controls
+     * ("if you control a Wizard", power 4 or greater) and which turn it is (handled by {@link OpponentsTurn}).
+     * Events and turn history (a creature died, life was gained, an attacker, the opponent cast) are forced instead.
+     */
+    private static boolean judgedOnTheBoard(StaticAbility st, String key) {
+        String value = st.getParam(key);
+        return switch (key) {
+            case "IsPresent" -> own(value);
+            case "CheckSVar" -> st.getSVar(value).startsWith("Count$Valid") && own(st.getSVar(value));
+            case "Condition" -> value.equals("PlayerTurn") || value.equals("NotPlayerTurn");
+            default -> false;
+        };
+    }
+
+    /**
+     * The pricing statics (cost changes and flash grants, on any card) as the opponent's turn will see them,
+     * while the expert's end is judged: "during your turn" off and "not your turn" on for the expert's cards
+     * (the other way for the opponent's), a spells-cast-this-turn count at 0 and "first spell" limits met, and
+     * the flash grants that wait for an event (an attacker, a blocker, the opponent casting a spell, an
+     * opponent's end step) taken as met. A static that must be off is given a game stage that never holds.
+     * Closing puts every param back.
+     */
+    private static final class OpponentsTurn implements AutoCloseable {
+        private final Map<StaticAbility, Map<String, String>> saved = new HashMap<>();
+
+        OpponentsTurn(Player expert) {
+            Player opponent = expert.getSingleOpponent();
+            for (Card c : expert.getGame().getCardsInGame()) {
+                for (StaticAbility st : c.getStaticAbilities()) {
+                    if (st.checkMode(StaticAbilityMode.ReduceCost) || st.checkMode(StaticAbilityMode.RaiseCost)
+                            || st.checkMode(StaticAbilityMode.CastWithFlash)) {
+                        view(st, expert, opponent);
+                    }
+                }
+            }
+        }
+
+        private void set(StaticAbility st, String key, String value) {
+            Map<String, String> m = saved.computeIfAbsent(st, k -> new HashMap<>());
+            if (!m.containsKey(key)) m.put(key, st.getParam(key));
+            if (value == null) st.removeParam(key);
+            else st.putParam(key, value);
+        }
+
+        private void unset(StaticAbility st, String... keys) {
+            for (String k : keys) if (st.hasParam(k)) set(st, k, null);
+        }
+
+        private void view(StaticAbility st, Player expert, Player opponent) {
+            Card host = st.getHostCard();
+            boolean mine = host.getController().equals(expert);
+            boolean on = true;
+            String condition = st.getParam("Condition");
+            if ("PlayerTurn".equals(condition)) on = !mine;
+            else if ("NotPlayerTurn".equals(condition)) on = mine;
+            if (st.hasParam("PlayerTurn")) on &= AbilityUtils.getDefinedPlayers(host, st.getParam("PlayerTurn"), st).contains(opponent);
+            String count = st.getParam("CheckSVar");
+            if (count != null && st.getSVar(count).startsWith("Count$ThisTurnCast")) {
+                // Spells the opponent cast this turn are an event to take as met; the expert's own start at 0.
+                if (!st.getSVar(count).contains("OppCtrl")) {
+                    String compare = st.getParamOrDefault("SVarCompare", "GE1");
+                    on &= Expressions.compare(0, compare.substring(0, 2), AbilityUtils.calculateAmount(host, compare.substring(2), st));
+                }
+                unset(st, "CheckSVar", "SVarCompare");
+            }
+            if (!on) {
+                set(st, "GameStage", "BeforeMulligan");
+                return;
+            }
+            if (condition != null && judgedOnTheBoard(st, "Condition")) unset(st, "Condition");
+            unset(st, "PlayerTurn", "Phases");
+            if (st.checkMode(StaticAbilityMode.ReduceCost)) unset(st, "OnlyFirstSpell");
+            if (st.checkMode(StaticAbilityMode.CastWithFlash)) {
+                for (String k : List.of("IsPresent", "IsPresent2")) {
+                    if (st.hasParam(k) && !own(st.getParam(k))) unset(st, k);
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            saved.forEach((st, m) -> m.forEach((k, v) -> {
+                if (v == null) st.removeParam(k);
+                else st.putParam(k, v);
+            }));
         }
     }
 

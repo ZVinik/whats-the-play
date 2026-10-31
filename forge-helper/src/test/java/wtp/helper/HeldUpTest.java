@@ -563,4 +563,74 @@ public class HeldUpTest extends ForgeTest {
         assertEquals(spear.getStaticAbilities().stream().map(st -> new java.util.HashMap<>(st.getMapParams())).toList(), before);
         assertEquals(saw.getTurnInZone(), turn);
     }
+
+    /** Its reduction counts the attackers, which the opponent's turn decides: unpriced, whether or not the full price is paid. */
+    @Test
+    public void aCountScaledSelfReductionIsUnpriced() {
+        for (int lands : new int[] {1, 5}) {
+            String[] plains = new String[lands];
+            java.util.Arrays.fill(plains, "Plains");
+            JsonObject h = heldUp(end(position(plains, a("Static Snare"), NONE)));
+            assertEquals(plays(h, "plays"), List.of(), lands + " lands");
+            assertEquals(plays(h, "unpriced"), List.of("Static Snare"), lands + " lands");
+        }
+    }
+
+    /** "As long as it's not your turn" is true on the opponent's turn, whatever it is at the expert's cleanup. */
+    @Test
+    public void aNotYourTurnReductionAppliesToTheOpponentsTurn() {
+        assertEquals(held(a("Mountain", "Naiad of Hidden Coves"), a("Lightning Strike"), NONE), List.of("Lightning Strike"));
+        assertEquals(held(a("Mountain", "Geyser Drake"), a("Lightning Strike"), NONE), List.of("Lightning Strike"));
+        assertEquals(held(a("Mountain"), a("Lightning Strike"), NONE), List.of());
+    }
+
+    /** "During your turn" is never true on the opponent's: Discontinuity pays its full {3}{U}{U}{U}. */
+    @Test
+    public void aDuringYourTurnReductionDoesNotApply() {
+        assertEquals(held(a("Island", "Island"), a("Discontinuity"), NONE), List.of());
+        assertEquals(held(a("Island", "Island", "Island", "Island", "Island", "Island"), a("Discontinuity"), NONE), List.of("Discontinuity"));
+    }
+
+    /** "If you control a Wizard" can't be made true by the opponent's turn, so it is read off the board. */
+    @Test
+    public void anOwnPermanentConditionIsJudgedOnTheEndBoard() {
+        assertEquals(held(a("Island", "Island"), a("Wizard's Retort"), NONE), List.of());
+        assertEquals(held(a("Island", "Island", "Windrider Wizard"), a("Wizard's Retort"), NONE), List.of("Wizard's Retort"));
+        assertEquals(held(a("Mountain", "Mountain"), a("Squash"), NONE), List.of());
+        assertEquals(held(a("Mountain", "Mountain", "Hill Giant"), a("Squash"), NONE), List.of("Squash"));
+    }
+
+    /** The count of spells cast resets on the opponent's turn: the second-spell reducer is off for a first spell. */
+    @Test
+    public void aSpellsCastThisTurnReducerIsPricedAtCountZero() {
+        String board = position(a("Island", "Mountain", "Highspire Bell-Ringer"), a("Opt", "Lightning Strike"), NONE);
+        JsonObject last = playOut(board, "Opt", "cast");
+        assertEquals(plays(heldUp(last), "plays"), List.of(), last.toString());
+        assertEquals(plays(heldUp(last), "unpriced"), List.of());
+    }
+
+    @Test
+    public void aConditionalFlashGrantIsForcedAsMet() {
+        // A sorcery with flash "if a creature is attacking and a creature is blocking".
+        assertEquals(held(a("Plains", "Plains", "Plains", "Plains", "Plains"), a("Fated Clash"), NONE), List.of("Fated Clash"));
+        assertEquals(held(a("Plains", "Plains", "Plains", "Plains"), a("Fated Clash"), NONE), List.of());
+        // "During each opponent's end step" and "as long as an opponent has cast a spell this turn".
+        assertEquals(held(a("Island", "Island", "Island", "Final-Word Phantom"), a("Divination"), NONE), List.of("Divination"));
+        assertEquals(held(a("Island", "Island", "Island", "Captain Mar-Vell, Space-Born"), a("Divination"), NONE), List.of("Divination"));
+    }
+
+    /** What the turn view changes on every static is put back. */
+    @Test
+    public void theOpponentsTurnViewLeavesNoTrace() {
+        String pos = position(a("Island", "Island", "Naiad of Hidden Coves", "Highspire Bell-Ringer", "Final-Word Phantom"),
+                a("Discontinuity", "Fated Clash", "Squash"), NONE);
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(pos), 1, List.of(0),
+                Map.of("expert", List.of(), "opponent", List.of()), null);
+        var cards = e.game().game().getCardsInGame();
+        java.util.function.Supplier<List<Object>> params = () -> cards.stream()
+                .flatMap(c -> c.getStaticAbilities().stream()).map(st -> (Object) new java.util.HashMap<>(st.getMapParams())).toList();
+        var before = params.get();
+        HeldUp.of(e.game());
+        assertEquals(params.get(), before);
+    }
 }
