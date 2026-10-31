@@ -73,6 +73,16 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Treasure Maker", "mana_cost": "{2}{R}", "type_line": "Creature — Dwarf",
      "oracle_text": "When this creature enters, create a Treasure token. (It's an artifact with "
                     "\"{T}, Sacrifice this token: Add one mana of any color.\")", "keywords": []},
+    {"name": "Magnificent End", "mana_cost": "{4}{W}", "type_line": "Instant",
+     "oracle_text": "This spell costs {3} less to cast if it targets a tapped creature.\n"
+                    "Magnificent End deals 5 damage to target creature.", "keywords": []},
+    {"name": "Knife", "mana_cost": "{1}{R}", "type_line": "Creature — Goblin",
+     "oracle_text": "{T}: This creature deals 1 damage to any target.\n"
+                    "{2}: This creature gets +1/+1 until end of turn.", "keywords": []},
+    {"name": "Convoker", "mana_cost": "{3}{W}", "type_line": "Instant",
+     "oracle_text": "Convoke\nDestroy target creature.", "keywords": ["Convoke"]},
+    {"name": "Delver", "mana_cost": "{4}{U}", "type_line": "Instant",
+     "oracle_text": "Delve\nDraw a card.", "keywords": ["Delve"]},
     {"name": "Blinker", "mana_cost": "{2}{U}", "type_line": "Creature — Elf",
      "oracle_text": "{5}{U}: Exile another target permanent you control. Return it to the "
                     "battlefield under its owner's control.", "keywords": []},
@@ -495,6 +505,10 @@ LOOKUP_CARDS = [
     (85, "TST", "Owl", "common", "Creature - Bird", 2),
     (87, "TST", "Rigger", "common", "Creature - Human", 2),
     (86, "TST", "Life Imp", "common", "Creature - Imp", 2),
+    (88, "TST", "Magnificent End", "common", "Instant", 5),
+    (89, "TST", "Knife", "common", "Creature - Goblin", 2),
+    (90, "TST", "Convoker", "common", "Instant", 4),
+    (91, "TST", "Delver", "common", "Instant", 5),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [

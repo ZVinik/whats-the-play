@@ -1374,7 +1374,13 @@ LANDS = {
 CAST = {"oppo_turn_3_user_instants_sorceries_cast": "37"}  # Bounce
 NEXT = (("user", 3), ("oppo", 3), ("user", 4))
 PINGER = "CARDNAME deals 1 damage to any target."
-IDS = {"Bounce": 37, "Peek": 63}  # the record's ids for the cards held
+IDS = {
+    "Bounce": 37,
+    "Peek": 63,
+    "Magnificent End": 88,
+    "Convoker": 90,
+    "Delver": 91,
+}  # the record's ids for the cards held
 
 
 def play(name: str, ability: str | None = None, x: int | None = None) -> dict:
@@ -1431,8 +1437,14 @@ def test_held_up_is_determined_when_every_payment_agrees(lk, tmp_path):
 
 
 def test_held_up_is_proven_by_a_held_play_on_the_next_turn(lk, tmp_path):
-    # Magnificent End held, then cast on the opponent's turn: only the end that held it fits.
-    assert settle_held(lk, tmp_path, ONLY_SWAMP) == history.Held(("Bounce",), (), "proven")
+    # Magnificent End held, then cast on the opponent's turn: only the end that held it fits. Its
+    # own "costs {3} less" is the price the end already counted, so it voids nothing.
+    end = held(play("Magnificent End"))
+    result = settle_held(
+        lk, tmp_path, {"Swamp": end, "Forest": NOTHING}, hand=("Magnificent End",),
+        oppo_turn_3_user_instants_sorceries_cast="88",
+    )  # fmt: skip
+    assert result == history.Held(("Magnificent End",), (), "proven"), result
 
 
 def test_an_activation_is_evidence(lk, tmp_path):
@@ -1463,6 +1475,85 @@ def test_evidence_is_void_when_a_permanent_with_mana_entered(lk, tmp_path):
 def test_evidence_is_void_when_a_play_that_turn_adds_mana(lk, tmp_path):
     result = settle_held(lk, tmp_path, ONLY_SWAMP, oppo_turn_3_user_abilities="304")
     assert result == history.Held(None, (), "ungraded:mana_gained")
+
+
+def test_a_treasure_made_by_a_play_voids_evidence(lk, tmp_path):
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, oppo_turn_3_user_abilities="302")
+    assert result == history.Held(None, (), "ungraded:mana_gained")
+
+
+# Untapping a creature makes no mana unless the expert has a mana ability for it to use.
+UNTAP_IT = {"oppo_turn_3_user_abilities": "307"}
+
+
+def test_untapping_a_creature_voids_evidence_when_the_expert_has_a_mana_source(lk, tmp_path):
+    elf = {"user_turn_3_eot_user_creatures_in_play": "10|13"}
+    result = settle_held(
+        lk, tmp_path, ONLY_SWAMP, board=(card(505, "Mana Elf"),), **UNTAP_IT, **elf
+    )
+    assert result == history.Held(None, (), "ungraded:mana_gained")
+
+
+def test_untapping_a_creature_voids_evidence_when_the_expert_has_a_granter(lk, tmp_path):
+    lord = {"user_turn_3_eot_user_creatures_in_play": "10|32"}
+    result = settle_held(
+        lk, tmp_path, ONLY_SWAMP, board=(card(505, "Elf Lord"),), **UNTAP_IT, **lord
+    )
+    assert result == history.Held(None, (), "ungraded:mana_gained")
+
+
+def test_untapping_a_creature_stays_gradeable_with_no_mana_source(lk, tmp_path):
+    assert settle_held(lk, tmp_path, ONLY_SWAMP, **UNTAP_IT) == history.Held(
+        ("Bounce",), (), "proven"
+    )
+
+
+def test_a_permanent_that_makes_treasures_voids_evidence(lk, tmp_path):
+    cols = {"user_turn_3_eot_user_creatures_in_play": "10|19"}  # Treasure Maker
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, board=(card(505, "Treasure Maker"),), **cols)
+    assert result == history.Held(None, (), "ungraded:mana_gained")
+
+
+@pytest.mark.parametrize("name", ["Convoker", "Delver"])
+def test_a_convoke_or_delve_cast_is_no_evidence(lk, tmp_path, name):
+    # Their cost can fall with no mana gained: tapped creatures, a fuller graveyard.
+    result = settle_held(
+        lk, tmp_path, {"Swamp": held(play(name)), "Forest": NOTHING}, hand=(name,),
+        oppo_turn_3_user_instants_sorceries_cast=str(IDS[name]),
+    )  # fmt: skip
+    assert result == history.Held(None, (), "ungraded:several")
+
+
+KNIFE = {
+    "user_turn_3_eot_user_creatures_in_play": "10|89",
+    "oppo_turn_3_user_instants_sorceries_cast": "",
+    "oppo_turn_3_user_abilities": "300",  # the first of its two abilities
+    "oppo_turn_3_eot_user_creatures_in_play": "89",
+}
+
+
+def test_an_unmatched_activation_is_no_evidence_for_a_card_with_two_abilities(lk, tmp_path):
+    by_land = {"Swamp": held(play("Knife", "Forge's own wording")), "Forest": NOTHING}
+    result = settle_held(
+        lk, tmp_path, by_land, hand=(), board=(card(504, "Knife", power=1),), **KNIFE
+    )
+    assert result == history.Held(None, (), "ungraded:several")
+
+
+def test_an_unmatched_activation_is_evidence_for_a_card_with_one_ability(lk, tmp_path):
+    by_land = {"Swamp": held(play("Pinger", "Forge's own wording")), "Forest": NOTHING}
+    cols = KNIFE | {"user_turn_3_eot_user_creatures_in_play": "10|14"}
+    cols["oppo_turn_3_eot_user_creatures_in_play"] = "14"
+    result = settle_held(
+        lk, tmp_path, by_land, hand=(), board=(card(504, "Pinger", power=1),), **cols
+    )
+    assert result == history.Held(("Pinger: Forge's own wording",), (), "proven")
+
+
+def test_an_end_that_leaves_the_evidence_play_unpriced_may_have_held_it(lk, tmp_path):
+    # The Forest end couldn't price Bounce, so it may hold it: the cast can't rule that end out.
+    by_land = {"Swamp": BOUNCE, "Forest": held(unpriced=["Bounce"])}
+    assert settle_held(lk, tmp_path, by_land) == history.Held(None, ("Bounce",), "ungraded:several")
 
 
 def test_a_graveyard_only_name_is_not_evidence(lk, tmp_path):
@@ -1569,7 +1660,16 @@ def test_held_up_ungraded_when_the_puzzle_turn_fails_to_replay(lk, tmp_path):
         ("Add {R}{R}.", True),
         ("Spells you cast cost {1} less to cast.", True),
         ("Return target creature to its owner's hand.", False),
+        ("Create a Treasure token.", True),
+        ("This spell costs {3} less to cast if it targets a tapped creature.", False),
+        ("CARDNAME costs {1} less to cast.", False),
+        ("Magnificent End costs {3} less to cast. Spells you cast cost {1} less.", True),
     ],
 )
 def test_what_counts_as_gaining_mana(text, gains):
-    assert history._gains_mana(text) is gains
+    assert history._gains_mana(text, "Magnificent End") is gains
+
+
+def test_untapping_anything_gains_mana_only_where_it_can_be_reused():
+    assert history._gains_mana("Untap target creature.") is False
+    assert history._gains_mana("Untap target creature.", reuse=True) is True

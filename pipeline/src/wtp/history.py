@@ -59,6 +59,7 @@ from wtp.oracle import (
     is_nonland_mana_source,
     makes_mana_on_trigger,
     mana_produced,
+    treasures_created,
 )
 from wtp.position import _front, _identities, _name, card_identity
 from wtp.replay import Game, Side, TurnSummary, next_turn, previous_turn, turn_order
@@ -851,8 +852,21 @@ def _play_text(p: dict) -> str:
 _LESS = re.compile(r"\bcosts?\b[^.]*\bless\b", re.I)
 
 
-def _gains_mana(text: str) -> bool:
-    return mana_produced(text) != 0 or bool(_UNTAPS.search(text) or _LESS.search(text))
+# Any untap: of a creature or artifact it makes mana only if the expert has a mana ability to reuse.
+_UNTAP_ANY = re.compile(r"(?<!doesn't )(?<!don't )\buntap\b", re.I)
+
+
+def _gains_mana(text: str, name: str = "", reuse: bool = False) -> bool:
+    """Whether `text` (of the card called `name`; 17Lands writes CARDNAME) adds mana, makes a
+    Treasure, untaps (any permanent when `reuse`) or reduces costs. A card's reduction of its own
+    cost is the price the puzzle turn's end already counted, so it isn't a gain."""
+    me = "|" + re.escape(name) if name else ""
+    own = re.sub(rf"(?:this \w+|cardname{me}) costs?\b[^.]*", "", text, flags=re.I)
+    return (
+        mana_produced(text) != 0
+        or treasures_created(text) != 0
+        or bool(_UNTAPS.search(text) or (reuse and _UNTAP_ANY.search(text)) or _LESS.search(own))
+    )
 
 
 def _user_permanents(b: Board) -> tuple[int, ...]:
@@ -868,6 +882,15 @@ def _mana_gained(game: Game, key: tuple[Side, int], lk: Lookups) -> bool:
     t, before = game.turns[key], previous_turn(game.meta, *key)
     if before not in game.turns:
         return True
+    # What the expert had at the end of the puzzle turn: a permanent that makes mana or Treasures
+    # on its own voids the evidence, and a mana ability makes an untap of anything count.
+    around = [lk.oracle_of(i) for i in _user_permanents(board_at_end(game.turns[before]))]
+    if any(
+        o is None or makes_mana_on_trigger(o) or treasures_created(o.oracle_text) != 0
+        for o in around
+    ):
+        return True
+    reuse = any(is_nonland_mana_source(o) or grants_mana_ability(o) for o in around if o)
     entered = Counter(_user_permanents(board_at_end(t))) - Counter(
         _user_permanents(board_at_end(game.turns[before]))
     )
@@ -877,16 +900,19 @@ def _mana_gained(game: Game, key: tuple[Side, int], lk: Lookups) -> bool:
             return True
         if is_nonland_mana_source(o) or grants_mana_ability(o) or makes_mana_on_trigger(o):
             return True
-        if _gains_mana(o.oracle_text):
+        if _gains_mana(o.oracle_text, o.name, reuse):
             return True
     spells = [lk.oracle_of(i) for i in t.user_instants_sorceries_cast]
     logged = [lk.abilities.text(i) for i in t.user_abilities]
     if None in spells or None in logged:
         return True
-    texts = [o.oracle_text for o in spells if o is not None]
+    texts = [(o.oracle_text, o.name) for o in spells if o is not None]
     # A tapped land's or permanent's own mana ability is logged too, and is already priced.
-    texts += [x for x in logged if x is not None and not _TAP_MANA_ABILITY.match(x)]
-    return any(_gains_mana(x) for x in texts)
+    texts += [(x, "") for x in logged if x is not None and not _TAP_MANA_ABILITY.match(x)]
+    return any(_gains_mana(x, name, reuse) for x, name in texts)
+
+
+_FLEXIBLE_COST = re.compile(r"\b(?:convoke|improvise|delve)\b", re.I)
 
 
 def _shows(
@@ -896,14 +922,17 @@ def _shows(
     in `other_spells`, which holds instants and sorceries only, so a flash permanent never does. An
     activation matches the logged text of the card's ability it names, whole line or effect (17Lands
     logs either); Forge's wording that matches none of them takes any of the card's."""
-    if ability is None:
-        return spells[name] > 0
     o = lk.oracle.get(name)
+    if ability is None:
+        # Their cost can fall with no mana gained: more creatures to tap, a fuller graveyard.
+        return spells[name] > 0 and not (o and _FLEXIBLE_COST.search(o.oracle_text))
     lines = (normalise(x, name) for x in o.oracle_text.splitlines()) if o else ()
     abilities = [a for line in lines if (a := _activated(line))]
     text = normalise(ability, name)
     mine = [a for a in abilities if a & {text, text.partition(":")[2].strip()}]
-    return any(x in a for x in activations for a in mine or abilities)
+    # With several abilities, wording that names none of them can't say which was activated.
+    only = abilities if len(abilities) == 1 else []
+    return any(x in a for x in activations for a in mine or only)
 
 
 def settle_mana(
@@ -940,9 +969,12 @@ def settle_mana(
     if any(end.get("game_over") for end in kept):
         return Held(None, (), f"ungraded:{_game_over('user', n)}")
     unpriced = tuple(sorted({_play_text(p) for e in kept for p in e["held_up"]["unpriced"]}))
-    groups: dict[frozenset[tuple], None] = {}
+    groups: dict[frozenset[tuple], set[tuple]] = {}
     for end in kept:
-        groups[frozenset((p["name"], p["ability"], p["x"]) for p in end["held_up"]["plays"])] = None
+        key = frozenset((p["name"], p["ability"], p["x"]) for p in end["held_up"]["plays"])
+        groups.setdefault(key, set()).update(
+            (p["name"], p["ability"]) for p in end["held_up"]["unpriced"]
+        )
 
     def graded(key: frozenset[tuple], how: str) -> Held:
         plays = (dict(zip(("name", "ability", "x"), p, strict=True)) for p in key)
@@ -974,9 +1006,10 @@ def settle_mana(
         return Held(None, unpriced, "ungraded:several")
     if _mana_gained(game, later, lk):
         return Held(None, unpriced, "ungraded:mana_gained")
-    # A group lacking a play the expert made couldn't have been the real one. Groups differing only
-    # in X hold the same (name, ability), so evidence can't split them.
-    alive = [k for k in groups if shown <= {(name, ability) for name, ability, _ in k}]
+    # A group lacking a play the expert made couldn't have been the real one, unless one of its ends
+    # couldn't price that play. Groups differing only in X hold the same (name, ability), so
+    # evidence can't split them.
+    alive = [k for k, maybe in groups.items() if shown <= {(n, a) for n, a, _ in k} | maybe]
     if not alive:
         return Held(None, unpriced, "ungraded:none")
     return (
