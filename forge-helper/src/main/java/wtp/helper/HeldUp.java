@@ -13,7 +13,15 @@ import forge.game.GameActionUtil;
 import forge.game.card.Card;
 import forge.game.card.CardLists;
 import forge.game.card.CardPredicates;
+import forge.game.card.CardState;
 import forge.game.cost.Cost;
+import forge.game.staticability.StaticAbilityCastWithFlash;
+import forge.game.spellability.Spell;
+import forge.game.spellability.OptionalCostValue;
+import forge.game.spellability.OptionalCost;
+import forge.game.spellability.AbilitySub;
+import forge.game.cost.CostWaterbend;
+import forge.game.cost.CostPayment;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostSacrifice;
 import forge.game.cost.CostTapType;
@@ -34,6 +42,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
@@ -95,7 +104,7 @@ public final class HeldUp {
                     Verdict v = judge(sa, expert, controller);
                     if (v.kind() == Kind.NOT_HELD) continue;
                     String ability = sa.isSpell() ? null : sa.toString();
-                    (v.kind() == Kind.HELD ? held : unpriced).add(new Play(EnumeratingController.playName(sa), ability, v.x()));
+                    (v.kind() == Kind.HELD ? held : unpriced).add(new Play(name(sa), ability, v.x()));
                 }
             }
         } catch (Unsupported u) {
@@ -108,6 +117,8 @@ public final class HeldUp {
             // A bug in pricing one end must not cost the step its reply; the grade for that end is a name.
             return new JsonPrimitive("held_up_error:" + t.getClass().getSimpleName());
         }
+        // Two copies of a card, one priced and one not, are one play, and the priced one is the answer.
+        unpriced.removeIf(u -> held.stream().anyMatch(h -> h.name().equals(u.name()) && Objects.equals(h.ability(), u.ability())));
         JsonObject out = new JsonObject();
         out.add("plays", json(held));
         out.add("unpriced", json(unpriced));
@@ -152,6 +163,19 @@ public final class HeldUp {
         for (SpellAbility sa : c.getSpellAbilities()) {
             if (!(sa.isAdventure() && c.isOnAdventure())) add.accept(sa);
         }
+        if (c.isFaceDown() && c.isInZone(ZoneType.Exile)) {
+            // A foretold card shows its alternative costs only from its face-up state, and not on the turn it was foretold;
+            // the opponent's turn is a later one.
+            int entered = c.getTurnInZone();
+            c.setTurnInZone(-1);
+            try {
+                for (SpellAbility sa : c.getOriginalState(CardStateName.Original).getSpellAbilities()) {
+                    out.addAll(GameActionUtil.getAlternativeCosts(sa, expert, false));
+                }
+            } finally {
+                c.setTurnInZone(entered);
+            }
+        }
         if (c.isModal() && c.hasState(CardStateName.Backside)) {
             for (SpellAbility sa : c.getState(CardStateName.Backside).getSpellAbilities()) {
                 if (sa.isSpell() || sa.isLandAbility()) add.accept(sa);
@@ -162,15 +186,48 @@ public final class HeldUp {
                 if (!(sa.isAdventure() && c.isOnAdventure()) && (sa.isSpell() || sa.isLandAbility())) add.accept(sa);
             }
         }
+        if (c.isInPlay() && c.isFaceDown()) {
+            CardState original = c.getOriginalState(CardStateName.Original);
+            if (c.getCurrentStateName() == CardStateName.FaceDown) {
+                for (SpellAbility sa : original.getNonManaAbilities()) if (sa.isTurnFaceUp()) out.add(sa);
+            }
+            if (original.getType().isCreature() && original.getManaCost() != null && !original.getManaCost().isNoCost()) {
+                if (c.isManifested()) out.add(original.getManifestUp());
+                if (c.isCloaked()) out.add(original.getCloakUp());
+            }
+        }
         return out;
     }
 
-    private static Verdict judge(SpellAbility sa, Player expert, EnumeratingController controller) {
-        if (sa.isManaAbility() || sa.isLandAbility() || !(sa.isSpell() || sa.isActivatedAbility())) return NOT_HELD;
+    /** The card's own name, which a face-down permanent hides. */
+    private static String name(SpellAbility sa) {
+        Card host = sa.getHostCard();
+        return host.isFaceDown() && host.isInPlay() ? host.getOriginalState(CardStateName.Original).getName() : EnumeratingController.playName(sa);
+    }
+
+    private static Verdict judge(SpellAbility original, Player expert, EnumeratingController controller) {
+        if (original.isManaAbility() || original.isLandAbility()
+                || !(original.isSpell() || original.isActivatedAbility() || original.isTurnFaceUp())) return NOT_HELD;
+        original.setActivatingPlayer(expert);
+        SpellAbilityRestriction first = original.getRestrictions();
+        // None survives to the opponent's turn: "only during your turn", and a boast or other "attacked this turn" condition.
+        if (first.isPlayerTurn() || original.isBoast() || attackedThisTurn(first)) return NOT_HELD;
+        // The face being cast decides its timing: Stomp is an instant on a creature card.
+        Card host = original.getHostCard();
+        Card from = original instanceof Spell spell ? Objects.requireNonNullElse(spell.getAlternateHost(host), host) : host;
+        SpellAbility sa = original;
+        if (!sa.canCastTiming(from, expert) && !StaticAbilityCastWithFlash.anyWithFlashNeedsInfo(sa, from, expert)) {
+            sa = withFlashCost(sa);
+            if (sa == null) return NOT_HELD;
+        }
+        // Their timing or cost depends on a combat the opponent's turn doesn't have, or on a choice nothing here models.
+        if (sa.isSneak() || waterbend(sa)) return UNPRICED;
+        if (sa.isSpell() && (host.hasKeyword(Keyword.SPREE) || host.hasKeyword(Keyword.TIERED))) {
+            sa = withCheapestMode(sa);
+            if (sa == null) return UNPRICED;
+        }
         sa.setActivatingPlayer(expert);
         SpellAbilityRestriction r = sa.getRestrictions();
-        // Neither survives to the opponent's turn: "only during your turn", and anything at sorcery speed.
-        if (r.isPlayerTurn() || !sa.canCastTiming(expert)) return NOT_HELD;
         boolean opponentTurn = r.isOpponentTurn(), firstCombat = r.getFirstCombatOnly(), afterBlockers = r.getAfterBlockersOnly();
         String limit = r.getLimitToCheck();
         Set<PhaseType> phases = EnumSet.noneOf(PhaseType.class);
@@ -182,7 +239,11 @@ public final class HeldUp {
             r.setAfterBlockersOnly(false);
             r.setLimitToCheck(null);
             r.getPhases().clear();
-            if (!sa.canPlay()) return stateDependent(r) ? UNPRICED : NOT_HELD;
+            if (!sa.canPlay()) {
+                if (!stateDependent(sa, r) || !elseHolds(sa, r, from)) return NOT_HELD;
+                // The mana is the one thing left to check, and it doesn't depend on the condition.
+                return price(sa, expert, controller).kind() == Kind.NOT_HELD ? NOT_HELD : UNPRICED;
+            }
             return price(sa, expert, controller);
         } catch (Unsupported u) {
             if (u.reason.startsWith("mana_source")) throw u;
@@ -199,25 +260,78 @@ public final class HeldUp {
         }
     }
 
-    /** Restrictions on the board or life that the opponent's turn could change; one failing can't be told from one that will hold. */
-    private static boolean stateDependent(SpellAbilityRestriction r) {
-        return r.getIsPresent() != null || r.getsVarToCheck() != null || r.getLifeTotal() != null || r.isThreshold()
-                || r.isMetalcraft() || r.isDelirium() || r.isHellbent() || r.isBlessing();
+    /** Boast reads "IsPresent Card.attackedThisTurn": true now, never on the opponent's turn. */
+    private static boolean attackedThisTurn(SpellAbilityRestriction r) {
+        return r.getIsPresent() != null && r.getIsPresent().contains("attackedThisTurn");
     }
+
+    /** The spell with its MayFlashCost paid on top, which makes it castable at instant speed; null if it has none. */
+    private static SpellAbility withFlashCost(SpellAbility sa) {
+        for (OptionalCostValue v : GameActionUtil.getOptionalCostValues(sa)) {
+            if (v.getType() == OptionalCost.Flash) return GameActionUtil.addOptionalCosts(sa, List.of(v));
+        }
+        return null;
+    }
+
+    private static boolean waterbend(SpellAbility sa) {
+        Cost cost = sa.getPayCosts();
+        return cost != null && (cost.getMaxWaterbend() != null || cost.getCostParts().stream().anyMatch(p -> p instanceof CostWaterbend));
+    }
+
+    /** A Spree or Tiered spell pays at least its cheapest mode on top of its own cost; null if that can't be told. */
+    private static SpellAbility withCheapestMode(SpellAbility sa) {
+        Cost cheapest = null;
+        for (AbilitySub mode : sa.getAdditionalAbilityList("Choices")) {
+            if (!mode.hasParam("ModeCost")) return null;
+            Cost c = new Cost(mode.getParam("ModeCost"), false);
+            if (!c.isOnlyManaCost()) return null;
+            if (cheapest == null || c.getTotalMana().getCMC() < cheapest.getTotalMana().getCMC()) cheapest = c;
+        }
+        if (cheapest == null) return null;
+        SpellAbility copy = sa.copy();
+        copy.getPayCosts().add(cheapest);
+        return copy;
+    }
+
+    /**
+     * Restrictions on the board or life that the opponent's turn could change, and the alternative costs that
+     * need something to have happened this turn; one failing can't be told from one that will hold.
+     */
+    private static boolean stateDependent(SpellAbility sa, SpellAbilityRestriction r) {
+        return r.getIsPresent() != null || r.getsVarToCheck() != null || r.getLifeTotal() != null || r.isThreshold()
+                || r.isMetalcraft() || r.isDelirium() || r.isHellbent() || r.isBlessing()
+                || sa.isSpectacle() || sa.isSurged() || sa.isFreerunning() || sa.isProwl();
+    }
+
+    /** Whether the zone, the activator and the non-mana costs all pass, so the state condition is what failed. */
+    private static boolean elseHolds(SpellAbility sa, SpellAbilityRestriction r, Card from) {
+        return r.checkZoneRestrictions(from, sa) && r.checkActivatorRestrictions(from, sa)
+                && CostPayment.canPayAdditionalCosts(sa.getPayCosts(), sa, false);
+    }
+
+    /** What gates a card's own ReduceCost static on the board or the turn; the opponent's turn could meet it, so pricing assumes it is met. */
+    private static final List<String> GATES = List.of("CheckSVar", "IsPresent", "Condition", "Metalcraft", "Delirium", "Threshold",
+            "Hellbent", "Bloodthirst", "FatefulHour", "Monarch", "Revolt", "Blessing", "EnduringStory", "DayTime", "LifeTotal");
 
     private static Verdict price(SpellAbility sa, Player expert, EnumeratingController controller) {
         Card host = sa.getHostCard();
         // A reduction on the spell's own card that waits for a target ("costs {3} less if it targets a tapped
-        // creature") is held at its reduced price: the expert held the option, and a target is not checked.
-        Map<StaticAbility, String> targeted = new HashMap<>();
-        for (StaticAbility st : host.getStaticAbilities()) {
-            if (st.checkMode(StaticAbilityMode.ReduceCost) && st.hasParam("ValidTarget") && !st.hasParam("UnlessValidTarget")
-                    && "Card.Self".equals(st.getParam("ValidCard"))) {
-                targeted.put(st, st.getParam("ValidTarget"));
-            }
-        }
+        // creature") is held at its reduced price: the expert held the option, and a target is not checked. So is
+        // one that waits for a condition ("costs {2} less if you gained life this turn").
+        Map<StaticAbility, Map<String, String>> forced = new HashMap<>();
         try {
-            targeted.keySet().forEach(st -> st.removeParam("ValidTarget"));
+            for (StaticAbility st : host.getStaticAbilities()) {
+                if (!st.checkMode(StaticAbilityMode.ReduceCost) || !"Card.Self".equals(st.getParam("ValidCard"))) continue;
+                List<String> keys = new ArrayList<>(GATES);
+                if (!st.hasParam("UnlessValidTarget")) keys.add("ValidTarget");
+                Map<String, String> saved = new HashMap<>();
+                forced.put(st, saved);
+                for (String k : keys) {
+                    if (!st.hasParam(k)) continue;
+                    saved.put(k, st.getParam(k));
+                    st.removeParam(k);
+                }
+            }
             if (raisedUnlessTarget(sa, expert)) throw new Unsupported("held_up:raise_unless_target");
             Search search = new Search(sa, expert, controller);
             if (!sa.costHasManaX()) return search.affordable(0) ? new Verdict(Kind.HELD, null) : NOT_HELD;
@@ -225,7 +339,7 @@ public final class HeldUp {
             for (int x = 1; x <= MAX_X && search.affordable(x); x++) best = x;
             return best > 0 ? new Verdict(Kind.HELD, best) : NOT_HELD;
         } finally {
-            targeted.forEach((st, v) -> st.putParam("ValidTarget", v));
+            forced.forEach((st, saved) -> saved.forEach(st::putParam));
         }
     }
 
@@ -268,7 +382,8 @@ public final class HeldUp {
             try {
                 for (Plan plan : plans) {
                     controller.pricing = plan.used();
-                    boolean ok = viaTarget ? controller.withATarget(sa, () -> pays(plan, x)) : pays(plan, x);
+                    // The price with no target is what a play with no reducer pays; a reducer's target can only lower it.
+                    boolean ok = pays(plan, x) || viaTarget && controller.withATarget(sa, () -> pays(plan, x));
                     if (ok) return true;
                 }
                 return false;
@@ -280,6 +395,8 @@ public final class HeldUp {
         /** The same option set as {@code EnumeratingController.canPay}, so restrictions are checked against the real spell. */
         boolean pays(Plan plan, int x) {
             ManaCostBeingPaid price = ComputerUtilMana.calculateManaCost(cost, sa, expert, true, x, false);
+            // Each Phyrexian shard the life total can afford is paid with 2 life instead of mana.
+            for (int paid = 1; expert.getLife() > 2 * paid && expert.canPayLife(2 * paid, false, sa) && price.payPhyrexian(); paid++) {}
             String ids = plan.excluded().stream().map(c -> Integer.toString(c.getId())).sorted().collect(Collectors.joining(","));
             return memo.computeIfAbsent(price + "|" + ids, k -> ManaPayments.payable(expert, price, sa, plan.excluded()));
         }

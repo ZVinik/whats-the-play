@@ -20,23 +20,32 @@ public class HeldUpTest extends ForgeTest {
     private static final String QUIET = "{\"expert\":[],\"opponent\":[]}";
     private static final String[] NONE = {};
 
-    /** A card is {@code name}, {@code name!} (summoning sick), {@code name~} (tapped) or {@code T:script} (a token). */
+    /** A card is {@code name}, {@code name!} (summoning sick), {@code name~} (tapped), {@code T:script} (a token), any with {@code |extra} after. */
     private static String list(String... names) {
         StringBuilder b = new StringBuilder();
         int id = 100;
         for (String n : names) {
+            String extra = n.contains("|") ? n.substring(n.indexOf('|')) : null;
+            if (extra != null) n = n.substring(0, n.indexOf('|'));
             boolean sick = n.endsWith("!"), tapped = n.endsWith("~"), token = n.startsWith("T:");
             String name = n.replaceAll("[!~]$", "").replace("T:", "");
             if (b.length() > 0) b.append(',');
             b.append("{\"id\":").append(id++).append(",\"name\":\"").append(name).append('"').append(sick ? ",\"sick\":true" : "")
-                    .append(tapped ? ",\"tapped\":true" : "").append(token ? ",\"token\":true" : "").append('}');
+                    .append(tapped ? ",\"tapped\":true" : "").append(token ? ",\"token\":true" : "")
+                    .append(extra != null ? ",\"extra\":\"" + extra + '"' : "").append('}');
         }
         return "[" + b + "]";
     }
 
     private static String position(String[] battlefield, String[] hand, String[] graveyard) {
+        return position(battlefield, hand, graveyard, NONE, NONE);
+    }
+
+    /** Plus the expert's exile and the opponent's; ids restart per zone, which the position takes. */
+    private static String position(String[] battlefield, String[] hand, String[] graveyard, String[] exile, String[] opponentExile) {
         return "{\"turn\":3,\"expert\":{\"battlefield\":" + list(battlefield) + ",\"hand\":" + list(hand) + ",\"graveyard\":"
-                + list(graveyard) + ",\"library\":" + list("Forest", "Forest", "Forest") + "}}";
+                + list(graveyard) + ",\"exile\":" + list(exile) + ",\"library\":" + list("Forest", "Forest", "Forest")
+                + "},\"opponent\":{\"exile\":" + list(opponentExile) + "}}";
     }
 
     private static String[] a(String... xs) {
@@ -217,7 +226,9 @@ public class HeldUpTest extends ForgeTest {
 
     @Test
     public void anOnlyDuringYourTurnAbilityIsNotHeld() {
-        for (String p : held(a("Cinderhaze Wretch"), NONE, NONE)) assertTrue(!p.contains("discard"), p);
+        List<String> held = held(a("Cinderhaze Wretch", "Island"), a("Opt"), NONE);
+        assertTrue(held.contains("Opt"), held.toString());
+        for (String p : held) assertTrue(!p.contains("discards"), p);
     }
 
     @Test
@@ -238,11 +249,11 @@ public class HeldUpTest extends ForgeTest {
         assertEquals(held(a("Island", "Vivi Ornitier"), a("Opt"), NONE), List.of("Opt"));
     }
 
+    /** Gut Shot's {R/P} is paid with 2 life when no red source is up, and with the Mountain when one is. */
     @Test
-    public void aPhyrexianCostIsUnpriced() {
-        JsonObject held = heldUp(end(position(a("Mountain"), a("Gut Shot"), NONE)));
-        assertEquals(plays(held, "plays"), List.of());
-        assertEquals(plays(held, "unpriced"), List.of("Gut Shot"));
+    public void aPhyrexianCostIsHeldWhenLifeCanPayIt() {
+        assertEquals(held(a("Island"), a("Gut Shot"), NONE), List.of("Gut Shot"));
+        assertEquals(held(a("Mountain"), a("Gut Shot"), NONE), List.of("Gut Shot"));
     }
 
     /** Expedite's haste lasts until end of turn and has ended by the end point, so the sick Elves still add nothing. */
@@ -313,5 +324,170 @@ public class HeldUpTest extends ForgeTest {
         } finally {
             HeldUp.maxWork = HeldUp.MAX_WORK;
         }
+    }
+
+    private static JsonObject attackingEnd(String position) {
+        JsonObject r = ReplayTest.step(position, QUIET, List.of(), null, true);
+        if (r.get("kind").getAsString().equals("attackers")) {
+            r = ReplayTest.step(position, QUIET, List.of(ReplayTest.options(r).size() - 1), null, true);
+        }
+        assertEquals(r.get("kind").getAsString(), "end", r.toString());
+        return r;
+    }
+
+    @Test
+    public void anAdventureInstantIsJudgedOnItsOwnFace() {
+        assertEquals(held(a("Mountain", "Mountain"), a("Bonecrusher Giant"), NONE), List.of("Stomp"));
+        assertEquals(held(a("Mountain"), a("Bonecrusher Giant"), NONE), List.of());
+    }
+
+    @Test
+    public void aModalFaceCardWithAnInstantFrontIsHeld() {
+        assertEquals(held(a("Island", "Island", "Island"), a("Sink into Stupor"), NONE), List.of("Sink into Stupor"));
+    }
+
+    /** The opponent's card on an adventure is theirs to cast, never the expert's. */
+    @Test
+    public void anOpponentsExiledCardIsNotHeld() {
+        assertEquals(held(position(a("Mountain", "Mountain"), NONE, NONE, NONE, a("Bonecrusher Giant|OnAdventure"))), List.of());
+    }
+
+    @Test
+    public void aForetoldCardIsCastForItsForetellCost() {
+        assertEquals(held(position(a("Island", "Island"), NONE, NONE, a("Saw It Coming|Foretold"), NONE)), List.of("Saw It Coming"));
+        assertEquals(held(position(a("Island"), NONE, NONE, a("Saw It Coming|Foretold"), NONE)), List.of());
+    }
+
+    /** Foretold this turn it can't be cast yet, but it can on the opponent's turn, which is what is held. */
+    @Test
+    public void aCardForetoldThisTurnIsHeldToo() {
+        assertEquals(held(position(a("Island", "Island"), NONE, NONE, a("Saw It Coming|Foretold|ForetoldThisTurn"), NONE)),
+                List.of("Saw It Coming"));
+    }
+
+    @Test
+    public void aFaceDownCreatureCanBeTurnedUpAtItsCost() {
+        List<String> two = held(a("Island", "Island", "Willbender|FaceDown"), NONE, NONE);
+        assertEquals(names(two), List.of("Willbender"));
+        assertTrue(two.get(0).startsWith("Willbender: "), two.get(0));
+        assertEquals(held(a("Island", "Willbender|FaceDown"), NONE, NONE), List.of());
+    }
+
+    @Test
+    public void aBoastAbilityIsNotHeldEvenAfterAttacking() {
+        String pos = position(a("Mountain", "Arni Brokenbrow"), NONE, NONE);
+        JsonObject held = heldUp(attackingEnd(pos));
+        assertEquals(plays(held, "plays"), List.of());
+        assertEquals(plays(held, "unpriced"), List.of());
+    }
+
+    /** Threshold fails with a short graveyard: unpriced only when the card could otherwise be activated. */
+    @Test
+    public void aStateConditionIsUnpricedOnlyIfNothingElseFailed() {
+        JsonObject up = heldUp(end(position(a("Cephalid Coliseum", "Island"), NONE, NONE)));
+        assertEquals(names(plays(up, "plays")), List.of());
+        assertEquals(names(plays(up, "unpriced")), List.of("Cephalid Coliseum"));
+        JsonObject tapped = heldUp(end(position(a("Cephalid Coliseum~", "Island"), NONE, NONE)));
+        assertEquals(plays(tapped, "unpriced"), List.of());
+        JsonObject noMana = heldUp(end(position(a("Cephalid Coliseum"), NONE, NONE)));
+        assertEquals(plays(noMana, "unpriced"), List.of());
+    }
+
+    @Test
+    public void aMayFlashCostSorceryIsHeldWithTheFlashCostAdded() {
+        // Ghitu Fire is {X}{R}, and its flash costs {2} more: X=1 needs four mana.
+        assertEquals(held(a("Mountain", "Mountain", "Mountain", "Mountain"), a("Ghitu Fire"), NONE), List.of("Ghitu Fire X=1"));
+        assertEquals(held(a("Mountain", "Mountain", "Mountain"), a("Ghitu Fire"), NONE), List.of());
+    }
+
+    @Test
+    public void sneakIsUnpricedNeverNotHeld() {
+        JsonObject h = heldUp(end(position(a("Island"), a("Donatello's Technique"), NONE)));
+        assertEquals(plays(h, "plays"), List.of());
+        assertEquals(plays(h, "unpriced"), List.of("Donatello's Technique"));
+    }
+
+    @Test
+    public void waterbendIsUnpriced() {
+        JsonObject h = heldUp(end(position(a("Island", "Island", "Island", "Aang's Iceberg"), NONE, NONE)));
+        assertEquals(plays(h, "plays"), List.of());
+        assertEquals(names(plays(h, "unpriced")), List.of("Aang's Iceberg"));
+    }
+
+    /** The untargeted ability-level ReduceCost must not hide a play that the full price pays for. */
+    @Test
+    public void anUntargetedAbilityReductionStillAllowsTheFullPrice() {
+        List<String> held = held(a("Balamb Garden, SeeD Academy", "Forest", "Forest", "Forest", "Forest", "Forest", "Island", "Forest"),
+                NONE, NONE);
+        assertEquals(names(held), List.of("Balamb Garden, SeeD Academy"));
+    }
+
+    /** Mortality Spear {2}{B}{G} costs {2} less once life was gained, and is held at that price. */
+    @Test
+    public void aConditionedSelfReductionIsHeldAtTheReducedPrice() {
+        assertEquals(held(a("Swamp", "Forest"), a("Mortality Spear"), NONE), List.of("Mortality Spear"));
+        assertEquals(held(a("Swamp"), a("Mortality Spear"), NONE), List.of());
+    }
+
+    /** Spree adds at least the cheapest mode: Three Steps Ahead is {U} plus {2} at the least. */
+    @Test
+    public void spreeIsPricedWithItsCheapestMode() {
+        assertEquals(held(a("Island"), a("Three Steps Ahead"), NONE), List.of());
+        assertEquals(held(a("Island", "Island", "Island"), a("Three Steps Ahead"), NONE), List.of("Three Steps Ahead"));
+    }
+
+    /** Killian could lower a spell's price, but with no legal target now the full price still holds it. */
+    @Test
+    public void aReducerWithNoLegalTargetLeavesTheFullPrice() {
+        assertEquals(held(a("Forest", "Forest", "Killian, Ink Duelist"), a("Naturalize"), NONE), List.of("Naturalize"));
+    }
+
+    @Test
+    public void aTwoCopyPlayIsListedOnce() {
+        JsonObject h = heldUp(end(position(a("Island", "Island"), a("Opt", "Opt"), NONE)));
+        assertEquals(plays(h, "plays"), List.of("Opt"));
+        assertEquals(plays(h, "unpriced"), List.of());
+    }
+
+    @Test
+    public void aManaSourcesOwnOtherTapAbilityCannotAlsoPayItsCost() {
+        assertEquals(names(held(a("Rishadan Port", "Forest"), NONE, NONE)), List.of("Rishadan Port"));
+        assertEquals(held(a("Rishadan Port"), NONE, NONE), List.of());
+    }
+
+    @Test
+    public void viviAloneDoesNotHoldOpt() {
+        assertEquals(held(a("Vivi Ornitier"), a("Opt"), NONE), List.of());
+    }
+
+    @Test
+    public void equipAndLoyaltyAndNinjutsuAreNotHeld() {
+        assertEquals(held(a("Mountain", "Mountain", "Bonesplitter", "Grizzly Bears"), NONE, NONE), List.of());
+        assertEquals(held(a("Island", "Island", "Grizzly Bears"), a("Ninja of the Deep Hours"), NONE), List.of());
+        assertEquals(held(a("Jace Beleren|Counters:LOYALTY=3"), NONE, NONE), List.of());
+    }
+
+    @Test
+    public void channelFromHandIsHeld() {
+        assertEquals(names(held(a("Forest", "Forest"), a("Boseiju, Who Endures"), NONE)), List.of("Boseiju, Who Endures"));
+    }
+
+    @Test
+    public void anOpponentsTurnOnlyInstantIsHeld() {
+        assertEquals(held(a("Plains"), a("Festival"), NONE), List.of("Festival"));
+    }
+
+    /** Forcing restrictions, convoke and X leaves nothing behind: two runs on the same end give the same bytes. */
+    @Test
+    public void forcedRestrictionsConvokeAndXLeaveNoTrace() {
+        String pos = position(a("Plains", "Plains", "Plains", "Island", "Island", "Island", "Island", "Blazing Rootwalla", "Grizzly Bears"),
+                a("Angelic Favor", "Sprout Swarm", "Stroke of Genius"), NONE);
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(pos), 1, List.of(0),
+                Map.of("expert", List.of(), "opponent", List.of()), null);
+        String view = View.of(e.game()).toString();
+        String first = HeldUp.of(e.game()).toString();
+        assertEquals(HeldUp.of(e.game()).toString(), first);
+        assertEquals(View.of(e.game()).toString(), view);
+        assertTrue(first.contains("Angelic Favor") && first.contains("Sprout Swarm") && first.contains("Stroke of Genius"), first);
     }
 }
