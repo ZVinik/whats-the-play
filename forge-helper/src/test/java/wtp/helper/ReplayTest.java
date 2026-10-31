@@ -21,6 +21,10 @@ public class ReplayTest extends ForgeTest {
     }
 
     static JsonObject step(String position, String allow, List<Integer> path, String noMana) {
+        return step(position, allow, path, noMana, false);
+    }
+
+    static JsonObject step(String position, String allow, List<Integer> path, String noMana, boolean heldUp) {
         JsonObject r = new JsonObject();
         r.addProperty("id", 1);
         r.addProperty("cmd", "step");
@@ -36,6 +40,7 @@ public class ReplayTest extends ForgeTest {
         r.add("path", p);
         if (allow != null) r.add("allow", JsonParser.parseString(allow));
         if (noMana != null) r.addProperty("no_mana", noMana);
+        if (heldUp) r.addProperty("held_up", true);
         JsonObject reply = ServeTest.serve(r.toString()).get(0);
         assertTrue(reply.get("ok").getAsBoolean(), reply.toString());
         return reply;
@@ -65,10 +70,15 @@ public class ReplayTest extends ForgeTest {
     }
 
     static List<JsonObject> walk(String position, String allow, String noMana, List<Integer> from, Function<JsonObject, Integer> pick) {
+        return walk(position, allow, noMana, false, from, pick);
+    }
+
+    static List<JsonObject> walk(String position, String allow, String noMana, boolean heldUp, List<Integer> from,
+            Function<JsonObject, Integer> pick) {
         List<JsonObject> out = new ArrayList<>();
         List<Integer> path = new ArrayList<>(from);
         for (int i = 0; i < 100; i++) {
-            JsonObject r = step(position, allow, path, noMana);
+            JsonObject r = step(position, allow, path, noMana, heldUp);
             out.add(r);
             if (!r.has("options")) return out;
             path.add(pick.apply(r));

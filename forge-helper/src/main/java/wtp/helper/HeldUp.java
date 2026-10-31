@@ -74,6 +74,9 @@ public final class HeldUp {
     private static final Verdict NOT_HELD = new Verdict(Kind.NOT_HELD, null);
     private static final Verdict UNPRICED = new Verdict(Kind.UNPRICED, null);
 
+    /** Test hook: runs before each play is judged. */
+    static Consumer<SpellAbility> fault;
+
     /** {@code {"plays":[...],"unpriced":[...]}}, or "unsupported_source" when a mana source can't be modeled. */
     public static JsonElement of(Games.Loaded l) {
         Player expert = l.expert();
@@ -83,6 +86,7 @@ public final class HeldUp {
         try {
             for (Card c : cards(l.game(), expert)) {
                 for (SpellAbility sa : abilities(c, expert)) {
+                    if (fault != null) fault.accept(sa);
                     Verdict v = judge(sa, expert, controller);
                     if (v.kind() == Kind.NOT_HELD) continue;
                     String ability = sa.isSpell() ? null : sa.toString();
@@ -93,6 +97,11 @@ public final class HeldUp {
             // Every play that costs mana enumerates the same sources, so one it can't model fails all of them.
             if (u.reason.startsWith("mana_source")) return new JsonPrimitive("unsupported_source");
             throw u;
+        } catch (VirtualMachineError e) {
+            throw e;
+        } catch (Throwable t) {
+            // A bug in pricing one end must not cost the step its reply; the grade for that end is a name.
+            return new JsonPrimitive("held_up_error:" + t.getClass().getSimpleName());
         }
         JsonObject out = new JsonObject();
         out.add("plays", json(held));
@@ -161,12 +170,12 @@ public final class HeldUp {
         String limit = r.getLimitToCheck();
         Set<PhaseType> phases = EnumSet.noneOf(PhaseType.class);
         phases.addAll(r.getPhases());
-        r.setOpponentTurn(false);
-        r.setFirstCombatOnly(false);
-        r.setAfterBlockersOnly(false);
-        r.setLimitToCheck(null);
-        r.getPhases().clear();
         try {
+            r.setOpponentTurn(false);
+            r.setFirstCombatOnly(false);
+            r.setAfterBlockersOnly(false);
+            r.setLimitToCheck(null);
+            r.getPhases().clear();
             if (!sa.canPlay()) return stateDependent(r) ? UNPRICED : NOT_HELD;
             return price(sa, expert, controller);
         } catch (Unsupported u) {

@@ -743,7 +743,7 @@ class Forge:
         if len(path) > bool(plays) or len(ends) == 1:
             merge_key = str(path) if path else key(chosen)
             r = end(_view(chosen), merge_key, fp(chosen), self.fired(chosen))
-            return r | {"held_up": self.held(chosen)}
+            return r | ({"held_up": self.held(chosen)} if fields.get("held_up") else {})
         return decision(
             *[PASS] * len(ends), state=_view(position), fp=fp(position), key=key(position)
         )
@@ -1514,6 +1514,33 @@ def test_held_up_ungraded_with_a_named_unsupported_source(lk, tmp_path):
     by_land = {"Swamp": "unsupported_source", "Forest": NOTHING}
     result = settle_held(lk, tmp_path, by_land)
     assert result == history.Held(None, (), "ungraded:unsupported_source")
+
+
+def test_held_up_ungraded_with_a_pricing_error(lk, tmp_path):
+    by_land = {"Swamp": "held_up_error:IllegalStateException", "Forest": NOTHING}
+    result = settle_held(lk, tmp_path, by_land)
+    assert result == history.Held(None, (), "ungraded:held_up_error:IllegalStateException")
+
+
+def test_only_settle_mana_asks_for_held_up(lk, tmp_path):
+    sent: list[dict] = []
+
+    class Spy(Forge):
+        def request(self, cmd, position, seed, path, **fields):
+            sent.append(fields)
+            return super().request(cmd, position, seed, path, **fields)
+
+    settle_held(
+        lk,
+        tmp_path,
+        {"Swamp": BOUNCE, "Forest": BOUNCE},
+        forge=Spy(
+            on_turn(5, *(_lands_end(t, ("Bounce",), (), ()) for t in ("Swamp", "Forest"))),
+            held=lambda p: BOUNCE,
+        ),
+        **NO_CAST,
+    )
+    assert sent and all(f.get("held_up") is True for f in sent)
 
 
 def test_held_up_ungraded_when_no_end_has_the_pinned_outcome(lk, tmp_path):

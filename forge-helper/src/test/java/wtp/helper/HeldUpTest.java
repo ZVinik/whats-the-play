@@ -45,8 +45,8 @@ public class HeldUpTest extends ForgeTest {
 
     /** The end of a turn with no plays made; a creature that can attack is asked first, and the first option is not to. */
     private static JsonObject end(String position) {
-        JsonObject r = ReplayTest.step(position, QUIET, List.of());
-        if (r.get("kind").getAsString().equals("attackers")) r = ReplayTest.step(position, QUIET, List.of(0));
+        JsonObject r = ReplayTest.step(position, QUIET, List.of(), null, true);
+        if (r.get("kind").getAsString().equals("attackers")) r = ReplayTest.step(position, QUIET, List.of(0), null, true);
         assertEquals(r.get("kind").getAsString(), "end", r.toString());
         return r;
     }
@@ -79,6 +79,26 @@ public class HeldUpTest extends ForgeTest {
         List<String> out = new ArrayList<>();
         for (String p : plays) out.add(p.replaceAll(": .*$| X=\\d+$", ""));
         return out;
+    }
+
+    @Test
+    public void aStepWithoutTheFlagHasNoHeldUp() {
+        String pos = position(a("Island"), a("Opt"), NONE);
+        JsonObject r = ReplayTest.step(pos, QUIET, List.of());
+        if (r.get("kind").getAsString().equals("attackers")) r = ReplayTest.step(pos, QUIET, List.of(0));
+        assertEquals(r.get("kind").getAsString(), "end");
+        assertTrue(!r.has("held_up"), r.toString());
+    }
+
+    /** A bug in pricing one play must not cost the step its reply: the grade for that end is a name. */
+    @Test
+    public void aFailureInPricingIsANamedStringAndTheStepStillReplies() {
+        HeldUp.fault = sa -> { throw new IllegalStateException("boom"); };
+        try {
+            assertEquals(end(position(a("Island"), a("Opt"), NONE)).get("held_up").getAsString(), "held_up_error:IllegalStateException");
+        } finally {
+            HeldUp.fault = null;
+        }
     }
 
     @Test
@@ -235,7 +255,7 @@ public class HeldUpTest extends ForgeTest {
     /** Plays the one allowed {@code name} with {@code action}, never attacking, and returns the end. */
     private static JsonObject playOut(String board, String name, String action) {
         String allow = "{\"expert\":[\"" + name + "\"],\"opponent\":[]}";
-        List<JsonObject> run = ReplayTest.walk(board, allow, List.of(), r -> {
+        List<JsonObject> run = ReplayTest.walk(board, allow, null, true, List.of(), r -> {
             List<JsonObject> o = ReplayTest.options(r);
             for (int i = 0; i < o.size(); i++) {
                 String s = o.get(i).toString();

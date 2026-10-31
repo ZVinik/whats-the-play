@@ -113,7 +113,8 @@ public final class Main {
                 r.addProperty("game_over", end.game().game().isGameOver());
                 // Outside the view so it can't enter the fingerprint: which lands stay up is a real choice, but ends
                 // holding the same plays are one end to everything that compares them.
-                r.add("held_up", HeldUp.of(end.game()));
+                // Only on request: pricing every play at every end is slow, and only the graded turn needs it.
+                if (req.has("held_up") && req.get("held_up").getAsBoolean()) r.add("held_up", HeldUp.of(end.game()));
             } else if (o instanceof TurnRunner.Rejected rj) {
                 r.addProperty("kind", "rejected");
                 r.addProperty("reason", rj.reason());

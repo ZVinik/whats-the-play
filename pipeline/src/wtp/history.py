@@ -112,6 +112,7 @@ def replay_turn(
     seed: int,
     max_steps: int,
     no_mana: str | None = None,
+    held_up: bool = False,
 ) -> TurnReplay:
     if rec.rejected:
         return TurnReplay(rec.rejected, (), 0)
@@ -139,6 +140,7 @@ def replay_turn(
                 path=list(path),
                 allow=allow,
                 **_no_mana(no_mana),
+                **({"held_up": True} if held_up else {}),
             )
         except HelperError as e:
             # A dead helper is the batch's problem (it restarts it), not this turn's verdict.
@@ -924,7 +926,10 @@ def settle_mana(
     expert made there, unless they gained mana there, which could have paid for it for less. The
     real group holds every such play; one left is `proven`."""
     allow = allow_lists(game, "user", n, lk)
-    replayed = replay_turn(helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps)
+    # Pricing every play at every end is slow, so only this replay asks for it.
+    replayed = replay_turn(
+        helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps, held_up=True
+    )
     if replayed.reason is not None:
         return Held(None, (), f"ungraded:{replayed.reason}@user{n}")
     kept = [end for _, _, end in replayed.ends if outcome(end["state"], lk) == pinned]
