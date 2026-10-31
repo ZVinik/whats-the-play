@@ -738,6 +738,189 @@ public class HeldUpTest extends ForgeTest {
         assertEquals(plays(heldAt(two), "plays"), List.of(), "night, two spells: day, {2}{R} unpaid");
     }
 
+    /** "Your opponents can't cast spells during your turn" (Voice of Victory) is true on the opponent's turn, whatever it is now. */
+    @Test
+    public void anOpponentsDuringTheirTurnCastLockStopsTheHeldInstant() {
+        assertEquals(held(withOpponent(position(a("Island"), a("Opt"), NONE), "Voice of Victory")), List.of());
+        assertEquals(held(position(a("Island"), a("Opt"), NONE)), List.of("Opt"));
+    }
+
+    /** Grand Abolisher also stops abilities of creatures, artifacts and enchantments, but not a land's cycling. */
+    @Test
+    public void anOpponentsDuringTheirTurnLockAlsoStopsActivatedAbilities() {
+        String mine = position(a("Plains", "Gideon's Lawkeeper"), a("Tranquil Thicket"), NONE);
+        assertEquals(held(mine), List.of("Gideon's Lawkeeper: {W}, {T}: Tap target creature."), "no lock");
+        assertEquals(held(withOpponent(mine, "Grand Abolisher")), List.of(), "locked");
+    }
+
+    /** During the expert's own turn, a Festival of Embers lets them cast graveyard spells; the opponent's turn has no such grant. */
+    @Test
+    public void aDuringYourTurnGraveyardPermissionIsNotHeld() {
+        JsonObject h = heldUp(end(position(a("Island", "Festival of Embers"), NONE, a("Opt"))));
+        assertEquals(plays(h, "plays"), List.of());
+        assertEquals(plays(h, "unpriced"), List.of());
+    }
+
+    /** Iroh gives a graveyard instant flashback on the expert's turn only; Forge keeps that keyword, so the play is unpriced. */
+    @Test
+    public void aDuringYourTurnGrantedFlashbackIsUnpriced() {
+        JsonObject h = heldUp(end(position(a("Island", "Iroh, Grand Lotus"), NONE, a("Opt"))));
+        assertEquals(plays(h, "plays"), List.of());
+        assertEquals(plays(h, "unpriced"), List.of("Opt"));
+        // A flashback the card has itself is still held.
+        assertEquals(held(a("Island", "Island", "Island", "Iroh, Grand Lotus"), NONE, a("Think Twice")), List.of("Think Twice"));
+    }
+
+    @Test
+    public void theGrantViewLeavesTheMayPlayMapAndParamsAsTheyWere() {
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(position(a("Island", "Festival of Embers"), NONE, a("Opt"))), 1,
+                List.of(), Map.of("expert", List.of(), "opponent", List.of()), null);
+        var opt = e.game().expert().getCardsIn(ZoneType.Graveyard).get(0);
+        var before = opt.getMayPlay();
+        assertTrue(!before.isEmpty(), "fixture has no grant to lose");
+        heldAt(e);
+        assertEquals(opt.getMayPlay(), before);
+    }
+
+    private static Map<String, String> staticParams(forge.game.card.Card c) {
+        return new java.util.HashMap<>(c.getStaticAbilities().get(0).getMapParams());
+    }
+
+    /** A view that fails halfway must not leave the statics it had already changed. */
+    @Test
+    public void aViewThatFailsPartwayRestoresWhatItChanged() {
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(position(a("Island", "Naiad of Hidden Coves", "Highspire Bell-Ringer", "Final-Word Phantom"),
+                a("Discontinuity"), NONE)), 1, List.of(0), Map.of("expert", List.of(), "opponent", List.of()), null);
+        var cards = e.game().game().getCardsInGame();
+        java.util.function.Supplier<List<Object>> params = () -> cards.stream().flatMap(c -> c.getStaticAbilities().stream())
+                .map(st -> (Object) new java.util.HashMap<>(st.getMapParams())).toList();
+        var before = params.get();
+        int[] seen = {0};
+        HeldUp.viewFault = st -> {
+            if (++seen[0] == 3) throw new IllegalStateException("boom");
+        };
+        try {
+            assertEquals(HeldUp.of(e.game()).getAsString(), "held_up_error:IllegalStateException");
+        } finally {
+            HeldUp.viewFault = null;
+        }
+        assertTrue(seen[0] >= 3, "the fault never ran");
+        assertEquals(params.get(), before);
+    }
+
+    /** The Throwable path of {@code HeldUp.of} closes the view too. */
+    @Test
+    public void aFaultWhilePricingRestoresTheGame() {
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(position(a("Island", "Naiad of Hidden Coves"),
+                a("Discontinuity", "Opt"), a("Think Twice"))), 1, List.of(0), Map.of("expert", List.of(), "opponent", List.of()), null);
+        var cards = e.game().game().getCardsInGame();
+        java.util.function.Supplier<List<Object>> params = () -> cards.stream().flatMap(c -> c.getStaticAbilities().stream())
+                .map(st -> (Object) new java.util.HashMap<>(st.getMapParams())).toList();
+        var before = params.get();
+        HeldUp.fault = sa -> {
+            assertTrue(!params.get().equals(before), "the view was not applied while pricing");
+            throw new IllegalStateException("boom");
+        };
+        try {
+            assertEquals(HeldUp.of(e.game()).getAsString(), "held_up_error:IllegalStateException");
+        } finally {
+            HeldUp.fault = null;
+        }
+        assertEquals(params.get(), before);
+    }
+
+    /** The opponent's "during your turn" tax is on for the opponent's turn: Tithe Taker makes the expert's Opt cost {1}{U}. */
+    @Test
+    public void anOpponentControlledDuringTheirTurnTaxStaysApplied() {
+        assertEquals(held(withOpponent(position(a("Island"), a("Opt"), NONE), "Tithe Taker")), List.of());
+        assertEquals(held(withOpponent(position(a("Island", "Island"), a("Opt"), NONE), "Tithe Taker")), List.of("Opt"));
+    }
+
+    /** The opponent's "first spell each turn" tax is dropped like the expert's reduction: each held spell is priced as the first. */
+    @Test
+    public void anOpponentsFirstSpellTaxAppliesToEachHeldSpell() {
+        String board = withOpponent(position(a("Island", "Mountain", "Mountain"), a("Opt", "Shock"), NONE), "Thalia, Guardian of Thraben");
+        TurnRunner.AtEnd e = endAfter(board, "Opt", "cast", 1);
+        var thalia = e.game().opponent().getCardsIn(ZoneType.Battlefield).get(0);
+        thalia.getStaticAbilities().get(0).putParam("OnlyFirstSpell", "True");
+        assertEquals(plays(heldAt(e), "plays"), List.of(), "Shock costs {1}{R} as the first spell");
+        assertEquals(thalia.getStaticAbilities().get(0).getParam("OnlyFirstSpell"), "True");
+    }
+
+    /** An opponent's count of its own casts is an event to take as met; the expert's count of its own starts at 0. */
+    @Test
+    public void aCastCountIsReadForTheSideItBelongsTo() {
+        String board = withOpponent(position(a("Island"), a("Opt"), NONE), "Highspire Bell-Ringer");
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(board), 1, List.of(), Map.of("expert", List.of(), "opponent", List.of()), null);
+        var bell = e.game().opponent().getCardsIn(ZoneType.Battlefield).get(0).getStaticAbilities().get(0);
+        boolean[] gated = {true};
+        HeldUp.fault = sa -> gated[0] = bell.hasParam("GameStage");
+        try {
+            heldAt(e);
+        } finally {
+            HeldUp.fault = null;
+        }
+        assertTrue(!gated[0], "the opponent's own cast count is an event to take as met, so the static stays on");
+    }
+
+    /** A card in the opponent's exile that the expert may play is the expert's to cast, so its "during your turn" reduction is off. */
+    @Test
+    public void anOpponentOwnedCardTheExpertMayPlayIsTheExpertsOwn() {
+        String pos = position(a("Island", "Island", "Island"), NONE, NONE, NONE, a("Discontinuity"));
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(pos), 1, List.of(), Map.of("expert", List.of(), "opponent", List.of()), null);
+        var card = e.game().opponent().getCardsIn(ZoneType.Exile).get(0);
+        card.setMayPlay(e.game().expert(), false, null, false, true, card.getStaticAbilities().get(0));
+        assertEquals(plays(heldAt(e), "plays"), List.of());
+        assertEquals(plays(heldAt(e), "unpriced"), List.of());
+    }
+
+    /** A mode that isn't mana only is left out and the mana-only modes still price the card; with none affordable it is unpriced. */
+    @Test
+    public void aSpreeWithOneNonManaModePricesItsManaModes() {
+        for (int lands : new int[] {3, 1}) {
+            String[] islands = new String[lands];
+            java.util.Arrays.fill(islands, "Island");
+            TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(position(islands, a("Three Steps Ahead"), NONE)), 1,
+                    List.of(), Map.of("expert", List.of(), "opponent", List.of()), null);
+            var spell = e.game().expert().getCardsIn(ZoneType.Hand).get(0).getSpellAbilities().get(0);
+            spell.getAdditionalAbilityList("Choices").get(2).putParam("ModeCost", "Discard<1/Card>");
+            JsonObject h = heldAt(e);
+            assertEquals(plays(h, "plays"), lands == 3 ? List.of("Three Steps Ahead") : List.of(), lands + " lands");
+            assertEquals(plays(h, "unpriced"), lands == 3 ? List.of() : List.of("Three Steps Ahead"), lands + " lands");
+        }
+    }
+
+    /** A spell whose cost is the shared Cost.Zero must not have its modes' costs added to the singleton. */
+    @Test
+    public void aSpreeModeNeverWritesIntoTheSharedZeroCost() {
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(position(a("Island", "Island", "Island"), a("Three Steps Ahead"), NONE)), 1,
+                List.of(), Map.of("expert", List.of(), "opponent", List.of()), null);
+        e.game().expert().getCardsIn(ZoneType.Hand).get(0).getSpellAbilities().get(0).setPayCosts(forge.game.cost.Cost.Zero);
+        var parts = forge.game.cost.Cost.Zero.getCostParts();
+        var before = new ArrayList<>(parts);
+        try {
+            heldAt(e);
+            assertEquals(new ArrayList<>(parts), before, "Cost.Zero grew");
+        } finally {
+            parts.clear();
+            parts.addAll(before);
+        }
+    }
+
+    /** Across a Spree's modes held beats unpriced beats not held, and a mode with an X replaces one that has none. */
+    @Test
+    public void aLaterHeldWithXReplacesAnEarlierHeldWithoutOne() {
+        HeldUp.Verdict none = new HeldUp.Verdict(HeldUp.Kind.HELD, null), three = new HeldUp.Verdict(HeldUp.Kind.HELD, 3),
+                four = new HeldUp.Verdict(HeldUp.Kind.HELD, 4), no = new HeldUp.Verdict(HeldUp.Kind.NOT_HELD, null),
+                unpriced = new HeldUp.Verdict(HeldUp.Kind.UNPRICED, null);
+        assertTrue(HeldUp.beats(three, none));
+        assertTrue(!HeldUp.beats(none, three));
+        assertTrue(HeldUp.beats(four, three));
+        assertTrue(!HeldUp.beats(three, four));
+        assertTrue(HeldUp.beats(none, no) && HeldUp.beats(none, unpriced));
+        assertTrue(HeldUp.beats(unpriced, no) && !HeldUp.beats(unpriced, none) && !HeldUp.beats(no, unpriced));
+    }
+
     @Test
     public void theDayNightViewLeavesNoTrace() {
         TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(position(a("Mountain"), a("Moonrager's Slash"), NONE)), 1,

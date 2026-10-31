@@ -85,15 +85,18 @@ public final class HeldUp {
     /** What committing cards to a play's own cost leaves for mana: {@code used} are tapped for convoke, {@code excluded} can't make mana. */
     private record Plan(Set<Card> used, Set<Card> excluded) {}
 
-    private enum Kind { NOT_HELD, HELD, UNPRICED }
+    enum Kind { NOT_HELD, HELD, UNPRICED }
 
-    private record Verdict(Kind kind, Integer x) {}
+    record Verdict(Kind kind, Integer x) {}
 
     private static final Verdict NOT_HELD = new Verdict(Kind.NOT_HELD, null);
     private static final Verdict UNPRICED = new Verdict(Kind.UNPRICED, null);
 
     /** Test hook: runs before each play is judged. */
     static Consumer<SpellAbility> fault;
+
+    /** Test hook: runs after each static of the opponent's-turn view is set. */
+    static Consumer<StaticAbility> viewFault;
 
     /** {@code {"plays":[...],"unpriced":[...]}}, or "unsupported_source" when a mana source can't be modeled. */
     public static JsonElement of(Games.Loaded l) {
@@ -233,18 +236,38 @@ public final class HeldUp {
         List<SpellAbility> variants = List.of(sa);
         if (sa.isSpell() && (host.hasKeyword(Keyword.SPREE) || host.hasKeyword(Keyword.TIERED))) {
             variants = withEachMode(sa);
-            if (variants == null) return UNPRICED;
+            if (variants.isEmpty()) return UNPRICED;
         }
         Verdict best = NOT_HELD;
+        boolean skipped = false;
         for (SpellAbility variant : variants) {
-            Verdict v = judgeOne(variant, from, expert, controller);
-            // Held beats unpriced beats not held, and the largest X across modes is the answer.
-            if (v.kind() == Kind.HELD && (best.kind() != Kind.HELD || best.x() != null && v.x() != null && v.x() > best.x())
-                    || v.kind() == Kind.UNPRICED && best.kind() == Kind.NOT_HELD) {
-                best = v;
+            if (variant == null) {
+                skipped = true;
+                continue;
             }
+            Verdict v = judgeOne(variant, from, expert, controller);
+            if (beats(v, best)) best = v;
         }
-        return best;
+        // A mode nothing here prices could be the one the expert held, so no mode paid for is not "not held".
+        return skipped && best.kind() == Kind.NOT_HELD ? UNPRICED : best;
+    }
+
+    /** Held beats unpriced beats not held, and the largest X across modes is the answer. */
+    static boolean beats(Verdict v, Verdict best) {
+        if (v.kind() == Kind.HELD) return best.kind() != Kind.HELD || v.x() != null && (best.x() == null || v.x() > best.x());
+        return v.kind() == Kind.UNPRICED && best.kind() == Kind.NOT_HELD;
+    }
+
+    /** Forge checks the locks on casting and activating (CantBeCast, CantBeActivated) only when a play is made, not in canPlay. */
+    private static boolean unlocked(SpellAbility sa, Player expert) {
+        Card host = sa.getHostCard();
+        SpellAbility castSA = host.getCastSA();
+        try {
+            return sa.checkRestrictions(expert);
+        } finally {
+            // The check marks the card as being cast.
+            host.setCastSA(castSA);
+        }
     }
 
     private static Verdict judgeOne(SpellAbility sa, Card from, Player expert, EnumeratingController controller) {
@@ -261,6 +284,7 @@ public final class HeldUp {
             r.setAfterBlockersOnly(false);
             r.setLimitToCheck(null);
             r.getPhases().clear();
+            if (!unlocked(sa, expert)) return NOT_HELD;
             if (!sa.canPlay()) {
                 if (!stateDependent(sa, r) || !elseHolds(sa, r, from)) return NOT_HELD;
                 // The mana is the one thing left to check, and it doesn't depend on the condition.
@@ -300,18 +324,22 @@ public final class HeldUp {
         return cost != null && (cost.getMaxWaterbend() != null || cost.getCostParts().stream().anyMatch(p -> p instanceof CostWaterbend));
     }
 
-    /** A copy of a Spree or Tiered spell for each mode, with that mode's cost on top of its own; null if one isn't mana only. */
+    /** A copy of a Spree or Tiered spell for each mode, with that mode's cost on top of its own; null stands for a mode that isn't mana only. */
     private static List<SpellAbility> withEachMode(SpellAbility sa) {
         List<SpellAbility> out = new ArrayList<>();
         for (AbilitySub mode : sa.getAdditionalAbilityList("Choices")) {
-            if (!mode.hasParam("ModeCost")) return null;
-            Cost c = new Cost(mode.getParam("ModeCost"), false);
-            if (!c.isOnlyManaCost()) return null;
+            Cost c = mode.hasParam("ModeCost") ? new Cost(mode.getParam("ModeCost"), false) : null;
+            if (c == null || !c.isOnlyManaCost()) {
+                out.add(null);
+                continue;
+            }
             SpellAbility copy = sa.copy();
+            // copy() shares Cost.Zero, and adding a mode to it would add that mode to every free cost.
+            if (copy.getPayCosts() == Cost.Zero) copy.setPayCosts(Cost.Zero.copy());
             copy.getPayCosts().add(c);
             out.add(copy);
         }
-        return out.isEmpty() ? null : out;
+        return out;
     }
 
     /**
@@ -463,6 +491,7 @@ public final class HeldUp {
                                 || st.checkMode(StaticAbilityMode.CastWithFlash) || st.checkMode(StaticAbilityMode.CantBeCast)
                                 || st.checkMode(StaticAbilityMode.CantBeActivated) || grantsPlay(st)) {
                             view(st, expert, opponent);
+                            if (viewFault != null) viewFault.accept(st);
                         }
                     }
                 }

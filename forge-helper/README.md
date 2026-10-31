@@ -79,7 +79,7 @@ Commands:
   there, and the expert's untapped sources pay it: conditions the opponent's turn could make true count as met,
   a target-conditioned reduction counts at its reduced price, and convoke, improvise, delve and tap or
   sacrifice costs are priced from the expert's end-of-turn board. A play the helper can't price (snow mana,
-  a cost it can't search, a condition only the turn can settle, a reduction that scales with a count, spectacle, surge, waterbend, a play past its work cap; sneak, freerunning and prowl are not held) is in `unpriced`, never silently absent. Targets are not checked.
+  a cost it can't search, a condition only the turn can settle or nothing here recognises, a reduction that scales with a count, spectacle, surge, waterbend, a play past its work cap; sneak, freerunning and prowl are not held) is in `unpriced`, never silently absent. Targets are not checked.
   It is not in `state` and not in the fingerprint. `fired` is the triggers that fired after the path's
   last choice was applied (since the run started, for `[]`), in the order they fired (Firings, below). `merge_key` is the fingerprint with `tapped` cleared only
   on the non-active player's lands that their next untap step will untap, so ends that differ only in which of
