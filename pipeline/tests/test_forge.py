@@ -194,6 +194,7 @@ REAL_CARDS = [
     (71, "TST", "Ajani's Pridemate", "uncommon", "Creature - Cat Soldier", 2),
     (72, "TST", "Chaplain's Blessing", "common", "Sorcery", 1),
     (73, "TST", "Frozen Shade", "common", "Creature - Shade", 3),
+    (74, "TST", "Magnificent End", "common", "Instant", 5),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
@@ -233,6 +234,9 @@ REAL_ORACLE = [
      "oracle_text": "You gain 5 life.", "keywords": []},
     {"name": "Frozen Shade", "mana_cost": "{2}{B}", "type_line": "Creature — Shade",
      "oracle_text": "{B}: Frozen Shade gets +1/+1 until end of turn.", "keywords": []},
+    {"name": "Magnificent End", "mana_cost": "{4}{W}", "type_line": "Instant",
+     "oracle_text": "This spell costs {3} less to cast if it targets a tapped creature.\n"
+                    "Magnificent End deals 5 damage to target creature.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -342,10 +346,10 @@ def test_real_helper_token_names_match(tmp_path):
 
 
 def _quiet(side: str, n: int, hand: str, forests: int, mountains: int, bears: str = "",
-           land: str = "1", expert_lands: str | None = None,
+           land: str = "1", expert_lands: str | None = None, oppo_land: str = "4",
            **plays: str) -> dict[str, str]:  # fmt: skip
     """One turn's columns: the expert has `forests` of their `land` (or the IDs `expert_lands`),
-    the opponent `mountains`."""
+    the opponent `mountains` of their `oppo_land`."""
     p = f"{side}_turn_{n}_"
     eot = {
         "eot_user_cards_in_hand": hand,
@@ -353,7 +357,7 @@ def _quiet(side: str, n: int, hand: str, forests: int, mountains: int, bears: st
         if expert_lands is None
         else expert_lands,
         "eot_user_creatures_in_play": bears,
-        "eot_oppo_lands_in_play": "|".join(["4"] * mountains),
+        "eot_oppo_lands_in_play": "|".join([oppo_land] * mountains),
         "eot_oppo_cards_in_hand": "7.0",
         "eot_user_life": "20.0",
         "eot_oppo_life": "20.0",
@@ -799,3 +803,32 @@ def test_real_helper_grades_the_mana_left_up(tmp_path, attack):
     assert (r["reason"], r["mana_left_up"], r["mana_detail"]) == (
         "pinned", None, "ungraded:no_play",
     )  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_replays_a_target_reduced_spell(tmp_path):
+    """On the expert's turn 3 the opponent kills the attacking Bears with Magnificent End for {1}{W}
+    from two Plains. Forge prices the {3} reduction only once the tapped target is chosen, so
+    without the target-aware check the cast is never offered and the record has no match."""
+    cols = {
+        "opening_hand": "1|1|1|1|1|60|60",
+        "deck_Forest": "16", "deck_Grizzly Bears": "2", "deck_Magnificent End": "2",
+        **_quiet("user", 1, "1|1|1|1|60|60", 1, 0, lands_played="1"),
+        **_quiet("oppo", 1, "1|1|1|1|60|60", 1, 1, lands_played="3", oppo_land="3"),
+        **_quiet("user", 2, "1|1|1|1|60", 2, 1, "60", cards_drawn="1", lands_played="1",
+                 creatures_cast="60", oppo_land="3"),
+        **_quiet("oppo", 2, "1|1|1|1|60", 2, 2, "60", lands_played="3", oppo_land="3"),
+        **_quiet("user", 3, "1|1|1|1|60", 3, 2, "", cards_drawn="1", lands_played="1",
+                 creatures_attacked="60", oppo_land="3", oppo_instants_sorceries_cast="74",
+                 eot_oppo_cards_in_hand="6.0"),
+        **_quiet("oppo", 3, "1|1|1|1|60", 3, 3, "", lands_played="3", oppo_land="3",
+                 eot_oppo_cards_in_hand="6.0"),
+        **_quiet("user", 4, "1|1|1|1|1", 4, 3, "", cards_drawn="1", lands_played="1",
+                 oppo_land="3", eot_oppo_cards_in_hand="6.0"),
+    }  # fmt: skip
+    r = _rebuild(tmp_path, cols, 4)
+    assert (r.reason, r.histories) == (None, 1)
+    assert r.position is not None
+    assert [c["name"] for c in r.position["expert"]["battlefield"]] == ["Forest"] * 3
+    assert [c["name"] for c in r.position["expert"]["graveyard"]] == ["Grizzly Bears"]
+    assert [c["name"] for c in r.position["opponent"]["graveyard"]] == ["Magnificent End"]

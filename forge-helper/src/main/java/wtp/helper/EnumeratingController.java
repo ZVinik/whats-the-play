@@ -54,6 +54,8 @@ import forge.game.spellability.OptionalCostValue;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.spellability.TargetRestrictions;
+import forge.game.staticability.StaticAbility;
+import forge.game.staticability.StaticAbilityMode;
 import forge.game.trigger.WrappedAbility;
 import forge.game.zone.ZoneType;
 import forge.util.collect.FCollectionView;
@@ -204,7 +206,7 @@ public class EnumeratingController extends RefusingController {
                 SpellAbility sa = abilities.get(i);
                 texts.put(sa, text.get(i));
                 if (sa.isManaAbility() || (allow != null && !allow.contains(playName(sa)))) continue;
-                if (sa.isLandAbility() || canPay(sa) || payableAlternateCost(sa)) playable.add(sa);
+                if (sa.isLandAbility() || affordable(sa) || payableAlternateCost(sa)) playable.add(sa);
             }
         }
         playable.add(null);
@@ -239,7 +241,73 @@ public class EnumeratingController extends RefusingController {
      */
     private boolean payableAlternateCost(SpellAbility sa) {
         return sa.isActivatedAbility() && sa.hasParam("AlternateCost")
-                && GameActionUtil.getAdditionalCostSpell(sa).stream().anyMatch(this::canPay);
+                && GameActionUtil.getAdditionalCostSpell(sa).stream().anyMatch(this::affordable);
+    }
+
+    /**
+     * canPay, or payable for some target. Forge prices a target-conditioned reduction (Magnificent End's "costs
+     * {3} less if it targets a tapped creature") only once targets exist, but a player chooses targets before
+     * the cost is locked (CR 601.2c-f), so the untargeted price alone would hide a play Arena allows. Used
+     * wherever a cost is priced before targets: the priority filter, an alternative cost and an additional one.
+     */
+    private boolean affordable(SpellAbility sa) {
+        return canPay(sa) || targetCanLowerCost(sa) && payableWithATarget(sa);
+    }
+
+    /**
+     * Whether a target can lower this play's price: a ReduceCost static with a ValidTarget (or a RaiseCost
+     * that a target lifts) in the zones CostAdjustment scans, or an ability-level ReduceCost in the chain.
+     * A plain RaiseCost with a ValidTarget is left out: untargeted pricing under-charges it, so the play is
+     * offered anyway, and the real cast rolls back if the chosen target can't be paid for.
+     */
+    private boolean targetCanLowerCost(SpellAbility sa) {
+        boolean targets = false;
+        for (SpellAbility s = sa; s != null; s = s.getSubAbility()) {
+            if (s.hasParam("ReduceCost")) return true;
+            targets |= s.usesTargeting();
+        }
+        if (!targets) return false;
+        CardCollection scanned = new CardCollection(getGame().getCardsIn(List.of(ZoneType.Battlefield, ZoneType.Stack, ZoneType.Command)));
+        scanned.add(sa.getHostCard());
+        for (Card c : scanned) {
+            for (StaticAbility st : c.getStaticAbilities()) {
+                if (!st.hasParam("ValidTarget")) continue;
+                if (st.checkMode(StaticAbilityMode.ReduceCost) && !st.hasParam("UnlessValidTarget")) return true;
+                if (st.checkMode(StaticAbilityMode.RaiseCost) && st.hasParam("UnlessValidTarget")) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * One candidate at a time in each targeting slot, with chooseTargetsFor's legality (canTarget), stopping at
+     * the first that makes the play payable. One is enough: a reduction applies when any target matches and
+     * every amount is a constant. Candidates that no full legal target set contains (a spell needing two
+     * targets) can over-offer, which is safe: the real cast rolls back and the graph drops the option. Slots
+     * that chooseTargetsFor rejects by name (divided, stack) keep the untargeted price. A second reducer
+     * that a target brings in throws Unsupported from chooseSingleStaticAbility, rejecting the run by name.
+     */
+    private boolean payableWithATarget(SpellAbility sa) {
+        Cost cost = sa.getPayCosts();
+        if (!CostPayment.canPayAdditionalCosts(cost, sa, false, player)) return false;
+        Map<String, Boolean> priced = new HashMap<>();
+        for (SpellAbility slot = sa; slot != null; slot = slot.getSubAbility()) {
+            if (!slot.usesTargeting() || slot.isDividedAsYouChoose()
+                    || slot.getTargetRestrictions().getZone().contains(ZoneType.Stack)) continue;
+            // The priority objects are the card's own and go straight into the real cast: leave no target behind.
+            try {
+                for (GameEntity e : slot.getTargetRestrictions().getAllCandidates(slot)) {
+                    slot.resetTargets();
+                    if (!slot.canTarget(e)) continue;
+                    slot.getTargets().add(e);
+                    ManaCostBeingPaid price = ComputerUtilMana.calculateManaCost(cost, sa, player, true, 0, false);
+                    if (priced.computeIfAbsent(price.toString(), k -> !ManaPayments.options(player, price, sa).isEmpty())) return true;
+                }
+            } finally {
+                slot.resetTargets();
+            }
+        }
+        return false;
     }
 
     private boolean canPay(Cost cost, SpellAbility sa, boolean effect) {
@@ -746,7 +814,7 @@ public class EnumeratingController extends RefusingController {
         if (abilities.size() <= 1) return abilities.isEmpty() ? null : abilities.get(0);
         if (!casting) throw new Unsupported("getAbilityToPlay");
         List<SpellAbility> payable = new ArrayList<>(abilities);
-        payable.removeIf(sa -> !canPay(sa));
+        payable.removeIf(sa -> !affordable(sa));
         return payable.isEmpty() ? null : pick("alt_cost", payable, sa -> {
             JsonObject o = label("face", new JsonPrimitive(playName(sa)));
             o.addProperty("cost", sa.getPayCosts().toSimpleString());

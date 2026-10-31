@@ -131,7 +131,13 @@ order, so the same request gives byte-identical output.
 
 A play Forge rolls back is no legal action, and its option is left out: the base cost is checked before a
 play is offered, but an optional cost chosen on the way (an unaffordable kicker) or a cost raised by the
-chosen target is only found unpayable at payment. A decision whose every option rolls back goes too, with
+chosen target is only found unpayable at payment. A cost a target lowers (Magnificent End's "{3} less if it
+targets a tapped creature", an Equip that costs less for some creatures) is the other way round: a play that
+targets is offered if it is payable untargeted, or for some legal target of one of its targeting slots (the
+price is checked with that target set, and the targets are cleared again), and the real cast then rolls back
+for a target that doesn't make it affordable. Two reducers that a target brings in together reject the run as
+`chooseSingleStaticAbility`. Charm and Spree modes, X costs, and divided or stack targets keep the untargeted
+price. A decision whose every option rolls back goes too, with
 the option that led to it. So an option's `index` can skip numbers, and a decision Forge asked with two
 options (kick or not) can be a node with one.
 
