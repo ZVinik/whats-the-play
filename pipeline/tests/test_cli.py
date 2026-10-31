@@ -329,6 +329,25 @@ def test_rows_carry_the_held_plays(tmp_path, monkeypatch):
     assert [e if isinstance(e, str) else e[0] for e in log].count("start") == 2
 
 
+@pytest.mark.parametrize(
+    ("held", "calls"),
+    [
+        (Held((), (), "determined"), 1),
+        (Held(("Magnificent End",), (), "determined"), 2),
+        (HELD, 2),
+    ],
+)
+def test_only_an_empty_determined_held_set_skips_the_fresh_recheck(
+    tmp_path, monkeypatch, held, calls
+):
+    data = expert_lines_data(tmp_path, games=1)
+    stub_run(monkeypatch)
+    n = []
+    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: n.append(a) or held)
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert (row["reason"], len(n)) == ("pinned", calls)
+
+
 def test_a_held_grade_a_fresh_helper_disagrees_with_is_nondeterministic(tmp_path, monkeypatch):
     data = expert_lines_data(tmp_path, games=1)
     stub_run(monkeypatch)

@@ -201,8 +201,12 @@ def _expert_turn(
                 v = replace(
                     v, held_up=mana.plays, held_unpriced=mana.unpriced, held_detail=mana.detail
                 )
-                if mana.plays is not None:
+                if mana.plays is not None and (mana.plays or mana.detail != "determined"):
                     # The proof rests on replay-mode replays that the checks above don't cover.
+                    # An empty determined set is skipped: nearly every pinned turn lands there,
+                    # each re-run costs 10-20 s, and the fresh-helper pin checks above already
+                    # replayed the turn. Given up: a nondeterministic replay of an empty
+                    # determined set goes unnoticed.
                     with ForgeHelper() as fresh:
                         args_ = (fresh, game, n, position, pinned, lk, args.seed, args.max_steps)
                         reason = "pinned" if settle_mana(*args_) == mana else "nondeterministic"
