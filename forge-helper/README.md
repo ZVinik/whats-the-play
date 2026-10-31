@@ -28,6 +28,8 @@ then deletes the build through the link.
     cd vendor/forge/forge-gui && java -jar ../../../forge-helper/target/forge-helper.jar
 
 The working directory must be `vendor/forge/forge-gui`: Forge resolves its `res/` directory relative to it.
+The pipeline launches `forge-helper/target/forge-helper.jar` unless `WTP_HELPER_JAR` names another jar, so a sample
+run can use a copy while the real one is rebuilt.
 Forge's own console output is redirected to stderr; stdout carries only protocol lines.
 
 ## Protocol
