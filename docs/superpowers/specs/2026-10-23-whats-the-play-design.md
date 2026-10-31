@@ -84,7 +84,8 @@ Expert-line funnel after the evidence work (2026-10-30, plan 3c, the same seed a
   - one from a trigger logged twice, which proves a creature was cast before combat.
 - **Still open: 12 turns** (3 `ambiguous`, 5 `ambiguous_history`, 1 `too_many_histories`): 7 a +1/+1 counter target, 4 a mill target or graveyard, 1 an Equipment attachment, none removal pairing.
 - **The mana left up** was graded on no pinned turn: none shows an expert play on the opponent's next turn.
-- **Time:** 109 s per turn for all candidates. Later-turn evidence costs most of it, and one turn alone takes 2,170 s.
+- **Spells whose target makes them affordable** (Magnificent End, Uneasy Partings) are offered since plan 3c Task 8b. No count or pin changed; three pinned turns' graphs gained the missing plays.
+- **Time:** 114 s per turn for all candidates. Later-turn evidence costs most of it, and one turn alone takes 1,310 s.
 
 ## Approaches considered
 
