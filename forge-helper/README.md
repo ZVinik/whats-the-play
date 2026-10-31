@@ -63,21 +63,21 @@ Commands:
   "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
 - `graph {"position":<position>,"seed":1,"max_nodes":5000,"block_overrides":{...}}` -> the expert's whole
   turn as a graph (below). `max_nodes` (default 5000) and `block_overrides` are optional.
-- `step {"position":<position>,"seed":1,"path":[...],"allow":{...},"no_mana":...}` -> where `path` (option
+- `step {"position":<position>,"seed":1,"path":[...],"allow":{...},"no_mana":...,"held_up":true}` -> where `path` (option
   indices, as in the graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,
   "player":"expert"|"opponent","phase":<phase>,"state":<view>,"fingerprint":<hex>,"merge_key":<hex>,
   "fired":[firings],"options":[labels]}`; extend the path with an option's index to follow it. At the active player's cleanup:
-  `{"kind":"end","state","fingerprint","merge_key","fired","game_over","held_up"}`. `game_over` is Forge's `game.isGameOver()` at that
+  `{"kind":"end","state","fingerprint","merge_key","fired","game_over"}`, plus `held_up` only when the request set `"held_up":true` (pricing every play at every end is slow). `game_over` is Forge's `game.isGameOver()` at that
   end: a turn that ended because the game did. `held_up` is what the expert holds up going into the opponent's
   turn: `{"plays":[P],"unpriced":[P]}`, each P `{"name","ability","x"}` (`name` the face cast or the card whose
   ability it is, `ability` the activation's text or null for a cast, `x` the largest affordable X or null),
-  sorted and deduplicated; or the string `"unsupported_source"` (a mana ability the payments don't model). A
+  sorted and deduplicated; or a string: `"unsupported_source"` (a mana ability the payments don't model) or `"held_up_error:<class>"` (pricing threw; the step still replies). A
   play is held if it could be made on the opponent's turn (instants, flash, activated abilities, flashback
   and other alternative costs; not sorcery speed or "only during your turn") at the cheapest it could cost
   there, and the expert's untapped sources pay it: conditions the opponent's turn could make true count as met,
   a target-conditioned reduction counts at its reduced price, and convoke, improvise, delve and tap or
-  sacrifice costs are priced from the expert's end-of-turn board. A play the helper can't price (Phyrexian
-  or snow mana, a cost it can't search) is in `unpriced`, never silently absent. Targets are not checked.
+  sacrifice costs are priced from the expert's end-of-turn board. A play the helper can't price (snow mana,
+  a cost it can't search, a condition only the turn can settle, waterbend, sneak, a play past its work cap) is in `unpriced`, never silently absent. Targets are not checked.
   It is not in `state` and not in the fingerprint. `fired` is the triggers that fired after the path's
   last choice was applied (since the run started, for `[]`), in the order they fired (Firings, below). `merge_key` is the fingerprint with `tapped` cleared only
   on the non-active player's lands that their next untap step will untap, so ends that differ only in which of
