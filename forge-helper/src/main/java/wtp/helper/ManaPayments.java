@@ -63,9 +63,18 @@ public final class ManaPayments {
     private record Group(List<List<Act>> members) {}
 
     public static List<Payment> options(Player p, ManaCostBeingPaid cost, SpellAbility sa) {
+        return options(p, cost, sa, Set.of(), false);
+    }
+
+    /**
+     * {@code excluded} are cards already committed to the play's own cost (tapped to convoke or crew,
+     * sacrificed), which can't also make mana. {@code opponentTurn} prices for the opponent's turn: sources
+     * that work only on their controller's own turn are left out.
+     */
+    static List<Payment> options(Player p, ManaCostBeingPaid cost, SpellAbility sa, Set<Card> excluded, boolean opponentTurn) {
         List<ManaCostShard> need = shards(cost);
         if (need.isEmpty()) return List.of(new Payment(List.of(), List.of(), List.of(), pool(p)));
-        List<Group> groups = groups(p, sa);
+        List<Group> groups = groups(p, sa, excluded, opponentTurn);
         List<int[]> slots = new ArrayList<>(); // {group, act index}
         // Every activation of a minimal set pays at least one demand, so a set is no larger than the cost
         // plus the filter costs it takes on.
@@ -86,6 +95,15 @@ public final class ManaPayments {
             for (Payment pay : found.get(i).values()) byPosition.putIfAbsent(position(p, pay, sa), pay);
         }
         return new ArrayList<>(byPosition.values());
+    }
+
+    /** Whether {@code c} has a mana ability {@code p} could activate now; the cards a cost might commit away from mana. */
+    static boolean makesMana(Player p, Card c) {
+        for (SpellAbility ma : c.getManaAbilities()) {
+            ma.setActivatingPlayer(p);
+            if (ma.canPlay() && CostPayment.canPayAdditionalCosts(ma.getPayCosts(), ma, false)) return true;
+        }
+        return false;
     }
 
     /** {@code {"use":[{"card","ability"}], "float":[colors left], "spend":[colors]}}; the last two only when they matter. */
@@ -150,7 +168,7 @@ public final class ManaPayments {
 
     // ---- sources ----
 
-    private static List<Group> groups(Player p, SpellAbility sa) {
+    private static List<Group> groups(Player p, SpellAbility sa, Set<Card> excluded, boolean opponentTurn) {
         // The paid-for ability's own {T} or sacrifice takes its source, so that source can't also make mana for it.
         Card host = sa.getHostCard();
         boolean hostBusy = sa.getPayCosts() != null && (sa.getPayCosts().hasTapCost()
@@ -158,10 +176,11 @@ public final class ManaPayments {
         Map<String, List<List<Act>>> byKey = new LinkedHashMap<>();
         for (ZoneType zone : List.of(ZoneType.Battlefield, ZoneType.Hand)) {
             for (Card c : p.getCardsIn(zone)) {
-                if (hostBusy && c.equals(host)) continue;
+                if (hostBusy && c.equals(host) || excluded.contains(c)) continue;
                 List<Act> acts = new ArrayList<>();
                 StringBuilder key = new StringBuilder(zone + View.describe(c).toString());
                 for (SpellAbility ma : c.getManaAbilities()) {
+                    if (opponentTurn && ma.getRestrictions().isPlayerTurn()) continue;
                     ma.setActivatingPlayer(p);
                     if (!ma.canPlay() || !CostPayment.canPayAdditionalCosts(ma.getPayCosts(), ma, false)) continue;
                     acts.addAll(acts(c, ma, sa));
@@ -184,11 +203,10 @@ public final class ManaPayments {
      * One act per thing the ability can make: one color for "any color", each combination for combination
      * mana. Only sources used up by their activation ({T} or sacrificing themselves) are modeled; anything
      * repeatable or variable rejects the graph (Decision 6), as does any other cost, which would be a choice.
-     * A null {@code sa} lists the acts whatever they may be spent on (ManaUp has no spell to spend on).
      */
-    static List<Act> acts(Card c, SpellAbility ma, SpellAbility sa) {
+    private static List<Act> acts(Card c, SpellAbility ma, SpellAbility sa) {
         AbilityManaPart mp = ma.getManaPart();
-        if (mp == null || (sa != null && !mp.meetsManaRestrictions(sa))) return List.of();
+        if (mp == null || !mp.meetsManaRestrictions(sa)) return List.of();
         boolean tap = false;
         boolean sacrifice = false;
         int life = 0;

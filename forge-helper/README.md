@@ -67,12 +67,17 @@ Commands:
   indices, as in the graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,
   "player":"expert"|"opponent","phase":<phase>,"state":<view>,"fingerprint":<hex>,"merge_key":<hex>,
   "fired":[firings],"options":[labels]}`; extend the path with an option's index to follow it. At the active player's cleanup:
-  `{"kind":"end","state","fingerprint","merge_key","fired","game_over","mana_up"}`. `game_over` is Forge's `game.isGameOver()` at that
-  end: a turn that ended because the game did. `mana_up` is `{"expert":P,"opponent":P}`, the mana each player's
-  untapped, non-summoning-sick sources can make together: P is the sorted list of maximal pools (each a sorted
-  list of `B C G R U W`, `"-"` for restricted mana, which counts toward the amount but names no colour), or
-  the string `"too_many_sources"` (more than 10 sources) or `"unsupported_source"` (a mana ability ManaUp
-  doesn't model). Filters and Signets pay their cost from other sources' output; each source is used once.
+  `{"kind":"end","state","fingerprint","merge_key","fired","game_over","held_up"}`. `game_over` is Forge's `game.isGameOver()` at that
+  end: a turn that ended because the game did. `held_up` is what the expert holds up going into the opponent's
+  turn: `{"plays":[P],"unpriced":[P]}`, each P `{"name","ability","x"}` (`name` the face cast or the card whose
+  ability it is, `ability` the activation's text or null for a cast, `x` the largest affordable X or null),
+  sorted and deduplicated; or the string `"unsupported_source"` (a mana ability the payments don't model). A
+  play is held if it could be made on the opponent's turn (instants, flash, activated abilities, flashback
+  and other alternative costs; not sorcery speed or "only during your turn") at the cheapest it could cost
+  there, and the expert's untapped sources pay it: conditions the opponent's turn could make true count as met,
+  a target-conditioned reduction counts at its reduced price, and convoke, improvise, delve and tap or
+  sacrifice costs are priced from the expert's end-of-turn board. A play the helper can't price (Phyrexian
+  or snow mana, a cost it can't search) is in `unpriced`, never silently absent. Targets are not checked.
   It is not in `state` and not in the fingerprint. `fired` is the triggers that fired after the path's
   last choice was applied (since the run started, for `[]`), in the order they fired (Firings, below). `merge_key` is the fingerprint with `tapped` cleared only
   on the non-active player's lands that their next untap step will untap, so ends that differ only in which of

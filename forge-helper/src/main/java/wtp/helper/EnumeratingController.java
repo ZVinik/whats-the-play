@@ -17,6 +17,7 @@ import forge.ai.AiCostDecision;
 import forge.ai.ComputerUtilAbility;
 import forge.ai.ComputerUtilMana;
 import forge.card.mana.ManaCost;
+import forge.card.mana.ManaCostShard;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
 import forge.game.card.CardCollectionView;
@@ -64,6 +65,7 @@ import forge.util.Localizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -130,6 +132,13 @@ public class EnumeratingController extends RefusingController {
 
     /** Set while a chosen payment activates a filter: the colors its own mana cost is to be paid with. */
     private List<Byte> filterPayment;
+
+    /**
+     * Non-null only while HeldUp prices one play: the cards convoke and improvise tap for it, and the sign to
+     * delve what the graveyard has. A real game never sets it, so graph runs and pins still refuse these
+     * decisions (RefusingController).
+     */
+    Set<Card> pricing;
 
     public EnumeratingController(Game game, Player expert, Chooser chooser) {
         this(game, expert, expert, chooser, null, Set.of(), false);
@@ -220,7 +229,7 @@ public class EnumeratingController extends RefusingController {
      * The name a record gives a play: a cast's face (as the label's {@code face}), a land's face played, or
      * the card an activated ability belongs to.
      */
-    private static String playName(SpellAbility sa) {
+    static String playName(SpellAbility sa) {
         Card host = sa.getHostCard();
         return sa.isSpell() || sa.isLandAbility() ? host.getState(sa.getCardStateName()).getName() : host.getName();
     }
@@ -260,7 +269,7 @@ public class EnumeratingController extends RefusingController {
      * A plain RaiseCost with a ValidTarget is left out: untargeted pricing under-charges it, so the play is
      * offered anyway, and the real cast rolls back if the chosen target can't be paid for.
      */
-    private boolean targetCanLowerCost(SpellAbility sa) {
+    boolean targetCanLowerCost(SpellAbility sa) {
         boolean targets = false;
         for (SpellAbility s = sa; s != null; s = s.getSubAbility()) {
             if (s.hasParam("ReduceCost")) return true;
@@ -291,6 +300,14 @@ public class EnumeratingController extends RefusingController {
         Cost cost = sa.getPayCosts();
         if (!CostPayment.canPayAdditionalCosts(cost, sa, false, player)) return false;
         Map<String, Boolean> priced = new HashMap<>();
+        return withATarget(sa, () -> {
+            ManaCostBeingPaid price = ComputerUtilMana.calculateManaCost(cost, sa, player, true, 0, false);
+            return priced.computeIfAbsent(price.toString(), k -> !ManaPayments.options(player, price, sa).isEmpty());
+        });
+    }
+
+    /** True if {@code payable}, asked with each candidate target set in turn, holds for one; HeldUp prices through it too. */
+    boolean withATarget(SpellAbility sa, BooleanSupplier payable) {
         for (SpellAbility slot = sa; slot != null; slot = slot.getSubAbility()) {
             if (!slot.usesTargeting() || slot.isDividedAsYouChoose()
                     || slot.getTargetRestrictions().getZone().contains(ZoneType.Stack)) continue;
@@ -300,8 +317,7 @@ public class EnumeratingController extends RefusingController {
                     slot.resetTargets();
                     if (!slot.canTarget(e)) continue;
                     slot.getTargets().add(e);
-                    ManaCostBeingPaid price = ComputerUtilMana.calculateManaCost(cost, sa, player, true, 0, false);
-                    if (priced.computeIfAbsent(price.toString(), k -> !ManaPayments.options(player, price, sa).isEmpty())) return true;
+                    if (payable.getAsBoolean()) return true;
                 }
             } finally {
                 slot.resetTargets();
@@ -779,6 +795,23 @@ public class EnumeratingController extends RefusingController {
     public CardCollectionView chooseCardsForCost(CardCollectionView optionList, SpellAbility sa, CostPartWithList cpl,
             int amount, boolean isOptional, String prompt) {
         return new CardCollection(pickSubset("cost", new ArrayList<>(optionList), amount, amount));
+    }
+
+    @Override
+    public CardCollectionView chooseCardsToDelve(int genericAmount, CardCollection grave) {
+        if (pricing == null) return super.chooseCardsToDelve(genericAmount, grave);
+        CardCollection out = new CardCollection();
+        for (Card c : grave) if (out.size() < genericAmount) out.add(c);
+        return out;
+    }
+
+    /** Forge's own matching of cards to the shards they pay: a coloured shard of the card's colour first, else generic. */
+    @Override
+    public Map<Card, ManaCostShard> chooseCardsForConvokeOrImprovise(SpellAbility sa, ManaCost manaCost,
+            CardCollectionView untappedCards, boolean artifacts, boolean creatures, Integer maxReduction) {
+        if (pricing == null) return super.chooseCardsForConvokeOrImprovise(sa, manaCost, untappedCards, artifacts, creatures, maxReduction);
+        return ComputerUtilMana.getConvokeOrImproviseFromList(manaCost, new ArrayList<>(CardLists.filter(untappedCards, pricing::contains)),
+                artifacts, creatures);
     }
 
     /**
