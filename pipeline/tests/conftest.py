@@ -83,6 +83,14 @@ ORACLE_CARDS: list[dict] = [
      "oracle_text": "Convoke\nDestroy target creature.", "keywords": ["Convoke"]},
     {"name": "Delver", "mana_cost": "{4}{U}", "type_line": "Instant",
      "oracle_text": "Delve\nDraw a card.", "keywords": ["Delve"]},
+    {"name": "Shore Up", "mana_cost": "{U}", "type_line": "Instant",
+     "oracle_text": "Target creature you control gets +1/+1 and gains hexproof until end of turn. "
+                    "Untap it.", "keywords": []},
+    {"name": "Scaled Bolt", "mana_cost": "{2}{R}", "type_line": "Instant",
+     "oracle_text": "This spell costs {1} less to cast for each attacking creature.\n"
+                    "Scaled Bolt deals 3 damage to any target.", "keywords": []},
+    {"name": "Untapper", "mana_cost": "{2}{G}", "type_line": "Creature — Elf",
+     "oracle_text": "Whenever you cast a spell, untap target land you control.", "keywords": []},
     {"name": "Blinker", "mana_cost": "{2}{U}", "type_line": "Creature — Elf",
      "oracle_text": "{5}{U}: Exile another target permanent you control. Return it to the "
                     "battlefield under its owner's control.", "keywords": []},
@@ -509,6 +517,9 @@ LOOKUP_CARDS = [
     (89, "TST", "Knife", "common", "Creature - Goblin", 2),
     (90, "TST", "Convoker", "common", "Instant", 4),
     (91, "TST", "Delver", "common", "Instant", 5),
+    (92, "TST", "Shore Up", "common", "Instant", 1),
+    (93, "TST", "Scaled Bolt", "common", "Instant", 3),
+    (94, "TST", "Untapper", "common", "Creature - Elf", 3),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [

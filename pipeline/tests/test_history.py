@@ -1380,6 +1380,9 @@ IDS = {
     "Magnificent End": 88,
     "Convoker": 90,
     "Delver": 91,
+    "Shore Up": 92,
+    "Scaled Bolt": 93,
+    "Untapper": 94,
 }  # the record's ids for the cards held
 
 
@@ -1508,9 +1511,40 @@ def test_untapping_a_creature_stays_gradeable_with_no_mana_source(lk, tmp_path):
     )
 
 
-def test_a_permanent_that_makes_treasures_voids_evidence(lk, tmp_path):
-    cols = {"user_turn_3_eot_user_creatures_in_play": "10|19"}  # Treasure Maker
+def test_a_permanent_whose_treasure_trigger_can_fire_on_their_turn_voids_evidence(lk, tmp_path):
+    cols = {"user_turn_3_eot_user_non_creatures_in_play": "27"}  # Splendor, on an opponent's draw
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, board=(card(505, "Splendor"),), **cols)
+    assert result == history.Held(None, (), "ungraded:mana_gained")
+
+
+def test_an_enters_trigger_already_spent_voids_nothing(lk, tmp_path):
+    cols = {"user_turn_3_eot_user_creatures_in_play": "10|19"}  # Treasure Maker, on entering
     result = settle_held(lk, tmp_path, ONLY_SWAMP, board=(card(505, "Treasure Maker"),), **cols)
+    assert result == history.Held(("Bounce",), (), "proven")
+
+
+def test_a_permanent_that_untaps_on_a_trigger_voids_evidence(lk, tmp_path):
+    cols = {"user_turn_3_eot_user_creatures_in_play": "10|94"}  # Untapper
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, board=(card(505, "Untapper"),), **cols)
+    assert result == history.Held(None, (), "ungraded:mana_gained")
+
+
+def test_a_plays_own_untap_does_not_void_its_own_evidence(lk, tmp_path):
+    # Shore Up's "Untap it" could not have paid for Shore Up, whatever a mana creature does with it.
+    result = settle_held(
+        lk, tmp_path, {"Swamp": held(play("Shore Up")), "Forest": NOTHING}, hand=("Shore Up",),
+        board=(card(505, "Mana Elf"),), user_turn_3_eot_user_creatures_in_play="10|13",
+        oppo_turn_3_user_instants_sorceries_cast="92",
+    )  # fmt: skip
+    assert result == history.Held(("Shore Up",), (), "proven")
+
+
+def test_a_plays_untap_still_voids_another_plays_evidence(lk, tmp_path):
+    result = settle_held(
+        lk, tmp_path, {"Swamp": held(play("Bounce")), "Forest": NOTHING}, hand=("Bounce",),
+        board=(card(505, "Mana Elf"),), user_turn_3_eot_user_creatures_in_play="10|13",
+        oppo_turn_3_user_instants_sorceries_cast="37|92",
+    )  # fmt: skip
     assert result == history.Held(None, (), "ungraded:mana_gained")
 
 
@@ -1664,10 +1698,25 @@ def test_held_up_ungraded_when_the_puzzle_turn_fails_to_replay(lk, tmp_path):
         ("This spell costs {3} less to cast if it targets a tapped creature.", False),
         ("CARDNAME costs {1} less to cast.", False),
         ("Magnificent End costs {3} less to cast. Spells you cast cost {1} less.", True),
+        # "this turn costs" is another spell's reduction, not a card's own.
+        ("The next instant or sorcery spell you cast this turn costs {1} less to cast.", True),
+        ("This spell costs {1} less to cast for each attacking creature.", False),
     ],
 )
 def test_what_counts_as_gaining_mana(text, gains):
     assert history._gains_mana(text, "Magnificent End") is gains
+
+
+def test_a_count_scaled_cast_is_no_evidence(lk):
+    # How far its own cost fell is the opponent's turn's to say, so a cast shows nothing.
+    cast = Counter({"Scaled Bolt": 1, "Bounce": 1})
+    assert history._shows("Scaled Bolt", None, cast, (), lk) is False
+    assert history._shows("Bounce", None, cast, (), lk) is True
+
+
+def test_a_doesnt_untap_clause_is_no_untap():
+    text = "Tap target creature. It doesn't untap during its controller's next untap step."
+    assert history._gains_mana(text, reuse=True) is False
 
 
 def test_untapping_anything_gains_mana_only_where_it_can_be_reused():

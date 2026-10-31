@@ -55,6 +55,7 @@ from wtp.matching import (
     recorded_turn,
 )
 from wtp.oracle import (
+    OracleCard,
     grants_mana_ability,
     is_nonland_mana_source,
     makes_mana_on_trigger,
@@ -853,15 +854,29 @@ _LESS = re.compile(r"\bcosts?\b[^.]*\bless\b", re.I)
 
 
 # Any untap: of a creature or artifact it makes mana only if the expert has a mana ability to reuse.
-_UNTAP_ANY = re.compile(r"(?<!doesn't )(?<!don't )\buntap\b", re.I)
+_UNTAP_ANY = re.compile(r"(?<!doesn't )(?<!don't )\buntap\b(?! step)", re.I)
+
+# A cast whose own cost fell by a count (attackers, graveyard cards, affinity, harmonize) shows
+# nothing about the price held: the opponent's turn sets the count.
+_SCALED_COST = re.compile(
+    r"\bcosts?\b[^.]*\bless\b[^.]*\b(?:for each|where X is|equal to)\b|\b(?:affinity|harmonize)\b",
+    re.I,
+)
 
 
 def _gains_mana(text: str, name: str = "", reuse: bool = False) -> bool:
     """Whether `text` (of the card called `name`; 17Lands writes CARDNAME) adds mana, makes a
     Treasure, untaps (any permanent when `reuse`) or reduces costs. A card's reduction of its own
-    cost is the price the puzzle turn's end already counted, so it isn't a gain."""
+    cost is the price the puzzle turn's end already counted, so it isn't a gain; "this turn costs
+    {1} less" is another spell's reduction, and is."""
     me = "|" + re.escape(name) if name else ""
-    own = re.sub(rf"(?:this \w+|cardname{me}) costs?\b[^.]*", "", text, flags=re.I)
+    own = re.sub(
+        rf"(?:this (?:spell|card|creature|artifact|enchantment|permanent|ability)|cardname{me})"
+        r" costs?\b[^.]*",
+        "",
+        text,
+        flags=re.I,
+    )
     return (
         mana_produced(text) != 0
         or treasures_created(text) != 0
@@ -873,31 +888,62 @@ def _user_permanents(b: Board) -> tuple[int, ...]:
     return b.user_lands + b.user_creatures + b.user_other
 
 
-def _mana_gained(game: Game, key: tuple[Side, int], lk: Lookups) -> bool:
+def _their_turn_gain(o: OracleCard) -> bool:
+    """Whether a permanent the expert kept makes mana or Treasures, or untaps lands or permanents,
+    on a trigger or an ability that the opponent's turn can use. A trigger that fires only on the
+    expert's side (entering, "your upkeep", this creature attacking or dealing combat damage) is
+    spent by then."""
+    me = re.escape(o.name.lower())
+    own_side = re.compile(
+        rf"(?:when|whenever) (?:this \w+|{me}) (?:enters(?: the battlefield)?|attacks"
+        r"|deals combat damage to a player)\b|at the beginning of your\b"
+    )
+    for sentence in re.split(r"[.\n]", o.oracle_text):
+        s = sentence.strip().lower()
+        triggered = re.match(r"(?:when|whenever|at the beginning of)\b", s)
+        if (
+            treasures_created(s) != 0
+            or makes_mana_on_trigger(replace(o, oracle_text=s))
+            or (triggered and _UNTAPS.search(s))
+        ) and not own_side.match(s):
+            return True
+    return False
+
+
+def _mana_gained(
+    game: Game, key: tuple[Side, int], lk: Lookups, own: tuple[str, str | None] | None = None
+) -> bool:
     """Whether the expert gained mana, or could have, on turn `key` (the opponent's, after the
     puzzle turn): a permanent with a mana ability entered under their control (a Treasure made
     there), or one of their plays adds mana, untaps or reduces costs. The record is unordered, so
     a cast there can't prove the price the end of the puzzle turn left: it may have paid less.
-    Anything unknown counts as gained."""
+    Anything unknown counts as gained. `own` is the (name, ability) play being proven: what it
+    gains alone doesn't count, since mana it makes can't have paid for it."""
     t, before = game.turns[key], previous_turn(game.meta, *key)
     if before not in game.turns:
         return True
     # What the expert had at the end of the puzzle turn: a permanent that makes mana or Treasures
-    # on its own voids the evidence, and a mana ability makes an untap of anything count.
+    # where the opponent's turn can use it voids the evidence, and a mana ability makes an untap
+    # of anything count.
     around = [lk.oracle_of(i) for i in _user_permanents(board_at_end(game.turns[before]))]
-    if any(
-        o is None or makes_mana_on_trigger(o) or treasures_created(o.oracle_text) != 0
-        for o in around
-    ):
+    if any(o is None or _their_turn_gain(o) for o in around):
         return True
     reuse = any(is_nonland_mana_source(o) or grants_mana_ability(o) for o in around if o)
     entered = Counter(_user_permanents(board_at_end(t))) - Counter(
         _user_permanents(board_at_end(game.turns[before]))
     )
+    mine = lk.oracle.get(own[0]) if own else None
+    treasures = (treasures_created(mine.oracle_text) or 0) if mine else 0
     for i in entered:
         o = lk.oracle_of(i)
-        if o is None or "Land" in o.type_line or lk.cards.name(i) == "Treasure":
+        if o is None or "Land" in o.type_line:
             return True
+        if lk.cards.name(i) == "Treasure":
+            spent = min(entered[i], treasures)
+            treasures -= spent
+            if entered[i] > spent:
+                return True
+            continue
         if is_nonland_mana_source(o) or grants_mana_ability(o) or makes_mana_on_trigger(o):
             return True
         if _gains_mana(o.oracle_text, o.name, reuse):
@@ -906,9 +952,21 @@ def _mana_gained(game: Game, key: tuple[Side, int], lk: Lookups) -> bool:
     logged = [lk.abilities.text(i) for i in t.user_abilities]
     if None in spells or None in logged:
         return True
-    texts = [(o.oracle_text, o.name) for o in spells if o is not None]
-    # A tapped land's or permanent's own mana ability is logged too, and is already priced.
-    texts += [(x, "") for x in logged if x is not None and not _TAP_MANA_ABILITY.match(x)]
+    texts = []
+    skipping = own is not None and own[1] is None
+    for o in spells:
+        if o is not None and skipping and o.name == own[0]:  # type: ignore[index]
+            skipping = False
+            continue
+        if o is not None:
+            texts.append((o.oracle_text, o.name))
+    for x in logged:
+        # A tapped land's or permanent's own mana ability is logged too, and is already priced.
+        if x is None or _TAP_MANA_ABILITY.match(x):
+            continue
+        if own and own[1] is not None and _shows(own[0], own[1], Counter(), (x,), lk):
+            continue
+        texts.append((x, ""))
     return any(_gains_mana(x, name, reuse) for x, name in texts)
 
 
@@ -925,7 +983,10 @@ def _shows(
     o = lk.oracle.get(name)
     if ability is None:
         # Their cost can fall with no mana gained: more creatures to tap, a fuller graveyard.
-        return spells[name] > 0 and not (o and _FLEXIBLE_COST.search(o.oracle_text))
+        flexible = o and (
+            _FLEXIBLE_COST.search(o.oracle_text) or _SCALED_COST.search(o.oracle_text)
+        )
+        return spells[name] > 0 and not flexible
     lines = (normalise(x, name) for x in o.oracle_text.splitlines()) if o else ()
     abilities = [a for line in lines if (a := _activated(line))]
     text = normalise(ability, name)
@@ -1004,7 +1065,8 @@ def settle_mana(
     }
     if not shown:
         return Held(None, unpriced, "ungraded:several")
-    if _mana_gained(game, later, lk):
+    shown = {p for p in shown if not _mana_gained(game, later, lk, p)}
+    if not shown:
         return Held(None, unpriced, "ungraded:mana_gained")
     # A group lacking a play the expert made couldn't have been the real one, unless one of its ends
     # couldn't price that play. Groups differing only in X hold the same (name, ability), so
