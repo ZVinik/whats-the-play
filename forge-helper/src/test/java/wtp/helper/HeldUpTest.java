@@ -633,4 +633,119 @@ public class HeldUpTest extends ForgeTest {
         HeldUp.of(e.game());
         assertEquals(params.get(), before);
     }
+
+    /** The position with cards on the opponent's battlefield. */
+    private static String withOpponent(String position, String... battlefield) {
+        return position.replace("\"opponent\":{", "\"opponent\":{\"battlefield\":" + list(battlefield) + ",");
+    }
+
+    /** The end after the expert casts or activates {@code name}, never attacking, as the live game. */
+    private static TurnRunner.AtEnd endAfter(String board, String name, String action, int times) {
+        String allow = "{\"expert\":[" + ("\"" + name + "\",").repeat(times).replaceAll(",$", "") + "],\"opponent\":[]}";
+        List<Integer> picked = new ArrayList<>();
+        ReplayTest.walk(board, allow, null, true, List.of(), r -> {
+            List<JsonObject> o = ReplayTest.options(r);
+            int pick = r.get("kind").getAsString().equals("priority") ? ReplayTest.index(r, "pass") : 0;
+            for (int i = 0; i < o.size(); i++) {
+                String s = o.get(i).toString();
+                if (s.contains("\"" + action + "\"") || s.equals("{\"attackers\":[]}")) {
+                    pick = i;
+                    break;
+                }
+            }
+            picked.add(pick);
+            return pick;
+        });
+        return (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(board), 1, picked, Map.of("expert", java.util.Collections.nCopies(times, name), "opponent", List.of()), null);
+    }
+
+    private static JsonObject heldAt(TurnRunner.AtEnd e) {
+        return HeldUp.of(e.game()).getAsJsonObject();
+    }
+
+    /** "If an opponent controls no basic lands" is the opponent's board, which the opponent's turn can change: unpriced, at any price. */
+    @Test
+    public void anOpponentBoardConditionIsUnpricedNotForcedAsMet() {
+        for (int lands : new int[] {2, 3}) {
+            String[] swamps = new String[lands];
+            java.util.Arrays.fill(swamps, "Swamp");
+            JsonObject h = heldUp(end(withOpponent(position(swamps, a("Hagra Mauling"), NONE), "Forest")));
+            assertEquals(plays(h, "plays"), List.of(), lands + " lands");
+            assertEquals(plays(h, "unpriced"), List.of("Hagra Mauling"), lands + " lands");
+        }
+    }
+
+    /** A flash grant waiting on something the opponent's turn can't be assumed to bring leaves the sorcery unpriced. */
+    @Test
+    public void anUnrecognisedFlashGrantConditionLeavesTheSorceryUnpriced() {
+        JsonObject h = heldUp(end(position(a("Mountain"), a("Shove Aside"), NONE)));
+        assertEquals(plays(h, "plays"), List.of());
+        assertEquals(plays(h, "unpriced"), List.of("Shove Aside"));
+    }
+
+    /** Metalcraft is the expert's own board, which the opponent's turn can't change: read off the end board, not forced. */
+    @Test
+    public void metalcraftIsJudgedOnTheEndBoard() {
+        assertEquals(held(a("Island", "Island", "Sol Ring~", "Sol Ring~", "Sol Ring~"), a("Stoic Rebuttal"), NONE), List.of("Stoic Rebuttal"));
+        assertEquals(held(a("Island", "Island", "Sol Ring~", "Sol Ring~"), a("Stoic Rebuttal"), NONE), List.of());
+    }
+
+    /** "Two creatures that share a type" is the expert's own board; Synchronized Eviction costs {4}{U} less {2}. */
+    @Test
+    public void aMostProminentTypeCountIsJudgedOnTheEndBoard() {
+        assertEquals(names(held(a("Island", "Island", "Island", "Grizzly Bears", "Grizzly Bears"), a("Synchronized Eviction"), NONE)),
+                List.of("Synchronized Eviction"));
+        assertEquals(held(a("Island", "Island", "Island", "Grizzly Bears", "Hill Giant"), a("Synchronized Eviction"), NONE), List.of());
+    }
+
+    /** An inline CheckSVar (Of One Mind's "Count$Valid ...") about the expert's own creatures is read off the board too. */
+    @Test
+    public void anInlineBoardCountIsJudgedOnTheEndBoard() {
+        assertEquals(held(a("Island", "Leyline of Anticipation", "Elite Vanguard", "Grizzly Bears"), a("Of One Mind"), NONE), List.of("Of One Mind"));
+        assertEquals(held(a("Island", "Leyline of Anticipation"), a("Of One Mind"), NONE), List.of());
+    }
+
+    /** A graveyard count is one the opponent's turn can change (spells cast), so it is met: Swift Reckoning's spell mastery. */
+    @Test
+    public void aGraveyardCountIsForcedAsMet() {
+        assertEquals(held(a("Plains", "Plains"), a("Swift Reckoning"), NONE), List.of("Swift Reckoning"));
+        assertEquals(held(a("Plains"), a("Swift Reckoning"), NONE), List.of());
+    }
+
+    /** Night on the opponent's turn: night now with fewer than two spells cast this turn, or day now with none. */
+    @Test
+    public void dayAndNightArePredictedForTheOpponentsTurn() {
+        String board = position(a("Island", "Mountain"), a("Opt", "Moonrager's Slash"), NONE);
+        TurnRunner.AtEnd one = endAfter(board, "Opt", "cast", 1);
+        one.game().game().setDayTime(true);
+        assertEquals(plays(heldAt(one), "plays"), List.of("Moonrager's Slash"), "night, one spell");
+        TurnRunner.AtEnd none = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(board), 1, List.of(),
+                Map.of("expert", List.of(), "opponent", List.of()), null);
+        none.game().game().setDayTime(false);
+        assertTrue(plays(heldAt(none), "plays").contains("Moonrager's Slash"), "day, no spell: night");
+        none.game().game().setDayTime(null);
+        assertTrue(!plays(heldAt(none), "plays").contains("Moonrager's Slash"), "neither day nor night: both conditions fail");
+        one.game().game().setDayTime(false);
+        assertEquals(plays(heldAt(one), "plays"), List.of(), "day, one spell: day");
+    }
+
+    @Test
+    public void nightHoldsAfterTwoSpellsOnlyIfItIsPaidInFull() {
+        String board = position(a("Island", "Island", "Mountain"), a("Opt", "Opt", "Moonrager's Slash"), NONE);
+        TurnRunner.AtEnd two = endAfter(board, "Opt", "cast", 2);
+        two.game().game().setDayTime(true);
+        assertEquals(two.game().expert().getSpellsCastThisTurn(), 2);
+        assertEquals(plays(heldAt(two), "plays"), List.of(), "night, two spells: day, {2}{R} unpaid");
+    }
+
+    @Test
+    public void theDayNightViewLeavesNoTrace() {
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(position(a("Mountain"), a("Moonrager's Slash"), NONE)), 1,
+                List.of(), Map.of("expert", List.of(), "opponent", List.of()), null);
+        e.game().game().setDayTime(true);
+        var slash = e.game().expert().getCardsIn(ZoneType.Hand).get(0);
+        var before = new java.util.HashMap<>(slash.getStaticAbilities().get(0).getMapParams());
+        heldAt(e);
+        assertEquals(new java.util.HashMap<>(slash.getStaticAbilities().get(0).getMapParams()), before);
+    }
 }

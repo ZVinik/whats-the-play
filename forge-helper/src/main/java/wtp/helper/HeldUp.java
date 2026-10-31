@@ -14,6 +14,7 @@ import forge.util.Expressions;
 import forge.game.GameActionUtil;
 import forge.game.card.Card;
 import forge.game.card.CardLists;
+import forge.game.card.CardPlayOption;
 import forge.game.card.CardPredicates;
 import forge.game.card.CardState;
 import forge.game.cost.Cost;
@@ -47,6 +48,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -103,7 +105,9 @@ public final class HeldUp {
             for (Card c : cards(l.game(), expert)) {
                 for (SpellAbility sa : abilities(c, expert)) {
                     if (fault != null) fault.accept(sa);
-                    Verdict v = judge(sa, expert, controller);
+                    Verdict v = judge(sa, expert, controller, view);
+                    // A flashback only an expert-turn grant gives is not one the opponent's turn has.
+                    if (v.kind() == Kind.HELD && view.grantedFlashback(sa)) v = UNPRICED;
                     if (v.kind() == Kind.NOT_HELD) continue;
                     String ability = sa.isSpell() ? null : sa.toString();
                     (v.kind() == Kind.HELD ? held : unpriced).add(new Play(name(sa), ability, v.x()));
@@ -207,7 +211,7 @@ public final class HeldUp {
         return host.isFaceDown() && host.isInPlay() ? host.getOriginalState(CardStateName.Original).getName() : EnumeratingController.playName(sa);
     }
 
-    private static Verdict judge(SpellAbility original, Player expert, EnumeratingController controller) {
+    private static Verdict judge(SpellAbility original, Player expert, EnumeratingController controller, OpponentsTurn view) {
         if (original.isManaAbility() || original.isLandAbility()
                 || !(original.isSpell() || original.isActivatedAbility() || original.isTurnFaceUp())) return NOT_HELD;
         original.setActivatingPlayer(expert);
@@ -222,7 +226,7 @@ public final class HeldUp {
         SpellAbility sa = original;
         if (!sa.canCastTiming(from, expert) && !StaticAbilityCastWithFlash.anyWithFlashNeedsInfo(sa, from, expert)) {
             sa = withFlashCost(sa);
-            if (sa == null) return NOT_HELD;
+            if (sa == null) return view.maybeFlashed(original, from, expert) ? UNPRICED : NOT_HELD;
         }
         // Waterbend's cost is a choice nothing here models.
         if (waterbend(sa)) return UNPRICED;
@@ -326,9 +330,50 @@ public final class HeldUp {
                 && CostPayment.canPayAdditionalCosts(sa.getPayCosts(), sa, false);
     }
 
-    /** What gates a card's own ReduceCost static on the board or the turn; the opponent's turn could meet it, so pricing assumes it is met. */
-    private static final List<String> GATES = List.of("CheckSVar", "IsPresent", "Condition", "Metalcraft", "Delirium", "Threshold",
-            "Hellbent", "Bloodthirst", "FatefulHour", "Monarch", "Revolt", "Blessing", "EnduringStory", "DayTime", "LifeTotal");
+    /** What can gate a static on the board, the turn or the day; {@link #gate} says what the opponent's turn does to each. */
+    private static final List<String> GATES = List.of("CheckSVar", "IsPresent", "IsPresent2", "Condition", "LifeTotal", "Metalcraft",
+            "Delirium", "Threshold", "Hellbent", "Bloodthirst", "FatefulHour", "Monarch", "Revolt", "Blessing", "EnduringStory", "DayTime");
+
+    /** What the opponent's turn does to one condition: FORCE is met (it can happen there), BOARD is read off the end board, UNKNOWN is unpriced. */
+    private enum Gate { FORCE, BOARD, UNKNOWN }
+
+    /**
+     * Events and counts the opponent's turn can produce: attackers and blockers, a creature that died or left, life
+     * gained or lost, a life total, a graveyard count (either player's), what the opponent cast or drew.
+     */
+    private static final Pattern PRODUCIBLE = Pattern.compile("attacking|blocking|blocked|Count\\$AttackersDeclared"
+            + "|Count\\$(Morbid|LeftBattlefieldThisTurn|ThisTurnEntered_Graveyard|YourLifeTotal|Life\\w*ThisTurn)|LifeTotal"
+            + "|ValidGraveyard|CardsInGraveyard|PlayerCountOpponents\\$\\w*(CardsDrawn|SpellsCastThisTurn)");
+
+    /**
+     * R47: only a recognised condition is forced as met, so anything else (the opponent's board, hand size, what the
+     * expert drew) leaves the play unpriced instead of held on a guess. Conditions on the expert's own battlefield
+     * (R43), the turn and the day are not forced: the end board, and {@link OpponentsTurn}, answer them.
+     */
+    private static Gate gate(StaticAbility st, String key) {
+        String v = st.getParam(key);
+        return switch (key) {
+            case "ValidTarget", "LifeTotal" -> Gate.FORCE;
+            case "Condition" -> switch (v) {
+                case "PlayerTurn", "NotPlayerTurn", "Night", "Day", "Metalcraft", "Ferocious" -> Gate.BOARD;
+                case "Delirium", "Threshold" -> Gate.FORCE;
+                default -> Gate.UNKNOWN;
+            };
+            case "IsPresent", "IsPresent2" -> {
+                String zone = st.getParamOrDefault(key.equals("IsPresent") ? "PresentZone" : "PresentZone2", "Battlefield");
+                yield zone.equals("Graveyard") ? Gate.FORCE : !zone.equals("Battlefield") ? Gate.UNKNOWN
+                        : PRODUCIBLE.matcher(v).find() ? Gate.FORCE : own(v) ? Gate.BOARD : Gate.UNKNOWN;
+            }
+            // An inline count (Of One Mind) is its own text.
+            case "CheckSVar" -> {
+                String t = st.hasSVar(v) ? st.getSVar(v) : v;
+                yield PRODUCIBLE.matcher(t).find() ? Gate.FORCE
+                        : t.startsWith("Count$ThisTurnCast") || (t.startsWith("Count$Valid ") || t.startsWith("Count$MostProminentCreatureType")) && own(t)
+                        ? Gate.BOARD : Gate.UNKNOWN;
+            }
+            default -> Gate.UNKNOWN;
+        };
+    }
 
     private static Verdict price(SpellAbility sa, Player expert, EnumeratingController controller) {
         Card host = sa.getHostCard();
@@ -340,16 +385,17 @@ public final class HeldUp {
             for (StaticAbility st : host.getStaticAbilities()) {
                 if (!st.checkMode(StaticAbilityMode.ReduceCost) || !"Card.Self".equals(st.getParam("ValidCard"))) continue;
                 // Its amount is a count (attackers, graveyard cards, affinity, harmonize) that the opponent's turn sets.
-                if (!constant(st.getParam("Amount")) && st.matchesValidParam("ValidSpell", sa)
-                        && (sa.isSpell() || !"Spell".equals(st.getParam("Type")))) {
-                    throw new Unsupported("held_up:scaled_reduction");
-                }
+                boolean applies = st.matchesValidParam("ValidSpell", sa) && (sa.isSpell() || !"Spell".equals(st.getParam("Type")));
+                if (!constant(st.getParam("Amount")) && applies) throw new Unsupported("held_up:scaled_reduction");
                 List<String> keys = new ArrayList<>(GATES);
                 if (!st.hasParam("UnlessValidTarget")) keys.add("ValidTarget");
                 Map<String, String> saved = new HashMap<>();
                 forced.put(st, saved);
                 for (String k : keys) {
-                    if (!st.hasParam(k) || judgedOnTheBoard(st, k)) continue;
+                    if (!st.hasParam(k)) continue;
+                    Gate g = gate(st, k);
+                    if (g == Gate.UNKNOWN && applies) throw new Unsupported("held_up:unrecognised_condition");
+                    if (g != Gate.FORCE) continue;
                     saved.put(k, st.getParam(k));
                     st.removeParam(k);
                 }
@@ -373,42 +419,62 @@ public final class HeldUp {
         return filter.contains("YouCtrl") || filter.contains("YouOwn") || filter.contains("Self");
     }
 
-    /**
-     * Conditions the opponent's turn can't change, so the end board answers them: what the expert controls
-     * ("if you control a Wizard", power 4 or greater) and which turn it is (handled by {@link OpponentsTurn}).
-     * Events and turn history (a creature died, life was gained, an attacker, the opponent cast) are forced instead.
-     */
-    private static boolean judgedOnTheBoard(StaticAbility st, String key) {
-        String value = st.getParam(key);
-        return switch (key) {
-            case "IsPresent" -> own(value);
-            case "CheckSVar" -> st.getSVar(value).startsWith("Count$Valid") && own(st.getSVar(value));
-            case "Condition" -> value.equals("PlayerTurn") || value.equals("NotPlayerTurn");
-            default -> false;
-        };
+    /** An SVar's text; a condition may hold the count itself (Of One Mind). */
+    private static String svarText(StaticAbility st, String v) {
+        return st.hasSVar(v) ? st.getSVar(v) : v;
     }
 
     /**
-     * The pricing statics (cost changes and flash grants, on any card) as the opponent's turn will see them,
-     * while the expert's end is judged: "during your turn" off and "not your turn" on for the expert's cards
-     * (the other way for the opponent's), a spells-cast-this-turn count at 0 and "first spell" limits met, and
-     * the flash grants that wait for an event (an attacker, a blocker, the opponent casting a spell, an
-     * opponent's end step) taken as met. A static that must be off is given a game stage that never holds.
-     * Closing puts every param back.
+     * Whether it is night on the opponent's turn: Forge turns day to night when the turn's player cast no spell and
+     * night to day when a player cast two or more; null before either has happened.
+     */
+    static Boolean nightOnTheirTurn(Player expert) {
+        Game game = expert.getGame();
+        if (game.isNeitherDayNorNight()) return null;
+        int cast = expert.getSpellsCastThisTurn();
+        return game.isNight() ? cast < 2 : cast == 0;
+    }
+
+    /**
+     * The pricing statics (cost changes, flash grants and the locks on casting and activating, on any card) as the
+     * opponent's turn will see them, while the expert's end is judged: "during your turn" off and "not your turn" on
+     * for the expert's cards (the other way for the opponent's), night or day as predicted, a spells-cast-this-turn
+     * count at 0 for the expert's casts and met for the opponent's, "first spell" limits met, and the flash grants
+     * that wait for an event (an attacker, a blocker, the opponent casting a spell, an opponent's end step) taken as
+     * met. A static that must be off is given a game stage that never holds. The expert's "during your turn" grants
+     * of play (MayPlay, which hangs on each card it reaches) are withdrawn from those cards; a granted flashback is
+     * a keyword Forge can't take back, so the plays it alone enables are left unpriced. Closing puts everything back.
      */
     private static final class OpponentsTurn implements AutoCloseable {
         private final Map<StaticAbility, Map<String, String>> saved = new HashMap<>();
+        private final Map<Card, Map<StaticAbility, CardPlayOption>> mayPlay = new HashMap<>();
+        /** Flash grants waiting on a condition nothing here can judge; the sorceries they might allow are unpriced. */
+        private final List<StaticAbility> unknownFlash = new ArrayList<>();
+        private final List<StaticAbility> flashbackGrants = new ArrayList<>();
+        private final Boolean night;
 
         OpponentsTurn(Player expert) {
+            night = nightOnTheirTurn(expert);
             Player opponent = expert.getSingleOpponent();
-            for (Card c : expert.getGame().getCardsInGame()) {
-                for (StaticAbility st : c.getStaticAbilities()) {
-                    if (st.checkMode(StaticAbilityMode.ReduceCost) || st.checkMode(StaticAbilityMode.RaiseCost)
-                            || st.checkMode(StaticAbilityMode.CastWithFlash)) {
-                        view(st, expert, opponent);
+            try {
+                for (Card c : expert.getGame().getCardsInGame()) {
+                    for (StaticAbility st : c.getStaticAbilities()) {
+                        if (st.checkMode(StaticAbilityMode.ReduceCost) || st.checkMode(StaticAbilityMode.RaiseCost)
+                                || st.checkMode(StaticAbilityMode.CastWithFlash) || st.checkMode(StaticAbilityMode.CantBeCast)
+                                || st.checkMode(StaticAbilityMode.CantBeActivated) || grantsPlay(st)) {
+                            view(st, expert, opponent);
+                        }
                     }
                 }
+            } catch (Throwable t) {
+                // A static changed before the failure would stay changed for every later step on this game.
+                close();
+                throw t;
             }
+        }
+
+        private static boolean grantsPlay(StaticAbility st) {
+            return st.checkMode(StaticAbilityMode.Continuous) && (st.hasParam("MayPlay") || st.getParamOrDefault("AddKeyword", "").contains("Flashback"));
         }
 
         private void set(StaticAbility st, String key, String value) {
@@ -424,16 +490,19 @@ public final class HeldUp {
 
         private void view(StaticAbility st, Player expert, Player opponent) {
             Card host = st.getHostCard();
-            boolean mine = host.getController().equals(expert);
+            // A card the expert may play from a zone it isn't controlled in (the opponent's exile) is the expert's to cast.
+            boolean mine = host.getController().equals(expert) || !host.isInPlay() && !host.mayPlay(expert).isEmpty();
             boolean on = true;
             String condition = st.getParam("Condition");
             if ("PlayerTurn".equals(condition)) on = !mine;
             else if ("NotPlayerTurn".equals(condition)) on = mine;
+            else if ("Night".equals(condition) || "Day".equals(condition)) on = night != null && night == "Night".equals(condition);
             if (st.hasParam("PlayerTurn")) on &= AbilityUtils.getDefinedPlayers(host, st.getParam("PlayerTurn"), st).contains(opponent);
             String count = st.getParam("CheckSVar");
-            if (count != null && st.getSVar(count).startsWith("Count$ThisTurnCast")) {
+            if (count != null && svarText(st, count).startsWith("Count$ThisTurnCast")) {
                 // Spells the opponent cast this turn are an event to take as met; the expert's own start at 0.
-                if (!st.getSVar(count).contains("OppCtrl")) {
+                String t = svarText(st, count);
+                if (t.contains(mine ? "YouCtrl" : "OppCtrl") && !t.contains(mine ? "OppCtrl" : "YouCtrl")) {
                     String compare = st.getParamOrDefault("SVarCompare", "GE1");
                     on &= Expressions.compare(0, compare.substring(0, 2), AbilityUtils.calculateAmount(host, compare.substring(2), st));
                 }
@@ -441,16 +510,48 @@ public final class HeldUp {
             }
             if (!on) {
                 set(st, "GameStage", "BeforeMulligan");
+                if (grantsPlay(st)) withdraw(st, expert.getGame());
                 return;
             }
-            if (condition != null && judgedOnTheBoard(st, "Condition")) unset(st, "Condition");
+            if (condition != null && List.of("PlayerTurn", "NotPlayerTurn", "Night", "Day").contains(condition)) unset(st, "Condition");
             unset(st, "PlayerTurn", "Phases");
-            if (st.checkMode(StaticAbilityMode.ReduceCost)) unset(st, "OnlyFirstSpell");
+            if (st.checkMode(StaticAbilityMode.ReduceCost) || st.checkMode(StaticAbilityMode.RaiseCost)) unset(st, "OnlyFirstSpell");
             if (st.checkMode(StaticAbilityMode.CastWithFlash)) {
-                for (String k : List.of("IsPresent", "IsPresent2")) {
-                    if (st.hasParam(k) && !own(st.getParam(k))) unset(st, k);
+                for (String k : List.of("IsPresent", "IsPresent2", "CheckSVar", "Condition")) {
+                    if (!st.hasParam(k)) continue;
+                    Gate g = gate(st, k);
+                    if (g == Gate.UNKNOWN) {
+                        // Off while plays are timed, so a sorcery it might free is found out and left unpriced.
+                        unknownFlash.add(st);
+                        set(st, "GameStage", "BeforeMulligan");
+                    }
+                    else if (g == Gate.FORCE) unset(st, k, k.equals("CheckSVar") ? "SVarCompare" : k);
                 }
             }
+        }
+
+        /** Takes the static's permission to play off every card it reached, keeping each card's own map to put back. */
+        private void withdraw(StaticAbility st, Game game) {
+            if (st.hasParam("MayPlay")) {
+                for (Card c : game.getCardsInGame()) {
+                    if (!c.getMayPlay().containsKey(st)) continue;
+                    mayPlay.putIfAbsent(c, c.getMayPlay());
+                    c.removeMayPlay(st);
+                }
+            }
+            if (st.getParamOrDefault("AddKeyword", "").contains("Flashback")) flashbackGrants.add(st);
+        }
+
+        /** Whether a flash grant that can't be judged might be what lets this spell be cast. */
+        boolean maybeFlashed(SpellAbility sa, Card from, Player expert) {
+            return sa.isSpell() && unknownFlash.stream().anyMatch(st -> st.zonesCheck() && StaticAbilityCastWithFlash.applyWithFlashAbility(st, sa, from, expert));
+        }
+
+        /** Whether this is a flashback the card has only from a withdrawn grant. */
+        boolean grantedFlashback(SpellAbility sa) {
+            Card c = sa.getHostCard();
+            return sa.isFlashback() && !c.getCurrentState().hasIntrinsicKeyword(Keyword.FLASHBACK)
+                    && flashbackGrants.stream().anyMatch(st -> c.isValid(st.getParam("Affected"), st.getHostCard().getController(), st.getHostCard(), st));
         }
 
         @Override
@@ -459,6 +560,7 @@ public final class HeldUp {
                 if (v == null) st.removeParam(k);
                 else st.putParam(k, v);
             }));
+            mayPlay.forEach(Card::setMayPlay);
         }
     }
 
