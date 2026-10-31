@@ -931,4 +931,44 @@ public class HeldUpTest extends ForgeTest {
         heldAt(e);
         assertEquals(new java.util.HashMap<>(slash.getStaticAbilities().get(0).getMapParams()), before);
     }
+
+    /** A once-a-turn cast limit (Archon of Emeria) is on the expert's first spell of the opponent's turn: the cast already made this turn does not lock the held instant. */
+    @Test
+    public void aOncePerTurnCastLockDoesNotStopTheHeldInstant() {
+        String board = position(a("Island", "Island", "Archon of Emeria"), a("Opt", "Opt"), NONE);
+        assertEquals(plays(heldAt(endAfter(board, "Opt", "cast", 1)), "plays"), List.of("Opt"));
+    }
+
+    /** "During combat" locks (Hand to Hand) read off at the expert's cleanup, which is not combat. */
+    @Test
+    public void aCombatOnlyCastLockDoesNotStopTheHeldInstant() {
+        assertEquals(held(a("Island", "Hand to Hand"), a("Opt"), NONE), List.of("Opt"));
+    }
+
+    /** The expert's own attacker can't exist on the opponent's turn: Scarring Memories stays a sorcery. */
+    @Test
+    public void anOwnAttackerConditionIsNotForcedAsMet() {
+        JsonObject h = heldUp(end(position(a("Swamp", "Swamp", "Swamp", "Swamp"), a("Scarring Memories"), NONE)));
+        assertEquals(plays(h, "plays"), List.of());
+        assertEquals(plays(h, "unpriced"), List.of());
+    }
+
+    /** Flash that waits on a crime is a condition nothing here judges, so the sorcery is unpriced, crime or not. */
+    @Test
+    public void aSelfFlashOnAnUnrecognisedConditionIsUnpriced() {
+        String board = position(a("Mountain", "Mountain", "Mountain", "Island"), a("Opt", "Take for a Ride"), NONE);
+        JsonObject h = heldUp(end(board));
+        assertEquals(plays(h, "unpriced"), List.of("Take for a Ride"));
+        TurnRunner.AtEnd e = endAfter(board, "Opt", "cast", 1);
+        e.game().expert().setCommitedCrimeThisTurn(1);
+        e.game().game().getAction().checkStaticAbilities();
+        assertEquals(plays(heldAt(e), "unpriced"), List.of("Take for a Ride"), "after a crime");
+    }
+
+    /** The opponent's casts are an event: Ertai's Scorn costs {U} less once the opponent has cast two spells. */
+    @Test
+    public void anOpponentCastCountReductionIsHeldAtTheReducedPrice() {
+        assertEquals(held(a("Island", "Island"), a("Ertai's Scorn"), NONE), List.of("Ertai's Scorn"));
+        assertEquals(held(a("Island"), a("Ertai's Scorn"), NONE), List.of());
+    }
 }

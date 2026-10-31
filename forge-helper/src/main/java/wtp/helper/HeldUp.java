@@ -227,6 +227,8 @@ public final class HeldUp {
         Card host = original.getHostCard();
         Card from = original instanceof Spell spell ? Objects.requireNonNullElse(spell.getAlternateHost(host), host) : host;
         SpellAbility sa = original;
+        // The timing of a spell that flashes itself on a condition nothing here judges was settled by the end board.
+        if (original.isSpell() && !host.isInstant() && view.selfFlash.contains(host)) return UNPRICED;
         if (!sa.canCastTiming(from, expert) && !StaticAbilityCastWithFlash.anyWithFlashNeedsInfo(sa, from, expert)) {
             sa = withFlashCost(sa);
             if (sa == null) return view.maybeFlashed(original, from, expert) ? UNPRICED : NOT_HELD;
@@ -369,9 +371,14 @@ public final class HeldUp {
      * Events and counts the opponent's turn can produce: attackers and blockers, a creature that died or left, life
      * gained or lost, a life total, a graveyard count (either player's), what the opponent cast or drew.
      */
-    private static final Pattern PRODUCIBLE = Pattern.compile("attacking|blocking|blocked|Count\\$AttackersDeclared"
+    private static final Pattern PRODUCIBLE = Pattern.compile("attacking|blocking|blocked"
             + "|Count\\$(Morbid|LeftBattlefieldThisTurn|ThisTurnEntered_Graveyard|YourLifeTotal|Life\\w*ThisTurn)|LifeTotal"
-            + "|ValidGraveyard|CardsInGraveyard|PlayerCountOpponents\\$\\w*(CardsDrawn|SpellsCastThisTurn)");
+            + "|ValidGraveyard|CardsInGraveyard|PlayerCountOpponents\\$[\\w ]*(CardsDrawn|SpellsCastThisTurn)");
+
+    /** The expert's own attackers (and raid) can't exist on the opponent's turn: read off the end board, where they are gone. */
+    private static boolean ownAttack(String t) {
+        return t.contains("Count$AttackersDeclared") || own(t) && Pattern.compile("attacking(?![A-Za-z])").matcher(t).find();
+    }
 
     /**
      * R47: only a recognised condition is forced as met, so anything else (the opponent's board, hand size, what the
@@ -390,12 +397,12 @@ public final class HeldUp {
             case "IsPresent", "IsPresent2" -> {
                 String zone = st.getParamOrDefault(key.equals("IsPresent") ? "PresentZone" : "PresentZone2", "Battlefield");
                 yield zone.equals("Graveyard") ? Gate.FORCE : !zone.equals("Battlefield") ? Gate.UNKNOWN
-                        : PRODUCIBLE.matcher(v).find() ? Gate.FORCE : own(v) ? Gate.BOARD : Gate.UNKNOWN;
+                        : ownAttack(v) ? Gate.BOARD : PRODUCIBLE.matcher(v).find() ? Gate.FORCE : own(v) ? Gate.BOARD : Gate.UNKNOWN;
             }
             // An inline count (Of One Mind) is its own text.
             case "CheckSVar" -> {
                 String t = st.hasSVar(v) ? st.getSVar(v) : v;
-                yield PRODUCIBLE.matcher(t).find() ? Gate.FORCE
+                yield ownAttack(t) ? Gate.BOARD : PRODUCIBLE.matcher(t).find() ? Gate.FORCE
                         : t.startsWith("Count$ThisTurnCast") || (t.startsWith("Count$Valid ") || t.startsWith("Count$MostProminentCreatureType")) && own(t)
                         ? Gate.BOARD : Gate.UNKNOWN;
             }
@@ -479,6 +486,8 @@ public final class HeldUp {
         /** Flash grants waiting on a condition nothing here can judge; the sorceries they might allow are unpriced. */
         private final List<StaticAbility> unknownFlash = new ArrayList<>();
         private final List<StaticAbility> flashbackGrants = new ArrayList<>();
+        /** Cards with their own flash static on a condition nothing here judges: the keyword is on or off by the end board, so the spell is unpriced. */
+        private final Set<Card> selfFlash = new HashSet<>();
         private final Boolean night;
 
         OpponentsTurn(Player expert) {
@@ -487,6 +496,7 @@ public final class HeldUp {
             try {
                 for (Card c : expert.getGame().getCardsInGame()) {
                     for (StaticAbility st : c.getStaticAbilities()) {
+                        if (grantsFlashToSelf(st) && GATES.stream().anyMatch(k -> st.hasParam(k) && gate(st, k) == Gate.UNKNOWN)) selfFlash.add(c);
                         if (st.checkMode(StaticAbilityMode.ReduceCost) || st.checkMode(StaticAbilityMode.RaiseCost)
                                 || st.checkMode(StaticAbilityMode.CastWithFlash) || st.checkMode(StaticAbilityMode.CantBeCast)
                                 || st.checkMode(StaticAbilityMode.CantBeActivated) || grantsPlay(st)) {
@@ -500,6 +510,11 @@ public final class HeldUp {
                 close();
                 throw t;
             }
+        }
+
+        private static boolean grantsFlashToSelf(StaticAbility st) {
+            return st.checkMode(StaticAbilityMode.Continuous) && (st.hasParam("CharacteristicDefining") || "Card.Self".equals(st.getParam("Affected")))
+                    && List.of(st.getParamOrDefault("AddKeyword", "").split(" & ")).contains("Flash");
         }
 
         private static boolean grantsPlay(StaticAbility st) {
@@ -537,6 +552,10 @@ public final class HeldUp {
                 }
                 unset(st, "CheckSVar", "SVarCompare");
             }
+            // A lock is not a grant: unsetting its limit would make it bind all turn. One that can't bind a single play
+            // on the opponent's turn (a per-turn cast limit, a combat-only lock, a count of casts) is switched off instead.
+            if ((st.checkMode(StaticAbilityMode.CantBeCast) || st.checkMode(StaticAbilityMode.CantBeActivated))
+                    && (st.hasParam("NumLimitEachTurn") || st.hasParam("Phases") || count != null && svarText(st, count).startsWith("Count$ThisTurnCast"))) on = false;
             if (!on) {
                 set(st, "GameStage", "BeforeMulligan");
                 if (grantsPlay(st)) withdraw(st, expert.getGame());
