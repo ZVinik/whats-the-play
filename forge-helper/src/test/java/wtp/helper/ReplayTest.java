@@ -325,15 +325,6 @@ public class ReplayTest extends ForgeTest {
         assertEquals(a.get("merge_key").getAsString(), b.get("merge_key").getAsString());
     }
 
-    /** Roots merged over the expert's land taps don't say which lands are untapped, so any payment of theirs rejects. */
-    @Test
-    public void noManaRejectsAPayment() {
-        List<JsonObject> w = walk(String.format(GROWTH, ""), GROWTH_ALLOW, "expert", List.of(), ReplayTest::castGrowth);
-        JsonObject last = w.get(w.size() - 1);
-        assertEquals(last.get("kind").getAsString(), "rejected", last.toString());
-        assertEquals(last.get("reason").getAsString(), "land_profile_payment");
-    }
-
     /**
      * Tapped out in this root, the expert can't pay Rhystic Lightning's {2}, but a merged root with the Forests
      * untapped could have: "didn't pay" would be a guess, so the run rejects before asking.

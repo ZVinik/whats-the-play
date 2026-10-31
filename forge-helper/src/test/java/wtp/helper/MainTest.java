@@ -72,4 +72,16 @@ public class MainTest extends ForgeTest {
             assertEquals(r.get("error").getAsString(), "bad_request", r.toString());
         }
     }
+
+    /** The priority filter would judge affordability on the kept root's taps, skipping a play another merged root affords. */
+    @Test
+    public void stepRefusesNoManaForAPlayerWhoseAllowListHasPlays() {
+        String position = RunnerTest.BEARS.replace("\"expert\":{", "\"expert\":{\"life\":20,")
+                .replaceAll("}$", ",\"opponent\":{\"life\":20}}");
+        String req = "{\"id\":1,\"cmd\":\"step\",\"seed\":1,\"path\":[],\"position\":" + position
+                + ",\"allow\":{\"expert\":[\"Bear\"],\"opponent\":[]},\"no_mana\":\"expert\"}";
+        JsonObject r = ServeTest.serve(req).get(0);
+        assertEquals(r.get("error").getAsString(), "bad_request", r.toString());
+        assertTrue(r.toString().contains("empty allow list"), r.toString());
+    }
 }

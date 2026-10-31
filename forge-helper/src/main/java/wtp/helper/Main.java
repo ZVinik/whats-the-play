@@ -170,6 +170,11 @@ public final class Main {
         if (!req.has("allow") || !v.isJsonPrimitive() || !List.of("expert", "opponent").contains(v.getAsString())) {
             throw new BadRequest("no_mana must be \"expert\" or \"opponent\", with allow");
         }
+        // Python merges roots over a player's land taps only when that player has no play to make. With plays, the
+        // priority filter's affordability check would use the kept root's taps and skip a play another root affords.
+        if (!allow(req.get("allow")).get(v.getAsString()).isEmpty()) {
+            throw new BadRequest("no_mana needs an empty allow list for " + v.getAsString());
+        }
         return v.getAsString();
     }
 
