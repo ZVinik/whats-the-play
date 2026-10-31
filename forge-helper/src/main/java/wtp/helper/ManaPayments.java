@@ -72,9 +72,28 @@ public final class ManaPayments {
      * that work only on their controller's own turn are left out.
      */
     static List<Payment> options(Player p, ManaCostBeingPaid cost, SpellAbility sa, Set<Card> excluded, boolean opponentTurn) {
+        return options(p, cost, sa, excluded, opponentTurn, false);
+    }
+
+    /** Selections still allowed before {@link #select} gives up; HeldUp lowers it per play, so a real game never meets it. */
+    static long budget = Long.MAX_VALUE;
+
+    /** Whether any payment exists, found without enumerating the rest: all HeldUp needs, and far cheaper for a large X. */
+    static boolean payable(Player p, ManaCostBeingPaid cost, SpellAbility sa, Set<Card> excluded) {
+        return !options(p, cost, sa, excluded, true, true).isEmpty();
+    }
+
+    private static List<Payment> options(Player p, ManaCostBeingPaid cost, SpellAbility sa, Set<Card> excluded, boolean opponentTurn,
+            boolean first) {
         List<ManaCostShard> need = shards(cost);
         if (need.isEmpty()) return List.of(new Payment(List.of(), List.of(), List.of(), pool(p)));
         List<Group> groups = groups(p, sa, excluded, opponentTurn);
+        if (first) {
+            // A cost larger than everything the sources can make is out without a search: the X loop's last step.
+            int most = 0;
+            for (Group g : groups) for (List<Act> m : g.members()) most += m.stream().mapToInt(a -> a.mana().size()).max().orElse(0);
+            if (need.size() > most) return List.of();
+        }
         List<int[]> slots = new ArrayList<>(); // {group, act index}
         // Every activation of a minimal set pays at least one demand, so a set is no larger than the cost
         // plus the filter costs it takes on.
@@ -87,7 +106,8 @@ public final class ManaPayments {
         }
         List<int[]> valid = new ArrayList<>();
         List<Map<List<List<Byte>>, Payment>> found = new ArrayList<>();
-        select(p, groups, slots, need, sa.tracksManaSpent(), new int[slots.size()], 0, cap, valid, found);
+        select(p, groups, slots, need, sa.tracksManaSpent(), new int[slots.size()], 0, cap, valid, found, first);
+        if (first) return found.isEmpty() ? List.of() : List.of(found.get(0).values().iterator().next());
 
         Map<String, Payment> byPosition = new LinkedHashMap<>();
         for (int i = 0; i < valid.size(); i++) {
@@ -278,7 +298,8 @@ public final class ManaPayments {
 
     /** Every selection of slot counts within each group's size and the cap; records the ones that pay. */
     private static void select(Player p, List<Group> groups, List<int[]> slots, List<ManaCostShard> need, boolean track,
-            int[] counts, int s, int room, List<int[]> valid, List<Map<List<List<Byte>>, Payment>> found) {
+            int[] counts, int s, int room, List<int[]> valid, List<Map<List<List<Byte>>, Payment>> found, boolean first) {
+        if (--budget < 0) throw new Unsupported("held_up:too_much_work");
         if (s == slots.size()) {
             Map<List<List<Byte>>, Payment> pays = pays(p, acts(groups, slots, counts), need, track);
             if (!pays.isEmpty()) {
@@ -291,9 +312,11 @@ public final class ManaPayments {
         int used = 0;
         for (int t = 0; t < s; t++) if (slots.get(t)[0] == g) used += counts[t];
         int max = Math.min(room, groups.get(g).members().size() - used);
-        for (int k = 0; k <= max; k++) {
+        // Taking the most first finds a payment soonest; the order of the results matters only to the full search.
+        for (int i = 0; i <= max && !(first && !found.isEmpty()); i++) {
+            int k = first ? max - i : i;
             counts[s] = k;
-            select(p, groups, slots, need, track, counts, s + 1, room - k, valid, found);
+            select(p, groups, slots, need, track, counts, s + 1, room - k, valid, found, first);
         }
         counts[s] = 0;
     }

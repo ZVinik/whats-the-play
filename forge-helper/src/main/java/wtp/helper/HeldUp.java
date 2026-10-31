@@ -58,6 +58,11 @@ public final class HeldUp {
     /** A play whose X keeps growing is bounded here; no real mana base pays for more. */
     private static final int MAX_X = 30;
 
+    /** Payment searches one play may make before it is left unpriced; a big board with a big X would otherwise take seconds. */
+    static final long MAX_WORK = 100_000;
+
+    static long maxWork = MAX_WORK;
+
     private record Play(String name, String ability, Integer x) {}
 
     private static final Comparator<Play> ORDER = Comparator.comparing(Play::name)
@@ -170,6 +175,7 @@ public final class HeldUp {
         String limit = r.getLimitToCheck();
         Set<PhaseType> phases = EnumSet.noneOf(PhaseType.class);
         phases.addAll(r.getPhases());
+        ManaPayments.budget = maxWork;
         try {
             r.setOpponentTurn(false);
             r.setFirstCombatOnly(false);
@@ -184,6 +190,7 @@ public final class HeldUp {
         } catch (NeedChoice n) {
             return UNPRICED;
         } finally {
+            ManaPayments.budget = Long.MAX_VALUE;
             r.setOpponentTurn(opponentTurn);
             r.setFirstCombatOnly(firstCombat);
             r.setAfterBlockersOnly(afterBlockers);
@@ -274,7 +281,7 @@ public final class HeldUp {
         boolean pays(Plan plan, int x) {
             ManaCostBeingPaid price = ComputerUtilMana.calculateManaCost(cost, sa, expert, true, x, false);
             String ids = plan.excluded().stream().map(c -> Integer.toString(c.getId())).sorted().collect(Collectors.joining(","));
-            return memo.computeIfAbsent(price + "|" + ids, k -> !ManaPayments.options(expert, price, sa, plan.excluded(), true).isEmpty());
+            return memo.computeIfAbsent(price + "|" + ids, k -> ManaPayments.payable(expert, price, sa, plan.excluded()));
         }
 
         /**

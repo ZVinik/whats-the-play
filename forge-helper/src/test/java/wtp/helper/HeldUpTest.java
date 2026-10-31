@@ -286,4 +286,32 @@ public class HeldUpTest extends ForgeTest {
             }
         }
     }
+
+    /** Six mana creatures that could each convoke, ten lands, and a hand of convoke, X and plain instants must price fast. */
+    @Test
+    public void aLargeBoardIsPricedInUnderASecond() {
+        String pos = position(a("Island", "Island", "Forest", "Forest", "Swamp", "Swamp", "Mountain", "Mountain", "Plains", "Plains",
+                "Llanowar Elves", "Elvish Mystic", "Birds of Paradise", "Fyndhorn Elves", "Avacyn's Pilgrim", "Noble Hierarch"),
+                a("Sprout Swarm", "Stroke of Genius", "Opt", "Counterspell", "Ambush Viper", "Murderous Cut", "Giant Growth"),
+                a("Forest", "Forest", "Forest", "Forest", "Forest"));
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(pos), 1, List.of(0),
+                Map.of("expert", List.of(), "opponent", List.of()), null);
+        long t = System.nanoTime();
+        HeldUp.of(e.game());
+        long ms = (System.nanoTime() - t) / 1_000_000;
+        assertTrue(ms < 1000, ms + " ms");
+    }
+
+    /** Past its work allowance a play is unpriced, never guessed. */
+    @Test
+    public void aPlayPastTheWorkAllowanceIsUnpriced() {
+        HeldUp.maxWork = 1;
+        try {
+            JsonObject held = heldUp(end(position(a("Island", "Island"), a("Opt", "Counterspell"), NONE)));
+            assertEquals(plays(held, "plays"), List.of());
+            assertEquals(plays(held, "unpriced"), List.of("Counterspell", "Opt"));
+        } finally {
+            HeldUp.maxWork = HeldUp.MAX_WORK;
+        }
+    }
 }
