@@ -15,10 +15,10 @@ Rules and measured facts the pipeline relies on that aren't obvious from the cod
 
 - Lands are proven tapped net of other mana. An empty-hand opponent with no use for open mana counts as tapped out; the empty-hand draw clause stays (costs 0.8%).
 - Tap effects are assumed to hit the other player's creatures, pinned only with one creature held all turn. Crewable Vehicles are rejected. Conditional taplands count as untapped.
-- The expert's Treasures and mana filters are payment choices in the graph. Signets and filters count toward mana left up.
+- The expert's Treasures and mana filters are payment choices in the graph. Signets and filters pay for held plays like any other source.
 - Drop turns from games the expert lost, and any where the expert loses within 3 turns of the puzzle turn.
 - Decisions over sampled cards (look at top, scry, surveil) keep the turn, are marked `uncompared` and are never graded; the card the expert provably took is always among the options. Expert cards proven by the end check lose `sampled`.
-- The only mana ever graded is the colours and amount left up at the end of the puzzle turn, and only when the opponent's next turn proves it. Mid-turn payment is never graded.
+- The only mana ever graded is what the expert held up: the plays they kept castable going into the opponent's turn (`held_up`), not whether they cast them (user, 2026-10-30, replacing the colours-and-amount rule). A play counts at the cheapest it could cost there (target-conditioned reductions, X = the largest affordable), conditions the opponent's turn could meet count as met, activated abilities count, and convoke, improvise and delve are priced from the end-of-turn board. Plays the helper can't price are `held_unpriced`, never silently dropped. Ends holding the same plays are one group (`determined`); several are told apart only by a held play the expert made on the opponent's next turn (`proven`), and not when they gained mana there. Mid-turn payment is never graded.
 - If the expert really drew a card, Forge draws the same card; for lines the expert didn't take, an unknown top of the library is sampled with a seed.
 
 ## 17Lands data (measured on HOB, 2026-10-26/27)

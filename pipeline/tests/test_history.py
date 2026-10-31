@@ -696,20 +696,20 @@ class Forge:
     `export_error` names for it. Like Forge's, the fingerprint leaves card IDs out, and the root's
     merge key leaves out the taps of the non-active player's basic lands. A turn whose `allow`
     holds a play first offers its cast, the one option, and then plays out as above. `fired`
-    gives an end's firings and `mana` its `mana_up`."""
+    gives an end's firings and `held` its `held_up`."""
 
     def __init__(
         self,
         branches=lambda p: [p],
         export_error=lambda end: None,
         fired=lambda end: [],
-        mana=lambda end: {"expert": [], "opponent": []},
+        held=lambda end: {"plays": [], "unpriced": []},
     ):
-        self.branches, self.export_error, self.fired, self.mana = (
+        self.branches, self.export_error, self.fired, self.held = (
             branches,
             export_error,
             fired,
-            mana,
+            held,
         )
         self.calls: list[tuple[str, int, tuple[int, ...], bool]] = []
         self.no_mana: list[tuple[str, int, str | None]] = []
@@ -743,7 +743,7 @@ class Forge:
         if len(path) > bool(plays) or len(ends) == 1:
             merge_key = str(path) if path else key(chosen)
             r = end(_view(chosen), merge_key, fp(chosen), self.fired(chosen))
-            return r | {"mana_up": self.mana(chosen)}
+            return r | {"held_up": self.held(chosen)}
         return decision(
             *[PASS] * len(ends), state=_view(position), fp=fp(position), key=key(position)
         )
@@ -1339,139 +1339,6 @@ def test_a_failed_replay_of_the_puzzle_turn_names_the_turn(lk, tmp_path, monkeyp
     assert result == ("unsupported:x@user3", ()) and calls == []
 
 
-# Task 6c. Puzzle turn user 3 ends with a Bear and two lands, one tapped: the ends differ only in
-# which land is up, which no Outcome holds. The fake helper's mana profile follows the tapped land.
-LANDS = {
-    "user_turn_3_eot_user_creatures_in_play": "10",
-    "user_turn_3_eot_user_lands_in_play": "1|2",
-}
-SPELL = {"oppo_turn_3_user_instants_sorceries_cast": "37"}
-NEXT = (("user", 3), ("oppo", 3), ("user", 4))
-BLUE, GREEN = (("G", "U"),), (("G", "G"),)
-
-
-def _tapped(p: dict) -> str:
-    return next(
-        c["name"] for c in p["expert"]["battlefield"] if c["tapped"] and c["name"] != "Bear"
-    )
-
-
-def _lands_end(tapped: str):
-    def change(q: dict) -> None:
-        q["expert"]["battlefield"] = [
-            card(501, "Bear", power=2),
-            card(502, "Forest", tapped == "Forest"),
-            card(503, "Swamp", tapped == "Swamp"),
-        ]
-
-    return change
-
-
-def settle_mana(
-    lk, tmp_path, monkeypatch, profiles, fits, forge=None, pinned=None, turns=NEXT, **cols
-):
-    """`settle_mana` over two ends, the Swamp tapped and the Forest tapped, whose mana profiles are
-    `profiles` by tapped land. `fits` stands in for `fits_later`, answering by the tapped land.
-    Returns the result and the `fits_later` calls."""
-    calls = []
-
-    def fake(helper, game, exports, side, n, horizon, *rest):
-        calls.append(((side, n), horizon, sorted(_tapped(e) for e in exports)))
-        return fits(_tapped(exports[0]))
-
-    monkeypatch.setattr(history, "fits_later", fake)
-    g = later_game(tmp_path, turns=turns, **LANDS, **(SPELL | cols))
-    position = opening(g, lk) | {"turn": 5}
-    branches = on_turn(5, _lands_end("Swamp"), _lands_end("Forest"))
-    mana = lambda p: {"expert": profiles[_tapped(p)], "opponent": []}  # noqa: E731
-    forge = forge or Forge(branches, mana=mana)
-    pinned = pinned or outcome(_view(branches(position)[0]), lk)
-    return history.settle_mana(forge, g, 3, position, pinned, lk, 5, 100), calls
-
-
-def only_swamp_tapped(tapped: str) -> Fit:
-    return (
-        _fit()
-        if tapped == "Swamp"
-        else _fit(False, [Kill("no_match", "oppo", 4, "oppo_life", False)])
-    )
-
-
-def test_mana_left_up_is_graded_when_the_next_turn_proves_it(lk, tmp_path, monkeypatch):
-    profiles = {"Swamp": BLUE, "Forest": GREEN}
-    result, calls = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped)
-    assert result == (BLUE, "proven")
-    assert calls == [(("oppo", 3), 1, ["Swamp"]), (("oppo", 3), 1, ["Forest"])]
-
-
-def test_mana_kill_is_attributed_to_any_field(lk, tmp_path, monkeypatch):
-    # `user_hand` is outside `power`'s fields: this fails if `mana` is narrowed to one aspect.
-    def fits(tapped: str) -> Fit:
-        return (
-            _fit()
-            if tapped == "Swamp"
-            else _fit(False, [Kill("no_match", "oppo", 4, "user_hand", False)])
-        )
-
-    profiles = {"Swamp": BLUE, "Forest": GREEN}
-    result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, fits)
-    assert result == (BLUE, "proven")
-
-
-def test_mana_left_up_ungraded_with_a_named_unsupported_source(lk, tmp_path, monkeypatch):
-    profiles = {"Swamp": "unsupported_source", "Forest": GREEN}
-    result, calls = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped)
-    assert result == (None, "ungraded:unsupported_source") and calls == []
-
-
-def test_mana_groups_of_different_amounts_are_compared_whole(lk, tmp_path, monkeypatch):
-    profiles = {"Swamp": (("C", "C", "G"),), "Forest": GREEN}
-    result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped)
-    assert result == ((("C", "C", "G"),), "proven")
-
-
-def test_mana_left_up_ungraded_without_a_recorded_play(lk, tmp_path, monkeypatch):
-    profiles = {"Swamp": BLUE, "Forest": GREEN}
-    forge = Forge(on_turn(5, _lands_end("Swamp")))
-    result, calls = settle_mana(
-        lk, tmp_path, monkeypatch, profiles, only_swamp_tapped, forge=forge,
-        oppo_turn_3_user_instants_sorceries_cast="",
-    )  # fmt: skip
-    assert result == (None, "ungraded:no_play") and calls == [] and forge.calls == []
-
-
-def test_mana_left_up_ungraded_when_two_profiles_fit(lk, tmp_path, monkeypatch):
-    profiles = {"Swamp": BLUE, "Forest": GREEN}
-    result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, lambda tapped: _fit())
-    assert result == (None, "ungraded:several")
-
-
-def test_mana_left_up_ungraded_with_too_many_sources(lk, tmp_path, monkeypatch):
-    profiles = {"Swamp": "too_many_sources", "Forest": GREEN}
-    result, calls = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped)
-    assert result == (None, "ungraded:too_many_sources") and calls == []
-
-
-def test_mana_left_up_ungraded_when_no_end_has_the_pinned_outcome(lk, tmp_path, monkeypatch):
-    other = outcome(view(bf=(card(1, "Hawk", power=2),)), lk)
-    profiles = {"Swamp": BLUE, "Forest": GREEN}
-    result, calls = settle_mana(
-        lk, tmp_path, monkeypatch, profiles, only_swamp_tapped, pinned=other
-    )
-    assert result == (None, "ungraded:mode_mismatch") and calls == []
-
-
-def test_mana_kill_on_the_final_turn_is_not_proof(lk, tmp_path, monkeypatch):
-    def fits(tapped: str) -> Fit:
-        if tapped == "Swamp":
-            return _fit(over=False)
-        return _fit(False, [Kill("no_match", "oppo", 4, "oppo_life", True)], over=False)
-
-    profiles = {"Swamp": BLUE, "Forest": GREEN}
-    result, _ = settle_mana(lk, tmp_path, monkeypatch, profiles, fits)
-    assert result == (None, "ungraded:final_turn@oppo4")
-
-
 class Every(set[str]):
     def __contains__(self, key: object) -> bool:
         return True
@@ -1497,9 +1364,185 @@ def test_game_over_is_judged_after_several_and_before_too_many_outcomes(lk, tmp_
     assert result == ("game_over@user3", ())
 
 
-def test_mana_left_up_ungraded_when_a_kept_end_is_game_over(lk, tmp_path, monkeypatch):
-    profiles = {"Swamp": BLUE, "Forest": GREEN}
-    branches = on_turn(5, _lands_end("Swamp"), _lands_end("Forest"))
-    forge = GameOver(EVERY, branches=branches, mana=lambda p: {"expert": BLUE, "opponent": []})
-    result, calls = settle_mana(lk, tmp_path, monkeypatch, profiles, only_swamp_tapped, forge=forge)
-    assert result == (None, "ungraded:game_over@user3") and calls == []
+# Task 9. Puzzle turn user 3 ends with a Bear and two lands, one tapped, so the two ends differ
+# only in which land is up. The fake helper's `held_up` follows the tapped land; `settle_mana`
+# groups the ends by what they hold, and the opponent's next turn (oppo 3) can say which was real.
+LANDS = {
+    "user_turn_3_eot_user_creatures_in_play": "10",
+    "user_turn_3_eot_user_lands_in_play": "1|2",
+}
+CAST = {"oppo_turn_3_user_instants_sorceries_cast": "37"}  # Bounce
+NEXT = (("user", 3), ("oppo", 3), ("user", 4))
+PINGER = "CARDNAME deals 1 damage to any target."
+IDS = {"Bounce": 37, "Peek": 63}  # the record's ids for the cards held
+
+
+def play(name: str, ability: str | None = None, x: int | None = None) -> dict:
+    return {"name": name, "ability": ability, "x": x}
+
+
+def held(*plays: dict, unpriced=()) -> dict:
+    return {"plays": list(plays), "unpriced": [play(n) for n in unpriced]}
+
+
+def _tapped(p: dict) -> str:
+    return next(c["name"] for c in p["expert"]["battlefield"] if c.get("tapped"))
+
+
+def _lands_end(tapped: str, hand=(), graveyard=(), board=()):
+    def change(q: dict) -> None:
+        q["expert"]["battlefield"] = [
+            card(501, "Bear", power=2),
+            card(502, "Forest", tapped == "Forest"),
+            card(503, "Swamp", tapped == "Swamp"),
+            *board,
+        ]
+        q["expert"]["hand"] = [card(600 + i, n) for i, n in enumerate(hand)]
+        q["expert"]["graveyard"] = [card(700 + i, n) for i, n in enumerate(graveyard)]
+
+    return change
+
+
+def settle_held(
+    lk, tmp_path, by_land, hand=("Bounce",), graveyard=(), board=(), forge=None, pinned=None,
+    turns=NEXT, **cols,
+):  # fmt: skip
+    """`settle_mana` over two ends, the Swamp tapped and the Forest tapped, holding `by_land`'s
+    `held_up` for the land left up."""
+    in_hand = {"user_turn_3_eot_user_cards_in_hand": "|".join(str(IDS[n]) for n in hand)}
+    g = later_game(tmp_path, turns=turns, **(LANDS | CAST | in_hand | cols))
+    position = opening(g, lk) | {"turn": 5}
+    ends = (_lands_end(t, hand, graveyard, board) for t in ("Swamp", "Forest"))
+    branches = on_turn(5, *ends)
+    forge = forge or Forge(branches, held=lambda p: by_land[_tapped(p)])
+    pinned = pinned or outcome(_view(branches(position)[0]), lk)
+    return history.settle_mana(forge, g, 3, position, pinned, lk, 5, 100)
+
+
+BOUNCE = held(play("Bounce"))
+NOTHING = held()
+ONLY_SWAMP = {"Swamp": BOUNCE, "Forest": NOTHING}
+NO_CAST = {"oppo_turn_3_user_instants_sorceries_cast": ""}
+
+
+def test_held_up_is_determined_when_every_payment_agrees(lk, tmp_path):
+    result = settle_held(lk, tmp_path, {"Swamp": BOUNCE, "Forest": BOUNCE}, **NO_CAST)
+    assert result == history.Held(("Bounce",), (), "determined")
+
+
+def test_held_up_is_proven_by_a_held_play_on_the_next_turn(lk, tmp_path):
+    # Magnificent End held, then cast on the opponent's turn: only the end that held it fits.
+    assert settle_held(lk, tmp_path, ONLY_SWAMP) == history.Held(("Bounce",), (), "proven")
+
+
+def test_an_activation_is_evidence(lk, tmp_path):
+    by_land = {"Swamp": held(play("Pinger", PINGER)), "Forest": NOTHING}
+    result = settle_held(
+        lk, tmp_path, by_land, hand=(), board=(card(504, "Pinger", power=1),),
+        oppo_turn_3_user_instants_sorceries_cast="", oppo_turn_3_user_abilities="300",
+        oppo_turn_3_eot_user_creatures_in_play="14", user_turn_3_eot_user_creatures_in_play="10|14",
+    )  # fmt: skip
+    assert result == history.Held((f"Pinger: {PINGER}",), (), "proven")
+
+
+def test_a_play_drawn_on_the_next_turn_is_not_evidence(lk, tmp_path):
+    # Peek is held; Bounce, drawn by Peek on the opponent's turn, is cast too, but was never held.
+    by_land = {"Swamp": held(play("Peek")), "Forest": NOTHING}
+    result = settle_held(
+        lk, tmp_path, by_land, hand=("Peek",), oppo_turn_3_user_instants_sorceries_cast="63|37"
+    )
+    assert result == history.Held(("Peek",), (), "proven")
+
+
+def test_evidence_is_void_when_a_permanent_with_mana_entered(lk, tmp_path):
+    # A Treasure made on the opponent's turn could have paid for the cast, so it proves no price.
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, oppo_turn_3_eot_user_non_creatures_in_play="20")
+    assert result == history.Held(None, (), "ungraded:mana_gained")
+
+
+def test_evidence_is_void_when_a_play_that_turn_adds_mana(lk, tmp_path):
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, oppo_turn_3_user_abilities="304")
+    assert result == history.Held(None, (), "ungraded:mana_gained")
+
+
+def test_a_graveyard_only_name_is_not_evidence(lk, tmp_path):
+    # A copy drawn on the opponent's turn could have cost less than the graveyard one.
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, hand=(), graveyard=("Bounce",))
+    assert result == history.Held(None, (), "ungraded:several")
+
+
+def test_held_up_ungraded_when_groups_disagree_without_evidence(lk, tmp_path):
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, **NO_CAST)
+    assert result == history.Held(None, (), "ungraded:several")
+
+
+def test_held_up_ungraded_when_groups_disagree_on_x_alone(lk, tmp_path):
+    by_land = {"Swamp": held(play("Bounce", x=1)), "Forest": held(play("Bounce", x=2))}
+    assert settle_held(lk, tmp_path, by_land) == history.Held(None, (), "ungraded:several")
+
+
+def test_held_up_ungraded_without_a_next_turn_record(lk, tmp_path):
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, turns=(("user", 3),))
+    assert result == history.Held(None, (), "ungraded:several")
+
+
+def test_held_up_ungraded_when_evidence_kills_every_group(lk, tmp_path):
+    by_land = {"Swamp": BOUNCE, "Forest": held(play("Peek"))}
+    result = settle_held(
+        lk, tmp_path, by_land, hand=("Bounce", "Peek"),
+        oppo_turn_3_user_instants_sorceries_cast="37|63",
+    )  # fmt: skip
+    assert result == history.Held(None, (), "ungraded:none")
+
+
+def test_ends_differing_only_in_unpriced_plays_are_one_group(lk, tmp_path):
+    by_land = {
+        "Swamp": held(play("Bounce"), unpriced=["Peek"]),
+        "Forest": held(play("Bounce"), unpriced=["Tax"]),
+    }
+    result = settle_held(lk, tmp_path, by_land)
+    assert result == history.Held(("Bounce",), ("Peek", "Tax"), "determined")
+
+
+def test_held_plays_are_written_with_their_ability_and_x(lk, tmp_path):
+    h = held(play("Stroke of Genius", x=3), play("Pinger", PINGER))
+    result = settle_held(lk, tmp_path, {"Swamp": h, "Forest": h})
+    assert result == history.Held((f"Pinger: {PINGER}", "Stroke of Genius (X=3)"), (), "determined")
+
+
+def test_held_up_ungraded_with_a_named_unsupported_source(lk, tmp_path):
+    by_land = {"Swamp": "unsupported_source", "Forest": NOTHING}
+    result = settle_held(lk, tmp_path, by_land)
+    assert result == history.Held(None, (), "ungraded:unsupported_source")
+
+
+def test_held_up_ungraded_when_no_end_has_the_pinned_outcome(lk, tmp_path):
+    other = outcome(view(bf=(card(1, "Hawk", power=2),)), lk)
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, pinned=other)
+    assert result == history.Held(None, (), "ungraded:mode_mismatch")
+
+
+def test_held_up_ungraded_when_a_kept_end_is_game_over(lk, tmp_path):
+    branches = on_turn(5, _lands_end("Swamp", ("Bounce",)), _lands_end("Forest", ("Bounce",)))
+    forge = GameOver(EVERY, branches=branches, held=lambda p: BOUNCE)
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, forge=forge)
+    assert result == history.Held(None, (), "ungraded:game_over@user3")
+
+
+def test_held_up_ungraded_when_the_puzzle_turn_fails_to_replay(lk, tmp_path):
+    result = settle_held(lk, tmp_path, ONLY_SWAMP, forge=Rejecting())
+    assert result == history.Held(None, (), "ungraded:unsupported:x@user3")
+
+
+@pytest.mark.parametrize(
+    ("text", "gains"),
+    [
+        ("Target creature gets +1/+1 and gains hexproof until end of turn. Untap it.", False),
+        ("Untap target land.", True),
+        ("Add {R}{R}.", True),
+        ("Spells you cast cost {1} less to cast.", True),
+        ("Return target creature to its owner's hand.", False),
+    ],
+)
+def test_what_counts_as_gaining_mana(text, gains):
+    assert history._gains_mana(text) is gains

@@ -25,7 +25,7 @@ from wtp.cards import AbilityDb, CardDb
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
 from wtp.filters import Lookups
 from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards, without_envelope
-from wtp.history import Rebuilt, rebuild_game, settle_mana, settle_outcomes
+from wtp.history import Held, Rebuilt, rebuild_game, settle_mana, settle_outcomes
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
@@ -121,8 +121,9 @@ def _blank_row(key: str, n: int, seed: int) -> dict:
         "detail": None,
         "differs": [],
         "kills": [],
-        "mana_left_up": None,
-        "mana_detail": None,
+        "held_up": None,
+        "held_unpriced": [],
+        "held_detail": None,
         "history_detail": None,
     }
     return row | {"end": None, "path": [], "uncompared": [], "nodes": 0, "root_options": 0,
@@ -196,9 +197,11 @@ def _expert_turn(
                 except HelperError as e:
                     # The game's long-lived helper died, so `_play_game` must see a bare
                     # `helper_died` to restart it; the fresh-helper checks keep `verify:`.
-                    reason, mana = e.code, (None, "")
-                v = replace(v, mana_left_up=mana[0], mana_detail=mana[1])
-                if mana[0] is not None:
+                    reason, mana = e.code, Held(None, (), None)
+                v = replace(
+                    v, held_up=mana.plays, held_unpriced=mana.unpriced, held_detail=mana.detail
+                )
+                if mana.plays is not None:
                     # The proof rests on replay-mode replays that the checks above don't cover.
                     with ForgeHelper() as fresh:
                         args_ = (fresh, game, n, position, pinned, lk, args.seed, args.max_steps)
@@ -215,8 +218,9 @@ def _expert_turn(
         "detail": v.detail,
         "differs": [] if v.differs is None else list(v.differs),
         "kills": list(v.kills),
-        "mana_left_up": None if v.mana_left_up is None else [list(p) for p in v.mana_left_up],
-        "mana_detail": v.mana_detail,
+        "held_up": None if v.held_up is None else list(v.held_up),
+        "held_unpriced": list(v.held_unpriced),
+        "held_detail": v.held_detail,
         "nodes": v.nodes,
         "root_options": v.root_options,
     }

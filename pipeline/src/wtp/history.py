@@ -24,30 +24,41 @@ field is one the hypotheses' difference can change (`_RELEVANT`)."""
 
 import copy
 import random
+import re
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from itertools import count
 from typing import Any, NamedTuple
 
-from wtp.filters import Lookups
+from wtp.board import Board, board_at_end
+from wtp.filters import _TAP_MANA_ABILITY, _UNTAPS, Lookups
 from wtp.forge import Helper, HelperError
 from wtp.matching import (
     FIELDS,
+    Names,
     Outcome,
     Progress,
     Recorded,
+    _activated,
     _is_land,
     card_names,
     end_failure,
     end_matches,
     fired_progress,
     logged_activations,
+    normalise,
     option_progress,
     outcome,
     outcome_differs,
     pruned_field,
     recorded_turn,
+)
+from wtp.oracle import (
+    grants_mana_ability,
+    is_nonland_mana_source,
+    makes_mana_on_trigger,
+    mana_produced,
 )
 from wtp.position import _front, _identities, _name, card_identity
 from wtp.replay import Game, Side, TurnSummary, next_turn, previous_turn, turn_order
@@ -816,6 +827,83 @@ def settle_roots(
     return _choose(fits, lambda i, j: _differs(roots[i][1], roots[j][1])), kills
 
 
+class Held(NamedTuple):
+    """What the expert held up going into the opponent's turn: `plays` as text ("Opt", "Stroke of
+    Genius (X=3)", "Gideon's Lawkeeper: <ability>"), or `None` when it can't be graded, and the
+    `unpriced` plays the helper couldn't price. `detail` is `determined` or `proven` when graded,
+    else `ungraded:<why>`; `None` only where the turn never reached a grade."""
+
+    plays: tuple[str, ...] | None
+    unpriced: tuple[str, ...]
+    detail: str | None
+
+
+def _play_text(p: dict) -> str:
+    x = f" (X={p['x']})" if p["x"] is not None else ""
+    return f"{p['name']}: {p['ability']}{x}" if p["ability"] is not None else f"{p['name']}{x}"
+
+
+# What could make a cast on the opponent's turn cost less than the price the end of the puzzle turn
+# leaves: mana added, lands or permanents untapped (a creature untapped, like Shore Up's, makes no
+# mana unless it has a mana ability, and its entering is checked apart), or costs reduced.
+_LESS = re.compile(r"\bcosts?\b[^.]*\bless\b", re.I)
+
+
+def _gains_mana(text: str) -> bool:
+    return mana_produced(text) != 0 or bool(_UNTAPS.search(text) or _LESS.search(text))
+
+
+def _user_permanents(b: Board) -> tuple[int, ...]:
+    return b.user_lands + b.user_creatures + b.user_other
+
+
+def _mana_gained(game: Game, key: tuple[Side, int], lk: Lookups) -> bool:
+    """Whether the expert gained mana, or could have, on turn `key` (the opponent's, after the
+    puzzle turn): a permanent with a mana ability entered under their control (a Treasure made
+    there), or one of their plays adds mana, untaps or reduces costs. The record is unordered, so
+    a cast there can't prove the price the end of the puzzle turn left: it may have paid less.
+    Anything unknown counts as gained."""
+    t, before = game.turns[key], previous_turn(game.meta, *key)
+    if before not in game.turns:
+        return True
+    entered = Counter(_user_permanents(board_at_end(t))) - Counter(
+        _user_permanents(board_at_end(game.turns[before]))
+    )
+    for i in entered:
+        o = lk.oracle_of(i)
+        if o is None or "Land" in o.type_line or lk.cards.name(i) == "Treasure":
+            return True
+        if is_nonland_mana_source(o) or grants_mana_ability(o) or makes_mana_on_trigger(o):
+            return True
+        if _gains_mana(o.oracle_text):
+            return True
+    spells = [lk.oracle_of(i) for i in t.user_instants_sorceries_cast]
+    logged = [lk.abilities.text(i) for i in t.user_abilities]
+    if None in spells or None in logged:
+        return True
+    texts = [o.oracle_text for o in spells if o is not None]
+    # A tapped land's or permanent's own mana ability is logged too, and is already priced.
+    texts += [x for x in logged if x is not None and not _TAP_MANA_ABILITY.match(x)]
+    return any(_gains_mana(x) for x in texts)
+
+
+def _shows(
+    name: str, ability: str | None, spells: Counter[str], activations: Names, lk: Lookups
+) -> bool:
+    """Whether the opponent's turn shows the expert making this held play. A cast matches by name
+    in `other_spells`, which holds instants and sorceries only, so a flash permanent never does. An
+    activation matches the logged text of the card's ability it names, whole line or effect (17Lands
+    logs either); Forge's wording that matches none of them takes any of the card's."""
+    if ability is None:
+        return spells[name] > 0
+    o = lk.oracle.get(name)
+    lines = (normalise(x, name) for x in o.oracle_text.splitlines()) if o else ()
+    abilities = [a for line in lines if (a := _activated(line))]
+    text = normalise(ability, name)
+    mine = [a for a in abilities if a & {text, text.partition(":")[2].strip()}]
+    return any(x in a for x in activations for a in mine or abilities)
+
+
 def settle_mana(
     helper: Helper,
     game: Game,
@@ -825,50 +913,70 @@ def settle_mana(
     lk: Lookups,
     seed: int,
     max_steps: int,
-) -> tuple[tuple[tuple[str, ...], ...] | None, str]:
-    """The mana the expert left up at the end of puzzle turn `n`, if the opponent's next turn
-    proves it, else why not, as `(profile, detail)`.
+) -> Held:
+    """What the expert held up at the end of puzzle turn `n`, as the plays they kept castable.
 
-    The user's rule: payment is never graded, only the mana left up, as colours and amount and
-    never which lands, and only when the next turn proves it. The ends that reach `pinned` are
-    grouped by their whole profile, since Outcome ignores land taps and so can't say what was left
-    up; a group is proven only if it alone fits the opponent's next turn. With no expert play in
-    that turn's record every group fits, so nothing is proven."""
-    later = next_turn(game.meta, "user", n)
-    rec = recorded_turn(game, later[1], lk, later[0]) if later in game.turns else None
-    if rec is None or not (rec.other_spells or rec.other_activations):
-        return None, "ungraded:no_play"
+    The user's rule: the grade is that the expert held a play up going into the opponent's turn,
+    not that they cast it, and a play counts at the cheapest it could cost there. Payment is never
+    graded. The helper prices every play on each end that reaches `pinned` (Outcome ignores which
+    lands paid, so several can). Ends holding the same plays are one group, and one group is
+    `determined`. With several, the opponent's next turn can show which was real: a held play the
+    expert made there, unless they gained mana there, which could have paid for it for less. The
+    real group holds every such play; one left is `proven`."""
     allow = allow_lists(game, "user", n, lk)
     replayed = replay_turn(helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps)
     if replayed.reason is not None:
-        return None, f"ungraded:{replayed.reason}@user{n}"
-    kept = [(path, end) for _, path, end in replayed.ends if outcome(end["state"], lk) == pinned]
+        return Held(None, (), f"ungraded:{replayed.reason}@user{n}")
+    kept = [end for _, _, end in replayed.ends if outcome(end["state"], lk) == pinned]
     if not kept:
-        return None, "ungraded:mode_mismatch"
-    if named := next(
-        (e["mana_up"]["expert"] for _, e in kept if isinstance(e["mana_up"]["expert"], str)), None
-    ):
-        return None, f"ungraded:{named}"
-    if any(end.get("game_over") for _, end in kept):
-        return None, f"ungraded:{_game_over('user', n)}"
-    groups: dict[tuple[tuple[str, ...], ...], list[tuple[int, ...]]] = {}
-    for path, end in kept:
-        groups.setdefault(tuple(map(tuple, end["mana_up"]["expert"])), []).append(path)
-    fits = []
-    for paths in groups.values():
-        exports = []
-        for path in paths:
-            x = _export(helper, position, seed, path, allow, None)
-            if isinstance(x, str):
-                return None, f"ungraded:{x}@user{n}"
-            exports.append(x)
-        fits.append(fits_later(helper, game, exports, *later, 1, lk, seed, max_steps))
-    # The groups share one Outcome, so they differ only in what each left untapped, which any
-    # record field can show.
-    chosen = _choose(fits, lambda i, j: frozenset({"mana"}))
-    if isinstance(chosen, str):
-        return None, f"ungraded:{chosen}"
-    return list(groups)[chosen], "proven"
+        return Held(None, (), "ungraded:mode_mismatch")
+    if named := next((e["held_up"] for e in kept if isinstance(e["held_up"], str)), None):
+        return Held(None, (), f"ungraded:{named}")
+    if any(end.get("game_over") for end in kept):
+        return Held(None, (), f"ungraded:{_game_over('user', n)}")
+    unpriced = tuple(sorted({_play_text(p) for e in kept for p in e["held_up"]["unpriced"]}))
+    groups: dict[frozenset[tuple], None] = {}
+    for end in kept:
+        groups[frozenset((p["name"], p["ability"], p["x"]) for p in end["held_up"]["plays"])] = None
+
+    def graded(key: frozenset[tuple], how: str) -> Held:
+        plays = (dict(zip(("name", "ability", "x"), p, strict=True)) for p in key)
+        return Held(tuple(sorted(_play_text(p) for p in plays)), unpriced, how)
+
+    if len(groups) == 1:
+        return graded(next(iter(groups)), "determined")
+    later = next_turn(game.meta, "user", n)
+    if later not in game.turns:
+        return Held(None, unpriced, "ungraded:several")
+    rec = recorded_turn(game, later[1], lk, later[0])
+    # Only names held in hand or on the battlefield: a card drawn on that turn shows nothing about
+    # the price held, and neither does a graveyard copy, which a drawn one could have undercut.
+    owned = {
+        card_identity(c["name"], lk)
+        for e in kept
+        for zone in ("hand", "battlefield")
+        for c in e["state"]["expert"][zone]
+        if "name" in c
+    }
+    spells, activations = Counter(rec.other_spells), rec.other_activations or ()
+    shown = {
+        (name, ability)
+        for key in groups
+        for name, ability, _ in key
+        if card_identity(name, lk) in owned and _shows(name, ability, spells, activations, lk)
+    }
+    if not shown:
+        return Held(None, unpriced, "ungraded:several")
+    if _mana_gained(game, later, lk):
+        return Held(None, unpriced, "ungraded:mana_gained")
+    # A group lacking a play the expert made couldn't have been the real one. Groups differing only
+    # in X hold the same (name, ability), so evidence can't split them.
+    alive = [k for k in groups if shown <= {(name, ability) for name, ability, _ in k}]
+    if not alive:
+        return Held(None, unpriced, "ungraded:none")
+    return (
+        graded(alive[0], "proven") if len(alive) == 1 else Held(None, unpriced, "ungraded:several")
+    )
 
 
 def rebuild_game(

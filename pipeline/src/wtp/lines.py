@@ -53,11 +53,13 @@ class Verdict:
     detail: str | None = None
     differs: tuple[str, ...] | None = None
     kills: tuple[str, ...] = ()
-    # The mana the expert left up, as the proven maximal pools, when the opponent's next turn proves
-    # it; `None` means ungraded, `mana_detail` saying why. Plan 4 grades only what this names and
+    # The plays the expert held up going into the opponent's turn (they could make them there and
+    # kept the mana to), as text; `None` means ungraded, `held_detail` saying why. `held_unpriced`
+    # are plays the helper couldn't price, in neither list. Plan 4 grades only what this names and
     # treats every payment as ungraded.
-    mana_left_up: tuple[tuple[str, ...], ...] | None = None
-    mana_detail: str | None = None
+    held_up: tuple[str, ...] | None = None
+    held_unpriced: tuple[str, ...] = ()
+    held_detail: str | None = None
 
 
 # Decides between a turn's Outcomes from the turns after it: the settled Outcome or why not, and

@@ -27,11 +27,11 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
 ## User decisions (2026-10-28)
 
 - **Split.** 3c is the evidence half. The "real decision" signal becomes plan 3d, planned after 3c.
-- **Mana held up is a real choice.** Holding up instants is common and important. So ends never merge over which of the active player's lands are left untapped. Treating such kills as inconclusive, or picking a representative payment, are both rejected.
-- **Grading mana:**
+- **Mana held up is a real choice.** Holding up instants is common and important. So ends never merge over which of the active player's lands are left untapped. (Task 9: what that mana holds up is graded as `held_up`.) Treating such kills as inconclusive, or picking a representative payment, are both rejected.
+- **Grading mana** (amended 2026-10-30, Task 9):
   - On the puzzle turn, payment is never graded: neither which lands paid, nor any colour used mid-turn.
-  - The only mana ever graded is what the expert left up at the end of the puzzle turn, as colours and amount, never land identity.
-  - It is graded only when the opponent's next turn proves it (Task 6c).
+  - The only thing graded is the plays the expert held up going into the opponent's turn, not the colours and amount of mana: did they keep it castable, not did they cast it. Each play counts at the cheapest it could cost there. Ends holding the same plays are one group (`determined`); several are told apart only by a held play the expert made on the opponent's next turn (`proven`).
+  - This replaces the 2026-10-28 rule "graded only when the opponent's next turn proves it" (Task 6c).
 - **Horizon.** Later-turn evidence replays at most 2 turns after the puzzle turn: the opponent's next turn and the expert's next turn (`HORIZON = 2`).
 - **Still in force:**
   - never guess silently: an approximation may only drop a game, and anything else rejects by name;
@@ -56,6 +56,7 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
 - **Ends merge only over what can't matter.** Two ends of a turn are one history only if they differ in nothing but the taps of the non-active player's lands, and only for lands that player's next untap step will untap.
   - Roots of the next turn may also merge over the taps of the player who was active, but only while that player has no recorded play that turn. Any mana that player pays then rejects as `land_profile_payment`.
   - This replaces 3b's Review Focus 1 claim that a wrong land-tap representative "can only drop a game". That was false when several histories exist. No representative is chosen any more, so every kill on the next turn is sound by construction.
+- **Graded mana is the plays held up (Task 9).** `held_up` lists what the expert could make on the opponent's turn at its cheapest and paid for from what they left untapped; it is never colours or an amount, and what the opponent's turn does is not played through. Several held sets are told apart only by a held play the expert made there, never when they gained mana there.
 - **Evidence only removes hypotheses.** In `fits_later`, a hypothesis is killed only by `KILLS` = `no_match`, `trigger_unfired`, `library_mismatch` or `reveal_mismatch`, and only if all three of these hold (one measured exception: a logged trigger's count, under Logged triggers):
   - **(a)** Each kill's failed record field is one that the ways the killed hypothesis differs from the survivor can change: the union of `_RELEVANT` over the set of differing aspects (Task 6a).
   - **(b)** A `library_mismatch` or `reveal_mismatch` kill reproduces, as the same reason on the same turn, with seed `seed + 1`. That re-run includes the first redraw.

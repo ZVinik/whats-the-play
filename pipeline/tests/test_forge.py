@@ -791,18 +791,54 @@ def _mana_game(instant: bool, attack: bool = False) -> dict[str, str]:
     }  # fmt: skip
 
 
+def _held(r: dict) -> tuple:
+    return r["reason"], r["held_up"], r["held_unpriced"], r["held_detail"]
+
+
 @pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
 @pytest.mark.parametrize("attack", [False, True])
-def test_real_helper_grades_the_mana_left_up(tmp_path, attack):
+def test_real_helper_grades_the_held_instant(tmp_path, attack):
     """Bears paid from two of Forest, Forest, Forest and Island leaves Forest and Island or two
-    Forests up. Only Forest and Island can cast the {U} instant the record shows next turn, and
-    the opponent's unblocked attacker before it mustn't change that."""
+    Forests up. Only the first holds Shore Up ({U}), and the record shows it cast next turn, which
+    proves that end; the opponent's unblocked attacker before it mustn't change that. Without the
+    cast nothing says which end was real."""
     r = _expert_lines(tmp_path / "instant", _mana_game(True, attack), 4)
-    assert (r["reason"], r["mana_left_up"], r["mana_detail"]) == ("pinned", [["G", "U"]], "proven")
+    assert _held(r) == ("pinned", ["Shore Up"], [], "proven")
     r = _expert_lines(tmp_path / "none", _mana_game(False, attack), 4)
-    assert (r["reason"], r["mana_left_up"], r["mana_detail"]) == (
-        "pinned", None, "ungraded:no_play",
-    )  # fmt: skip
+    assert _held(r) == ("pinned", None, [], "ungraded:several")
+
+
+def _end_game() -> dict[str, str]:
+    """On the play: Forests on turns 1-2, Plains on turns 3-4 and a Grizzly Bears on turn 4,
+    which leaves two Plains or a Forest and a Plains up. Magnificent End stays in hand and the
+    opponent never attacks, so it is never cast."""
+    old, p4 = "1|1|3|3|60|74", "1|1|3|3"
+    return {
+        "num_turns": "5",
+        "opening_hand": "1|1|3|3|60|74|1",
+        "deck_Forest": "9", "deck_Plains": "9", "deck_Grizzly Bears": "2",
+        "deck_Magnificent End": "2",
+        **_quiet("user", 1, old, 1, 0, lands_played="1"),
+        **_quiet("oppo", 1, old, 1, 1, lands_played="4"),
+        **_quiet("user", 2, old, 2, 1, cards_drawn="1", lands_played="1"),
+        **_quiet("oppo", 2, old, 2, 2, lands_played="4"),
+        **_quiet("user", 3, "1|1|1|3|60|74", 0, 2, expert_lands="1|1|3", cards_drawn="1",
+                 lands_played="3"),
+        **_quiet("oppo", 3, "1|1|1|3|60|74", 0, 3, expert_lands="1|1|3", lands_played="4"),
+        **_quiet("user", 4, "1|1|1|1|74", 0, 3, "60", expert_lands=p4, cards_drawn="1",
+                 lands_played="3", creatures_cast="60"),
+        **_quiet("oppo", 4, "1|1|1|1|74", 0, 4, "60", expert_lands=p4, lands_played="4"),
+        **_quiet("user", 5, "1|1|1|1|74", 0, 4, "60", expert_lands=p4 + "|1", cards_drawn="1",
+                 lands_played="1"),
+    }  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_holds_magnificent_end_whichever_lands_paid(tmp_path):
+    """Both ways to pay for the Bears leave {1}{W} up, so the End is held either way: the grade
+    is that it was held, not that it was cast, and needs no help from the opponent's turn."""
+    r = _expert_lines(tmp_path, _end_game(), 4)
+    assert _held(r) == ("pinned", ["Magnificent End"], [], "determined")
 
 
 @pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")

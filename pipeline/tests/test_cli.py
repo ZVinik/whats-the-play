@@ -19,7 +19,7 @@ from wtp import cli, paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
 from wtp.forge import ForgeHelper, HelperError
-from wtp.history import Rebuilt
+from wtp.history import Held, Rebuilt
 from wtp.lines import Verdict
 from wtp.matching import EndState, Outcome
 
@@ -149,7 +149,7 @@ def stub_run(monkeypatch, line=None, verified: dict | HelperError = PINNED_GRAPH
     monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
     monkeypatch.setattr("wtp.cli.expert_line", fake_line)
     monkeypatch.setattr("wtp.cli.build_graph", fake_build)
-    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: (None, "ungraded:no_play"))
+    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: Held(None, (), "ungraded:several"))
     return log
 
 
@@ -172,7 +172,7 @@ def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monk
         "game_key", "turn", "seed", "reason", "position", "block_overrides", "end", "path",
         "nodes", "root_options", "seconds", "gaps", "histories", "history_turns", "history_steps",
         "uncompared", "history_kills", "trigger_pruned", "detail", "differs", "kills",
-        "mana_left_up", "mana_detail", "history_detail",
+        "held_up", "held_unpriced", "held_detail", "history_detail",
     }  # fmt: skip
     assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
         "pinned", 5, [0, 1], 3, 2,
@@ -305,13 +305,14 @@ def test_a_history_settled_by_later_turns_is_rebuilt_on_a_fresh_helper(tmp_path,
     assert len([e for e in log if e[0] == "rebuild"]) == 1
 
 
-POOLS = (("G", "U"),)
+HELD = Held(("Magnificent End",), ("Gut Shot",), "proven")
+UNGRADED = Held(None, (), "ungraded:several")
 
 
-def test_rows_carry_mana_left_up(tmp_path, monkeypatch):
+def test_rows_carry_the_held_plays(tmp_path, monkeypatch):
     data = expert_lines_data(tmp_path, games=2)
     log = stub_run(monkeypatch)
-    answers = iter([(POOLS, "proven"), (POOLS, "proven"), (None, "ungraded:several")])
+    answers = iter([HELD, HELD, UNGRADED])
 
     def settle_mana(helper, game, n, position, pinned, lk, seed, max_steps):
         log.append(("mana", n, pinned, seed, max_steps))
@@ -319,18 +320,19 @@ def test_rows_carry_mana_left_up(tmp_path, monkeypatch):
 
     monkeypatch.setattr("wtp.cli.settle_mana", settle_mana)
     rows, _ = run_expert_lines(data, "--simple-only", "--seed", "4", "--max-steps", "99")
-    assert [(r["reason"], r["mana_left_up"], r["mana_detail"]) for r in rows] == [
-        ("pinned", [["G", "U"]], "proven"), ("pinned", None, "ungraded:several"),
+    assert [(r["reason"], r["held_up"], r["held_unpriced"], r["held_detail"]) for r in rows] == [
+        ("pinned", ["Magnificent End"], ["Gut Shot"], "proven"),
+        ("pinned", None, [], "ungraded:several"),
     ]  # fmt: skip
     # A graded pin is proven again on a fresh helper; an ungraded one isn't.
     assert [e[:4] for e in log if e[0] == "mana"] == [("mana", 3, END, 4)] * 3
     assert [e if isinstance(e, str) else e[0] for e in log].count("start") == 2
 
 
-def test_a_mana_grade_a_fresh_helper_disagrees_with_is_nondeterministic(tmp_path, monkeypatch):
+def test_a_held_grade_a_fresh_helper_disagrees_with_is_nondeterministic(tmp_path, monkeypatch):
     data = expert_lines_data(tmp_path, games=1)
     stub_run(monkeypatch)
-    answers = iter([(POOLS, "proven"), (None, "ungraded:several")])
+    answers = iter([HELD, UNGRADED])
     monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: next(answers))
     (row,), _ = run_expert_lines(data, "--simple-only")
     assert row["reason"] == "nondeterministic"
@@ -672,11 +674,12 @@ def test_helper_dead_in_settle_mana_is_restarted_for_the_next_turn(tmp_path, mon
         calls.append(helper)
         if len(calls) == 1:
             raise HelperError("helper_died")
-        return None, "ungraded:no_play"
+        return UNGRADED
 
     monkeypatch.setattr("wtp.cli.settle_mana", settle_mana)
     rows, _ = run_expert_lines(data)
     # A bare `helper_died` (not `verify:`) is what makes `_play_game` restart the helper.
     assert [r["reason"] for r in rows] == ["helper_died", "pinned"]
+    assert rows[0]["held_detail"] is None  # not "": the turn never reached a grade
     assert [e for e in log if isinstance(e, str)] == ["start", "exit", "start", "exit"]
     assert calls[0] is not calls[1]
