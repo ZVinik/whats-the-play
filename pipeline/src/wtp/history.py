@@ -204,8 +204,10 @@ class Rebuilt:
     # For ambiguous_history and too_many_histories: the aspects in which the first two
     # histories' root views differ, so the cap can be tuned on data.
     differs: tuple[str, ...] | None = None
-    # For the audit: "killed:<reason>@<side><n>:<field>" for each history a kill reason dropped
-    # while another history survived that turn, up to the turn this rebuild is for.
+    # For the audit: "killed:<reason>@<side><n>:<field>" for each history `fits_later` or a replayed
+    # root dropped with a kill reason while another survived, up to the turn this rebuild is for.
+    # Starts that `next_position` drops (library_mismatch, reveal_mismatch) aren't recorded, and
+    # unlike a `fits_later` kill they aren't re-checked with `seed + 1`.
     kills: tuple[str, ...] = ()
     # For a requested turn with several roots: "later_turns" if the later turns' record chose one,
     # else "later_turns:<why>" for why they could not.
