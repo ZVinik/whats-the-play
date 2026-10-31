@@ -110,7 +110,7 @@ public final class HeldUp {
         } catch (Unsupported u) {
             // Every play that costs mana enumerates the same sources, so one it can't model fails all of them.
             if (u.reason.startsWith("mana_source")) return new JsonPrimitive("unsupported_source");
-            throw u;
+            return new JsonPrimitive("held_up_error:Unsupported");
         } catch (VirtualMachineError e) {
             throw e;
         } catch (Throwable t) {
@@ -212,6 +212,8 @@ public final class HeldUp {
         SpellAbilityRestriction first = original.getRestrictions();
         // None survives to the opponent's turn: "only during your turn", and a boast or other "attacked this turn" condition.
         if (first.isPlayerTurn() || original.isBoast() || attackedThisTurn(first)) return NOT_HELD;
+        // Sneak, freerunning and prowl need the expert's own combat damage or unblocked attacker, which the opponent's turn can't give them.
+        if (original.isSneak() || original.isFreerunning() || original.isProwl()) return NOT_HELD;
         // The face being cast decides its timing: Stomp is an instant on a creature card.
         Card host = original.getHostCard();
         Card from = original instanceof Spell spell ? Objects.requireNonNullElse(spell.getAlternateHost(host), host) : host;
@@ -220,12 +222,26 @@ public final class HeldUp {
             sa = withFlashCost(sa);
             if (sa == null) return NOT_HELD;
         }
-        // Their timing or cost depends on a combat the opponent's turn doesn't have, or on a choice nothing here models.
-        if (sa.isSneak() || waterbend(sa)) return UNPRICED;
+        // Waterbend's cost is a choice nothing here models.
+        if (waterbend(sa)) return UNPRICED;
+        List<SpellAbility> variants = List.of(sa);
         if (sa.isSpell() && (host.hasKeyword(Keyword.SPREE) || host.hasKeyword(Keyword.TIERED))) {
-            sa = withCheapestMode(sa);
-            if (sa == null) return UNPRICED;
+            variants = withEachMode(sa);
+            if (variants == null) return UNPRICED;
         }
+        Verdict best = NOT_HELD;
+        for (SpellAbility variant : variants) {
+            Verdict v = judgeOne(variant, from, expert, controller);
+            // Held beats unpriced beats not held, and the largest X across modes is the answer.
+            if (v.kind() == Kind.HELD && (best.kind() != Kind.HELD || best.x() != null && v.x() != null && v.x() > best.x())
+                    || v.kind() == Kind.UNPRICED && best.kind() == Kind.NOT_HELD) {
+                best = v;
+            }
+        }
+        return best;
+    }
+
+    private static Verdict judgeOne(SpellAbility sa, Card from, Player expert, EnumeratingController controller) {
         sa.setActivatingPlayer(expert);
         SpellAbilityRestriction r = sa.getRestrictions();
         boolean opponentTurn = r.isOpponentTurn(), firstCombat = r.getFirstCombatOnly(), afterBlockers = r.getAfterBlockersOnly();
@@ -278,19 +294,18 @@ public final class HeldUp {
         return cost != null && (cost.getMaxWaterbend() != null || cost.getCostParts().stream().anyMatch(p -> p instanceof CostWaterbend));
     }
 
-    /** A Spree or Tiered spell pays at least its cheapest mode on top of its own cost; null if that can't be told. */
-    private static SpellAbility withCheapestMode(SpellAbility sa) {
-        Cost cheapest = null;
+    /** A copy of a Spree or Tiered spell for each mode, with that mode's cost on top of its own; null if one isn't mana only. */
+    private static List<SpellAbility> withEachMode(SpellAbility sa) {
+        List<SpellAbility> out = new ArrayList<>();
         for (AbilitySub mode : sa.getAdditionalAbilityList("Choices")) {
             if (!mode.hasParam("ModeCost")) return null;
             Cost c = new Cost(mode.getParam("ModeCost"), false);
             if (!c.isOnlyManaCost()) return null;
-            if (cheapest == null || c.getTotalMana().getCMC() < cheapest.getTotalMana().getCMC()) cheapest = c;
+            SpellAbility copy = sa.copy();
+            copy.getPayCosts().add(c);
+            out.add(copy);
         }
-        if (cheapest == null) return null;
-        SpellAbility copy = sa.copy();
-        copy.getPayCosts().add(cheapest);
-        return copy;
+        return out.isEmpty() ? null : out;
     }
 
     /**
@@ -300,7 +315,7 @@ public final class HeldUp {
     private static boolean stateDependent(SpellAbility sa, SpellAbilityRestriction r) {
         return r.getIsPresent() != null || r.getsVarToCheck() != null || r.getLifeTotal() != null || r.isThreshold()
                 || r.isMetalcraft() || r.isDelirium() || r.isHellbent() || r.isBlessing()
-                || sa.isSpectacle() || sa.isSurged() || sa.isFreerunning() || sa.isProwl();
+                || sa.isSpectacle() || sa.isSurged();
     }
 
     /** Whether the zone, the activator and the non-mana costs all pass, so the state condition is what failed. */

@@ -110,6 +110,17 @@ public class HeldUpTest extends ForgeTest {
         }
     }
 
+    /** An Unsupported that is not a mana source is named like any other failure, not thrown out of the step. */
+    @Test
+    public void anUnsupportedThatIsNotAManaSourceIsANamedString() {
+        HeldUp.fault = sa -> { throw new Unsupported("held_up:other"); };
+        try {
+            assertEquals(end(position(a("Island"), a("Opt"), NONE)).get("held_up").getAsString(), "held_up_error:Unsupported");
+        } finally {
+            HeldUp.fault = null;
+        }
+    }
+
     @Test
     public void anInstantIsHeldOnlyIfTheRightLandIsUp() {
         assertEquals(held(a("Island"), a("Opt"), NONE), List.of("Opt"));
@@ -308,9 +319,11 @@ public class HeldUpTest extends ForgeTest {
         TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(pos), 1, List.of(0),
                 Map.of("expert", List.of(), "opponent", List.of()), null);
         long t = System.nanoTime();
-        HeldUp.of(e.game());
+        JsonObject held = HeldUp.of(e.game()).getAsJsonObject();
         long ms = (System.nanoTime() - t) / 1_000_000;
         assertTrue(ms < 1000, ms + " ms");
+        assertTrue(plays(held, "plays").contains("Stroke of Genius X=13"), held.toString());
+        assertEquals(plays(held, "unpriced"), List.of());
     }
 
     /** Past its work allowance a play is unpriced, never guessed. */
@@ -400,11 +413,42 @@ public class HeldUpTest extends ForgeTest {
         assertEquals(held(a("Mountain", "Mountain", "Mountain"), a("Ghitu Fire"), NONE), List.of());
     }
 
+    /** Sneak, freerunning and prowl need the expert's own combat, which the opponent's turn doesn't give them. */
     @Test
-    public void sneakIsUnpricedNeverNotHeld() {
-        JsonObject h = heldUp(end(position(a("Island"), a("Donatello's Technique"), NONE)));
-        assertEquals(plays(h, "plays"), List.of());
-        assertEquals(plays(h, "unpriced"), List.of("Donatello's Technique"));
+    public void sneakFreerunningAndProwlAreNotHeld() {
+        for (String[] c : new String[][] {{"Donatello's Technique", "Island"}, {"Chain Assassination", "Swamp", "Swamp"},
+                {"Latchkey Faerie", "Island", "Island", "Island"}}) {
+            JsonObject h = heldUp(end(position(a(java.util.Arrays.copyOfRange(c, 1, c.length)), a(c[0]), NONE)));
+            assertEquals(plays(h, "plays"), List.of(), c[0]);
+            assertEquals(plays(h, "unpriced"), List.of(), c[0]);
+        }
+    }
+
+    /** Spectacle and surge wait on something happening this turn that the opponent's turn could bring: unpriced. */
+    @Test
+    public void spectacleAndSurgeAreUnpriced() {
+        JsonObject spectacle = heldUp(end(position(a("Swamp"), a("Body Count"), NONE)));
+        assertEquals(plays(spectacle, "plays"), List.of());
+        assertEquals(plays(spectacle, "unpriced"), List.of("Body Count"));
+        JsonObject surge = heldUp(end(position(a("Mountain", "Mountain"), a("Fall of the Titans"), NONE)));
+        assertEquals(plays(surge, "plays"), List.of());
+        assertEquals(plays(surge, "unpriced"), List.of("Fall of the Titans"));
+    }
+
+    /** Gut Shot's {R/P}: 2 life pays it only above 2 life. */
+    @Test
+    public void aPhyrexianCostIsNotHeldAtTwoLifeWithoutRed() {
+        String low = position(a("Island"), a("Gut Shot"), NONE).replace("\"expert\":{", "\"expert\":{\"life\":2,");
+        assertEquals(held(low), List.of());
+        String three = position(a("Island"), a("Gut Shot"), NONE).replace("\"expert\":{", "\"expert\":{\"life\":3,");
+        assertEquals(held(three), List.of("Gut Shot"));
+    }
+
+    /** A card in the opponent's exile that the expert may play is theirs to hold. */
+    @Test
+    public void aCardInTheOpponentsExileTheExpertMayPlayIsHeld() {
+        assertEquals(held(position(a("Island", "Island"), NONE, NONE, NONE, a("Saw It Coming|Foretold|Owner:HUMAN"))),
+                List.of("Saw It Coming"));
     }
 
     @Test
@@ -429,11 +473,23 @@ public class HeldUpTest extends ForgeTest {
         assertEquals(held(a("Swamp"), a("Mortality Spear"), NONE), List.of());
     }
 
-    /** Spree adds at least the cheapest mode: Three Steps Ahead is {U} plus {2} at the least. */
+    /** Each mode is priced on its own: held if any mode is payable, whichever has the lowest mana value. */
     @Test
-    public void spreeIsPricedWithItsCheapestMode() {
+    public void spreeIsHeldIfAnyModeIsAffordable() {
         assertEquals(held(a("Island"), a("Three Steps Ahead"), NONE), List.of());
         assertEquals(held(a("Island", "Island", "Island"), a("Three Steps Ahead"), NONE), List.of("Three Steps Ahead"));
+        // The {2} loot mode is payable though the {1}{U} counter mode is not (no second blue).
+        assertEquals(held(a("Island", "Mountain", "Mountain"), a("Three Steps Ahead"), NONE), List.of("Three Steps Ahead"));
+        // {R} plus the {2} pump mode, though the {R} mode would need a second red.
+        assertEquals(held(a("Mountain", "Plains", "Plains"), a("Great Train Heist"), NONE), List.of("Great Train Heist"));
+        assertEquals(held(a("Plains", "Plains", "Plains"), a("Great Train Heist"), NONE), List.of());
+    }
+
+    /** Tiered picks one additional cost; Fire Magic's is {0}, so {R} alone holds it. */
+    @Test
+    public void tieredIsPricedPerTier() {
+        assertEquals(held(a("Mountain"), a("Fire Magic"), NONE), List.of("Fire Magic"));
+        assertEquals(held(a("Island"), a("Fire Magic"), NONE), List.of());
     }
 
     /** Killian could lower a spell's price, but with no legal target now the full price still holds it. */
@@ -489,5 +545,22 @@ public class HeldUpTest extends ForgeTest {
         assertEquals(HeldUp.of(e.game()).toString(), first);
         assertEquals(View.of(e.game()).toString(), view);
         assertTrue(first.contains("Angelic Favor") && first.contains("Sprout Swarm") && first.contains("Stroke of Genius"), first);
+    }
+
+    /** The params a self reduction loses while it is priced, and a foretold card's turn in exile, are back afterwards. */
+    @Test
+    public void gateParamsAndForetoldTurnAreRestored() {
+        String pos = position(a("Swamp", "Forest", "Island", "Island"), a("Mortality Spear"), NONE, a("Saw It Coming|Foretold"), NONE);
+        TurnRunner.AtEnd e = (TurnRunner.AtEnd) TurnRunner.replay(PositionTest.pos(pos), 1, List.of(),
+                Map.of("expert", List.of(), "opponent", List.of()), null);
+        var spear = e.game().expert().getCardsIn(ZoneType.Hand).get(0);
+        var saw = e.game().expert().getCardsIn(ZoneType.Exile).get(0);
+        var before = spear.getStaticAbilities().stream().map(st -> new java.util.HashMap<>(st.getMapParams())).toList();
+        int turn = saw.getTurnInZone();
+        assertTrue(before.stream().anyMatch(m -> m.containsKey("CheckSVar")), "fixture has no gate to lose");
+        String first = HeldUp.of(e.game()).toString();
+        assertTrue(first.contains("Mortality Spear") && first.contains("Saw It Coming"), first);
+        assertEquals(spear.getStaticAbilities().stream().map(st -> new java.util.HashMap<>(st.getMapParams())).toList(), before);
+        assertEquals(saw.getTurnInZone(), turn);
     }
 }
