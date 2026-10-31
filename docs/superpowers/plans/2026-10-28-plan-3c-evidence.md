@@ -154,7 +154,7 @@ Roadmap: [docs/roadmap.md](../../roadmap.md), the 3c outline and its "What 3b ch
 - **Unchanged:**
   - the puzzle turn's start (UNTAP roots, with `_lands_tapped` on the opponent);
   - the puzzle turn's graph: its nodes were always fingerprinted with every tap, and `merge_key` only drives replay.
-- **The puzzle turn's Outcome still ignores which lands paid.** The record can't tell payments apart on the puzzle turn itself, and the user ruled payment ungraded. The mana left up is graded only by Task 6c.
+- **The puzzle turn's Outcome still ignores which lands paid.** The record can't tell payments apart on the puzzle turn itself, and the user ruled payment ungraded. The plays held up are graded only by Task 9's `settle_mana`, which reads the opponent's next turn when the ends disagree.
 
 - [ ] **Step 1: Write the failing tests:**
   - `ReplayTest.mergeKeyOneForTwoForestsEitherWay`: the expert has two Forests and casts a {G} spell. Both ends share one `merge_key`.
