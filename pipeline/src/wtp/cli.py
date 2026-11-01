@@ -149,6 +149,8 @@ def _expert_turn(
     # and then pinned is still visible to the audit.
     row |= {"history_kills": list(r.kills), "history_detail": r.detail}
     if r.position is None:
+        if r.reason == "too_slow":
+            row |= {"board": _board(game, n)}
         return row | {"reason": r.reason, "detail": r.detail, "differs": list(r.differs or ())}
     position = r.position
     # The position is kept even when a gap rejects it, so a reject can be opened and looked at.

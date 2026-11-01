@@ -707,11 +707,12 @@ def test_helper_dead_in_settle_mana_is_restarted_for_the_next_turn(tmp_path, mon
     assert calls[0] is not calls[1]
 
 
-def board_of(data: Path, key: str, n: int) -> list[int]:
-    """The record's creature counts at the end of user turn `n`: [expert's, opponent's]."""
+def board_of(data: Path, key: str, n: int) -> list[int] | None:
+    """The record's creature counts at the end of user turn `n`: [expert's, opponent's], or None
+    for a turn the record lacks."""
     (game,) = iter_games(paths.replay_file("TST", data), keep=lambda m: m.key == key)
-    t = game.turns[("user", n)]
-    return [len(t.eot_user_creatures_in_play), len(t.eot_oppo_creatures_in_play)]
+    t = game.turns.get(("user", n))
+    return t and [len(t.eot_user_creatures_in_play), len(t.eot_oppo_creatures_in_play)]
 
 
 def slow_once(k: int) -> Verdict:
@@ -752,9 +753,12 @@ def test_too_slow_in_the_rebuild(tmp_path, monkeypatch):
     stub_run(monkeypatch, rebuilt=rebuilt)
     rows, funnel = run_expert_lines(data)
     assert [r["reason"] for r in rows] == ["too_slow"] * 2 and funnel["too_slow"] == 2
+    assert all(r["board"] == board_of(data, r["game_key"], r["turn"]) for r in rows)
     stub_history(monkeypatch, lambda k, turns: rebuilt(k, turns))
-    rows, funnel = run_history(history_data(tmp_path / "h"))
+    hdata = history_data(tmp_path / "h")
+    rows, funnel = run_history(hdata)
     assert {r["reason"] for r in rows} == {"too_slow"} and funnel["too_slow"] == 5
+    assert all(r["board"] == board_of(hdata, r["game_key"], r["turn"]) for r in rows)
 
 
 def test_the_rest_of_a_too_slow_game_is_skipped(tmp_path, monkeypatch):
