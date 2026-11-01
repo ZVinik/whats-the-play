@@ -17,6 +17,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -106,19 +107,16 @@ public class CombatTest extends ForgeTest {
 
     @Test
     public void identicalAttackersDedupe() {
-        String two = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"},"
-                + "{\"id\":2,\"name\":\"Grizzly Bears\"}]}}";
-        TurnRunner.AtChoice c = atChoice(TurnRunner.run(pos(two), 1, List.of()));
-        Set<String> seen = new HashSet<>();
-        c.choice().options().forEach(o -> seen.add(text(c.view(), o.label())));
-        assertEquals(seen, Set.of("attack ", "attack Grizzly Bears", "attack Grizzly Bears,Grizzly Bears"));
-        assertEquals(c.choice().options().size(), 3);
+        assertEquals(attackOptions(attackBoard(null, "Grizzly Bears", "Grizzly Bears")),
+                Set.of("attack ", "attack Grizzly Bears", "attack Grizzly Bears,Grizzly Bears"));
     }
 
     /** The expert's untapped, unsick creatures with ids from 1, then optionally an opponent's creature. */
     static String attackBoard(String opponent, String... expert) {
         StringBuilder b = new StringBuilder();
-        for (int i = 0; i < expert.length; i++) b.append(i > 0 ? "," : "").append("{\"id\":").append(i + 1).append(",\"name\":\"").append(expert[i]).append("\"}");
+        for (int i = 0; i < expert.length; i++) {
+            b.append(i > 0 ? "," : "").append("{\"id\":").append(i + 1).append(",\"name\":\"").append(expert[i]).append("\"}");
+        }
         String opp = opponent == null ? "" : ",\"opponent\":{\"battlefield\":[{\"id\":99,\"name\":\"" + opponent + "\"}]}";
         return "{\"turn\":3,\"expert\":{\"battlefield\":[" + b + "]}" + opp + "}";
     }
@@ -134,7 +132,7 @@ public class CombatTest extends ForgeTest {
 
     static long msToAttackers(boolean juggernaut, int bears) {
         String[] cards = new String[bears + (juggernaut ? 1 : 0)];
-        java.util.Arrays.fill(cards, "Grizzly Bears");
+        Arrays.fill(cards, "Grizzly Bears");
         if (juggernaut) cards[0] = "Juggernaut";
         long t = System.nanoTime();
         TurnRunner.AtChoice c = atChoice(TurnRunner.run(pos(attackBoard(null, cards)), 1, List.of()));
@@ -145,10 +143,10 @@ public class CombatTest extends ForgeTest {
 
     @Test
     public void twelveAttackersAreQuick() {
-        // A Juggernaut and 11 Grizzly Bears: 4096 subsets, the most MAX_OPTIONS allows. The
-        // Juggernaut's attack requirement makes getLegalAttackers do real work, which the old loop
-        // repeated per subset. The first run warms the JVM; the one-creature board is the baseline,
-        // so game setup isn't counted.
+        // A Juggernaut and 11 Grizzly Bears: 4096 subsets, the most MAX_OPTIONS allows. The old loop
+        // declared every subset (an addAttacker per creature, each refreshing the whole GameView) and
+        // re-ran getLegalAttackers, so its cost per subset grew with the board; the new loop does neither.
+        // The first run warms the JVM; the one-creature board is the baseline, so game setup isn't counted.
         msToAttackers(true, 11);
         long one = msToAttackers(false, 1), twelve = msToAttackers(true, 11);
         assertTrue(twelve - one < 1000, (twelve - one) + " ms over the one-bear board");
@@ -172,17 +170,45 @@ public class CombatTest extends ForgeTest {
                 Set.of("attack ", "attack Grizzly Bears", "attack Grizzly Bears,Raging Kronch"));
     }
 
-    /**
-     * Forge's ruling, accepted: only Juggernaut alone is legal (CR 508.1d), so there is no attack choice and the
-     * turn runs to its end with Juggernaut tapped from attacking and the Bears home.
-     */
-    @Test
-    public void aMustAttackerUnderAnAttackLimitIsForgesRuling() {
-        JsonObject end = atEnd(TurnRunner.run(pos(attackBoard("Silent Arbiter", "Juggernaut", "Grizzly Bears")), 1, List.of()));
+    /** Tapped and untapped creatures on the expert's battlefield at the end, by name. */
+    private static Map<String, List<Boolean>> tappedByName(JsonObject end) {
+        Map<String, List<Boolean>> out = new HashMap<>();
         for (JsonElement c : zone(end, "expert", "battlefield")) {
             JsonObject o = c.getAsJsonObject();
-            assertEquals(o.get("tapped").getAsBoolean(), o.get("name").getAsString().equals("Juggernaut"));
+            out.computeIfAbsent(o.get("name").getAsString(), k -> new ArrayList<>()).add(o.get("tapped").getAsBoolean());
         }
+        return out;
+    }
+
+    /**
+     * Forge is right (CR 508.1d): only Juggernaut alone is legal, so there is no attack choice and the turn runs
+     * to its end with Juggernaut tapped from attacking and the Bears home.
+     */
+    @Test
+    public void aMustAttackerUnderAnAttackLimitAttacksAlone() {
+        JsonObject end = atEnd(TurnRunner.run(pos(attackBoard("Silent Arbiter", "Juggernaut", "Grizzly Bears")), 1, List.of()));
+        assertEquals(tappedByName(end), Map.of("Juggernaut", List.of(true), "Grizzly Bears", List.of(false)));
+    }
+
+    /** The two are identical, so the dedupe leaves one option and the turn runs on: Forge asks nothing. */
+    @Test
+    public void twoMustAttackersUnderAnAttackLimitSendExactlyOne() {
+        JsonObject end = atEnd(TurnRunner.run(pos(attackBoard("Silent Arbiter", "Juggernaut", "Juggernaut")), 1, List.of()));
+        assertEquals(tappedByName(end).get("Juggernaut").stream().sorted().toList(), List.of(false, true));
+        assertEquals(end.getAsJsonObject("opponent").get("life").getAsInt(), 15);
+    }
+
+    /**
+     * CR 508.1d: a requirement with a cost need not be obeyed, so a Juggernaut under Ghostly Prison may stay home,
+     * and attacking reaches the pay-or-decline question.
+     */
+    @Test
+    public void aMustAttackerUnderAnAttackTaxMayStayHome() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Juggernaut\"},"
+                + "{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Forest\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":99,\"name\":\"Ghostly Prison\"}]}}";
+        assertEquals(attackOptions(board), Set.of("attack ", "attack Juggernaut"));
+        assertEquals(atChoice(TurnRunner.run(pos(board), 1, walk(board, "attack Juggernaut"))).choice().kind(), "confirm");
     }
 
     @Test
