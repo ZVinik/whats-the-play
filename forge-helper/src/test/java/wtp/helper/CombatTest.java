@@ -115,6 +115,76 @@ public class CombatTest extends ForgeTest {
         assertEquals(c.choice().options().size(), 3);
     }
 
+    /** The expert's untapped, unsick creatures with ids from 1, then optionally an opponent's creature. */
+    static String attackBoard(String opponent, String... expert) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < expert.length; i++) b.append(i > 0 ? "," : "").append("{\"id\":").append(i + 1).append(",\"name\":\"").append(expert[i]).append("\"}");
+        String opp = opponent == null ? "" : ",\"opponent\":{\"battlefield\":[{\"id\":99,\"name\":\"" + opponent + "\"}]}";
+        return "{\"turn\":3,\"expert\":{\"battlefield\":[" + b + "]}" + opp + "}";
+    }
+
+    static Set<String> attackOptions(String board) {
+        TurnRunner.AtChoice c = atChoice(TurnRunner.run(pos(board), 1, List.of()));
+        assertEquals(c.choice().kind(), "attackers");
+        Set<String> seen = new HashSet<>();
+        c.choice().options().forEach(o -> seen.add(text(c.view(), o.label())));
+        assertEquals(seen.size(), c.choice().options().size());
+        return seen;
+    }
+
+    static long msToAttackers(boolean juggernaut, int bears) {
+        String[] cards = new String[bears + (juggernaut ? 1 : 0)];
+        java.util.Arrays.fill(cards, "Grizzly Bears");
+        if (juggernaut) cards[0] = "Juggernaut";
+        long t = System.nanoTime();
+        TurnRunner.AtChoice c = atChoice(TurnRunner.run(pos(attackBoard(null, cards)), 1, List.of()));
+        long ms = (System.nanoTime() - t) / 1_000_000;
+        assertEquals(c.choice().kind(), "attackers");
+        return ms;
+    }
+
+    @Test
+    public void twelveAttackersAreQuick() {
+        // A Juggernaut and 11 Grizzly Bears: 4096 subsets, the most MAX_OPTIONS allows. The
+        // Juggernaut's attack requirement makes getLegalAttackers do real work, which the old loop
+        // repeated per subset. The first run warms the JVM; the one-creature board is the baseline,
+        // so game setup isn't counted.
+        msToAttackers(true, 11);
+        long one = msToAttackers(false, 1), twelve = msToAttackers(true, 11);
+        assertTrue(twelve - one < 1000, (twelve - one) + " ms over the one-bear board");
+    }
+
+    @Test
+    public void aMustAttackCreatureIsInEverySet() {
+        assertEquals(attackOptions(attackBoard(null, "Juggernaut", "Grizzly Bears")),
+                Set.of("attack Juggernaut", "attack Grizzly Bears,Juggernaut"));
+    }
+
+    @Test
+    public void atMostOneAttackerIsEnforced() {
+        assertEquals(attackOptions(attackBoard("Silent Arbiter", "Grizzly Bears", "Hill Giant")),
+                Set.of("attack ", "attack Grizzly Bears", "attack Hill Giant"));
+    }
+
+    @Test
+    public void aCreatureThatCantAttackAloneNeverDoes() {
+        assertEquals(attackOptions(attackBoard(null, "Raging Kronch", "Grizzly Bears")),
+                Set.of("attack ", "attack Grizzly Bears", "attack Grizzly Bears,Raging Kronch"));
+    }
+
+    /**
+     * Forge's ruling, accepted: only Juggernaut alone is legal (CR 508.1d), so there is no attack choice and the
+     * turn runs to its end with Juggernaut tapped from attacking and the Bears home.
+     */
+    @Test
+    public void aMustAttackerUnderAnAttackLimitIsForgesRuling() {
+        JsonObject end = atEnd(TurnRunner.run(pos(attackBoard("Silent Arbiter", "Juggernaut", "Grizzly Bears")), 1, List.of()));
+        for (JsonElement c : zone(end, "expert", "battlefield")) {
+            JsonObject o = c.getAsJsonObject();
+            assertEquals(o.get("tapped").getAsBoolean(), o.get("name").getAsString().equals("Juggernaut"));
+        }
+    }
+
     @Test
     public void sickAndPacifiedCreaturesCantAttack() {
         String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\",\"sick\":true},"
