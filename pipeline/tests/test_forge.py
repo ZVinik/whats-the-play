@@ -1,10 +1,13 @@
+import ctypes
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 import pytest
+import wtp
 from conftest import (
     game_row,
     write_abilities_csv,
@@ -15,7 +18,7 @@ from conftest import (
 from wtp import cli, paths
 from wtp.cards import AbilityDb, CardDb
 from wtp.filters import Lookups
-from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards
+from wtp.forge import ForgeHelper, HelperError, TooSlow, build_graph, deadline, missing_cards
 from wtp.history import rebuild_game
 from wtp.matching import _abilities, normalise
 from wtp.oracle import OracleDb
@@ -79,6 +82,128 @@ def test_request_after_exit_is_helper_died(fake):
     with pytest.raises(HelperError) as e:
         h.request("ping")
     assert e.value.code == "helper_died"
+
+
+windows_only = pytest.mark.skipif(os.name != "nt", reason="the javapath launcher is Windows-only")
+
+OWNER = """
+import sys, time
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from wtp.forge import ForgeHelper
+h = ForgeHelper([sys.executable, "-I", sys.argv[2], "spawn"], Path.cwd()).__enter__()
+print(h.request("ping")["child"], flush=True)
+time.sleep(60)
+"""
+
+
+def _watch(pid: int) -> int:
+    # SYNCHRONIZE on the live grandchild, so a reused pid can't fool _gone.
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel32.OpenProcess(0x00100000, False, pid)
+    assert handle
+    return handle
+
+
+def _gone(handle: int, within: float = 5) -> bool:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    done = kernel32.WaitForSingleObject(handle, int(within * 1000)) == 0
+    kernel32.CloseHandle(handle)
+    return done
+
+
+def _times_out_once(wait):
+    # How the 5 s grace wait expires, so __exit__ takes its kill fallback.
+    calls = []
+
+    def wrapper(*args, **kwargs):
+        if not calls:
+            calls.append(1)
+            raise subprocess.TimeoutExpired("fake", 5)
+        return wait(*args, **kwargs)
+
+    return wrapper
+
+
+@windows_only
+def test_a_killed_helper_takes_its_children(fake):
+    with fake("spawn", timeout=1) as h:
+        child = _watch(h.request("ping")["child"])
+        h._die("test")
+    assert _gone(child)
+
+
+@windows_only
+def test_exit_fallback_takes_its_children(fake, monkeypatch):
+    h = fake("spawn")
+    with h:
+        child = _watch(h.request("ping")["child"])
+        monkeypatch.setattr(h._proc, "wait", _times_out_once(h._proc.wait))
+    assert _gone(child)
+
+
+@windows_only
+def test_normal_exit_takes_its_children(fake):
+    with fake("spawn-exit") as h:
+        child = _watch(h.request("ping")["child"])
+    assert _gone(child)
+
+
+@windows_only
+def test_helpers_die_with_python(tmp_path):
+    # A Python that owns a helper is killed outright, as a closed terminal or a stopped run does.
+    script = tmp_path / "owner.py"
+    script.write_text(OWNER, encoding="utf-8")
+    src = Path(wtp.__file__).parents[1]  # this checkout, not the editable install
+    argv = [sys.executable, "-I", str(script), str(src), str(FAKE)]
+    owner = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True)
+    assert owner.stdout
+    child = _watch(int(owner.stdout.readline()))
+    owner.kill()
+    owner.wait()
+    assert _gone(child)
+
+
+@windows_only
+def test_a_killed_helper_exits_quietly(fake):
+    # _die then __exit__ (every restart path does both) must not close the job twice.
+    h = fake("spawn")
+    h.__enter__()
+    h._die("test")
+    with fake("echo") as other:
+        h.__exit__(None, None, None)
+        assert other.request("ping")["ok"]
+
+
+def soon(seconds: float) -> float:
+    return time.monotonic() + seconds
+
+
+def test_deadline_stops_a_slow_request(fake):
+    with fake("hang", timeout=10) as h, deadline(soon(1)):
+        proc, start = h._proc, time.monotonic()
+        with pytest.raises(TooSlow):
+            h.request("ping")
+        assert time.monotonic() - start < 3
+        assert proc.poll() is not None
+
+
+def test_a_spent_deadline_sends_nothing(fake):
+    with fake("echo") as h:
+        with deadline(soon(0)), pytest.raises(TooSlow):
+            h.request("ping")
+        assert h.request("ping")["ok"]  # outside the budget the helper still answers
+
+
+def test_deadlines_nest_and_restore(fake):
+    with fake("echo") as h, deadline(soon(0)):
+        with deadline(soon(60)):
+            assert h.request("ping")["ok"]
+        with pytest.raises(TooSlow):
+            h.request("ping")
 
 
 def test_missing_cards_sends_names(fake):

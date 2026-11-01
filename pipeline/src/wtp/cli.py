@@ -24,13 +24,21 @@ from wtp.candidates import Funnel, find_candidates, write_candidates
 from wtp.cards import AbilityDb, CardDb
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
 from wtp.filters import Lookups
-from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards, without_envelope
+from wtp.forge import (
+    ForgeHelper,
+    HelperError,
+    TooSlow,
+    build_graph,
+    deadline,
+    missing_cards,
+    without_envelope,
+)
 from wtp.history import Held, Rebuilt, rebuild_game, settle_mana, settle_outcomes
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
 from wtp.position import VERIFIED_LAYOUTS, rebuilt_gaps
-from wtp.replay import Game, iter_games
+from wtp.replay import Game, iter_games, previous_turn
 from wtp.viewer import describe, sample_turns
 from wtp.worktree import remove_worktree
 
@@ -141,6 +149,8 @@ def _expert_turn(
     # and then pinned is still visible to the audit.
     row |= {"history_kills": list(r.kills), "history_detail": r.detail}
     if r.position is None:
+        if r.reason == "too_slow":
+            row |= _board(game, n)
         return row | {"reason": r.reason, "detail": r.detail, "differs": list(r.differs or ())}
     position = r.position
     # The position is kept even when a gap rejects it, so a reject can be opened and looked at.
@@ -230,17 +240,40 @@ def _expert_turn(
     }
 
 
+def _board(game: Game, n: int) -> dict:
+    """What a dropped turn's size was, for judging whether the budget drops big boards. `board` is
+    [expert, opponent] creature counts at the end of user turn `n`, which an alpha strike shrinks.
+    `attackers` is the expert's count at the end of the opponent's turn before it: the creatures
+    that begin the turn under their control, so the able attackers apart from haste, and what
+    the declaration's cost grows with. It is None when that turn isn't in the record (turn 1 on
+    the play)."""
+    t = game.turns.get(("user", n))
+    before = previous_turn(game.meta, "user", n)
+    p = game.turns.get(before) if before else None
+    return {
+        "board": None
+        if t is None
+        else [len(t.eot_user_creatures_in_play), len(t.eot_oppo_creatures_in_play)],
+        "attackers": None if p is None else len(p.eot_user_creatures_in_play),
+    }
+
+
+def _too_slow_row(game: Game, n: int, seed: int) -> dict:
+    return _blank_row(game.meta.key, n, seed) | {"reason": "too_slow"} | _board(game, n)
+
+
 def _rebuild(
     helper: ForgeHelper, game: Game, ns: list[int], lk: Lookups, args: argparse.Namespace
 ) -> tuple[ForgeHelper, dict[int, Rebuilt]]:
     """`rebuild_game` for a batch: a helper that dies is replaced, and the game's turns say so."""
     try:
         return helper, rebuild_game(helper, game, ns, lk, args.seed, args.max_steps)
-    except HelperError as e:
-        if e.code != "helper_died":
+    except (HelperError, TooSlow) as e:
+        if isinstance(e, HelperError) and e.code != "helper_died":
             raise
+        reason = "too_slow" if isinstance(e, TooSlow) else "helper_died"
         helper.__exit__()
-        return ForgeHelper().__enter__(), {n: Rebuilt("helper_died", None, 0, 0, 0) for n in ns}
+        return ForgeHelper().__enter__(), {n: Rebuilt(reason, None, 0, 0, 0) for n in ns}
 
 
 def _sample_turns(args: argparse.Namespace, simple_only: bool) -> dict[str, list[int]]:
@@ -282,12 +315,32 @@ def _play_game(
     """One game's rows: its rebuild, then its turns. `slot.helper` is the caller's helper and is
     replaced in place when one dies, so a restart stays with whoever owns the slot."""
     start = time.monotonic()
-    slot.helper, rebuilt = _rebuild(slot.helper, game, ns, lk, args)
+    # The user chose a wall-clock budget per game (2026-11-01) over a step count: a hung or
+    # pathological game must cost a bounded time. The trade-off is that a slower machine or a
+    # busier `--jobs` run drops games a faster one would finish, so a `too_slow` count is only
+    # comparable between runs on the same load. The `with` blocks never span a `yield`, so nothing
+    # outside a call runs under the budget.
+    end = start + args.game_seconds
+    with deadline(end):
+        slot.helper, rebuilt = _rebuild(slot.helper, game, ns, lk, args)
     # The game's one rebuild is shared evenly by its turns, as in `history`.
     each = (time.monotonic() - start) / len(ns)
-    for n in ns:
+    for i, n in enumerate(ns):
         start = time.monotonic()
-        row = _expert_turn(slot.helper, game, n, rebuilt[n], lk, args)
+        try:
+            with deadline(end):
+                row = _expert_turn(slot.helper, game, n, rebuilt[n], lk, args)
+        except TooSlow:
+            # The turns that finished keep their rows. This one spent the budget, so it keeps its
+            # own time; the rest never ran and are marked so, since their `each` is only a share.
+            slot.helper.__exit__()
+            slot.helper = ForgeHelper().__enter__()
+            ran = round(each + time.monotonic() - start, 2)
+            yield _too_slow_row(game, n, args.seed) | {"seconds": ran}
+            for m in ns[i + 1 :]:
+                skipped = {"seconds": round(each, 2), "detail": "skipped"}
+                yield _too_slow_row(game, m, args.seed) | skipped
+            return
         yield row | {"seconds": round(each + time.monotonic() - start, 2)}
         # A rebuild's death was `_rebuild`'s to restart, and its rows carry no position.
         if row["reason"] == "helper_died" and rebuilt[n].position is not None:
@@ -376,8 +429,10 @@ def _history(args: argparse.Namespace) -> int:
     rows = []
     run_start = time.monotonic()
 
-    def row_for(key: str, n: int, r: Rebuilt, seconds: float) -> dict:
+    def row_for(key: str, n: int, r: Rebuilt, seconds: float, game: Game | None = None) -> dict:
         row = {"game_key": key, "turn": n, "seed": args.seed, "reason": r.reason or "ok"}
+        if game and r.reason == "too_slow":
+            row |= _board(game, n)
         row |= {"histories": r.histories, "turns": r.turns, "steps": r.steps}
         row["differs"] = None if r.differs is None else list(r.differs)
         row |= {"detail": r.detail, "kills": list(r.kills)}
@@ -398,11 +453,13 @@ def _history(args: argparse.Namespace) -> int:
             ):
                 key, ns = game.meta.key, wanted.pop(game.meta.key)
                 start = time.monotonic()
-                helper, results = _rebuild(helper, game, ns, lk, args)
+                # the same per-game budget as expert-lines
+                with deadline(start + args.game_seconds):
+                    helper, results = _rebuild(helper, game, ns, lk, args)
                 # A game's wall time is split evenly over its rows, so the sum of a game's rows is
                 # its time and the sum of all rows is the run's.
                 each = round((time.monotonic() - start) / len(ns), 2)
-                add([row_for(key, n, results[n], each) for n in ns])
+                add([row_for(key, n, results[n], each, game) for n in ns])
         finally:
             helper.__exit__()
         # Every sampled turn gets a row, so the funnel adds up to the sample.
@@ -472,6 +529,13 @@ def main(argv: list[str] | None = None) -> int:
     hist.add_argument("--simple-only", action="store_true", help="sample only simple candidates")
     hist.add_argument("--max-steps", type=int, default=3000, help="give up a turn past N steps")
     hist.set_defaults(run=_history)
+    for p in (lines, hist):
+        p.add_argument(
+            "--game-seconds",
+            type=float,
+            default=1800,
+            help="give up a game past N seconds of wall time",
+        )
     for p in (fetch, cands, show, cover, lines, hist):
         p.add_argument("--set", required=True, help="17Lands set code")
         p.add_argument("--data-dir", type=Path, default=None, help="defaults to the repo's data/")

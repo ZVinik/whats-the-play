@@ -2,21 +2,46 @@
 Everything that needs Forge (graphs, blocks) goes through `ForgeHelper.request`; a hung or dead JVM
 must surface as `HelperError("helper_died")` rather than stalling a batch run."""
 
+import contextlib
 import json
 import queue
 import subprocess
 import threading
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Protocol, Self
 
-from wtp import paths
+from wtp import paths, procjob
 
 
 class HelperError(Exception):
     def __init__(self, code: str, detail: str = ""):
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
+
+
+class TooSlow(Exception):
+    """The game's wall-clock budget ran out. Not a `HelperError`: the `except HelperError` sites
+    record a per-turn reason and carry on with the same game, and a spent budget ends the game."""
+
+
+class _Local(threading.local):
+    deadline: float | None = None
+
+
+_local = _Local()
+
+
+@contextlib.contextmanager
+def deadline(end: float) -> Iterator[None]:
+    """Every `request` on this thread inside the body stops at `end`, an absolute `time.monotonic()`
+    value, so one game's budget can be computed once and applied around each call separately."""
+    before, _local.deadline = _local.deadline, end
+    try:
+        yield
+    finally:
+        _local.deadline = before
 
 
 class Helper(Protocol):
@@ -39,7 +64,7 @@ class ForgeHelper:
 
     def __enter__(self) -> Self:
         # Forge's stderr is voluminous; an undrained pipe would eventually block the JVM.
-        self._proc = subprocess.Popen(
+        self._proc, self._job = procjob.start(
             self._cmd,
             cwd=self._cwd,
             stdin=subprocess.PIPE,
@@ -65,15 +90,29 @@ class ForgeHelper:
             self._proc.stdin.close()
             self._proc.wait(timeout=5)
         except (OSError, subprocess.TimeoutExpired):
-            self._proc.kill()
-            self._proc.wait()
+            self._kill()
+        else:
+            self._release()
+
+    def _kill(self) -> None:
+        # Every kill goes through here. Restart paths call _die and then __exit__ on the same
+        # helper, and Windows reuses handle values: a second close could kill another thread's
+        # helper, so the job is dropped (None) the moment it is closed.
+        procjob.kill(self._proc, self._job)
+        self._job = None
+
+    def _release(self) -> None:
+        procjob.close(self._job)
+        self._job = None
 
     def _die(self, why: str) -> HelperError:
-        self._proc.kill()
-        self._proc.wait()
+        self._kill()
         return HelperError("helper_died", why)
 
     def request(self, cmd: str, **fields: Any) -> dict[str, Any]:
+        end = _local.deadline
+        if end is not None and end <= time.monotonic():
+            raise TooSlow  # before sending, so the helper stays in step and usable
         msg = {"id": self._next_id, "cmd": cmd, **fields}
         self._next_id += 1
         assert self._proc.stdin
@@ -82,9 +121,13 @@ class ForgeHelper:
             self._proc.stdin.flush()
         except (OSError, ValueError):  # ValueError: stdin already closed
             raise self._die("helper closed its input") from None
+        wait = self._timeout if end is None else min(self._timeout, end - time.monotonic())
         try:
-            line = self._lines.get(timeout=self._timeout)
+            line = self._lines.get(timeout=max(wait, 0))
         except queue.Empty:
+            if wait < self._timeout:  # the deadline cut the wait short, not the helper's silence
+                self._kill()
+                raise TooSlow from None
             raise self._die(f"no reply to {cmd} within {self._timeout}s") from None
         if line is None:
             raise self._die("helper exited")

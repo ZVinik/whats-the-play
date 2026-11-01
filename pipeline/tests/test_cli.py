@@ -4,8 +4,11 @@ import random
 import re
 import sys
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from conftest import (
@@ -15,13 +18,14 @@ from conftest import (
     write_cards_csv,
     write_oracle_jsonl,
 )
-from wtp import cli, paths
+from wtp import cli, forge, paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
-from wtp.forge import ForgeHelper, HelperError
+from wtp.forge import ForgeHelper, HelperError, TooSlow
 from wtp.history import Held, Rebuilt
 from wtp.lines import Verdict
 from wtp.matching import EndState, Outcome
+from wtp.replay import iter_games
 
 
 def test_candidates_command_writes_outputs(tmp_path, capsys):
@@ -121,7 +125,7 @@ def rebuilt_position(hand=(), graveyard=()) -> dict:
     return {"turn": 6, "expert": player(hand, graveyard), "opponent": player()}
 
 
-def stub_run(monkeypatch, line=None, verified: dict | HelperError = PINNED_GRAPH, rebuilt=None):
+def stub_run(monkeypatch, line=None, verified: dict | Exception = PINNED_GRAPH, rebuilt=None):
     """Stubs the helper, rebuild_game (`rebuilt(k, turns)` answers the k-th call), expert_line
     (`line(k)` answers the k-th call) and the verifying build_graph; returns the log of what they
     were asked."""
@@ -141,7 +145,7 @@ def stub_run(monkeypatch, line=None, verified: dict | HelperError = PINNED_GRAPH
 
     def fake_build(position, seed, max_nodes, block_overrides=None, verify=True, **_):
         log.append(("verify", seed, max_nodes, block_overrides, verify))
-        if isinstance(verified, HelperError):
+        if isinstance(verified, Exception):
             raise verified
         return {k: v for k, v in verified.items() if k not in ("id", "ok")}
 
@@ -702,3 +706,166 @@ def test_helper_dead_in_settle_mana_is_restarted_for_the_next_turn(tmp_path, mon
     assert rows[0]["held_detail"] is None  # not "": the turn never reached a grade
     assert [e for e in log if isinstance(e, str)] == ["start", "exit", "start", "exit"]
     assert calls[0] is not calls[1]
+
+
+def board_of(data: Path, key: str, n: int) -> list[int] | None:
+    """The record's creature counts at the end of user turn `n`: [expert's, opponent's], or None
+    for a turn the record lacks."""
+    (game,) = iter_games(paths.replay_file("TST", data), keep=lambda m: m.key == key)
+    t = game.turns.get(("user", n))
+    return t and [len(t.eot_user_creatures_in_play), len(t.eot_oppo_creatures_in_play)]
+
+
+def slow_once(k: int) -> Verdict:
+    if k == 1:
+        raise TooSlow
+    return Verdict("pinned", END, (0,), {}, 1, 1, PINNED_GRAPH)
+
+
+def test_a_too_slow_game_is_named_and_the_next_runs(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=3)
+    log = stub_run(monkeypatch, slow_once)
+    rows, funnel = run_expert_lines(data, "--simple-only")
+    assert sorted(r["reason"] for r in rows) == ["pinned", "pinned", "too_slow"]
+    assert funnel["too_slow"] == 1
+    assert log.count("start") == log.count("exit") >= 2
+    (slow,) = [r for r in rows if r["reason"] == "too_slow"]
+    assert slow["board"] == board_of(data, slow["game_key"], 3)
+    # Which game makes the first call depends on thread timing, so only the reasons are compared.
+    log = stub_run(monkeypatch, slow_once)
+    rows, _ = run_expert_lines(data, "--simple-only", "--jobs", "2")
+    assert sorted(r["reason"] for r in rows) == ["pinned", "pinned", "too_slow"]
+    assert log.count("start") == log.count("exit")
+
+
+def test_too_slow_inside_a_cold_start_check(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    stub_run(monkeypatch, verified=TooSlow())
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert row["reason"] == "too_slow"  # not verify:...
+
+
+def test_too_slow_in_the_rebuild(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+
+    def rebuilt(k: int, turns):
+        raise TooSlow
+
+    stub_run(monkeypatch, rebuilt=rebuilt)
+    rows, funnel = run_expert_lines(data)
+    assert [r["reason"] for r in rows] == ["too_slow"] * 2 and funnel["too_slow"] == 2
+    assert all(r["board"] == board_of(data, r["game_key"], r["turn"]) for r in rows)
+    stub_history(monkeypatch, lambda k, turns: rebuilt(k, turns))
+    hdata = history_data(tmp_path / "h")
+    rows, funnel = run_history(hdata)
+    assert {r["reason"] for r in rows} == {"too_slow"} and funnel["too_slow"] == 5
+    assert all(r["board"] == board_of(hdata, r["game_key"], r["turn"]) for r in rows)
+
+
+def fake_game(on_play: bool) -> Any:
+    """Creature counts as the record gives them: a turn's `eot_user_creatures_in_play` is the
+    expert's at that turn's end, whoever's turn it was."""
+
+    def turn(mine: int, theirs: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            eot_user_creatures_in_play=(1,) * mine, eot_oppo_creatures_in_play=(1,) * theirs
+        )
+
+    turns = {("user", 3): turn(2, 4), ("oppo", 2): turn(7, 0), ("oppo", 3): turn(5, 0)}
+    return SimpleNamespace(meta=SimpleNamespace(on_play=on_play), turns=turns)
+
+
+def test_board_logs_the_able_attackers_apart_from_the_end_board():
+    # On the play the opponent's turn 2 precedes user turn 3; on the draw, its turn 3 does.
+    assert cli._board(fake_game(True), 3) == {"board": [2, 4], "attackers": 7}
+    assert cli._board(fake_game(False), 3) == {"board": [2, 4], "attackers": 5}
+    # Turn 1 on the play has no opponent turn before it, and a turn the record lacks has no board.
+    assert cli._board(fake_game(True), 1) == {"board": None, "attackers": None}
+    assert cli._board(fake_game(False), 4) == {"board": None, "attackers": None}
+
+
+def test_the_turn_that_ran_out_keeps_its_time_and_the_rest_are_marked_skipped(
+    tmp_path, monkeypatch
+):
+    data = build_data_dir(tmp_path, [qualifying_row(**DECK)])
+    cands = [{"game_key": "d1:1:1", "turn": n, "rebuild_notes": []} for n in (3, 4, 5)]
+    write_candidates(data, cands)
+    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a: ())
+    monkeypatch.setattr("wtp.cli.recorded_turn", lambda *a: SimpleNamespace(lands=()))
+
+    def line(k: int) -> Verdict:
+        time.sleep(0.05)
+        return slow_once(1)
+
+    stub_run(monkeypatch, line)
+    rows, _ = run_expert_lines(data)
+    ran, *skipped = rows
+    assert ran["detail"] is None and ran["seconds"] >= 0.05
+    assert [r["detail"] for r in skipped] == ["skipped"] * 2
+    assert all(r["seconds"] < 0.05 for r in skipped)
+
+
+def test_the_rest_of_a_too_slow_game_is_skipped(tmp_path, monkeypatch):
+    data = build_data_dir(tmp_path, [qualifying_row(**DECK)])
+    cands = [{"game_key": "d1:1:1", "turn": n, "rebuild_notes": []} for n in (3, 4, 5)]
+    write_candidates(data, cands)
+    # The synthetic record has no turns 4 and 5; the position and record checks aren't under test.
+    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a: ())
+    monkeypatch.setattr("wtp.cli.recorded_turn", lambda *a: SimpleNamespace(lands=()))
+    log = stub_run(monkeypatch)
+    run_expert_lines(data)
+    normal_starts = log.count("start")
+    log = stub_run(monkeypatch, slow_once)
+    rows, _ = run_expert_lines(data)
+    assert [r["reason"] for r in rows] == ["too_slow"] * 3
+    assert len([c for c in log if c[0] == "line"]) == 1
+    assert log.count("start") == normal_starts + 1
+
+
+def test_game_seconds_sets_the_history_budget_too(tmp_path, monkeypatch):
+    data = history_data(tmp_path)
+    left: list[float | None] = []
+
+    def answer(k: int, turns):
+        d = forge._local.deadline
+        left.append(None if d is None else d - time.monotonic())
+        return {n: Rebuilt(None, {"turn": n}, 1, 2, 10) for n in turns}
+
+    stub_history(monkeypatch, answer)
+    run_history(data, "--game-seconds", "50")
+    assert len(left) == 2 and all(v is not None and 0 < v <= 50 for v in left)
+    assert forge._local.deadline is None
+
+
+def test_game_seconds_sets_each_games_budget(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=3)
+    seen: dict[str, list[float | None]] = {"line": [], "rebuild": [], "finish": []}
+
+    def left() -> float | None:
+        return None if forge._local.deadline is None else forge._local.deadline - time.monotonic()
+
+    def line(k: int) -> Verdict:
+        seen["line"].append(left())
+        return slow_once(2)
+
+    def rebuilt(k: int, turns):
+        seen["rebuild"].append(left())
+        return {n: Rebuilt(None, rebuilt_position(), 1, 5, 40) for n in turns}
+
+    real_finish = cli._finish
+
+    def finish(*a):
+        seen["finish"].append(left())
+        return real_finish(*a)
+
+    monkeypatch.setattr("wtp.cli._finish", finish)
+    for extra, low, high in ((["--game-seconds", "50"], 0, 50), ([], 1799, 1800)):
+        stub_run(monkeypatch, line, rebuilt=rebuilt)
+        for v in seen.values():
+            v.clear()
+        run_expert_lines(data, "--simple-only", *extra)
+        assert seen["finish"] == [None] and forge._local.deadline is None
+        recorded = [*seen["line"], *seen["rebuild"]]
+        assert len(recorded) == 6 and all(v is not None and low < v <= high for v in recorded)
+        second = seen["line"][1]
+        assert second is not None and second > high - 1  # the second game got a fresh budget

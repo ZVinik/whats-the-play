@@ -24,6 +24,7 @@ import forge.game.card.CardCollectionView;
 import forge.game.card.CardLists;
 import forge.game.card.CardPredicates;
 import forge.game.card.CounterType;
+import forge.game.combat.AttackConstraints;
 import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
 import forge.game.cost.Cost;
@@ -69,6 +70,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -648,8 +650,10 @@ public class EnumeratingController extends RefusingController {
 
     /**
      * Every set of attackers Forge's own validation accepts, so creatures that must attack are in every one.
-     * All attack the other player: phase-1 puzzles have no planeswalkers or battles, so where to attack isn't
-     * enumerated. The trial sets are cleared before asking, so a stop here shows no attackers.
+     * That is {@code CombatUtil.validateAttackers}, read off {@code AttackConstraints} without declaring each
+     * set: declaring a set means an {@code addAttacker} per creature, each refreshing the whole GameView, plus a
+     * fresh {@code getLegalAttackers}, so the cost per set grows with the board. All attack the other player:
+     * phase-1 puzzles have no planeswalkers or battles, so where to attack isn't enumerated. The combat is cleared before asking, so a stop here shows no attackers.
      */
     @Override
     public void declareAttackers(Player attacker, Combat combat) {
@@ -658,10 +662,13 @@ public class EnumeratingController extends RefusingController {
         List<Card> able = new ArrayList<>();
         for (Card c : player.getCreaturesInPlay()) if (CombatUtil.canAttack(c, defender)) able.add(c);
         List<List<Card>> legal = new ArrayList<>();
+        AttackConstraints k = combat.getAttackConstraints();
+        int best = k.getLegalAttackers().getRight();
         for (List<Card> s : subsets(able, 0, able.size())) {
-            combat.clearAttackers();
-            s.forEach(c -> combat.addAttacker(c, defender));
-            if (CombatUtil.validateAttackers(combat)) legal.add(s);
+            Map<Card, GameEntity> attack = new LinkedHashMap<>();
+            s.forEach(c -> attack.put(c, defender));
+            int v = k.countViolations(attack);
+            if (v != -1 && v <= best) legal.add(s);
         }
         combat.clearAttackers();
         pick("attackers", legal, s -> label("attackers", labels.entities(s))).forEach(c -> combat.addAttacker(c, defender));
