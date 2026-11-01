@@ -652,8 +652,8 @@ public class EnumeratingController extends RefusingController {
      * Every set of attackers Forge's own validation accepts, so creatures that must attack are in every one.
      * That is {@code CombatUtil.validateAttackers}, read off {@code AttackConstraints} without declaring each
      * set: declaring a set means an {@code addAttacker} per creature, each refreshing the whole GameView, plus a
-     * fresh {@code getLegalAttackers}, so the cost per set grows with the board. All attack the other player: phase-1 puzzles have no planeswalkers or battles, so where to
-     * attack isn't enumerated. The combat is cleared before asking, so a stop here shows no attackers.
+     * fresh {@code getLegalAttackers}, so the cost per set grows with the board. All attack the other player:
+     * phase-1 puzzles have no planeswalkers or battles, so where to attack isn't enumerated. The combat is cleared before asking, so a stop here shows no attackers.
      */
     @Override
     public void declareAttackers(Player attacker, Combat combat) {
