@@ -18,7 +18,7 @@ from conftest import (
 from wtp import cli, paths
 from wtp.cards import AbilityDb, CardDb
 from wtp.filters import Lookups
-from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards
+from wtp.forge import ForgeHelper, HelperError, TooSlow, build_graph, deadline, missing_cards
 from wtp.history import rebuild_game
 from wtp.matching import _abilities, normalise
 from wtp.oracle import OracleDb
@@ -176,6 +176,34 @@ def test_a_killed_helper_exits_quietly(fake):
     with fake("echo") as other:
         h.__exit__(None, None, None)
         assert other.request("ping")["ok"]
+
+
+def soon(seconds: float) -> float:
+    return time.monotonic() + seconds
+
+
+def test_deadline_stops_a_slow_request(fake):
+    with fake("hang", timeout=10) as h, deadline(soon(1)):
+        proc, start = h._proc, time.monotonic()
+        with pytest.raises(TooSlow):
+            h.request("ping")
+        assert time.monotonic() - start < 3
+        assert proc.poll() is not None
+
+
+def test_a_spent_deadline_sends_nothing(fake):
+    with fake("echo") as h:
+        with deadline(soon(0)), pytest.raises(TooSlow):
+            h.request("ping")
+        assert h.request("ping")["ok"]  # outside the budget the helper still answers
+
+
+def test_deadlines_nest_and_restore(fake):
+    with fake("echo") as h, deadline(soon(0)):
+        with deadline(soon(60)):
+            assert h.request("ping")["ok"]
+        with pytest.raises(TooSlow):
+            h.request("ping")
 
 
 def test_missing_cards_sends_names(fake):
