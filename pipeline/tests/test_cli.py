@@ -8,6 +8,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from conftest import (
@@ -761,6 +762,49 @@ def test_too_slow_in_the_rebuild(tmp_path, monkeypatch):
     assert all(r["board"] == board_of(hdata, r["game_key"], r["turn"]) for r in rows)
 
 
+def fake_game(on_play: bool) -> Any:
+    """Creature counts as the record gives them: a turn's `eot_user_creatures_in_play` is the
+    expert's at that turn's end, whoever's turn it was."""
+
+    def turn(mine: int, theirs: int) -> SimpleNamespace:
+        return SimpleNamespace(
+            eot_user_creatures_in_play=(1,) * mine, eot_oppo_creatures_in_play=(1,) * theirs
+        )
+
+    turns = {("user", 3): turn(2, 4), ("oppo", 2): turn(7, 0), ("oppo", 3): turn(5, 0)}
+    return SimpleNamespace(meta=SimpleNamespace(on_play=on_play), turns=turns)
+
+
+def test_board_logs_the_able_attackers_apart_from_the_end_board():
+    # On the play the opponent's turn 2 precedes user turn 3; on the draw, its turn 3 does.
+    assert cli._board(fake_game(True), 3) == {"board": [2, 4], "attackers": 7}
+    assert cli._board(fake_game(False), 3) == {"board": [2, 4], "attackers": 5}
+    # Turn 1 on the play has no opponent turn before it, and a turn the record lacks has no board.
+    assert cli._board(fake_game(True), 1) == {"board": None, "attackers": None}
+    assert cli._board(fake_game(False), 4) == {"board": None, "attackers": None}
+
+
+def test_the_turn_that_ran_out_keeps_its_time_and_the_rest_are_marked_skipped(
+    tmp_path, monkeypatch
+):
+    data = build_data_dir(tmp_path, [qualifying_row(**DECK)])
+    cands = [{"game_key": "d1:1:1", "turn": n, "rebuild_notes": []} for n in (3, 4, 5)]
+    write_candidates(data, cands)
+    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a: ())
+    monkeypatch.setattr("wtp.cli.recorded_turn", lambda *a: SimpleNamespace(lands=()))
+
+    def line(k: int) -> Verdict:
+        time.sleep(0.05)
+        return slow_once(1)
+
+    stub_run(monkeypatch, line)
+    rows, _ = run_expert_lines(data)
+    ran, *skipped = rows
+    assert ran["detail"] is None and ran["seconds"] >= 0.05
+    assert [r["detail"] for r in skipped] == ["skipped"] * 2
+    assert all(r["seconds"] < 0.05 for r in skipped)
+
+
 def test_the_rest_of_a_too_slow_game_is_skipped(tmp_path, monkeypatch):
     data = build_data_dir(tmp_path, [qualifying_row(**DECK)])
     cands = [{"game_key": "d1:1:1", "turn": n, "rebuild_notes": []} for n in (3, 4, 5)]
@@ -776,6 +820,21 @@ def test_the_rest_of_a_too_slow_game_is_skipped(tmp_path, monkeypatch):
     assert [r["reason"] for r in rows] == ["too_slow"] * 3
     assert len([c for c in log if c[0] == "line"]) == 1
     assert log.count("start") == normal_starts + 1
+
+
+def test_game_seconds_sets_the_history_budget_too(tmp_path, monkeypatch):
+    data = history_data(tmp_path)
+    left: list[float | None] = []
+
+    def answer(k: int, turns):
+        d = forge._local.deadline
+        left.append(None if d is None else d - time.monotonic())
+        return {n: Rebuilt(None, {"turn": n}, 1, 2, 10) for n in turns}
+
+    stub_history(monkeypatch, answer)
+    run_history(data, "--game-seconds", "50")
+    assert len(left) == 2 and all(v is not None and 0 < v <= 50 for v in left)
+    assert forge._local.deadline is None
 
 
 def test_game_seconds_sets_each_games_budget(tmp_path, monkeypatch):

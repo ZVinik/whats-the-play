@@ -66,7 +66,8 @@ def _api() -> Any:
 
 def _check(ok: object, what: str) -> None:
     if not ok:
-        raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined]  # an OSError
+        e = ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined]
+        raise OSError(e.errno, f"{what}: {e.strerror}")
 
 
 def start(cmd: list[str], **popen_kwargs: Any) -> tuple[subprocess.Popen[str], Job | None]:

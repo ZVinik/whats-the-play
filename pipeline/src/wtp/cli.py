@@ -38,7 +38,7 @@ from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
 from wtp.position import VERIFIED_LAYOUTS, rebuilt_gaps
-from wtp.replay import Game, iter_games
+from wtp.replay import Game, iter_games, previous_turn
 from wtp.viewer import describe, sample_turns
 from wtp.worktree import remove_worktree
 
@@ -150,7 +150,7 @@ def _expert_turn(
     row |= {"history_kills": list(r.kills), "history_detail": r.detail}
     if r.position is None:
         if r.reason == "too_slow":
-            row |= {"board": _board(game, n)}
+            row |= _board(game, n)
         return row | {"reason": r.reason, "detail": r.detail, "differs": list(r.differs or ())}
     position = r.position
     # The position is kept even when a gap rejects it, so a reject can be opened and looked at.
@@ -240,19 +240,26 @@ def _expert_turn(
     }
 
 
-def _board(game: Game, n: int) -> list[int] | None:
-    """[expert, opponent] creature counts at the end of user turn `n`: shows whether the budget
-    drops big boards."""
+def _board(game: Game, n: int) -> dict:
+    """What a dropped turn's size was, for judging whether the budget drops big boards. `board` is
+    [expert, opponent] creature counts at the end of user turn `n`, which an alpha strike shrinks.
+    `attackers` is the expert's count at the end of the opponent's turn before it: the creatures
+    that begin the turn under their control, so the able attackers apart from haste, and what
+    the declaration's cost grows with. It is None when that turn isn't in the record (turn 1 on
+    the play)."""
     t = game.turns.get(("user", n))
-    return (
-        None
+    before = previous_turn(game.meta, "user", n)
+    p = game.turns.get(before) if before else None
+    return {
+        "board": None
         if t is None
-        else [len(t.eot_user_creatures_in_play), len(t.eot_oppo_creatures_in_play)]
-    )
+        else [len(t.eot_user_creatures_in_play), len(t.eot_oppo_creatures_in_play)],
+        "attackers": None if p is None else len(p.eot_user_creatures_in_play),
+    }
 
 
 def _too_slow_row(game: Game, n: int, seed: int) -> dict:
-    return _blank_row(game.meta.key, n, seed) | {"reason": "too_slow", "board": _board(game, n)}
+    return _blank_row(game.meta.key, n, seed) | {"reason": "too_slow"} | _board(game, n)
 
 
 def _rebuild(
@@ -324,11 +331,15 @@ def _play_game(
             with deadline(end):
                 row = _expert_turn(slot.helper, game, n, rebuilt[n], lk, args)
         except TooSlow:
-            # The turns that finished keep their rows; this one and the rest are the budget's.
+            # The turns that finished keep their rows. This one spent the budget, so it keeps its
+            # own time; the rest never ran and are marked so, since their `each` is only a share.
             slot.helper.__exit__()
             slot.helper = ForgeHelper().__enter__()
-            for m in ns[i:]:
-                yield _too_slow_row(game, m, args.seed) | {"seconds": round(each, 2)}
+            ran = round(each + time.monotonic() - start, 2)
+            yield _too_slow_row(game, n, args.seed) | {"seconds": ran}
+            for m in ns[i + 1 :]:
+                skipped = {"seconds": round(each, 2), "detail": "skipped"}
+                yield _too_slow_row(game, m, args.seed) | skipped
             return
         yield row | {"seconds": round(each + time.monotonic() - start, 2)}
         # A rebuild's death was `_rebuild`'s to restart, and its rows carry no position.
@@ -421,7 +432,7 @@ def _history(args: argparse.Namespace) -> int:
     def row_for(key: str, n: int, r: Rebuilt, seconds: float, game: Game | None = None) -> dict:
         row = {"game_key": key, "turn": n, "seed": args.seed, "reason": r.reason or "ok"}
         if game and r.reason == "too_slow":
-            row["board"] = _board(game, n)
+            row |= _board(game, n)
         row |= {"histories": r.histories, "turns": r.turns, "steps": r.steps}
         row["differs"] = None if r.differs is None else list(r.differs)
         row |= {"detail": r.detail, "kills": list(r.kills)}
@@ -442,9 +453,8 @@ def _history(args: argparse.Namespace) -> int:
             ):
                 key, ns = game.meta.key, wanted.pop(game.meta.key)
                 start = time.monotonic()
-                with deadline(
-                    start + args.game_seconds
-                ):  # the same per-game budget as expert-lines
+                # the same per-game budget as expert-lines
+                with deadline(start + args.game_seconds):
                     helper, results = _rebuild(helper, game, ns, lk, args)
                 # A game's wall time is split evenly over its rows, so the sum of a game's rows is
                 # its time and the sum of all rows is the run's.
