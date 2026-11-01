@@ -23,7 +23,9 @@
   - Never crop or cover a card image's artist or copyright line. Cards on the board are whole images, scaled, never clipped.
 - No deploy in 4a. The site runs with `npm run dev` or `npm run preview`.
 - The opponent's hidden cards and the expert's unrevealed library never reach the puzzle file by name.
-- Payments are shown and chosen but never graded (roadmap, 2026-10-30). Timing is shown but labelled "timing not recorded: not compared" (spec, Timing: 4a proves no timing).
+- Payments are shown and chosen but never graded on their own (roadmap, 2026-10-30). They count only through the plays held up going into the opponent's turn, which are graded.
+- Timing is shown but labelled "timing not recorded: not compared". Proving timing (spec, Timing) is deferred to 4b (user, 2026-11-01), so 4a errs lenient: it never marks a timing difference wrong.
+- Held-up grading is never silently absent (user, 2026-11-01). Where the user's held-up plays aren't known, the comparison says so.
 - Every helper or Java question: read forge-helper/README.md first. This plan changes no Java.
 
 ## Review Focus
@@ -56,6 +58,7 @@ Task 1 writes this down in `docs/puzzle-format.md`, and both sides test against 
   - Card `abilities` are dropped.
   - Everything else is kept.
 - `uncompared` and `held_up` come from the row unchanged. They are indices into `expert_path` and the held plays as text.
+- An `end` node may carry `"held": [plays as text]`, which is what the user holds up if their line ends there. A missing `held` means not computed. Task 1 never writes it; Task 2b does, if Gate A says it's affordable.
 - `cards` holds every name in any node's view, once. Names the oracle lacks are omitted. `faces` are per face in oracle order, and a one-faced card has one.
 
 ---
@@ -116,6 +119,33 @@ Task 1 writes this down in `docs/puzzle-format.md`, and both sides test against 
 - [ ] **Step 5: Commit.** Message: `feat(cli): wtp puzzles writes puzzle files under our own IDs`.
 
 **GATE A (stop): measure.** Run `python -m wtp puzzles --set HOB --from data/expert-lines/stall/HOB-all.jsonl` (19 pinned turns). Record in the ledger: files written, failures, total and largest size (raw, and `gzip -9` size), largest node count, and run time. If any file is over 2 MB gzipped, stop and bring it to the user before Task 3; the next step would be deduplicating repeated states. Then spot-check one file by hand against `wtp show` for the same turn, using the private ID map.
+
+Also measure held-up pricing, using a scratch script outside `data/expert-lines/`. For each of the 19 graphs, `step` each `end` node's `path` with `"held_up": true`. Record:
+- the number of end nodes per puzzle, and how many leave the expert an untapped mana source;
+- seconds per priced end;
+- the projected total, both for pricing every end and for pricing only the ends with untapped mana.
+
+Bring the numbers to the user, who decides one of two outcomes:
+- **Affordable:** run Task 2b.
+- **Too slow:** add a roadmap item, "Grade the user's held-up plays (deferred from 4a at Gate A: <measured cost>); 4b must close it", and skip 2b.
+
+### Task 2b (only if Gate A says affordable): held-up plays per end
+
+**Files:** `pipeline/src/wtp/puzzle.py`, `pipeline/src/wtp/cli.py` (`_puzzles`), and their tests.
+
+**Interfaces:**
+- Produces:
+  - `add_held(puzzle: dict, graph: dict, held: dict[int, list[str] | None]) -> dict`: it sets `held` on the end nodes it has an entry for.
+  - `wtp puzzles --held-up`: it prices each end (only the ends with untapped mana, if Gate A chose that; the others get `[]` without a call) with the helper's `step` and `"held_up": true`. Each play becomes text formatted as `lines.Verdict.held_up` is (cli.py `settle_mana` ~line 205, history.py `Held`). An `unpriced` play or an error string leaves `held` missing on that node, never `[]`.
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_add_held_sets_only_end_nodes`.
+  - `test_unpriced_end_has_no_held`: a stubbed `step` reply with a non-empty `unpriced` gives no `held` key.
+  - `test_no_mana_end_is_empty_without_a_call`, if Gate A chose that rule.
+- [ ] **Step 2: Run the tests and confirm they fail.** Run `.venv/Scripts/python -m pytest pipeline/tests/test_puzzle.py pipeline/tests/test_cli.py -q -k held`. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run the tests and confirm they pass.** Run the same command, then the full suite. Expected: PASS.
+- [ ] **Step 5: Commit.** Message: `feat(puzzle): held-up plays on each end node`.
 
 ### Task 3: Site scaffold, puzzle types and the walk
 
@@ -234,6 +264,10 @@ Task 1 writes this down in `docs/puzzle-format.md`, and both sides test against 
   - Simulated: "ungraded".
   - Two attack Decisions with different attackers are "different", not two unpaired rows. That is the one cross-name pairing, because there is at most one attack per side.
   - Every row with a phase difference appends "(timing not recorded: not compared)".
+- **The held-up row.** One extra row is added when the puzzle's `held_up` is non-empty or the user's last node has `held`. Its status depends on what is known:
+  - The puzzle's `held_up` is null (ungraded in the pipeline): "ungraded", with the note "Expert's held-up plays not graded".
+  - The user's last node isn't an `end` node, or has no `held`: "ungraded", with the note "Your held-up plays weren't computed for this puzzle". This row is never dropped.
+  - Otherwise it is "same" when the two sets are equal, else "different", with the note "Expert held up: …; you held up: …".
 - `sameEnd`: both paths end on the same node `id`. Merged nodes share an ID, so this is position equality.
 - `matched` counts "same" rows, and `total` counts rows that aren't "ungraded".
 
@@ -247,6 +281,8 @@ Task 1 writes this down in `docs/puzzle-format.md`, and both sides test against 
   - `uncompared step is ungraded and not in total`.
   - `payment differences never make a row different`.
   - `lock in before end`: the user path stops at the targets node, and the expert's later Decisions are `only_expert`.
+  - `held-up row without user data is ungraded, not missing`: the fixture has `held_up: ["Shock"]` and no `held` on any end, so exactly one row has the note "Your held-up plays weren't computed for this puzzle".
+  - `held-up row compares when known`: with `held: ["Shock"]` on the user's end it is "same", and with `held: []` it is "different".
 - [ ] **Step 2: Run the tests and confirm they fail.** Run `npm --prefix site run check`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the tests and confirm they pass.** Run `npm --prefix site run check`. Expected: PASS.
@@ -322,6 +358,6 @@ Task 1 writes this down in `docs/puzzle-format.md`, and both sides test against 
 **GATE B (stop): joint review with the user.**
 1. Regenerate the HOB puzzles (Gate A's command) and run `npm --prefix site run preview`.
 2. Check in the browser that the console shows no CSP violations and that images load.
-3. The user plays at least 5 puzzles: some by the expert's line, some deliberately off it.
+3. The user plays at least 5 puzzles: some by the expert's line, some deliberately off it. These include every puzzle whose expert `held_up` is non-empty, to see the held-up row on real data.
 4. Record every issue in the ledger as one of: a fix now, a 4b item, or a 3d item.
 5. Then update `docs/roadmap.md`: 4a's row with the gate numbers, and new "From plan 4a" to-do items. Add a "Running the site" section to `site/README.md`: `npm --prefix site ci`, `python -m wtp puzzles ...`, `npm --prefix site run dev`.

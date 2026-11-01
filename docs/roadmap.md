@@ -95,6 +95,9 @@ Plan 3 is split four ways. Each detailed plan is written just before it starts, 
 - [ ] **Flash creatures cast on the other player's turn are in no cast list** (docs/pipeline-notes.md). Such turns fail the record check as `no_match`: yield, not correctness. Recover them from the board diff and the logged enters trigger if a set leans on flash.
 - [ ] **Trigger counts (Task 4b), documented limits:** a copied trigger credits whatever card Forge names as its source; delayed and reflexive triggers credit the host card. Iron Hills Blacksmith's untargeted Axe trigger is double-logged on ~1% of turns; both examples seen were cast with Pinecone Strike the same turn and show no Axe at end of turn (open question; costs yield as `trigger_unfired`). Re-measure per-text surplus on each new set.
 
+### For plan 4b
+- [ ] **Prove timing and order** (spec, Comparison, Timing; deferred from 4a, user, 2026-11-01). Compare when a spell was cast only where every line that fits the record agrees on the order (e.g. a creature that attacked was cast before combat). Until then, 4a labels timing "timing not recorded: not compared" and never grades it.
+
 ### From the stall fix's final review
 - [ ] **Does the budget drop big boards? Check on the first 500-turn run.** Compare `board` and `attackers` (the expert's creatures at the start of the turn) on `too_slow` and `too_many_options` rows against pinned rows. Rows with `detail: "skipped"` never ran, so leave them out. If the slow rows cluster on big boards, find the slow decision type before raising the budget (docs/pipeline-notes.md). The budget stays first-come per game, not shared per turn, until these numbers say otherwise (user, 2026-11-01).
 
