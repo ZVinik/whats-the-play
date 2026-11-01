@@ -25,6 +25,14 @@ public class ControllerCoverageTest extends ForgeTest {
         }
     }
 
+    /** Overridden by the helper's controller or a class it extends below the AI's, such as RefusingController. */
+    private static boolean overridden(Method m) {
+        for (Class<?> c = EnumeratingController.class; c != PlayerControllerAi.class; c = c.getSuperclass()) {
+            if (declares(c, m)) return true;
+        }
+        return false;
+    }
+
     /**
      * A decision method is one Forge leaves abstract or the AI fills with its own judgment; inheriting
      * either silently would let the AI decide for the expert.
@@ -36,7 +44,7 @@ public class ControllerCoverageTest extends ForgeTest {
             int mod = m.getModifiers();
             if (!Modifier.isPublic(mod) || Modifier.isStatic(mod) || Modifier.isFinal(mod)) continue;
             if (!Modifier.isAbstract(mod) && !declares(PlayerControllerAi.class, m)) continue;
-            if (declares(EnumeratingController.class, m) || EnumeratingController.PASSTHROUGH.contains(m.getName())) continue;
+            if (overridden(m) || EnumeratingController.PASSTHROUGH.contains(m.getName())) continue;
             missing.add(m.getName() + Arrays.toString(m.getParameterTypes()));
         }
         assertTrue(missing.isEmpty(), "unclassified decision methods: " + missing);
@@ -46,7 +54,7 @@ public class ControllerCoverageTest extends ForgeTest {
     public void passthroughNamesExistAndAreNotOverridden() {
         TreeSet<String> stale = new TreeSet<>(EnumeratingController.PASSTHROUGH);
         for (Method m : PlayerController.class.getDeclaredMethods()) {
-            if (!declares(EnumeratingController.class, m)) stale.remove(m.getName());
+            if (!overridden(m)) stale.remove(m.getName());
         }
         assertEquals(stale, new TreeSet<>());
     }

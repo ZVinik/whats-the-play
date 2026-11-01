@@ -5,6 +5,7 @@ data/ always lives in the main checkout, and a linked worktree reads it from the
 data/ into a worktree instead: removing the worktree then deletes the real data through the link
 (it did, on 2026-10-26)."""
 
+import os
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -34,6 +35,10 @@ def forge_checkout() -> Path:
 
 
 def helper_jar() -> Path:
+    # A sample run can use a copied jar while the real one is rebuilt. Absolute, so a different
+    # working directory can't change which jar a relative override names.
+    if override := os.environ.get("WTP_HELPER_JAR"):
+        return Path(override).resolve()
     return repo_root() / "forge-helper" / "target" / "forge-helper.jar"
 
 

@@ -43,10 +43,10 @@ public final class Combat {
             List<Card> can = new ArrayList<>();
             for (Card a : attackers) if (canBlock(a, b, defender, combat)) can.add(a);
             int most = b.canBlockAny() ? can.size() : 1 + b.canBlockAdditional();
-            List<List<Card>> options = EnumeratingController.subsets(can, 0, most);
+            List<List<Card>> options = Combinations.subsets(can, 0, most);
             perBlocker.add(options);
             count *= options.size();
-            if (count > EnumeratingController.MAX_OPTIONS) throw new Unsupported("too_many_options");
+            if (count > Combinations.MAX_OPTIONS) throw new Unsupported("too_many_options");
         }
         List<Map<Integer, List<Integer>>> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
@@ -158,6 +158,35 @@ public final class Combat {
     }
 
     /**
+     * Every division of an attacker's damage among {@code blockers}, by their place in the list, that the rules
+     * EnumeratingController.assignCombatDamage names allow; what a trampler doesn't assign goes to the player.
+     */
+    static List<int[]> damageSplits(List<Card> blockers, int damage, boolean deathtouch, boolean trample) {
+        if (Combinations.binomial(damage + blockers.size(), blockers.size()) > Combinations.MAX_OPTIONS) {
+            throw new Unsupported("too_many_options");
+        }
+        List<int[]> out = new ArrayList<>();
+        addSplits(blockers, deathtouch, trample, new int[blockers.size()], 0, damage, out);
+        return out;
+    }
+
+    private static void addSplits(List<Card> bs, boolean deathtouch, boolean trample, int[] cur, int i, int left, List<int[]> out) {
+        if (i == bs.size()) {
+            boolean allLethal = true;
+            for (int j = 0; j < bs.size(); j++) {
+                int lethal = Math.max(0, bs.get(j).getLethalDamage());
+                allLethal &= cur[j] >= (deathtouch ? Math.min(lethal, 1) : lethal);
+            }
+            if (left == 0 || (trample && allLethal)) out.add(cur.clone());
+            return;
+        }
+        for (int n = 0; n <= left; n++) {
+            cur[i] = n;
+            addSplits(bs, deathtouch, trample, cur, i + 1, left - n, out);
+        }
+    }
+
+    /**
      * The opponent's controller: Forge's AI, except at the block declaration. There the run stops if asked
      * to (the blocks command), applies the override keyed by the position, or lets the AI block with the
      * random stream reseeded from the position, so the same position always gets the same blocks.
@@ -171,6 +200,11 @@ public final class Combat {
 
         /** The view where blockers would have been declared, when Forge skipped asking because nobody can block. */
         private JsonObject unasked;
+        private String unaskedKey;
+        private JsonArray unaskedFired;
+
+        /** The run's firings, set by TurnRunner.drive, which subscribes after this controller is built. */
+        TurnRunner.Firings fired;
 
         Opponent(Games.Loaded l, long seed, Map<String, JsonObject> overrides, Chooser stopAfter) {
             super(l.game(), l.opponent(), l.opponent().getController().getLobbyPlayer());
@@ -189,13 +223,15 @@ public final class Combat {
             if (e.phase() == PhaseType.COMBAT_DECLARE_BLOCKERS && stopAfter.done() && combat != null
                     && !combat.getAttackers().isEmpty()) {
                 unasked = View.of(l);
+                unaskedKey = View.mergeKey(l, unasked);
+                unaskedFired = fired.since(stopAfter.consumed().size());
             }
         }
 
         /** The blocks stop for a combat Forge asked no blocks for, or null. */
         TurnRunner.AtChoice unblockable(Chooser chooser) {
             return unasked == null ? null
-                    : new TurnRunner.AtChoice(unasked, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
+                    : new TurnRunner.AtChoice(unasked, unaskedKey, unaskedFired, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
                             chooser.consumed());
         }
 

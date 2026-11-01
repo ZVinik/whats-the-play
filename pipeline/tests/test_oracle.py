@@ -8,6 +8,7 @@ from wtp.oracle import (
     has_vigilance,
     is_free_instant_speed,
     is_nonland_mana_source,
+    makes_mana_on_trigger,
     mana_produced,
     treasures_created,
 )
@@ -139,3 +140,13 @@ def test_vigilance_and_free_spells(tmp_path):
     assert has_vigilance(d("Hawk"))
     assert is_free_instant_speed(d("Free Bolt"))
     assert not is_free_instant_speed(d("Pump Bear"))
+
+
+def test_a_dies_trigger_that_adds_mana_counts():
+    def card(text):
+        return OracleCard("Tst Card", "{1}", "Creature", text, (), "normal", ("Tst Card",))
+
+    assert makes_mana_on_trigger(card("When this creature dies, add {B}{B}."))
+    assert makes_mana_on_trigger(card("Whenever a creature you control leaves, add {G}."))
+    assert not makes_mana_on_trigger(card("When this creature enters, add {B}."))
+    assert not makes_mana_on_trigger(card("When this creature dies, draw a card."))

@@ -1,7 +1,10 @@
+import itertools
 import json
 import random
 import re
 import sys
+import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,11 +15,11 @@ from conftest import (
     write_cards_csv,
     write_oracle_jsonl,
 )
-from wtp import paths
+from wtp import cli, paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
 from wtp.forge import ForgeHelper, HelperError
-from wtp.history import Rebuilt
+from wtp.history import Held, Rebuilt
 from wtp.lines import Verdict
 from wtp.matching import EndState, Outcome
 
@@ -130,7 +133,7 @@ def stub_run(monkeypatch, line=None, verified: dict | HelperError = PINNED_GRAPH
             return rebuilt(sum(1 for c in log if c[0] == "rebuild"), turns)
         return {n: Rebuilt(None, rebuilt_position(), 1, 5, 40) for n in turns}
 
-    def fake_line(helper, position, rec, lk, seed, max_nodes):
+    def fake_line(helper, position, rec, lk, seed, max_nodes, settle=None):
         log.append(("line", position["turn"], rec.lands, seed, max_nodes))
         if line:
             return line(sum(1 for c in log if c[0] == "line"))
@@ -146,6 +149,7 @@ def stub_run(monkeypatch, line=None, verified: dict | HelperError = PINNED_GRAPH
     monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
     monkeypatch.setattr("wtp.cli.expert_line", fake_line)
     monkeypatch.setattr("wtp.cli.build_graph", fake_build)
+    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: Held(None, (), "ungraded:several"))
     return log
 
 
@@ -167,7 +171,8 @@ def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monk
     assert set(r) == {
         "game_key", "turn", "seed", "reason", "position", "block_overrides", "end", "path",
         "nodes", "root_options", "seconds", "gaps", "histories", "history_turns", "history_steps",
-        "uncompared",
+        "uncompared", "history_kills", "trigger_pruned", "detail", "differs", "kills",
+        "held_up", "held_unpriced", "held_detail", "history_detail",
     }  # fmt: skip
     assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
         "pinned", 5, [0, 1], 3, 2,
@@ -192,7 +197,7 @@ def test_expert_lines_defaults_take_every_candidate_when_fewer(tmp_path, monkeyp
     assert [(r["game_key"], r["turn"], r["seed"]) for r in rows] == [
         ("d1:1:1", 2, 1), ("d1:1:1", 3, 1), ("d1:1:2", 3, 1),
     ]  # fmt: skip
-    assert set(funnel) == {"pinned", "seconds"}
+    assert set(funnel) == {"pinned", "seconds", "wall_seconds"}
 
 
 def test_unreproduced_graph_is_nondeterministic(tmp_path, monkeypatch):
@@ -209,6 +214,149 @@ def test_failed_verification_is_the_reason_and_the_batch_goes_on(tmp_path, monke
     assert [r["reason"] for r in rows] == ["verify:helper_died"] * 2
 
 
+KILLS = ("killed:trigger_unfired@user2:triggers",)
+
+
+def test_expert_lines_rows_carry_detail_differs_and_kills(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=2)
+    settled = Verdict("pinned", END, (0,), {}, 1, 1, PINNED_GRAPH, (), False, "later_turns",
+                      ("counters",), KILLS)  # fmt: skip
+    plain = Verdict("pinned", END, (0,), {}, 1, 1, PINNED_GRAPH)
+    stub_run(monkeypatch)
+    monkeypatch.setattr("wtp.cli.settle_outcomes", lambda *a: (END, KILLS))
+    verdicts = iter([settled, plain])
+
+    def line(helper, position, rec, lk, seed, max_nodes, settle):
+        v = next(verdicts)
+        if v is settled:
+            settle(frozenset({END}))
+        return v
+
+    monkeypatch.setattr("wtp.cli.expert_line", line)
+    rows, _ = run_expert_lines(data, "--simple-only")
+    assert [(r["detail"], r["differs"], r["kills"]) for r in rows] == [
+        ("later_turns", ["counters"], list(KILLS)), (None, [], []),
+    ]  # fmt: skip
+
+
+def test_later_turns_pin_is_rechecked_on_a_fresh_helper(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    log = stub_run(monkeypatch)
+    answers = iter([(END, KILLS), (END, KILLS)])
+
+    def settle_outcomes(helper, game, n, position, outcomes, lk, seed, max_steps):
+        log.append(("settle", n, position["turn"], outcomes, seed, max_steps))
+        return next(answers)
+
+    def line(helper, position, rec, lk, seed, max_nodes, settle):
+        outcome, kills = settle(frozenset({END}))
+        return Verdict("pinned", outcome, (0,), {}, 1, 1, PINNED_GRAPH, (), False, "later_turns",
+                       (), kills)  # fmt: skip
+
+    monkeypatch.setattr("wtp.cli.settle_outcomes", settle_outcomes)
+    monkeypatch.setattr("wtp.cli.expert_line", line)
+    (row,), _ = run_expert_lines(data, "--simple-only", "--seed", "4", "--max-steps", "99")
+    assert row["reason"] == "pinned"
+    # The turn is settled on the long-lived helper, then again on a fresh one.
+    asked = ("settle", 3, 6, frozenset({END}), 4, 99)
+    assert [e for e in log if e[0] == "settle"] == [asked, asked]
+    events = [e if isinstance(e, str) else e[0] for e in log]
+    assert events == ["start", "rebuild", "settle", "verify", "start", "settle", "exit", "exit"]
+    # A fresh process that settles differently is a Forge nondeterminism.
+    answers = iter([(END, KILLS), ("several", ())])
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert row["reason"] == "nondeterministic"
+
+
+def test_rows_keep_the_history_detail_apart_from_the_verdicts(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=2)
+    seen = Rebuilt(None, rebuilt_position(), 1, 5, 40, ("counters",), KILLS, "later_turns")
+    stub_run(monkeypatch, rebuilt=lambda k, turns: {n: seen for n in turns})
+    monkeypatch.setattr("wtp.cli.settle_outcomes", lambda *a: (END, ()))
+    rows, _ = run_expert_lines(data, "--simple-only")
+    assert [(r["history_detail"], r["detail"], r["history_kills"], r["kills"]) for r in rows] == [
+        ("later_turns", None, list(KILLS), [])
+    ] * 2
+    # A rebuild that gives only the reason brings its detail and differs onto the row.
+    gave = Rebuilt("ambiguous_history", None, 2, 5, 40, ("counters",), (), "later_turns:several")
+    stub_run(monkeypatch, rebuilt=lambda k, turns: {n: gave for n in turns})
+    rows, _ = run_expert_lines(data, "--simple-only")
+    assert [(r["reason"], r["detail"], r["differs"], r["history_detail"]) for r in rows] == [
+        ("ambiguous_history", "later_turns:several", ["counters"], "later_turns:several")
+    ] * 2
+
+
+def test_a_history_settled_by_later_turns_is_rebuilt_on_a_fresh_helper(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    settled = Rebuilt(None, rebuilt_position(), 1, 5, 40, ("counters",), (), "later_turns")
+    moved = replace(settled, position=rebuilt_position() | {"turn": 7})
+    answers = iter([settled, moved])
+    log = stub_run(monkeypatch, rebuilt=lambda k, turns: {n: next(answers) for n in turns})
+    (row,), _ = run_expert_lines(data, "--simple-only", "--seed", "4", "--max-steps", "99")
+    assert row["reason"] == "nondeterministic"
+    assert [e if isinstance(e, str) else e[0] for e in log].count("start") == 2
+    assert [e for e in log if e[0] == "rebuild"][1] == ("rebuild", "d1:1:1", [3], 4, 99)
+    # The same rebuild twice is a pin; a history not settled by later turns isn't rebuilt again.
+    answers = iter([settled, settled])
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert row["reason"] == "pinned"
+    log = stub_run(monkeypatch)
+    run_expert_lines(data, "--simple-only")
+    assert len([e for e in log if e[0] == "rebuild"]) == 1
+
+
+HELD = Held(("Magnificent End",), ("Gut Shot",), "proven")
+UNGRADED = Held(None, (), "ungraded:several")
+
+
+def test_rows_carry_the_held_plays(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=2)
+    log = stub_run(monkeypatch)
+    answers = iter([HELD, HELD, UNGRADED])
+
+    def settle_mana(helper, game, n, position, pinned, lk, seed, max_steps):
+        log.append(("mana", n, pinned, seed, max_steps))
+        return next(answers)
+
+    monkeypatch.setattr("wtp.cli.settle_mana", settle_mana)
+    rows, _ = run_expert_lines(data, "--simple-only", "--seed", "4", "--max-steps", "99")
+    assert [(r["reason"], r["held_up"], r["held_unpriced"], r["held_detail"]) for r in rows] == [
+        ("pinned", ["Magnificent End"], ["Gut Shot"], "proven"),
+        ("pinned", None, [], "ungraded:several"),
+    ]  # fmt: skip
+    # A graded pin is proven again on a fresh helper; an ungraded one isn't.
+    assert [e[:4] for e in log if e[0] == "mana"] == [("mana", 3, END, 4)] * 3
+    assert [e if isinstance(e, str) else e[0] for e in log].count("start") == 2
+
+
+@pytest.mark.parametrize(
+    ("held", "calls"),
+    [
+        (Held((), (), "determined"), 1),
+        (Held(("Magnificent End",), (), "determined"), 2),
+        (HELD, 2),
+    ],
+)
+def test_only_an_empty_determined_held_set_skips_the_fresh_recheck(
+    tmp_path, monkeypatch, held, calls
+):
+    data = expert_lines_data(tmp_path, games=1)
+    stub_run(monkeypatch)
+    n = []
+    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: n.append(a) or held)
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert (row["reason"], len(n)) == ("pinned", calls)
+
+
+def test_a_held_grade_a_fresh_helper_disagrees_with_is_nondeterministic(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    stub_run(monkeypatch)
+    answers = iter([HELD, UNGRADED])
+    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: next(answers))
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert row["reason"] == "nondeterministic"
+
+
 def test_expert_lines_uses_rebuilt_positions(tmp_path, monkeypatch):
     rows = [qualifying_row(game_number=str(g), **DECK) for g in (1, 2)]
     data = build_data_dir(tmp_path, rows)
@@ -219,11 +367,14 @@ def test_expert_lines_uses_rebuilt_positions(tmp_path, monkeypatch):
     def rebuilt(k: int, turns):
         if k == 1:
             # Game 1 rebuilds turn 2, then fails on the opponent's turn 2.
-            return {2: Rebuilt(None, rebuilt_position(), 1, 3, 30),
-                    3: Rebuilt("no_match@oppo2", None, 0, 3, 35)}  # fmt: skip
+            return {2: Rebuilt(None, rebuilt_position(), 1, 3, 30, kills=KILLS),
+                    3: Rebuilt("no_match@oppo2", None, 0, 3, 35, kills=KILLS)}  # fmt: skip
         return {3: Rebuilt(None, digger, 2, 5, 50)}
 
-    log = stub_run(monkeypatch, rebuilt=rebuilt)
+    def line(k: int) -> Verdict:
+        return Verdict("pinned", END, (0, 1), OVERRIDES, 3, 2, PINNED_GRAPH, (1,), True)
+
+    log = stub_run(monkeypatch, line=line, rebuilt=rebuilt)
     out, funnel = run_expert_lines(data, "--seed", "4", "--max-steps", "99")
     # One rebuild per game, for all its sampled turns; Forge plays only the clean rebuilt turn.
     assert [c for c in log if c[0] in ("rebuild", "line")] == [
@@ -239,6 +390,9 @@ def test_expert_lines_uses_rebuilt_positions(tmp_path, monkeypatch):
     ]  # fmt: skip
     assert [r["position"] for r in out] == [rebuilt_position(), None, digger]
     assert [r["uncompared"] for r in out] == [[1], [], []]
+    assert [(r["history_kills"], r["trigger_pruned"]) for r in out] == [
+        (list(KILLS), True), (list(KILLS), False), ([], False),
+    ]  # fmt: skip
     assert (funnel["pinned"], funnel["no_match"], funnel["hidden_zone"]) == (1, 1, 1)
 
 
@@ -261,6 +415,104 @@ def test_dead_helper_is_restarted(tmp_path, monkeypatch):
     ]  # fmt: skip
     # No overrides (no attack) means the verifying graph is built without any, as expert_line did.
     assert log[-2] == ("verify", 1, 1000, None, False)
+
+
+def without_time(rows_or_funnel):
+    drop = ("seconds", "wall_seconds")
+    if isinstance(rows_or_funnel, dict):
+        return {k: v for k, v in rows_or_funnel.items() if k not in drop}
+    return [without_time(r) for r in rows_or_funnel]
+
+
+def test_jobs_give_the_same_rows_as_serial(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path)
+    stub_run(monkeypatch)
+    serial, serial_funnel = run_expert_lines(data, "--jobs", "1")
+    parallel, parallel_funnel = run_expert_lines(data, "--jobs", "3")
+    assert len(serial) == 7
+    assert without_time(parallel) == without_time(serial)
+    assert without_time(parallel_funnel) == without_time(serial_funnel)
+
+
+def test_jobs_use_one_helper_per_thread(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path)
+    stub_run(monkeypatch)
+    made: list = []
+    users: dict[int, set] = {}
+
+    class Helper:
+        closed = False
+
+        def __init__(self):
+            made.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.closed = True
+
+    # Two calls meet at the barrier, so two distinct threads must hold helpers at once.
+    barrier = threading.Barrier(2, timeout=5)
+    calls = itertools.count()
+
+    def fake_rebuild(helper, game, turns, lk, seed, max_steps):
+        assert not helper.closed
+        users.setdefault(id(helper), set()).add(threading.get_ident())
+        if next(calls) < 2:
+            barrier.wait()
+        return {n: Rebuilt(None, rebuilt_position(), 1, 5, 40) for n in turns}
+
+    monkeypatch.setattr("wtp.cli.ForgeHelper", Helper)
+    monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
+    run_expert_lines(data, "--jobs", "2")
+    assert len(made) == 2 and all(h.closed for h in made)
+    assert len(users) == 2 and all(len(t) == 1 for t in users.values())
+    assert len({t for ts in users.values() for t in ts}) == 2
+
+
+def test_jobs_write_rows_while_the_replay_is_still_scanned(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path)
+    stub_run(monkeypatch)
+    out = paths.expert_lines_dir(data) / "TST.jsonl"
+    on_disk: list[int] = []
+    real = cli.iter_games
+
+    def watching(*a, **k):
+        for game in real(*a, **k):
+            on_disk.append(len(out.read_text("utf-8").splitlines()))
+            yield game
+
+    monkeypatch.setattr("wtp.cli.iter_games", watching)
+    run_expert_lines(data, "--simple-only", "--jobs", "2")
+    # At most 2 games are in flight, so when the 6th is read at least 4 are done and on disk.
+    assert len(on_disk) == 6 and on_disk[-1] >= 3
+
+
+def test_jobs_restart_a_dead_helper(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=3)
+
+    def line(k: int) -> Verdict:
+        raise HelperError("helper_died")
+
+    stub_run(monkeypatch, line)
+    serial, _ = run_expert_lines(data, "--simple-only")
+    log = stub_run(monkeypatch, line)
+    parallel, _ = run_expert_lines(data, "--simple-only", "--jobs", "2")
+    assert without_time(parallel) == without_time(serial)
+    assert [r["reason"] for r in parallel] == ["helper_died"] * 3
+    # Each of the 3 deaths replaces a helper, so starts and exits balance with the restarts in.
+    assert log.count("start") == log.count("exit") >= 4
+
+
+def test_funnel_has_wall_seconds(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=2)
+    stub_run(monkeypatch)
+    _, funnel = run_expert_lines(data)
+    assert funnel["wall_seconds"] >= 0
+    stub_history(monkeypatch)
+    _, funnel = run_history(data)
+    assert funnel["wall_seconds"] >= 0
 
 
 def test_remove_worktree_command(tmp_path, monkeypatch):
@@ -329,7 +581,7 @@ def stub_history(monkeypatch, answer=None) -> list:
         log.append(("rebuild", game.meta.key, list(turns), seed, max_steps))
         if answer:
             return answer(len([c for c in log if c[0] == "rebuild"]), turns)
-        return {n: Rebuilt(None, {"turn": n}, 1, 2, 10, "root") for n in turns}
+        return {n: Rebuilt(None, {"turn": n}, 1, 2, 10, ("root",)) for n in turns}
 
     monkeypatch.setattr("wtp.cli.ForgeHelper", lambda: StubHelper(log))
     monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
@@ -369,12 +621,21 @@ def test_history_command_rebuilds_each_game_once(tmp_path, monkeypatch, capsys):
     assert [e for e in log if isinstance(e, str)] == ["start", "exit"]
     assert set(rows[0]) == {
         "game_key", "turn", "seed", "reason", "histories", "turns", "steps", "seconds", "differs",
+        "detail", "kills",
     }  # fmt: skip
     assert (rows[0]["reason"], rows[0]["histories"], rows[0]["steps"], rows[0]["differs"]) == (
-        "ok", 1, 10, "root",
+        "ok", 1, 10, ["root"],
     )  # fmt: skip
     assert funnel["ok"] == 5 and funnel["seconds"] >= 0
     assert '"ok": 5' in capsys.readouterr().out
+
+
+def test_history_rows_carry_detail_and_kills(tmp_path, monkeypatch):
+    data = history_data(tmp_path)
+    r = Rebuilt(None, {"turn": 2}, 1, 2, 10, ("counters",), KILLS, "later_turns")
+    stub_history(monkeypatch, lambda k, turns: {n: r for n in turns})
+    rows, _ = run_history(data)
+    assert {(x["detail"], tuple(x["kills"])) for x in rows} == {("later_turns", KILLS)}
 
 
 def test_history_simple_only_reproduces_the_expert_lines_sample(tmp_path, monkeypatch):
@@ -391,7 +652,7 @@ def test_history_dead_helper_is_restarted_and_game_rows_say_so(tmp_path, monkeyp
     def answer(k: int, turns):
         if k == 1:
             raise HelperError("helper_died")
-        return {n: Rebuilt("ambiguous_history", None, 2, 1, 5, "hand") for n in turns}
+        return {n: Rebuilt("ambiguous_history", None, 2, 1, 5, ("hand",)) for n in turns}
 
     log = stub_history(monkeypatch, answer)
     rows, funnel = run_history(data)
@@ -420,4 +681,24 @@ def test_history_funnel_counts_a_reason_once_whatever_turn_it_failed_on(tmp_path
     stub_history(monkeypatch, answer)
     rows, funnel = run_history(data)
     assert {r["reason"] for r in rows} == {"step:x@user2", "step:x@user3", "step:x@user4"}
-    assert funnel["step:x"] == 5 and set(funnel) == {"step:x", "seconds"}
+    assert funnel["step:x"] == 5 and set(funnel) == {"step:x", "seconds", "wall_seconds"}
+
+
+def test_helper_dead_in_settle_mana_is_restarted_for_the_next_turn(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    log = stub_run(monkeypatch)
+    calls = []
+
+    def settle_mana(helper, *a):
+        calls.append(helper)
+        if len(calls) == 1:
+            raise HelperError("helper_died")
+        return UNGRADED
+
+    monkeypatch.setattr("wtp.cli.settle_mana", settle_mana)
+    rows, _ = run_expert_lines(data)
+    # A bare `helper_died` (not `verify:`) is what makes `_play_game` restart the helper.
+    assert [r["reason"] for r in rows] == ["helper_died", "pinned"]
+    assert rows[0]["held_detail"] is None  # not "": the turn never reached a grade
+    assert [e for e in log if isinstance(e, str)] == ["start", "exit", "start", "exit"]
+    assert calls[0] is not calls[1]

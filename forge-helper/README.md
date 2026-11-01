@@ -28,6 +28,8 @@ then deletes the build through the link.
     cd vendor/forge/forge-gui && java -jar ../../../forge-helper/target/forge-helper.jar
 
 The working directory must be `vendor/forge/forge-gui`: Forge resolves its `res/` directory relative to it.
+The pipeline launches `forge-helper/target/forge-helper.jar` unless `WTP_HELPER_JAR` names another jar, so a sample
+run can use a copy while the real one is rebuilt.
 Forge's own console output is redirected to stderr; stdout carries only protocol lines.
 
 ## Protocol
@@ -63,16 +65,36 @@ Commands:
   "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
 - `graph {"position":<position>,"seed":1,"max_nodes":5000,"block_overrides":{...}}` -> the expert's whole
   turn as a graph (below). `max_nodes` (default 5000) and `block_overrides` are optional.
-- `step {"position":<position>,"seed":1,"path":[...],"allow":{...}}` -> where `path` (option indices, as in the
-  graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,"player":"expert"|"opponent",
-  "phase":<phase>,"state":<view>,"fingerprint":<hex>,"options":[labels]}`; extend the path with an option's
-  index to follow it. At the active player's cleanup: `{"kind":"end","state","fingerprint","merge_key"}`, where
-  `merge_key` is the fingerprint with every land's `tapped` cleared, so ends that differ only in which lands
-  paid share it. A path through a play Forge rolls back gives `{"kind":"rolled_back"}`; a run the helper can't
+- `step {"position":<position>,"seed":1,"path":[...],"allow":{...},"no_mana":...,"held_up":true}` -> where `path` (option
+  indices, as in the graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,
+  "player":"expert"|"opponent","phase":<phase>,"state":<view>,"fingerprint":<hex>,"merge_key":<hex>,
+  "fired":[firings],"options":[labels]}`; extend the path with an option's index to follow it. At the active player's cleanup:
+  `{"kind":"end","state","fingerprint","merge_key","fired","game_over"}`, plus `held_up` only when the request set `"held_up":true` (pricing every play at every end is slow). `game_over` is Forge's `game.isGameOver()` at that
+  end: a turn that ended because the game did. `held_up` is what the expert holds up going into the opponent's
+  turn: `{"plays":[P],"unpriced":[P]}`, each P `{"name","ability","x"}` (`name` the face cast or the card whose
+  ability it is, `ability` the activation's text or null for a cast, `x` the largest affordable X or null),
+  sorted and deduplicated; or a string: `"unsupported_source"` (a mana ability the payments don't model) or `"held_up_error:<class>"` (pricing threw; the step still replies). A
+  play is held if it could be made on the opponent's turn (instants, flash, activated abilities, flashback
+  and other alternative costs; not sorcery speed or "only during your turn") at the cheapest it could cost
+  there, and the expert's untapped sources pay it: conditions the opponent's turn could make true count as met,
+  a target-conditioned reduction counts at its reduced price, and convoke, improvise, delve and tap or
+  sacrifice costs are priced from the expert's end-of-turn board. A play the helper can't price (snow mana,
+  a cost it can't search, a condition only the turn can settle or nothing here recognises, a reduction that scales with a count, spectacle, surge, waterbend, a play past its work cap; sneak, freerunning and prowl are not held) is in `unpriced`, never silently absent. Targets are not checked.
+  It is not in `state` and not in the fingerprint. `fired` is the triggers that fired after the path's
+  last choice was applied (since the run started, for `[]`), in the order they fired (Firings, below). `merge_key` is the fingerprint with `tapped` cleared only
+  on the non-active player's lands that their next untap step will untap, so ends that differ only in which of
+  those paid share it. The active player's lands keep their taps: the mana a player leaves up is a real choice
+  the other player's turn can prove. A tap is kept on a land Forge says won't untap (exert, "doesn't untap
+  during your next untap step", an Untap replacement), one with a stun counter, a land creature, and every land
+  of a player with `UntapAdjust` or `OnlyUntapChosen`. A path through a play Forge rolls back gives `{"kind":"rolled_back"}`; a run the helper can't
   enumerate gives `{"kind":"rejected","reason":...}`. A path past the end is `bad_request`. Without `allow`,
   the players are the graph's (the expert enumerated, Forge's AI for the opponent); with it, replay mode (below).
-- `export {"position","seed","path","allow"}` -> `{"position":<position>,"fingerprint":<hex>}`: the game at the
-  `end` the path reaches (`step`'s fields, `allow` optional), as a position with the same `turn` and `active`,
+  `no_mana` (`"expert"` or `"opponent"`, optional, replay mode only) rejects the run with reason
+  `land_profile_payment` when that player pays any mana, and when an optional or combat cost with a mana or
+  tap-type part is put to them, affordable or not (whether they could pay depends on the merged land taps).
+  history.py sends it on a turn whose roots it merged over that player's land taps.
+- `export {"position","seed","path","allow","no_mana"}` -> `{"position":<position>,"fingerprint":<hex>}`: the game at the
+  `end` the path reaches (`step`'s fields, `allow` and `no_mana` optional), as a position with the same `turn` and `active`,
   for the next turn to start from (below). `fingerprint` is that end's, as `step` gives it. A path that stops
   at a decision gets `not_at_end`, a rejected run `rejected`.
 
@@ -97,10 +119,10 @@ trigger is on the stack, so a recorded response to one's own spell or trigger is
 
 ### Graph
 
-    {"status":"complete","reason":null,"seed":1,"root":0,"root_options":2,
+    {"status":"complete","reason":null,"seed":1,"root":0,"root_options":2,"root_fired":[],
      "nodes":[{"id":0,"path":[],"kind":"priority","phase":"MAIN1","fingerprint":<hex>,"state":<view>,
-               "options":[{"label":{"action":"cast","card":12,...},"index":0,"child":1},
-                          {"label":{"action":"pass"},"index":1,"child":3}]},
+               "options":[{"label":{"action":"cast","card":12,...},"index":0,"child":1,"fired":[...]},
+                          {"label":{"action":"pass"},"index":1,"child":3,"fired":[]}]},
               ...]}
 
 A priority option's label is `{"action":"pass"}` or `{"action":"cast"|"play_land"|"activate","card":id,"ability":text}`; a `cast`
@@ -116,7 +138,13 @@ order, so the same request gives byte-identical output.
 
 A play Forge rolls back is no legal action, and its option is left out: the base cost is checked before a
 play is offered, but an optional cost chosen on the way (an unaffordable kicker) or a cost raised by the
-chosen target is only found unpayable at payment. A decision whose every option rolls back goes too, with
+chosen target is only found unpayable at payment. A cost a target lowers (Magnificent End's "{3} less if it
+targets a tapped creature", an Equip that costs less for some creatures) is the other way round: a play that
+targets is offered if it is payable untargeted, or for some legal target of one of its targeting slots (the
+price is checked with that target set, and the targets are cleared again), and the real cast then rolls back
+for a target that doesn't make it affordable. Two reducers that a target brings in together reject the run as
+`chooseSingleStaticAbility`. Charm and Spree modes, X costs, and divided or stack targets keep the untargeted
+price. A decision whose every option rolls back goes too, with
 the option that led to it. So an option's `index` can skip numbers, and a decision Forge asked with two
 options (kick or not) can be a node with one.
 
@@ -130,6 +158,35 @@ effects on it, and a library card's place (the top Forest and the third card are
 `status` is `complete`, `too_large` (building another node would pass `max_nodes`), or `unsupported` (some
 line reaches a decision or card the helper can't enumerate; `reason` names it, e.g. `chooseSingleReplacementEffect`). A
 graph that stops early still lists the nodes built so far, for debugging only: it is not a partial answer.
+
+### Firings
+
+A firing is `{"player":"expert"|"opponent","card":<host card name>}`, plus `"token":true` for a token host.
+`player` is the trigger's controller, and `card` is named as view cards are, so `matching.view_name` applies.
+Each graph option has `"fired":[firings]`: the firings on the run of the path through that option, after
+its choice. The graph's `"root_fired"` holds the firings before the first decision (an upkeep trigger, say).
+`step` gives the same list as `fired`. Firings are evidence about the line, not state, so they are never part
+of the view, `fingerprint` or `merge_key`. Two lines that reach one position are still one node, and an
+edge's firings depend only on its parent position and option.
+
+A firing is reported on the edge where the trigger reaches the stack, which is not always the edge that
+caused it. Putting a trigger on the stack can ask a decision first: `trigger_order` for simultaneous
+triggers, or the trigger's own `targets`. The firing then sits on that decision's edges. For example, a pass
+resolves a creature whose enters trigger has two legal targets: the pass edge has `[]`, and each option of
+the `targets` node that follows carries the firing. Two simultaneous triggers can spread across the order and
+target edges. Only the union of `root_fired` and every `fired` along a whole line is exact. Consumers must
+match against that union, never edge by edge.
+
+A run whose firing can't be read rejects with reason `firing_unread`. A dropped firing would show a logged
+trigger as unfired.
+
+A firing is a trigger put on the stack (Forge's `GameEventSpellAbilityCast`). A "may" trigger goes on the
+stack before Forge asks it, so a declined one is still reported, as it has fired. Two kinds never reach the
+stack and are never reported:
+- `Static$ True` triggers, including optional ones.
+- A targeted trigger with no legal target (CR 603.3d).
+
+If 17Lands logged one of these, the line shows `trigger_unfired`, and the evidence audit gate lists those.
 
 ### Looking at a graph
 
@@ -263,7 +320,8 @@ find or would load as a placeholder, `stale_host` for a waiting card whose host 
 without running its return), `change_controller` (a command for when it changes control), `command_list` (a
 command in another of Forge's lists, `detail` naming it: an "until it untaps", a face-up rule), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
 `command_zone` (an emblem, a dungeon or a lasting effect card, `detail` its name; an Adventure's permission is
-carried as `on_adventure`), `plotted` (GameState doesn't write it), `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
+carried as `on_adventure`), `plotted` (GameState doesn't write it), `next_untap` (a battlefield card that is
+exerted or "doesn't untap during your next untap step"; GameState saves neither), `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
 copy), `card_text` (a card GameState skips) and `game_over`. The export is then checked by reloading it as
 the next turn's UNTAP start and comparing fingerprints, phase and active left out, with the export's hiding
 applied to the live view; any difference is `export_mismatch`, `detail` naming the first differing card.

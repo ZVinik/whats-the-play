@@ -22,6 +22,8 @@ class OracleCard:
     keywords: tuple[str, ...]
     layout: str
     faces: tuple[str, ...]
+    # Per face, in `faces` order: a cast names its face, so the text it carries is that face's.
+    face_texts: tuple[str, ...] = ()
 
 
 def _card(entry: dict) -> OracleCard:
@@ -36,6 +38,7 @@ def _card(entry: dict) -> OracleCard:
         keywords=tuple(entry.get("keywords", ())),
         layout=entry.get("layout", "normal"),
         faces=tuple(f.get("name", entry["name"]) for f in faces),
+        face_texts=tuple(f.get("oracle_text", "") for f in faces),
     )
 
 
@@ -193,9 +196,9 @@ def makes_mana_on_trigger(card: OracleCard) -> bool:
     player's turn ("Whenever an opponent draws ..., create a Treasure token")."""
     for sentence in re.split(r"[.\n]", card.oracle_text.lower()):
         s = sentence.strip()
-        if re.match(r"(whenever|at the beginning of each)\b", s) and re.search(
-            r"\badds?\b[^.]*(?:\{|\bmana\b)|\bcreate\b[^.]*\btreasure\b", s
-        ):
+        if re.match(
+            r"(whenever|at the beginning of each|when [^,]*\b(?:dies|leaves))\b", s
+        ) and re.search(r"\badds?\b[^.]*(?:\{|\bmana\b)|\bcreate\b[^.]*\btreasure\b", s):
             return True
     return False
 

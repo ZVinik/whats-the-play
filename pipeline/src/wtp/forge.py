@@ -8,7 +8,7 @@ import subprocess
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Protocol, Self
 
 from wtp import paths
 
@@ -17,6 +17,13 @@ class HelperError(Exception):
     def __init__(self, code: str, detail: str = ""):
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
+
+
+class Helper(Protocol):
+    """What the pipeline asks of a helper. Tests drive the pipeline with stand-ins instead of a JVM,
+    and only a declared interface lets pyright check that they still match `ForgeHelper`."""
+
+    def request(self, cmd: str, **fields: Any) -> dict[str, Any]: ...
 
 
 class ForgeHelper:

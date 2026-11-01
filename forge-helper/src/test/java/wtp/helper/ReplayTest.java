@@ -17,6 +17,14 @@ import org.testng.annotations.Test;
 
 public class ReplayTest extends ForgeTest {
     static JsonObject step(String position, String allow, List<Integer> path) {
+        return step(position, allow, path, null);
+    }
+
+    static JsonObject step(String position, String allow, List<Integer> path, String noMana) {
+        return step(position, allow, path, noMana, false);
+    }
+
+    static JsonObject step(String position, String allow, List<Integer> path, String noMana, boolean heldUp) {
         JsonObject r = new JsonObject();
         r.addProperty("id", 1);
         r.addProperty("cmd", "step");
@@ -31,6 +39,8 @@ public class ReplayTest extends ForgeTest {
         path.forEach(p::add);
         r.add("path", p);
         if (allow != null) r.add("allow", JsonParser.parseString(allow));
+        if (noMana != null) r.addProperty("no_mana", noMana);
+        if (heldUp) r.addProperty("held_up", true);
         JsonObject reply = ServeTest.serve(r.toString()).get(0);
         assertTrue(reply.get("ok").getAsBoolean(), reply.toString());
         return reply;
@@ -56,10 +66,19 @@ public class ReplayTest extends ForgeTest {
 
     /** Steps to the end, taking {@code pick}'s option at each decision; returns every reply on the way, the end last. */
     static List<JsonObject> walk(String position, String allow, List<Integer> from, Function<JsonObject, Integer> pick) {
+        return walk(position, allow, null, from, pick);
+    }
+
+    static List<JsonObject> walk(String position, String allow, String noMana, List<Integer> from, Function<JsonObject, Integer> pick) {
+        return walk(position, allow, noMana, false, from, pick);
+    }
+
+    static List<JsonObject> walk(String position, String allow, String noMana, boolean heldUp, List<Integer> from,
+            Function<JsonObject, Integer> pick) {
         List<JsonObject> out = new ArrayList<>();
         List<Integer> path = new ArrayList<>(from);
         for (int i = 0; i < 100; i++) {
-            JsonObject r = step(position, allow, path);
+            JsonObject r = step(position, allow, path, noMana, heldUp);
             out.add(r);
             if (!r.has("options")) return out;
             path.add(pick.apply(r));
@@ -213,26 +232,130 @@ public class ReplayTest extends ForgeTest {
         assertEquals(grave.size(), 1);
     }
 
+    /** The end of an empty turn from {@code position}. */
+    static JsonObject quietEnd(String position) {
+        JsonObject r = step(position, "{\"expert\":[],\"opponent\":[]}", List.of());
+        assertEquals(r.get("kind").getAsString(), "end", r.toString());
+        return r;
+    }
+
+    /** Forest A or Forest B left tapped: the fingerprint sees the active side's lands as a multiset, so one key. */
     @Test
-    public void mergeKeyIgnoresLandTaps() {
-        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
-                + "{\"id\":3,\"name\":\"Mountain\"}],\"hand\":[{\"id\":4,\"name\":\"Grizzly Bears\"}]}}";
-        String allow = "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}";
-        JsonObject root = step(board, allow, List.of());
-        List<Integer> cast = List.of(index(root, "cast"));
-        JsonObject pay = step(board, allow, cast);
-        assertEquals(pay.get("kind").getAsString(), "payment");
-        assertEquals(options(pay).size(), 2, pay.get("options").toString());
+    public void mergeKeyOneForTwoForestsEitherWay() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\",\"tapped\":%b},"
+                + "{\"id\":2,\"name\":\"Forest\",\"tapped\":%b},{\"id\":3,\"name\":\"Llanowar Elves\",\"sick\":true}]}}";
+        // Casting a {G} spell from two Forests is a single payment option (Decision 5 drops the repeat that differs
+        // only in IDs), so the two ends are loaded as each payment would leave them.
+        JsonObject a = quietEnd(String.format(board, true, false)), b = quietEnd(String.format(board, false, true));
+        assertEquals(a.get("merge_key").getAsString(), b.get("merge_key").getAsString());
+    }
+
+    static final String THREE_LANDS = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},"
+            + "{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Island\"}],\"hand\":[{\"id\":4,\"name\":\"Grizzly Bears\"}]}}";
+
+    /** The ends reached through each of the two options at the walk's payment, taking {@code pick} elsewhere. */
+    static List<JsonObject> endsByPayment(String board, String allow, Function<JsonObject, Integer> pick) {
         List<JsonObject> ends = new ArrayList<>();
-        for (int i = 0; i < 2; i++) {
-            List<Integer> path = new ArrayList<>(cast);
-            path.add(i);
-            List<JsonObject> w = walk(board, allow, path, r -> 0);
-            ends.add(w.get(w.size() - 1));
+        for (int option : List.of(0, 1)) {
+            boolean[] paid = {false};
+            List<JsonObject> w = walk(board, allow, List.of(), r -> {
+                if (!r.get("kind").getAsString().equals("payment")) return pick.apply(r);
+                assertEquals(options(r).size(), 2, r.get("options").toString());
+                paid[0] = true;
+                return option;
+            });
+            assertTrue(paid[0], "no payment on the way");
+            JsonObject end = w.get(w.size() - 1);
+            assertEquals(end.get("kind").getAsString(), "end", end.toString());
+            ends.add(end);
         }
-        for (JsonObject e : ends) assertEquals(e.get("kind").getAsString(), "end");
+        return ends;
+    }
+
+    static boolean holds(JsonObject r, String who) {
+        return r.getAsJsonObject("state").getAsJsonObject(who).getAsJsonArray("hand").size() > 0;
+    }
+
+    /** Bears paid with Forest+Forest leaves the Island up, with Forest+Island a Forest: two different turns. */
+    @Test
+    public void mergeKeyKeepsTheActiveSidesLandProfile() {
+        List<JsonObject> ends = endsByPayment(THREE_LANDS, "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}",
+                r -> isExpertPriority(r) && holds(r, "expert") ? index(r, "cast") : 0);
+        assertNotEquals(ends.get(0).get("merge_key").getAsString(), ends.get(1).get("merge_key").getAsString());
+    }
+
+    /**
+     * On the opponent's turn the expert casts Titanic Growth on the Bears, its {1} paid with the other Forest or
+     * the Island (Forge has no instant costing {1} alone). The %s is the Island's counters.
+     */
+    static final String GROWTH = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\","
+            + "\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
+            + "{\"id\":3,\"name\":\"Island\",\"counters\":{%s}},{\"id\":4,\"name\":\"Grizzly Bears\"}],"
+            + "\"hand\":[{\"id\":5,\"name\":\"Titanic Growth\"}]},\"opponent\":{\"library_count\":2}}";
+    static final String GROWTH_ALLOW = "{\"expert\":[\"Titanic Growth\"],\"opponent\":[]}";
+
+    static int castGrowth(JsonObject r) {
+        if (isExpertPriority(r)) return holds(r, "expert") ? index(r, "cast") : index(r, "pass");
+        return r.get("kind").getAsString().equals("priority") ? index(r, "pass") : 0;
+    }
+
+    @Test
+    public void mergeKeyIgnoresNonActiveLandTaps() {
+        List<JsonObject> ends = endsByPayment(String.format(GROWTH, ""), GROWTH_ALLOW, ReplayTest::castGrowth);
         assertNotEquals(ends.get(0).get("fingerprint").getAsString(), ends.get(1).get("fingerprint").getAsString());
         assertEquals(ends.get(0).get("merge_key").getAsString(), ends.get(1).get("merge_key").getAsString());
+    }
+
+    /** A stunned Island stays tapped through the expert's next untap step, so which land paid still matters. */
+    @Test
+    public void mergeKeyKeepsALandThatWontUntap() {
+        List<JsonObject> ends = endsByPayment(String.format(GROWTH, "\"STUN\":1"), GROWTH_ALLOW, ReplayTest::castGrowth);
+        assertNotEquals(ends.get(0).get("merge_key").getAsString(), ends.get(1).get("merge_key").getAsString());
+    }
+
+    /** A tapped Dryad Arbor can't block until its controller untaps it, so a root may not merge over its tap. */
+    @Test
+    public void mergeKeyKeepsALandCreature() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Dryad Arbor\","
+                + "\"tapped\":%b}]},\"opponent\":{\"library_count\":2}}";
+        assertNotEquals(quietEnd(String.format(board, true)).get("merge_key").getAsString(),
+                quietEnd(String.format(board, false)).get("merge_key").getAsString());
+    }
+
+    /** A root decision carries the key too: history.py merges the next turn's roots by it. */
+    @Test
+    public void decisionRepliesCarryMergeKey() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\","
+                + "\"tapped\":%b}]},\"opponent\":{\"battlefield\":[{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Forest\"}],"
+                + "\"hand\":[{\"id\":4,\"name\":\"Grizzly Bears\"}],\"library_count\":2}}";
+        String allow = "{\"expert\":[],\"opponent\":[\"Grizzly Bears\"]}";
+        JsonObject a = step(String.format(board, true), allow, List.of()), b = step(String.format(board, false), allow, List.of());
+        for (JsonObject r : List.of(a, b)) assertEquals(r.get("kind").getAsString(), "priority", r.toString());
+        assertNotEquals(a.get("fingerprint").getAsString(), b.get("fingerprint").getAsString());
+        assertEquals(a.get("merge_key").getAsString(), b.get("merge_key").getAsString());
+    }
+
+    /**
+     * Tapped out in this root, the expert can't pay Rhystic Lightning's {2}, but a merged root with the Forests
+     * untapped could have: "didn't pay" would be a guess, so the run rejects before asking.
+     */
+    @Test
+    public void noManaRejectsAnUnlessCostTheKeptRootCantPay() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\",\"tapped\":true},"
+                + "{\"id\":2,\"name\":\"Forest\",\"tapped\":true}]},\"opponent\":{\"battlefield\":[{\"id\":3,\"name\":\"Mountain\"},"
+                + "{\"id\":4,\"name\":\"Mountain\"},{\"id\":5,\"name\":\"Mountain\"}],\"hand\":[{\"id\":6,\"name\":\"Rhystic Lightning\"}]}}";
+        String allow = "{\"expert\":[],\"opponent\":[\"Rhystic Lightning\"]}";
+        List<JsonObject> w = walk(board, allow, "expert", List.of(), r -> {
+            if (r.get("kind").getAsString().equals("targets")) {
+                for (int i = 0; i < options(r).size(); i++) if (options(r).get(i).toString().equals("{\"targets\":[\"expert\"]}")) return i;
+            }
+            if (r.get("kind").getAsString().equals("priority") && r.get("player").getAsString().equals("opponent")
+                    && holds(r, "opponent")) return index(r, "cast");
+            return r.get("kind").getAsString().equals("priority") ? index(r, "pass") : 0;
+        });
+        JsonObject last = w.get(w.size() - 1);
+        assertEquals(last.get("kind").getAsString(), "rejected", last.toString());
+        assertEquals(last.get("reason").getAsString(), "land_profile_payment");
     }
 
     /** Oblivion Ring on the Bears and Journey on the Giant, or the other way: two ends, never one merge key. */
@@ -265,5 +388,56 @@ public class ReplayTest extends ForgeTest {
             keys.add(end.get("merge_key").getAsString());
         }
         assertNotEquals(keys.get(0), keys.get(1));
+    }
+
+    /** Casts whenever it can, never attacks, answers a "may" with {@code yes}, and otherwise passes. */
+    static Function<JsonObject, Integer> castThenPass(boolean yes) {
+        return r -> {
+            List<JsonObject> o = options(r);
+            for (int i = 0; i < o.size(); i++) {
+                String label = o.get(i).toString();
+                if ((o.get(i).has("action") && o.get(i).get("action").getAsString().equals("cast"))
+                        || label.equals("{\"attackers\":[]}") || label.equals("{\"yes\":" + yes + "}")) return i;
+            }
+            return index(r, "pass");
+        };
+    }
+
+    static List<String> fired(List<JsonObject> replies) {
+        List<String> out = new ArrayList<>();
+        replies.forEach(r -> out.add(r.get("fired").toString()));
+        return out;
+    }
+
+    /** Pridemate can attack here, so the turn has a decision after the sorcery resolves. */
+    @Test
+    public void stepRepliesCarryFired() {
+        String board = GraphTest.PRIDEMATE.replace(",\"sick\":true", "");
+        List<String> f = fired(walk(board, "{\"expert\":[\"Chaplain's Blessing\"],\"opponent\":[]}", List.of(), castThenPass(true)));
+        assertEquals(f, List.of("[]", GraphTest.PRIDEMATE_FIRED, "[]"));
+    }
+
+    @Test
+    public void opponentTriggerNamesTheOpponent() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"UNTAP\",\"opponent\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},"
+                + "{\"id\":2,\"name\":\"Ajani's Pridemate\"}],\"hand\":[{\"id\":3,\"name\":\"Chaplain's Blessing\"}],\"library_count\":2}}";
+        List<String> f = fired(walk(board, "{\"expert\":[],\"opponent\":[\"Chaplain's Blessing\"]}", List.of(), castThenPass(true)));
+        List<String> firings = f.stream().filter(x -> !x.equals("[]")).toList();
+        assertEquals(firings, List.of("[{\"player\":\"opponent\",\"card\":\"Ajani's Pridemate\"}]"), f.toString());
+    }
+
+    /** Forge puts a "may" trigger on the stack and asks at resolution, so the answer can't hide the firing. */
+    @Test
+    public void declinedMayTriggerStillFires() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},{\"id\":2,\"name\":\"Forest\"},"
+                + "{\"id\":3,\"name\":\"Auriok Champion\",\"sick\":true}],\"hand\":[{\"id\":4,\"name\":\"Grizzly Bears\"}]}}";
+        String allow = "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}";
+        for (boolean yes : List.of(true, false)) {
+            List<JsonObject> w = walk(board, allow, List.of(), castThenPass(yes));
+            List<String> firings = fired(w).stream().filter(x -> !x.equals("[]")).toList();
+            assertEquals(firings, List.of("[{\"player\":\"expert\",\"card\":\"Auriok Champion\"}]"), "yes=" + yes);
+            JsonObject end = w.get(w.size() - 1).getAsJsonObject("state");
+            assertEquals(end.getAsJsonObject("expert").get("life").getAsInt(), yes ? 21 : 20);
+        }
     }
 }

@@ -1,15 +1,21 @@
+from dataclasses import replace
+
 import pytest
 from test_matching import (
     FOREST,
     FOREST2,
+    GAIN,
     HAWK,
     PASS,
     START,
+    UNTAPPED_END,
     Graph,
     activate,
     attack,
     card,
+    firing,
     rec,
+    two_lines,
     view,
 )
 from wtp.forge import HelperError
@@ -284,3 +290,99 @@ def test_sampled_card_taken_into_hand_is_filtered_by_the_record(lk):
     v = expert_line(Helper(done(g)), POSITION, rec(ends[30]), lk, 7, 100)
     assert (v.reason, v.path, v.uncompared) == ("pinned", (0, 0), (1,))
     assert v.outcome == outcome(ends[30], lk)
+
+
+def test_expert_line_reports_trigger_unfired(lk):
+    g = Graph()
+    g.opt(0, PASS, g.end(START))
+    v = expert_line(Helper(done(g)), POSITION, rec(START, triggers=(GAIN,)), lk, 7, 100)
+    assert (v.reason, v.outcome, v.trigger_pruned) == ("trigger_unfired", None, True)
+    # An end that fails on more than the triggers is still no_match.
+    v = expert_line(Helper(done(g)), POSITION, rec(view(olife=19), triggers=(GAIN,)), lk, 7, 100)
+    assert (v.reason, v.trigger_pruned) == ("no_match", False)
+
+
+def test_trigger_pruned_is_set(lk):
+    g = two_lines([firing()]) | {"root_options": 2}
+    v = expert_line(Helper(g), POSITION, rec(UNTAPPED_END, triggers=(GAIN,)), lk, 7, 100)
+    assert (v.reason, v.path, v.trigger_pruned) == ("pinned", (0,), True)
+    v = expert_line(Helper(g), POSITION, rec(UNTAPPED_END), lk, 7, 100)
+    assert (v.reason, v.trigger_pruned) == ("ambiguous", False)
+
+
+def test_ai_blocked_ends_raise_no_trigger_flag(lk):
+    # Lines played with the AI's blocks never count, so an end the trigger check alone removed
+    # there says nothing about the turn: the real-blocks graph's plain mismatch is the reason.
+    logged = replace(ATTACKED, triggers=(GAIN,))
+    h = Helper(
+        attacks(AI_END),
+        {(0, 0): blocks("fpA", BLOCKED)},
+        attacks(hawk(tapped=True) | {"opponent": {**START["opponent"], "life": 19}}),
+    )
+    v = expert_line(h, POSITION, logged, lk, 7, 100)
+    assert (v.reason, v.trigger_pruned) == ("no_match", False)
+
+
+def test_an_unfired_end_counts_only_on_an_overridden_line(lk):
+    # The acting line (checkpoint (0, 1, 0)) got no override, so its blocks are the AI's and its
+    # end, unfired or not, says nothing; the overridden line's own end decides the reason.
+    logged = replace(ATTACKED, triggers=(GAIN,))
+    consistent = {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", {})}
+    off = view(olife=1)
+    h = Helper(attacks(AI_END, AI_END), consistent, attacks(off, REAL_END))
+    v = expert_line(h, POSITION, logged, lk, 7, 100)
+    assert (v.reason, v.trigger_pruned) == ("no_match", False)
+    h = Helper(attacks(AI_END, AI_END), consistent, attacks(REAL_END, off))
+    v = expert_line(h, POSITION, logged, lk, 7, 100)
+    assert (v.reason, v.trigger_pruned) == ("trigger_unfired", True)
+
+
+COUNTERED = hawk(counters={"P1P1": 1})
+
+
+def two_counter_outcomes() -> Helper:
+    return Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", BLOCKED)},
+        attacks(AI_END, COUNTERED),
+    )
+
+
+def test_settled_ambiguity_is_pinned_with_detail(lk):
+    asked = []
+
+    def settle(outcomes):
+        asked.append(outcomes)
+        return outcome(COUNTERED, lk), ("killed:no_match@user4:oppo_life",)
+
+    v = expert_line(two_counter_outcomes(), POSITION, ATTACKED, lk, 7, 100, settle)
+    assert asked == [frozenset({outcome(AI_END, lk), outcome(COUNTERED, lk)})]
+    assert (v.reason, v.outcome, v.detail) == ("pinned", outcome(COUNTERED, lk), "later_turns")
+    assert (v.differs, v.kills) == (("counters",), ("killed:no_match@user4:oppo_life",))
+    # The first found line with the settled Outcome: its graph and block overrides.
+    assert v.path == (0, 1, 0) and v.block_overrides == {
+        "fpA": {"blocks": BLOCKED},
+        "fpB": {"blocks": BLOCKED},
+    }
+    assert v.graph == attacks(AI_END, COUNTERED)
+
+
+def test_unsettled_ambiguity_keeps_the_reason(lk):
+    v = expert_line(
+        two_counter_outcomes(), POSITION, ATTACKED, lk, 7, 100, lambda o: ("several", ())
+    )
+    assert (v.reason, v.outcome, v.detail, v.differs) == (
+        "ambiguous", None, "later_turns:several", ("counters",),
+    )  # fmt: skip
+
+
+def test_without_settle_ambiguous_is_unchanged(lk):
+    v = expert_line(two_counter_outcomes(), POSITION, ATTACKED, lk, 7, 100)
+    assert (v.reason, v.outcome, v.detail, v.differs, v.kills) == (
+        "ambiguous", None, None, ("counters",), (),
+    )  # fmt: skip
+    pinned = expert_line(
+        Helper(attacks(AI_END), {(0, 0): blocks("fpA", BLOCKED)}, attacks(REAL_END)),
+        POSITION, ATTACKED, lk, 7, 100, lambda o: pytest.fail("settled a pinned turn"),
+    )  # fmt: skip
+    assert (pinned.reason, pinned.detail, pinned.differs) == ("pinned", None, None)

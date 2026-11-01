@@ -73,6 +73,24 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Treasure Maker", "mana_cost": "{2}{R}", "type_line": "Creature — Dwarf",
      "oracle_text": "When this creature enters, create a Treasure token. (It's an artifact with "
                     "\"{T}, Sacrifice this token: Add one mana of any color.\")", "keywords": []},
+    {"name": "Magnificent End", "mana_cost": "{4}{W}", "type_line": "Instant",
+     "oracle_text": "This spell costs {3} less to cast if it targets a tapped creature.\n"
+                    "Magnificent End deals 5 damage to target creature.", "keywords": []},
+    {"name": "Knife", "mana_cost": "{1}{R}", "type_line": "Creature — Goblin",
+     "oracle_text": "{T}: This creature deals 1 damage to any target.\n"
+                    "{2}: This creature gets +1/+1 until end of turn.", "keywords": []},
+    {"name": "Convoker", "mana_cost": "{3}{W}", "type_line": "Instant",
+     "oracle_text": "Convoke\nDestroy target creature.", "keywords": ["Convoke"]},
+    {"name": "Delver", "mana_cost": "{4}{U}", "type_line": "Instant",
+     "oracle_text": "Delve\nDraw a card.", "keywords": ["Delve"]},
+    {"name": "Shore Up", "mana_cost": "{U}", "type_line": "Instant",
+     "oracle_text": "Target creature you control gets +1/+1 and gains hexproof until end of turn. "
+                    "Untap it.", "keywords": []},
+    {"name": "Scaled Bolt", "mana_cost": "{2}{R}", "type_line": "Instant",
+     "oracle_text": "This spell costs {1} less to cast for each attacking creature.\n"
+                    "Scaled Bolt deals 3 damage to any target.", "keywords": []},
+    {"name": "Untapper", "mana_cost": "{2}{G}", "type_line": "Creature — Elf",
+     "oracle_text": "Whenever you cast a spell, untap target land you control.", "keywords": []},
     {"name": "Blinker", "mana_cost": "{2}{U}", "type_line": "Creature — Elf",
      "oracle_text": "{5}{U}: Exile another target permanent you control. Return it to the "
                     "battlefield under its owner's control.", "keywords": []},
@@ -318,6 +336,23 @@ ORACLE_CARDS: list[dict] = [
     {"name": "Grave Echo", "mana_cost": "{1}{B}", "type_line": "Sorcery",
      "oracle_text": "Return target creature card from your graveyard to your hand.\n"
                     "Flashback {3}{B}", "keywords": ["Flashback"]},
+    # Logged triggers (matching.logged_triggers): one trigger, and two on one card.
+    {"name": "Pridemate", "mana_cost": "{1}{W}", "type_line": "Creature — Cat Soldier",
+     "oracle_text": "Whenever you gain life, put a +1/+1 counter on this creature.",
+     "keywords": []},
+    {"name": "Rigger", "mana_cost": "{2}", "type_line": "Creature — Human",
+     "oracle_text": "When this creature enters, attach target Equipment you control to up to one "
+                    "target creature you control, then draw a card.", "keywords": []},
+    {"name": "Twin Lynx", "mana_cost": "{2}{W}", "type_line": "Creature — Cat",
+     "oracle_text": "When this creature enters, you gain 2 life.\nWhenever this creature "
+                    "attacks, draw a card.", "keywords": []},
+    # Its trigger's effect is a cantrip's whole text (Peek's, Quest's): a cast spell's own text is
+    # no evidence of the trigger.
+    {"name": "Owl", "mana_cost": "{1}{U}", "type_line": "Creature — Bird",
+     "oracle_text": "When this creature enters, draw a card.", "keywords": []},
+    # Its trigger's tail is Late Saga's chapter I, so that chapter's firing must satisfy it too.
+    {"name": "Life Imp", "mana_cost": "{1}{W}", "type_line": "Creature — Imp",
+     "oracle_text": "When this creature enters, you gain 1 life.", "keywords": []},
 ]  # fmt: skip
 
 
@@ -473,6 +508,18 @@ LOOKUP_CARDS = [
     (80, "TST", "Fetch Hole", "common", "Land", 0),
     (81, "TST", "Halfling Scout", "common", "Creature - Halfling", 4),
     (82, "TST", "Land Seeker", "common", "Creature - Beast", 5),
+    (83, "TST", "Pridemate", "common", "Creature - Cat Soldier", 2),
+    (84, "TST", "Twin Lynx", "common", "Creature - Cat", 3),
+    (85, "TST", "Owl", "common", "Creature - Bird", 2),
+    (87, "TST", "Rigger", "common", "Creature - Human", 2),
+    (86, "TST", "Life Imp", "common", "Creature - Imp", 2),
+    (88, "TST", "Magnificent End", "common", "Instant", 5),
+    (89, "TST", "Knife", "common", "Creature - Goblin", 2),
+    (90, "TST", "Convoker", "common", "Instant", 4),
+    (91, "TST", "Delver", "common", "Instant", 5),
+    (92, "TST", "Shore Up", "common", "Instant", 1),
+    (93, "TST", "Scaled Bolt", "common", "Instant", 3),
+    (94, "TST", "Untapper", "common", "Creature - Elf", 3),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -501,6 +548,17 @@ LOOKUP_ABILITIES = [
     ),
     (313, "Halflingcycling {o2}"),
     (314, "Basic landcycling {o1oG}"),
+    (315, "Whenever you gain life, put a +1/+1 counter on CARDNAME."),  # Pridemate's trigger
+    (316, "Draw a card."),  # Owl's trigger tail, or a cantrip's text
+    (317, "You gain 1 life."),  # Late Saga's chapter I, or Life Imp's trigger tail
+    (318, "When CARDNAME enters, return target creature card from your graveyard to your hand."),
+    # Rigger's trigger has two targets: whole, and its target-free tail.
+    (
+        319,
+        "When CARDNAME enters, attach target Equipment you control to up to one target creature "
+        "you control, then draw a card.",
+    ),
+    (320, "Then draw a card."),
 ]
 
 

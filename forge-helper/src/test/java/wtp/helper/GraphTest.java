@@ -501,4 +501,43 @@ public class GraphTest extends ForgeTest {
         List<String> types = typesWith(",{\"id\":3,\"name\":\"Changeling Outcast\"}");
         assertEquals(types, List.of("Advisor", "Bear", "Shapeshifter"));
     }
+
+    /** The expert's Pridemate (summoning sick, so no attack decision) and a {W} "gain 5 life" sorcery. */
+    static final String PRIDEMATE = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},"
+            + "{\"id\":2,\"name\":\"Ajani's Pridemate\",\"sick\":true}],\"hand\":[{\"id\":3,\"name\":\"Chaplain's Blessing\"}]}}";
+
+    static final String PRIDEMATE_FIRED = "[{\"player\":\"expert\",\"card\":\"Ajani's Pridemate\"}]";
+
+    /** The fired lists of the options along the line that takes {@code first} at the root, then passes. */
+    static List<String> firedAlong(JsonObject g, String first) {
+        List<JsonObject> n = nodes(g);
+        List<String> out = new ArrayList<>();
+        JsonObject node = n.get(g.get("root").getAsInt());
+        for (String action = first; !node.get("kind").getAsString().equals("end"); action = "pass") {
+            JsonObject o = option(node, action);
+            out.add(o.get("fired").toString());
+            node = n.get(o.get("child").getAsInt());
+        }
+        return out;
+    }
+
+    @Test
+    public void firedTriggerIsOnTheEdgeThatCausedIt() {
+        JsonObject g = build(PRIDEMATE, 5000);
+        assertEquals(g.get("status").getAsString(), "complete", g.get("reason").toString());
+        List<String> cast = firedAlong(g, "cast");
+        assertEquals(cast.stream().filter(f -> f.equals(PRIDEMATE_FIRED)).count(), 1L, cast.toString());
+        assertEquals(cast.stream().filter(f -> f.equals("[]")).count(), cast.size() - 1L, cast.toString());
+        List<String> pass = firedAlong(g, "pass");
+        assertTrue(pass.stream().allMatch(f -> f.equals("[]")), pass.toString());
+        assertEquals(g.get("root_fired").toString(), "[]");
+    }
+
+    @Test
+    public void rootFiredHoldsUpkeepTriggers() {
+        JsonObject g = build("{\"turn\":3,\"phase\":\"UNTAP\",\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Phyrexian Arena\"}],"
+                + "\"library_count\":3}}", 5000);
+        assertEquals(g.get("status").getAsString(), "complete", g.get("reason").toString());
+        assertEquals(g.get("root_fired").toString(), "[{\"player\":\"expert\",\"card\":\"Phyrexian Arena\"}]");
+    }
 }

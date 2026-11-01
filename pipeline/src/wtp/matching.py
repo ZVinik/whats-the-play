@@ -9,7 +9,8 @@ since two Bears are two cards.
 
 One rule drives both walkers: `match_lines` over a 3a graph (the expert's turn, nodes without a
 `player`) and `history.replay_turn` over `step` replies on either player's turn. `option_progress`
-is that rule, so a change to what counts as consistent changes both.
+is that rule, so a change to what counts as consistent changes both. Logged triggers prune lines as
+logged activations do (`fired_progress`, `end_matches`), and both walkers share that rule too.
 
 Task 4 asks Forge for the real blocks at each line's checkpoint and rebuilds the graph with them,
 so a line's checkpoint is part of its identity here: two lines with one outcome but different
@@ -19,7 +20,7 @@ block declarations are two hypotheses to test, not one.
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from wtp.board import board_at_end
 from wtp.filters import Lookups
@@ -29,12 +30,17 @@ Names = tuple[str, ...]
 
 
 class Progress(NamedTuple):
-    """How far a line is into lands, creatures, noncreatures, spells and other_spells, and which
-    logged activations (the active player's, the other's) it has used, as sorted multisets."""
+    """How far a line is into lands, creatures, noncreatures, spells and other_spells, which
+    logged activations (the active player's, the other's) it has used, as sorted multisets, and
+    which logged triggers its firings have satisfied, as sorted multisets (a text credited once per
+    firing, up to its required count). Being part of the progress, the satisfied triggers are part
+    of every memo key."""
 
     lists: tuple[int, ...] = (0, 0, 0, 0, 0)
     acts: Names = ()
     other_acts: Names = ()
+    trigs: Names = ()
+    other_trigs: Names = ()
 
 
 # The steps a block declaration has already passed: the first option on an attacking line whose
@@ -74,6 +80,10 @@ class Recorded:
     only production source, always gives a tuple, possibly empty, so no real turn skips the
     check.
 
+    `triggers` and `other_triggers` are the required trigger texts, normalised, as sorted multisets,
+    with the same `None`: a text logged k times is required k times, except a multi-target one,
+    required once (`recorded_turn` decides; everything else only reads).
+
     `rejected` names why the record can't be replayed at all (`ambiguous_activation`: a logged
     text is both an activation and a trigger). It lives here, not as an exception, so every
     walker given the record reports it as its reason."""
@@ -90,6 +100,8 @@ class Recorded:
     activations: Names | None = None
     other_activations: Names | None = None
     rejected: str | None = None
+    triggers: Names | None = None
+    other_triggers: Names | None = None
 
 
 class Permanent(NamedTuple):
@@ -119,6 +131,9 @@ class Line:
 class Match:
     lines: tuple[Line, ...]
     checkpoints: tuple[tuple[int, ...], ...]
+    # The checkpoints of the ends that matched only once the trigger check was left out, so a
+    # caller counting only some checkpoints' lines can count only theirs; empty is false.
+    unfired: tuple[tuple[int, ...] | None, ...] = ()
 
 
 def _names(ids: Ids, lk: Lookups) -> Names:
@@ -143,7 +158,31 @@ def normalise(text: str, card_name: str) -> str:
     return " ".join(t.split())
 
 
-_TRIGGER = re.compile(r"(?:[^—]*— )?(?:when|whenever|at)\b")
+# A Saga's chapter ("i — ", "iii, iv — ") is a triggered ability too (CR 714.2b).
+_CHAPTER = re.compile(r"[ivx]+(?:, [ivx]+)* — ")
+_TRIGGER = re.compile(rf"{_CHAPTER.pattern}|(?:[^—]*— )?(?:when|whenever|at)\b")
+
+
+def _activated(whole: str) -> set[str]:
+    """The texts 17Lands may log for a non-mana activated ability line, empty for any other."""
+    cost, colon, effect = whole.partition(":")
+    if colon and cost and '"' not in cost and not effect.strip().startswith("add"):
+        return {whole, effect.strip()}
+    return {whole} if _ACTIVATED_KEYWORD.match(whole) else set()
+
+
+def _trigger_lines(name: str, lk: Lookups) -> list[tuple[str, set[str]]]:
+    """Each trigger line of the card, normalised, with the texts 17Lands may log for it: the whole
+    line and every tail after a comma, which covers its effect however long the condition is."""
+    o = lk.oracle.get(name)
+    out = []
+    for line in o.oracle_text.splitlines() if o else ():
+        whole = normalise(line, name)
+        if not _activated(whole) and _TRIGGER.match(whole):
+            chapter = _CHAPTER.match(whole)
+            tails = _tails(whole) | (_tails(whole[chapter.end() :]) if chapter else set())
+            out.append((whole, tails))
+    return out
 
 
 def _abilities(name: str, lk: Lookups) -> tuple[set[str], set[str]]:
@@ -152,22 +191,37 @@ def _abilities(name: str, lk: Lookups) -> tuple[set[str], set[str]]:
     Each non-mana activated ability is kept as its whole line and as its effect, since 17Lands
     logs either. Mana abilities are payment, never an option, so they never count.
 
-    Each trigger is kept as its whole line and as every tail after a comma. That covers its
-    effect however long the condition is. Extra tails can only reject a turn, never keep one."""
+    Each trigger is kept as its whole line and as every tail after a comma. Extra tails can only
+    reject a turn, never keep one."""
     o = lk.oracle.get(name)
-    activated: set[str] = set()
-    triggered: set[str] = set()
-    for line in o.oracle_text.splitlines() if o else ():
-        whole = normalise(line, name)
-        cost, colon, effect = whole.partition(":")
-        if colon and cost and '"' not in cost and not effect.strip().startswith("add"):
-            activated |= {whole, effect.strip()}
-        elif _ACTIVATED_KEYWORD.match(whole):
-            activated.add(whole)
-        elif _TRIGGER.match(whole):
-            parts = whole.split(", ")
-            triggered |= {", ".join(parts[i:]) for i in range(len(parts))}
+    lines = (normalise(line, name) for line in o.oracle_text.splitlines()) if o else ()
+    activated = set().union(*map(_activated, lines))
+    triggered = set().union(*(texts for _, texts in _trigger_lines(name, lk)))
     return activated, triggered
+
+
+def _tails(whole: str) -> set[str]:
+    parts = whole.split(", ")
+    return {", ".join(parts[i:]) for i in range(len(parts))}
+
+
+def _two_targets(text: str, owners: list[str], lk: Lookups) -> bool:
+    """Whether any owner's whole trigger line giving `text` has two or more targets. The whole
+    line decides, since 17Lands may log only a comma tail, and a tail can lack the word."""
+    return any(
+        len(re.findall(r"\btarget\b", whole)) >= 2
+        for m in owners
+        for whole, texts in _trigger_lines(m, lk)
+        if text in texts
+    )
+
+
+def _spell_texts(face: str, lk: Lookups) -> set[str]:
+    """The face's non-trigger lines and their comma tails, normalised."""
+    o = lk.oracle.get(face)
+    text = dict(zip(o.faces, o.face_texts, strict=False)).get(face, o.oracle_text) if o else ""
+    lines = (normalise(line, face) for line in text.splitlines())
+    return set().union(*(_tails(w) for w in lines if not _TRIGGER.match(w)))
 
 
 def _cards_of(game: Game, side: Side, n: int, player: Side) -> set[int]:
@@ -209,6 +263,32 @@ def logged_activations(
     return out
 
 
+def logged_triggers(
+    game: Game, side: Side, n: int, player: Side, lk: Lookups
+) -> list[tuple[str, list[str]]]:
+    """`player`'s logged triggers on turn `(side, n)`, as `logged_activations` gives activations.
+    A text that is also an activation is left to `_ambiguous`, which rejects the turn.
+
+    A text that is a spell's own, of a face `player` cast this turn, is no trigger: its effect
+    can equal another card's trigger tail. Leaving it out can only fail to kill a wrong line;
+    counting it can kill the real one."""
+    t = game.turns[(side, n)]
+    names = _player_names(game, side, n, player, lk)
+    cast = getattr(t, f"{player}_instants_sorceries_cast")
+    if player == side:
+        cast += t.creatures_cast + t.non_creatures_cast
+    faces = {m for i in cast if (m := lk.cards.name(i))}
+    out = []
+    for text in lk.ability_texts(getattr(t, f"{player}_abilities")):
+        if any(normalise(text, m) in _abilities(m, lk)[0] for m in names):
+            continue
+        if any(normalise(text, f) in _spell_texts(f, lk) for f in faces):
+            continue
+        if owners := [m for m in names if normalise(text, m) in _abilities(m, lk)[1]]:
+            out.append((normalise(text, owners[0]), owners))
+    return out
+
+
 def _ambiguous(game: Game, side: Side, n: int, player: Side, lk: Lookups) -> bool:
     """Whether a logged activation's text is also one of the player's triggers. Counting it would
     force an activation the trigger may have stood for, and EndState can't catch the
@@ -228,6 +308,18 @@ def recorded_turn(game: Game, n: int, lk: Lookups, side: Side = "user") -> Recor
 
     def activations(player: Side) -> Names:
         return tuple(sorted(a for a, _ in logged_activations(game, side, n, player, lk)))
+
+    def triggers(player: Side) -> Names:
+        """A text logged k times fired at least k times: measured, a text is logged more often
+        than it fired on ~0.1-0.2% of its turns, so counting is worth the rare wrong kill. The one
+        outlier is the only two-target text (5.1%), required once. The whole trigger line decides,
+        since 17Lands may log only a comma tail, and a tail can lack the word."""
+        out: list[str] = []
+        for text, owners in logged_triggers(game, side, n, player, lk):
+            if text in out and _two_targets(text, owners, lk):
+                continue
+            out.append(text)
+        return tuple(sorted(out))
 
     return Recorded(
         lands=_names(t.lands_played, lk),
@@ -251,6 +343,8 @@ def recorded_turn(game: Game, n: int, lk: Lookups, side: Side = "user") -> Recor
         rejected="ambiguous_activation"
         if any(_ambiguous(game, side, n, p, lk) for p in (side, other))
         else None,
+        triggers=triggers(side),
+        other_triggers=triggers(other),
     )
 
 
@@ -313,6 +407,19 @@ def outcome(view: dict, lk: Lookups) -> Outcome:
     return Outcome(end_state(view), permanents(sides[0]), permanents(sides[1]))
 
 
+def outcome_differs(a: Outcome, b: Outcome) -> frozenset[str]:
+    """The aspects of two Outcomes' permanents that differ, in the names `history._RELEVANT` keys
+    on, or `other` when none do (the Outcomes then differ only in `end`)."""
+    fields = {"tapped": 1, "counters": 2, "attachments": 3, "power": 4}
+
+    def sides(o: Outcome, i: int) -> list[list[tuple[str, Any]]]:
+        return [sorted((p[0], p[i]) for p in ps) for ps in (o.user_permanents, o.oppo_permanents)]
+
+    return frozenset(k for k, i in fields.items() if sides(a, i) != sides(b, i)) or frozenset(
+        {"other"}
+    )
+
+
 def card_names(view: dict) -> dict[int, str]:
     return {
         c["id"]: view_name(c)
@@ -371,7 +478,15 @@ def option_progress(
         # Only the card's own activated abilities: its whole text could contain a trigger's.
         own = _abilities(names.get(label["card"], ""), lk)[0]
         # Each use spends one logged activation, or 0, 1 or 2 pumps would all match one log line.
-        hit = next((a for a in sorted(Counter(logged) - Counter(used)) if a in own), None)
+        # The label's own text goes first: another card's ability may share a fitting text, and
+        # spending that one would leave its real activation unmatched. Forge's `ability` is not
+        # oracle text, so where it normalises to neither form the first fitting text is taken.
+        unused = sorted(Counter(logged) - Counter(used))
+        mine_text = normalise(label.get("ability", ""), names.get(label["card"], ""))
+        preferred = {mine_text, mine_text.partition(":")[2].strip()}
+        hit = next((a for a in unused if a in own and a in preferred), None) or next(
+            (a for a in unused if a in own), None
+        )
         if hit is None:
             return None
         acts = tuple(sorted((*used, hit)))
@@ -384,13 +499,97 @@ def option_progress(
     return progress
 
 
-def end_matches(view: dict, progress: Progress, attacked: bool, rec: Recorded) -> bool:
+def fired_progress(
+    fired: list[dict], active: str, progress: Progress, rec: Recorded, lk: Lookups
+) -> Progress:
+    """The progress after `fired`: each firing satisfies every logged text of its player that is
+    one of its card's trigger texts. A firing names its card, not which trigger fired, so a card
+    with two triggers satisfies either.
+
+    A text is credited once per firing, up to the times `rec` requires it. One firing of a card
+    with two triggers credits both texts, which is lenient: it can only fail to kill a wrong line.
+    More firings than entries is fine. Firings belong to the whole line (the helper may tag one
+    on a later decision's edge), so only the union over the line is ever checked."""
+    trigs, other_trigs = Counter(progress.trigs), Counter(progress.other_trigs)
+    for f in fired:
+        mine = f["player"] == active
+        have = trigs if mine else other_trigs
+        need = Counter(rec.triggers if mine else rec.other_triggers)
+        own = _abilities(view_name({"name": f["card"], "token": f.get("token")}), lk)[1]
+        for t in need:
+            if t in own and have[t] < need[t]:
+                have[t] += 1
+    return progress._replace(
+        trigs=tuple(sorted(trigs.elements())), other_trigs=tuple(sorted(other_trigs.elements()))
+    )
+
+
+# The record fields a turn can fail on, in the order `end_failure` reports them. History's
+# `_RELEVANT` names fields from here, so a rename must reach both.
+FIELDS = (
+    "lands", "creatures", "noncreatures", "spells", "other_spells", "activations",
+    "other_activations", "attackers", "blocks", "triggers", "user_hand", "user_battlefield",
+    "oppo_battlefield", "user_life", "oppo_life", "oppo_hand_count",
+)  # fmt: skip
+
+
+def _failures(view: dict, progress: Progress, attacked: bool, rec: Recorded) -> list[str]:
+    """Every field the end fails, in `FIELDS` order. `blocks` is checked at the declaration
+    (`option_progress`), never at the end, so it is not among them."""
     done = Progress(
         tuple(map(len, _lists(rec))),
         tuple(sorted(rec.activations or ())),
         tuple(sorted(rec.other_activations or ())),
+        tuple(sorted(rec.triggers or ())),
+        tuple(sorted(rec.other_triggers or ())),
     )
-    return progress == done and (attacked or not rec.attackers) and end_state(view) == rec.end
+    failed = [f for f, a, b in zip(FIELDS, progress.lists, done.lists, strict=False) if a != b]
+    failed += [
+        f
+        for f, bad in (
+            ("activations", progress.acts != done.acts),
+            ("other_activations", progress.other_acts != done.other_acts),
+            ("attackers", bool(rec.attackers) and not attacked),
+            ("triggers", progress[3:] != done[3:]),
+        )
+        if bad
+    ]
+    got = end_state(view)
+    return failed + [f for f in FIELDS[10:] if getattr(got, f) != getattr(rec.end, f)]
+
+
+def end_failure(view: dict, progress: Progress, attacked: bool, rec: Recorded) -> str | None:
+    """The first field of `FIELDS` a line's end fails on the record, or None if it matches."""
+    return next(iter(_failures(view, progress, attacked, rec)), None)
+
+
+def end_matches(
+    view: dict, progress: Progress, attacked: bool, rec: Recorded, triggers: bool = True
+) -> bool:
+    """Whether a line ends on the record. `triggers=False` leaves out the logged-trigger check,
+    only to tell `trigger_unfired` from `no_match`."""
+    return all(f == "triggers" and not triggers for f in _failures(view, progress, attacked, rec))
+
+
+def pruned_field(label: dict, player: str, active: str, rec: Recorded) -> str | None:
+    """The record field an option that `option_progress` pruned failed on, `None` for a label
+    kind it never prunes."""
+    mine = player == active
+    match label.get("action"):
+        case "play_land":
+            return "lands"
+        case "cast":
+            held = [
+                f
+                for f in ("creatures", "noncreatures", "spells")
+                if label["face"] in getattr(rec, f)
+            ]
+            # A face in no list could be a creature or a spell: claiming one could wrongly
+            # attribute a kill, so none is.
+            return (held or ["-"])[-1] if mine else "other_spells"
+        case "activate":
+            return "activations" if mine else "other_activations"
+    return "attackers" if "attackers" in label else "blocks" if "blocks" in label else None
 
 
 def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
@@ -400,12 +599,14 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
     # searches first has the AI's blocks, so the real line's end may only match once the real
     # blocks are put in. The memo key includes the checkpoint, so none is skipped before it lands.
     checkpoints: dict[tuple[int, ...], None] = {}
+    unfired: dict[tuple[int, ...] | None, None] = {}
     seen: set[tuple] = set()
     # Depth-first with an explicit stack, options pushed in reverse so the first path found is
     # Forge's order. The memo key leaves out the path: a merged node with the same progress has
     # the same future, which keeps stacked splits (payment variants) linear instead of exponential.
+    root = fired_progress(graph["root_fired"], "expert", Progress(), rec, lk)
     stack: list[tuple[int, tuple[int, ...], Progress, bool, tuple[int, ...] | None]] = [
-        (graph["root"], (), Progress(), False, None)
+        (graph["root"], (), root, False, None)
     ]
     while stack:
         nid, path, used, attacked, checkpoint = stack.pop()
@@ -420,6 +621,8 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
             if end_matches(state, used, attacked, rec):
                 line = Line(outcome(state, lk), path, checkpoint)
                 found.setdefault((line.outcome, checkpoint), line)
+            elif end_matches(state, used, attacked, rec, triggers=False):
+                unfired.setdefault(checkpoint)
             continue
         names = card_names(state)
         # A 3a graph is the expert's turn, and its nodes are the expert's decisions.
@@ -429,6 +632,7 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
             step = option_progress(label, player, "expert", names, used, rec, lk)
             if step is None:
                 continue
+            step = fired_progress(o["fired"], "expert", step, rec, lk)
             now = attacked or "attackers" in label
             p = path + (o["index"],)
             child = nodes[o["child"]]
@@ -440,4 +644,4 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
                 cp = p
             stack.append((o["child"], p, step, now, cp))
 
-    return Match(tuple(found.values()), tuple(checkpoints))
+    return Match(tuple(found.values()), tuple(checkpoints), tuple(unfired))

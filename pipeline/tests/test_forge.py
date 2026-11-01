@@ -17,6 +17,7 @@ from wtp.cards import AbilityDb, CardDb
 from wtp.filters import Lookups
 from wtp.forge import ForgeHelper, HelperError, build_graph, missing_cards
 from wtp.history import rebuild_game
+from wtp.matching import _abilities, normalise
 from wtp.oracle import OracleDb
 from wtp.replay import iter_games
 
@@ -179,6 +180,7 @@ REAL_CARDS = [
     (2, "TST", "Swamp", "basic", "Land - Swamp", 0),
     (3, "TST", "Plains", "basic", "Land - Plains", 0),
     (4, "TST", "Mountain", "basic", "Land - Mountain", 0),
+    (5, "TST", "Island", "basic", "Land - Island", 0),
     (60, "TST", "Grizzly Bears", "common", "Creature - Bear", 2),
     (61, "TST", "Attended Knight", "common", "Creature - Human Knight", 3),
     (63, "TST", "Battlegrowth", "common", "Instant", 1),
@@ -188,11 +190,16 @@ REAL_CARDS = [
     (67, "TST", "Gray Ogre", "common", "Creature - Ogre", 3),
     (68, "TST", "Stir Up Trouble", "common", "Sorcery", 1),
     (69, "TST", "Banisher Priest", "uncommon", "Creature - Human Cleric", 3),
+    (70, "TST", "Shore Up", "common", "Instant", 1),
+    (71, "TST", "Ajani's Pridemate", "uncommon", "Creature - Cat Soldier", 2),
+    (72, "TST", "Chaplain's Blessing", "common", "Sorcery", 1),
+    (73, "TST", "Frozen Shade", "common", "Creature - Shade", 3),
+    (74, "TST", "Magnificent End", "common", "Instant", 5),
     (62, "TTST", "Soldier", "token", "Creature - Soldier", 0),
 ]
 REAL_ORACLE = [
     {"name": n, "mana_cost": "", "type_line": f"Basic Land — {n}", "oracle_text": "",
-     "keywords": []} for n in ("Forest", "Swamp", "Plains", "Mountain")
+     "keywords": []} for n in ("Forest", "Swamp", "Plains", "Mountain", "Island")
 ] + [
     {"name": "Grizzly Bears", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
      "oracle_text": "", "keywords": []},
@@ -216,12 +223,26 @@ REAL_ORACLE = [
     {"name": "Banisher Priest", "mana_cost": "{1}{W}{W}", "type_line": "Creature — Human Cleric",
      "oracle_text": "When Banisher Priest enters, exile target creature an opponent controls until "
                     "Banisher Priest leaves the battlefield.", "keywords": []},
+    {"name": "Shore Up", "mana_cost": "{U}", "type_line": "Instant",
+     "oracle_text": "Target creature you control gets +1/+1 and gains hexproof until end of turn. "
+                    "Untap it. (It can't be the target of spells or abilities your opponents "
+                    "control.)", "keywords": []},
+    {"name": "Ajani's Pridemate", "mana_cost": "{1}{W}", "type_line": "Creature — Cat Soldier",
+     "oracle_text": "Whenever you gain life, put a +1/+1 counter on Ajani's Pridemate.",
+     "keywords": []},
+    {"name": "Chaplain's Blessing", "mana_cost": "{W}", "type_line": "Sorcery",
+     "oracle_text": "You gain 5 life.", "keywords": []},
+    {"name": "Frozen Shade", "mana_cost": "{2}{B}", "type_line": "Creature — Shade",
+     "oracle_text": "{B}: Frozen Shade gets +1/+1 until end of turn.", "keywords": []},
+    {"name": "Magnificent End", "mana_cost": "{4}{W}", "type_line": "Instant",
+     "oracle_text": "This spell costs {3} less to cast if it targets a tapped creature.\n"
+                    "Magnificent End deals 5 damage to target creature.", "keywords": []},
 ]  # fmt: skip
 
 
-def _expert_lines(tmp_path, cols: dict[str, str], turn: int) -> dict:
+def _expert_lines(tmp_path, cols: dict[str, str], turn: int, abilities=()) -> dict:
     """The expert-lines row for user turn `turn` of a one-game replay, through the real helper."""
-    data = build_data_dir_real(tmp_path, [game_row(**cols)])
+    data = build_data_dir_real(tmp_path, [game_row(**cols)], abilities)
     (paths.candidates_dir(data)).mkdir(parents=True)
     row = {"game_key": "d1:1:1", "turn": turn, "rebuild_notes": []}
     (paths.candidates_dir(data) / "TST.jsonl").write_text(json.dumps(row) + "\n", "utf-8")
@@ -265,6 +286,29 @@ def build_data_dir_real(tmp_path, rows: list[dict[str, str]], abilities=()):
 
 
 @pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_label_ability_normalises_to_the_oracle_text(tmp_path):
+    # matching.option_progress prefers the logged text equal to the label's own ability, which
+    # only works if Forge's ability text normalises like the oracle line or its effect.
+    data = build_data_dir_real(tmp_path, [])
+    lk = Lookups.load(
+        "TST",
+        CardDb.from_csv(paths.cards_csv(data)),
+        AbilityDb.from_csv(paths.abilities_csv(data)),
+        OracleDb.from_jsonl_gz(paths.oracle_file(data)),
+    )
+    battlefield = [{"id": 1, "name": "Swamp"}, {"id": 2, "name": "Frozen Shade"}]
+    expert = {"life": 20, "hand": [], "battlefield": battlefield}
+    graph = build_graph({"turn": 3, "expert": expert, "opponent": {"life": 20}}, seed=1)
+    (ability,) = {
+        o["label"]["ability"]
+        for n in graph["nodes"]
+        for o in n["options"]
+        if o["label"].get("action") == "activate"
+    }
+    assert normalise(ability, "Frozen Shade") in _abilities("Frozen Shade", lk)[0]
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
 def test_real_helper_pins_a_synthetic_turn(tmp_path):
     r = _real_turn(
         tmp_path,
@@ -302,14 +346,18 @@ def test_real_helper_token_names_match(tmp_path):
 
 
 def _quiet(side: str, n: int, hand: str, forests: int, mountains: int, bears: str = "",
-           land: str = "1", **plays: str) -> dict[str, str]:  # fmt: skip
-    """One turn's columns: the expert has `forests` of their `land`, the opponent `mountains`."""
+           land: str = "1", expert_lands: str | None = None, oppo_land: str = "4",
+           **plays: str) -> dict[str, str]:  # fmt: skip
+    """One turn's columns: the expert has `forests` of their `land` (or the IDs `expert_lands`),
+    the opponent `mountains` of their `oppo_land`."""
     p = f"{side}_turn_{n}_"
     eot = {
         "eot_user_cards_in_hand": hand,
-        "eot_user_lands_in_play": "|".join([land] * forests),
+        "eot_user_lands_in_play": "|".join([land] * forests)
+        if expert_lands is None
+        else expert_lands,
         "eot_user_creatures_in_play": bears,
-        "eot_oppo_lands_in_play": "|".join(["4"] * mountains),
+        "eot_oppo_lands_in_play": "|".join([oppo_land] * mountains),
         "eot_oppo_cards_in_hand": "7.0",
         "eot_user_life": "20.0",
         "eot_oppo_life": "20.0",
@@ -317,7 +365,7 @@ def _quiet(side: str, n: int, hand: str, forests: int, mountains: int, bears: st
     return {p + k: v for k, v in (eot | plays).items()}
 
 
-def _rebuild(tmp_path, cols: dict[str, str], turn: int, abilities=()):
+def _rebuild(tmp_path, cols: dict[str, str], turn: int, abilities=(), calls=None):
     data = build_data_dir_real(tmp_path, [game_row(**cols)], abilities)
     lk = Lookups.load(
         "TST",
@@ -327,7 +375,68 @@ def _rebuild(tmp_path, cols: dict[str, str], turn: int, abilities=()):
     )
     (g,) = iter_games(paths.replay_file("TST", data))
     with ForgeHelper() as h:
-        return rebuild_game(h, g, [turn], lk, 1, 3000)[turn]
+        return rebuild_game(h if calls is None else _Recording(h, calls), g, [turn], lk, 1, 3000)[
+            turn
+        ]
+
+
+class _Recording:
+    """A helper that notes each request's command and the game turn of its position."""
+
+    def __init__(self, helper: ForgeHelper, calls: list[tuple[str, int]]):
+        self.helper, self.calls = helper, calls
+
+    def request(self, cmd: str, **fields) -> dict:
+        self.calls.append((cmd, fields["position"]["turn"]))
+        return self.helper.request(cmd, **fields)
+
+
+def _mana_left_up(shore_up: bool) -> dict[str, str]:
+    """On the play: Forest, Forest, Island, then Grizzly Bears on user turn 3, payable leaving
+    the Island or a Forest up. With `shore_up`, the expert casts Shore Up ({U}) on the Bears on
+    the opponent's turn 3."""
+    held = "|70"
+    cast, after = ({"user_instants_sorceries_cast": "70"}, "") if shore_up else ({}, held)
+    return {
+        "opening_hand": "1|1|1|1|5|60|70",
+        "deck_Forest": "16", "deck_Island": "1", "deck_Grizzly Bears": "1", "deck_Shore Up": "1",
+        **_quiet("user", 1, "1|1|1|5|60" + held, 1, 0, lands_played="1"),
+        **_quiet("oppo", 1, "1|1|1|5|60" + held, 1, 1, lands_played="4"),
+        **_quiet("user", 2, "1|1|1|5|60" + held, 2, 1, cards_drawn="1", lands_played="1"),
+        **_quiet("oppo", 2, "1|1|1|5|60" + held, 2, 2, lands_played="4"),
+        **_quiet("user", 3, "1|1|1|1" + held, 0, 2, "60", expert_lands="1|1|5", cards_drawn="1",
+                 lands_played="5", creatures_cast="60"),
+        **_quiet("oppo", 3, "1|1|1|1" + after, 0, 3, "60", expert_lands="1|1|5",
+                 lands_played="4", **cast),
+        **_quiet("user", 4, "1|1|1|1" + after, 0, 3, "60", expert_lands="1|1|1|5",
+                 cards_drawn="1", lands_played="1"),
+    }  # fmt: skip
+
+
+# Game turns of user turn 3 and opponent turn 3 on the play.
+USER_3, OPPO_3 = 5, 6
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_keeps_the_mana_left_up(tmp_path):
+    """Review Focus 1: leaving the Island up and leaving a Forest up are two histories, and only
+    the one that left the Island up can cast Shore Up on the opponent's turn."""
+    calls: list[tuple[str, int]] = []
+    r = _rebuild(tmp_path, _mana_left_up(True), 4, calls=calls)
+    assert (r.reason, r.histories) == (None, 1)
+    assert calls.count(("export", USER_3)) == 2
+    assert calls.count(("export", OPPO_3)) == 1
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_land_profiles_merge_when_the_expert_has_no_plays(tmp_path):
+    """Without the instant, which land the expert left up can't matter on the opponent's turn:
+    its two starts are one root, so one history is replayed and exported."""
+    calls: list[tuple[str, int]] = []
+    r = _rebuild(tmp_path, _mana_left_up(False), 4, calls=calls)
+    assert (r.reason, r.histories) == (None, 1)
+    assert calls.count(("export", USER_3)) == 2
+    assert calls.count(("export", OPPO_3)) == 1
 
 
 # On the play: Forest; Forest and Grizzly Bears; Battlegrowth on the Bears. The opponent plays a
@@ -518,3 +627,254 @@ def test_real_helper_rebuilds_an_until_leaves_exile(tmp_path):
     (host,) = [c for c in r.position["expert"]["battlefield"] if c["name"] == "Banisher Priest"]
     assert (bears["name"], bears["until_leaves"]) == ("Grizzly Bears", True)
     assert f"|ExiledWith:{host['id']}" in bears["extra"]
+
+
+def _pridemate_game(logged: bool) -> dict[str, str]:
+    """On the play, a Plains each turn; on turn 3 the expert casts Ajani's Pridemate and
+    Chaplain's Blessing. 17Lands keeps no order across the two lists, so only a logged trigger
+    says the Pridemate came first and got the counter."""
+    hand = "3|3|3|3|71|72"
+    return {
+        "opening_hand": "3|3|3|3|3|71|72",
+        "deck_Plains": "16", "deck_Ajani's Pridemate": "1", "deck_Chaplain's Blessing": "1",
+        **_quiet("user", 1, hand, 1, 0, land="3", lands_played="3"),
+        **_quiet("oppo", 1, hand, 1, 1, land="3", lands_played="4"),
+        **_quiet("user", 2, hand, 2, 1, land="3", cards_drawn="3", lands_played="3"),
+        **_quiet("oppo", 2, hand, 2, 2, land="3", lands_played="4"),
+        **_quiet("user", 3, "3|3|3|3", 3, 2, "71", land="3", cards_drawn="3", lands_played="3",
+                 creatures_cast="71", user_instants_sorceries_cast="72", eot_user_life="25.0",
+                 **({"user_abilities": "901"} if logged else {})),
+    }  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_pins_by_a_logged_trigger(tmp_path):
+    gain = [(901, "Whenever you gain life, put a +1/+1 counter on CARDNAME.")]
+    r = _expert_lines(tmp_path / "logged", _pridemate_game(True), 3, gain)
+    assert (r["reason"], r["trigger_pruned"]) == ("pinned", True)
+    (cat,) = [p for p in r["end"]["user_permanents"] if p[0] == "Ajani's Pridemate"]
+    assert cat[2] == [["P1P1", 1]]
+    r = _expert_lines(tmp_path / "unlogged", _pridemate_game(False), 3, gain)
+    assert r["reason"] == "ambiguous"
+
+
+def _two_pridemates_game(logged: str) -> dict[str, str]:
+    """Turn 2: a Pridemate. Turn 3: the second Pridemate and Chaplain's Blessing, with the
+    trigger logged as `logged`."""
+    return {
+        "opening_hand": "3|3|3|3|71|71|72",
+        "deck_Plains": "16", "deck_Ajani's Pridemate": "2", "deck_Chaplain's Blessing": "1",
+        **_quiet("user", 1, "3|3|3|71|71|72", 1, 0, land="3", lands_played="3"),
+        **_quiet("oppo", 1, "3|3|3|71|71|72", 1, 1, land="3", lands_played="4"),
+        **_quiet("user", 2, "3|3|3|71|72", 2, 1, "71", land="3", cards_drawn="3",
+                 lands_played="3", creatures_cast="71"),
+        **_quiet("oppo", 2, "3|3|3|71|72", 2, 2, "71", land="3", lands_played="4"),
+        **_quiet("user", 3, "3|3|3", 3, 2, "71|71", land="3", cards_drawn="3", lands_played="3",
+                 creatures_cast="71", user_instants_sorceries_cast="72", eot_user_life="25.0",
+                 user_abilities=logged),
+    }  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_pins_by_a_trigger_logged_twice(tmp_path):
+    """The gain makes both Pridemates fire at once, so the two firings sit on the edges of the
+    `trigger_order` decision, and only the union over the line is checked. Nobody should
+    "simplify" this to per-edge checks. Logged twice, the second Pridemate was out first and both
+    got a counter; logged once, the turn-2 Pridemate fires in either order."""
+    gain = [(901, "Whenever you gain life, put a +1/+1 counter on Ajani's Pridemate.")]
+    r = _expert_lines(tmp_path / "twice", _two_pridemates_game("901|901"), 3, gain)
+    assert (r["reason"], r["trigger_pruned"]) == ("pinned", True)
+    cats = [p for p in r["end"]["user_permanents"] if p[0] == "Ajani's Pridemate"]
+    assert [p[2] for p in cats] == [[["P1P1", 1]]] * 2
+    r = _expert_lines(tmp_path / "once", _two_pridemates_game("901"), 3, gain)
+    assert r["reason"] == "ambiguous"
+
+
+# On the play: Forest; Forest and Grizzly Bears; a Forest, a Llanowar Elves (summoning sick, so it
+# can't pay) and a Battlegrowth on the Bears or the Elves. The opponent plays a Mountain each turn.
+# The record can't tell the targets apart; user turn 4 can: only the Bears with the counter hits for
+# 3. Opponent turn 4 is recorded, so user turn 4 isn't the game's last recorded turn.
+COUNTER_TARGET_QUIET = {
+    "opening_hand": "1|1|1|1|60|66|63",
+    "deck_Forest": "16", "deck_Grizzly Bears": "2", "deck_Llanowar Elves": "2",
+    "deck_Battlegrowth": "2",
+    **_quiet("user", 1, "1|1|1|60|66|63", 1, 0, lands_played="1"),
+    **_quiet("oppo", 1, "1|1|1|60|66|63", 1, 1, lands_played="4"),
+    **_quiet("user", 2, "1|1|1|66|63", 2, 1, "60", cards_drawn="1", lands_played="1",
+             creatures_cast="60"),
+    **_quiet("oppo", 2, "1|1|1|66|63", 2, 2, "60", lands_played="4"),
+    **_quiet("user", 3, "1|1|1", 3, 2, "60|66", cards_drawn="1", lands_played="1",
+             creatures_cast="66", user_instants_sorceries_cast="63"),
+    **_quiet("oppo", 3, "1|1|1", 3, 3, "60|66", lands_played="4"),
+    **_quiet("user", 4, "1|1|1", 4, 3, "60|66", cards_drawn="1", lands_played="1"),
+    **_quiet("oppo", 4, "1|1|1", 4, 4, "60|66", lands_played="4"),
+}  # fmt: skip
+COUNTER_TARGET_GAME = COUNTER_TARGET_QUIET | _quiet(
+    "user", 4, "1|1|1", 4, 3, "60|66", cards_drawn="1", lands_played="1",
+    creatures_attacked="60", creatures_unblocked="60", eot_oppo_life="17.0",
+)  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_settles_a_counter_target(tmp_path):
+    """The Bears and the Elves are both legal targets; the Bears' 3 damage on user turn 4 kills the
+    Elves' hypothesis, and with a quiet turn 4 nothing settles it."""
+    r = _expert_lines(tmp_path / "hit", COUNTER_TARGET_GAME, 3)
+    assert (r["reason"], r["detail"], r["differs"]) == (
+        "pinned", "later_turns", ["counters", "power"],
+    )  # fmt: skip
+    counters = {p[0]: dict(p[2]) for p in r["end"]["user_permanents"]}
+    assert counters["Grizzly Bears"] == {"P1P1": 1}
+    assert "killed:no_match@user4:oppo_life" in r["kills"]
+    quiet = _expert_lines(tmp_path / "quiet", COUNTER_TARGET_QUIET, 3)
+    assert (quiet["reason"], quiet["detail"]) == ("ambiguous", "later_turns:several")
+
+
+# The counter's target is settled for user turn 4 by what follows it: the opponent's quiet turn 4,
+# then the expert's turn 5, where only the Bears with the counter hit for 3. Opponent turn 5 is
+# recorded, so the hit isn't on the game's last recorded turn.
+LATER_TURNS = COUNTER_TARGET_QUIET | {
+    **_quiet("user", 5, "1|1|1|1", 4, 4, "60|66", cards_drawn="1", creatures_attacked="60",
+             creatures_unblocked="60", eot_oppo_life="17.0"),
+    **_quiet("oppo", 5, "1|1|1|1", 4, 5, "60|66", lands_played="4"),
+    "num_turns": "5",
+}  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_settles_an_ambiguous_history(tmp_path):
+    """Battlegrowth on the Bears or the Elves (user turn 3) leaves two histories at the start of
+    user turn 4; the Bears' 3 damage on user turn 5 settles it."""
+    r = _rebuild(tmp_path, LATER_TURNS, 4)
+    assert (r.reason, r.detail) == (None, "later_turns")
+    assert r.position is not None
+    bears = [c for c in r.position["expert"]["battlefield"] if c["name"] == "Grizzly Bears"]
+    assert [c.get("counters") for c in bears] == [{"P1P1": 1}]
+    assert r.kills == ("killed:no_match@user5:oppo_life",)
+    # With a quiet turn 5 nothing tells the targets apart.
+    calm = {"user_turn_5_creatures_attacked": "", "user_turn_5_creatures_unblocked": "",
+            "user_turn_5_eot_oppo_life": "20.0"}  # fmt: skip
+    quiet = _rebuild(tmp_path / "quiet", LATER_TURNS | calm, 4)
+    assert (quiet.reason, quiet.detail) == ("ambiguous_history", "later_turns:several")
+
+
+def _mana_game(instant: bool, attack: bool = False) -> dict[str, str]:
+    """On the play: Forests on turns 1-3, an Island and a Grizzly Bears on turn 4, which leaves
+    Forest and Island or two Forests up. On opponent turn 4 the expert casts Shore Up ({U}) on the
+    Bears if `instant`. With `attack`, the opponent's Gray Ogre (cast on their turn 3) first hits
+    the expert unblocked on opponent turn 4. User turn 5 is recorded and quiet, so opponent turn 4
+    isn't the game's last recorded turn."""
+    ogre = {"eot_oppo_creatures_in_play": "67", "eot_oppo_cards_in_hand": "6.0"} if attack else {}
+    hit = {"creatures_attacked": "67", "creatures_unblocked": "67"} if attack else {}
+    life = "18.0" if attack else "20.0"
+    f4 = "1|1|1|5"
+    return {
+        "num_turns": "5",
+        "opening_hand": "1|1|1|1|5|60|70",
+        "deck_Forest": "9", "deck_Island": "2", "deck_Grizzly Bears": "2", "deck_Shore Up": "2",
+        "deck_Gray Ogre": "2",
+        **_quiet("user", 1, "1|1|1|5|60|70", 1, 0, lands_played="1"),
+        **_quiet("oppo", 1, "1|1|1|5|60|70", 1, 1, lands_played="4"),
+        **_quiet("user", 2, "1|1|1|5|60|70", 2, 1, cards_drawn="1", lands_played="1"),
+        **_quiet("oppo", 2, "1|1|1|5|60|70", 2, 2, lands_played="4"),
+        **_quiet("user", 3, "1|1|1|5|60|70", 3, 2, cards_drawn="1", lands_played="1"),
+        **_quiet("oppo", 3, "1|1|1|5|60|70", 3, 3, lands_played="4",
+                 **({"creatures_cast": "67"} | ogre if attack else {})),
+        **_quiet("user", 4, "1|1|1|1|70", 4, 3, "60", expert_lands=f4, cards_drawn="1",
+                 lands_played="5", creatures_cast="60", **ogre),
+        **_quiet("oppo", 4, "1|1|1|1" if instant else "1|1|1|1|70", 4, 4, "60", expert_lands=f4,
+                 lands_played="4", eot_user_life=life, **ogre, **hit,
+                 **({"user_instants_sorceries_cast": "70"} if instant else {})),
+        **_quiet("user", 5, "1|1|1|1" if instant else "1|1|1|1|70", 5, 4, "60",
+                 expert_lands="1|1|1|1|5", cards_drawn="1", lands_played="1",
+                 eot_user_life=life, **ogre),
+    }  # fmt: skip
+
+
+def _held(r: dict) -> tuple:
+    return r["reason"], r["held_up"], r["held_unpriced"], r["held_detail"]
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+@pytest.mark.parametrize("attack", [False, True])
+def test_real_helper_grades_the_held_instant(tmp_path, attack):
+    """Bears paid from two of Forest, Forest, Forest and Island leaves Forest and Island or two
+    Forests up. Only the first holds Shore Up ({U}), and the record shows it cast next turn, which
+    proves that end; the opponent's unblocked attacker before it mustn't change that. Without the
+    cast nothing says which end was real."""
+    r = _expert_lines(tmp_path / "instant", _mana_game(True, attack), 4)
+    assert _held(r) == ("pinned", ["Shore Up"], [], "proven")
+    r = _expert_lines(tmp_path / "none", _mana_game(False, attack), 4)
+    assert _held(r) == ("pinned", None, [], "ungraded:several")
+
+
+def _end_game() -> dict[str, str]:
+    """On the play: Forests on turns 1-2, Plains on turns 3-4 and a Grizzly Bears on turn 4,
+    which leaves two Plains or a Forest and a Plains up. Magnificent End stays in hand and the
+    opponent never attacks, so it is never cast."""
+    old, p4 = "1|1|3|3|60|74", "1|1|3|3"
+    return {
+        "num_turns": "5",
+        "opening_hand": "1|1|3|3|60|74|1",
+        "deck_Forest": "9", "deck_Plains": "9", "deck_Grizzly Bears": "2",
+        "deck_Magnificent End": "2",
+        **_quiet("user", 1, old, 1, 0, lands_played="1"),
+        **_quiet("oppo", 1, old, 1, 1, lands_played="4"),
+        **_quiet("user", 2, old, 2, 1, cards_drawn="1", lands_played="1"),
+        **_quiet("oppo", 2, old, 2, 2, lands_played="4"),
+        **_quiet("user", 3, "1|1|1|3|60|74", 0, 2, expert_lands="1|1|3", cards_drawn="1",
+                 lands_played="3"),
+        **_quiet("oppo", 3, "1|1|1|3|60|74", 0, 3, expert_lands="1|1|3", lands_played="4"),
+        **_quiet("user", 4, "1|1|1|1|74", 0, 3, "60", expert_lands=p4, cards_drawn="1",
+                 lands_played="3", creatures_cast="60"),
+        **_quiet("oppo", 4, "1|1|1|1|74", 0, 4, "60", expert_lands=p4, lands_played="4"),
+        **_quiet("user", 5, "1|1|1|1|74", 0, 4, "60", expert_lands=p4 + "|1", cards_drawn="1",
+                 lands_played="1"),
+    }  # fmt: skip
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_holds_magnificent_end_whichever_lands_paid(tmp_path):
+    """Both ways to pay for the Bears leave {1}{W} up, so the End is held either way: the grade
+    is that it was held, not that it was cast, and needs no help from the opponent's turn."""
+    r = _expert_lines(tmp_path, _end_game(), 4)
+    assert _held(r) == ("pinned", ["Magnificent End"], [], "determined")
+
+
+@pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")
+def test_real_helper_replays_a_target_reduced_spell(tmp_path):
+    """On the expert's turn 3 the opponent kills the attacking Bears with Magnificent End for {1}{W}
+    from two Plains. Forge prices the {3} reduction only once the tapped target is chosen, so
+    without the target-aware check the cast is never offered and the record has no match."""
+    cols = {
+        "opening_hand": "1|1|1|1|1|60|60",
+        "deck_Forest": "16", "deck_Grizzly Bears": "2", "deck_Magnificent End": "2",
+        **_quiet("user", 1, "1|1|1|1|60|60", 1, 0, lands_played="1"),
+        **_quiet("oppo", 1, "1|1|1|1|60|60", 1, 1, lands_played="3", oppo_land="3"),
+        **_quiet("user", 2, "1|1|1|1|60", 2, 1, "60", cards_drawn="1", lands_played="1",
+                 creatures_cast="60", oppo_land="3"),
+        **_quiet("oppo", 2, "1|1|1|1|60", 2, 2, "60", lands_played="3", oppo_land="3"),
+        **_quiet("user", 3, "1|1|1|1|60", 3, 2, "", cards_drawn="1", lands_played="1",
+                 creatures_attacked="60", oppo_land="3", oppo_instants_sorceries_cast="74",
+                 eot_oppo_cards_in_hand="6.0"),
+        **_quiet("oppo", 3, "1|1|1|1|60", 3, 3, "", lands_played="3", oppo_land="3",
+                 eot_oppo_cards_in_hand="6.0"),
+        **_quiet("user", 4, "1|1|1|1|1", 4, 3, "", cards_drawn="1", lands_played="1",
+                 oppo_land="3", eot_oppo_cards_in_hand="6.0"),
+    }  # fmt: skip
+    r = _rebuild(tmp_path, cols, 4)
+    assert (r.reason, r.histories) == (None, 1)
+    assert r.position is not None
+    assert [c["name"] for c in r.position["expert"]["battlefield"]] == ["Forest"] * 3
+    assert [c["name"] for c in r.position["expert"]["graveyard"]] == ["Grizzly Bears"]
+    assert [c["name"] for c in r.position["opponent"]["graveyard"]] == ["Magnificent End"]
+
+
+def test_helper_jar_env_var_overrides_the_default(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("WTP_HELPER_JAR", raising=False)
+    assert paths.helper_jar() == paths.repo_root() / "forge-helper" / "target" / "forge-helper.jar"
+    monkeypatch.setenv("WTP_HELPER_JAR", "copy.jar")
+    # Absolute, so the helper's working directory can't change which jar it names.
+    assert paths.helper_jar() == (tmp_path / "copy.jar").resolve()
+    assert ForgeHelper()._cmd == ["java", "-jar", str((tmp_path / "copy.jar").resolve())]

@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import forge.game.GameEntity;
 import forge.game.card.Card;
+import forge.game.card.CounterEnumType;
 import forge.game.combat.Combat;
 import forge.game.player.Player;
 import forge.game.zone.ZoneType;
@@ -395,23 +396,46 @@ public final class View {
     }
 
     /**
-     * The fingerprint with every land's {@code tapped} cleared. Which lands paid for a turn's plays multiplies
-     * its ends without changing anything a later turn starts from but instant-speed mana, so a history rebuild
-     * keeps one of them (plan 3b). The view has no card types, so the lands are looked up in the live game.
+     * The fingerprint with {@code tapped} cleared on the non-active player's lands that their next untap step
+     * will untap. Those taps change nothing before then: that player gets no turn in between, and replay mode
+     * (history.py's {@code no_mana}) rejects any mana they would pay from such lands on the active player's turn.
+     * <p>
+     * The active player's lands keep their taps. The mana a player leaves up is a real choice that the other
+     * player's turn can prove (an instant cast from the Island left untapped), so ends differing in it are
+     * different histories (user, 2026-10-28). Which of two Forests is tapped still makes one key: canon
+     * replaces IDs with descriptions and sorts the battlefield, so the active side's lands count as a multiset.
+     * <p>
+     * A tap is kept wherever untapping is in doubt: a land Forge says won't untap (exert, "doesn't untap during
+     * your next untap step", an Untap replacement), a stun counter, a player whose untap step is restricted, and
+     * a land creature, which tapped can't block on this turn. Keeping a tap only costs histories. The view has
+     * no card types, so the lands are looked up in the live game.
      */
     static String mergeKey(Games.Loaded l, JsonObject view) {
-        Set<Integer> lands = new HashSet<>();
+        Set<Integer> untapping = new HashSet<>();
         // From the players, not the game: Forge drops a player who has lost from the game's list.
-        for (Player p : List.of(l.expert(), l.opponent())) p.getCardsIn(ZoneType.Battlefield).forEach(c -> {
-            if (c.isLand()) lands.add(c.getId());
-        });
+        for (Player p : List.of(l.expert(), l.opponent())) {
+            if (p == l.active() || restrictsUntap(p)) continue;
+            p.getCardsIn(ZoneType.Battlefield).forEach(c -> {
+                if (c.isLand() && !c.isCreature() && c.getCounters(CounterEnumType.STUN) == 0 && c.canUntap(c.getController(), true)) {
+                    untapping.add(c.getId());
+                }
+            });
+        }
         JsonObject v = view.deepCopy();
         for (String who : new String[] {"expert", "opponent"}) {
             v.getAsJsonObject(who).getAsJsonArray("battlefield").forEach(e -> {
-                if (lands.contains(e.getAsJsonObject().get("id").getAsInt())) e.getAsJsonObject().remove("tapped");
+                if (untapping.contains(e.getAsJsonObject().get("id").getAsInt())) e.getAsJsonObject().remove("tapped");
             });
         }
         return fingerprint(v);
+    }
+
+    /** Keywords that make Untap choose which permanents untap (Untap.doUntap), so none can be assumed to. */
+    private static boolean restrictsUntap(Player p) {
+        for (var k : p.getKeywords()) {
+            if (k.getOriginal().startsWith("UntapAdjust") || k.getOriginal().startsWith("OnlyUntapChosen")) return true;
+        }
+        return false;
     }
 
     public static String fingerprint(JsonObject view) {

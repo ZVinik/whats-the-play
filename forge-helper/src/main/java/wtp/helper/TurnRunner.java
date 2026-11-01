@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package wtp.helper;
 
+import com.google.common.eventbus.Subscribe;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import forge.game.card.CardView;
+import forge.game.event.GameEventSpellAbilityCast;
 import forge.game.phase.PhaseHandler;
 import forge.game.phase.PhaseType;
 import forge.util.MyRandom;
@@ -10,6 +14,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -25,14 +30,76 @@ public final class TurnRunner {
 
     public sealed interface Outcome permits AtChoice, AtEnd, Rejected, RolledBack {}
 
-    /** {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. */
-    public record AtChoice(JsonObject view, Choice choice, List<Integer> path) implements Outcome {}
+    /**
+     * {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. {@code mergeKey} is
+     * View.mergeKey there: history.py merges a turn's roots by it. {@code fired}: the triggers that fired after the
+     * path's last choice (Firings).
+     */
+    public record AtChoice(JsonObject view, String mergeKey, JsonArray fired, Choice choice, List<Integer> path) implements Outcome {
+        static AtChoice of(Games.Loaded l, Firings fired, Choice choice, List<Integer> path) {
+            JsonObject view = View.of(l);
+            return new AtChoice(view, View.mergeKey(l, view), fired.since(path.size()), choice, path);
+        }
+    }
 
     /**
-     * {@code mergeKey}: View.mergeKey of the end, so ends that differ only in which lands paid share it. {@code game}
-     * is the live game there, which export reads.
+     * {@code mergeKey}: View.mergeKey of the end, so ends that differ only in the taps of the non-active player's
+     * lands that will untap share it; the active player's taps, the mana they left up, still split ends.
+     * {@code game} is the live game there, which export reads.
      */
-    public record AtEnd(JsonObject view, String mergeKey, Games.Loaded game) implements Outcome {}
+    public record AtEnd(JsonObject view, String mergeKey, JsonArray fired, Games.Loaded game) implements Outcome {}
+
+    /**
+     * The triggers put on the stack during a run, each tagged with how many path choices had been applied, in the
+     * order they fired. They are evidence about the line, not state: they stay out of the view, so out of the
+     * fingerprint and merge_key, and two lines that reach one position are still one node. history.py requires
+     * every trigger 17Lands logged to be among a line's firings.
+     *
+     * A "may" trigger goes on the stack before it is asked (WrappedAbility.resolve calls confirmTrigger), so
+     * declining it still reports it, as a declined trigger has fired. Two kinds never reach the stack and are never
+     * reported: Static$ True triggers, optional or not, and a targeted trigger with no legal target (CR 603.3d).
+     *
+     * A trigger whose trip to the stack asks a decision (trigger_order, its own targets) fires after that decision,
+     * so its firing sits on that decision's edges, not on the edge that caused it. Only the union of root_fired and
+     * every fired along a whole line is exact; consumers must never match firings per edge.
+     */
+    static final class Firings {
+        private record Firing(int tag, JsonObject label) {}
+
+        private final Games.Loaded l;
+        private final Chooser chooser;
+        private final List<Firing> all = new ArrayList<>();
+        /** Set when an event could not be read. Guava's bus would log and swallow the exception, dropping a firing. */
+        private boolean unread;
+
+        Firings(Games.Loaded l, Chooser chooser) {
+            this.l = l;
+            this.chooser = chooser;
+            l.game().subscribeToEvents(this); // the stack event only: statics and no-target triggers never fire it
+        }
+
+        /** Reads views, all the event carries; the host's name is View's card name, so matching.view_name applies. */
+        @Subscribe
+        public void onCast(GameEventSpellAbilityCast e) {
+            try {
+                if (!e.si().isTrigger()) return;
+                CardView host = e.si().getSourceCard();
+                JsonObject f = new JsonObject();
+                f.addProperty("player", e.si().getActivatingPlayer().getId() == l.expert().getId() ? "expert" : "opponent");
+                f.addProperty("card", host.getCurrentState().getOracleName());
+                if (host.isToken()) f.addProperty("token", true);
+                all.add(new Firing(chooser.consumed().size(), f));
+            } catch (RuntimeException ex) {
+                unread = true;
+            }
+        }
+
+        JsonArray since(int tag) {
+            JsonArray out = new JsonArray();
+            for (Firing f : all) if (f.tag == tag) out.add(f.label.deepCopy());
+            return out;
+        }
+    }
 
     public record Rejected(String reason) implements Outcome {}
 
@@ -79,12 +146,14 @@ public final class TurnRunner {
     /**
      * Replay mode: both players enumerated on one Chooser, each under its allow-list ({@code allow} has
      * "expert" and "opponent"), so the path holds both players' decisions in the order Forge asks them.
+     * {@code noMana} ("expert", "opponent" or null) is the player any mana payment of whose rejects the run.
      */
-    static Outcome replay(Position p, long seed, List<Integer> prefix, Map<String, List<String>> allow) {
+    static Outcome replay(Position p, long seed, List<Integer> prefix, Map<String, List<String>> allow, String noMana) {
         Games.Loaded l = Games.load(p, seed);
         Chooser chooser = new Chooser(prefix);
-        l.expert().dangerouslySetController(new EnumeratingController(l, l.expert(), chooser, allow.get("expert")));
-        l.opponent().dangerouslySetController(new EnumeratingController(l, l.opponent(), chooser, allow.get("opponent")));
+        l.expert().dangerouslySetController(new EnumeratingController(l, l.expert(), chooser, allow.get("expert"), "expert".equals(noMana)));
+        l.opponent().dangerouslySetController(
+                new EnumeratingController(l, l.opponent(), chooser, allow.get("opponent"), "opponent".equals(noMana)));
         return drive(l, chooser, seed, prefix.size());
     }
 
@@ -98,6 +167,16 @@ public final class TurnRunner {
     static Outcome drive(Games.Loaded l, Chooser chooser, long seed, int prefixLength) {
         PhaseHandler ph = l.game().getPhaseHandler();
         if (ph.is(PhaseType.MAIN1)) ph.onStackResolved();
+        Firings fired = new Firings(l, chooser);
+        if (l.opponent().getController() instanceof Combat.Opponent o) o.fired = fired;
+        Outcome out = steps(l, chooser, seed, prefixLength, fired);
+        // A dropped firing would show a trigger 17Lands logged as unfired and kill the real line, so a run with
+        // one rejects instead.
+        return fired.unread ? new Rejected("firing_unread") : out;
+    }
+
+    private static Outcome steps(Games.Loaded l, Chooser chooser, long seed, int prefixLength, Firings fired) {
+        PhaseHandler ph = l.game().getPhaseHandler();
         try {
             for (int step = 0; step < MAX_STEPS; step++) {
                 JsonObject view = View.of(l);
@@ -105,7 +184,7 @@ public final class TurnRunner {
                     if (chooser.consumed().size() < prefixLength) {
                         throw new BadRequest("path continues past the end of the turn");
                     }
-                    return new AtEnd(view, View.mergeKey(l, view), l);
+                    return new AtEnd(view, View.mergeKey(l, view), fired.since(prefixLength), l);
                 }
                 // Reseeding from the position at each step, not from the path, gives the opponent the same
                 // reply wherever a step starts from the same position. Within a step the stream still follows
@@ -119,7 +198,7 @@ public final class TurnRunner {
         } catch (NeedChoice n) {
             AtChoice skipped = unblockable(l, chooser);
             if (skipped != null) return skipped; // a choice later in the step that skipped the blocks
-            return new AtChoice(View.of(l), n.choice, chooser.consumed());
+            return AtChoice.of(l, fired, n.choice, chooser.consumed());
         } catch (Unsupported u) {
             return new Rejected(u.reason);
         } catch (EnumeratingController.Rollback r) {
@@ -131,7 +210,7 @@ public final class TurnRunner {
         } catch (Throwable t) {
             // Forge sometimes wraps what it catches; our own signals keep their meaning.
             for (Throwable c = t.getCause(); c != null; c = c.getCause()) {
-                if (c instanceof NeedChoice n) return new AtChoice(View.of(l), n.choice, chooser.consumed());
+                if (c instanceof NeedChoice n) return AtChoice.of(l, fired, n.choice, chooser.consumed());
                 if (c instanceof Unsupported u) return new Rejected(u.reason);
                 if (c instanceof EnumeratingController.Rollback) return new RolledBack();
             }

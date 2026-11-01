@@ -88,7 +88,8 @@ public final class Main {
             List<Integer> path = path(req);
             Position p = Position.fromJson(req.getAsJsonObject("position"));
             long seed = req.get("seed").getAsLong();
-            TurnRunner.Outcome o = req.has("allow") ? TurnRunner.replay(p, seed, path, allow(req.get("allow")))
+            String noMana = noMana(req);
+            TurnRunner.Outcome o = req.has("allow") ? TurnRunner.replay(p, seed, path, allow(req.get("allow")), noMana)
                     : TurnRunner.run(p, seed, path);
             JsonObject r = new JsonObject();
             if (o instanceof TurnRunner.AtChoice at) {
@@ -97,6 +98,8 @@ public final class Main {
                 r.add("phase", at.view().get("phase"));
                 r.add("state", at.view());
                 r.addProperty("fingerprint", View.fingerprint(at.view()));
+                r.addProperty("merge_key", at.mergeKey());
+                r.add("fired", at.fired());
                 JsonArray options = new JsonArray();
                 at.choice().options().forEach(opt -> options.add(opt.label()));
                 r.add("options", options);
@@ -105,6 +108,13 @@ public final class Main {
                 r.add("state", end.view());
                 r.addProperty("fingerprint", View.fingerprint(end.view()));
                 r.addProperty("merge_key", end.mergeKey());
+                r.add("fired", end.fired());
+                // A concession can cut a turn's record short, so only a game that is really over proves a kill on the last turn.
+                r.addProperty("game_over", end.game().game().isGameOver());
+                // Outside the view so it can't enter the fingerprint: which lands stay up is a real choice, but ends
+                // holding the same plays are one end to everything that compares them.
+                // Only on request: pricing every play at every end is slow, and only the graded turn needs it.
+                if (req.has("held_up") && req.get("held_up").getAsBoolean()) r.add("held_up", HeldUp.of(end.game()));
             } else if (o instanceof TurnRunner.Rejected rj) {
                 r.addProperty("kind", "rejected");
                 r.addProperty("reason", rj.reason());
@@ -116,7 +126,7 @@ public final class Main {
         register("export", req -> {
             List<Integer> path = path(req);
             return Export.run(Position.fromJson(req.getAsJsonObject("position")), req.get("seed").getAsLong(), path,
-                    req.has("allow") ? allow(req.get("allow")) : null);
+                    req.has("allow") ? allow(req.get("allow")) : null, noMana(req));
         });
     }
 
@@ -146,6 +156,24 @@ public final class Main {
             throw new BadRequest("allow must be {\"expert\":[names],\"opponent\":[names]}");
         }
         return out;
+    }
+
+    /**
+     * {@code no_mana}: "expert" or "opponent", absent for neither. Replay mode only: 3a's mode has no merged roots,
+     * and silently ignoring it there would let a payment through.
+     */
+    private static String noMana(JsonObject req) {
+        if (!req.has("no_mana")) return null;
+        JsonElement v = req.get("no_mana");
+        if (!req.has("allow") || !v.isJsonPrimitive() || !List.of("expert", "opponent").contains(v.getAsString())) {
+            throw new BadRequest("no_mana must be \"expert\" or \"opponent\", with allow");
+        }
+        // Python merges roots over a player's land taps only when that player has no play to make. With plays, the
+        // priority filter's affordability check would use the kept root's taps and skip a play another root affords.
+        if (!allow(req.get("allow")).get(v.getAsString()).isEmpty()) {
+            throw new BadRequest("no_mana needs an empty allow list for " + v.getAsString());
+        }
+        return v.getAsString();
     }
 
     /** A refusal with its own error code, for outcomes the caller must tell apart from a malformed request. */

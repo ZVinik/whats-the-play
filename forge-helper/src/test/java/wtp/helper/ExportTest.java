@@ -573,6 +573,27 @@ public class ExportTest extends ForgeTest {
         assertEquals(f.getMessage(), "Grizzly Bears");
     }
 
+    static Main.Failure nextUntapFailure(java.util.function.Consumer<Card> mark) {
+        Games.Loaded l = Games.load(PositionTest.pos("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"}]}}"), 1);
+        mark.accept(l.expert().getCardsIn(ZoneType.Battlefield).get(0));
+        return org.testng.Assert.expectThrows(Main.Failure.class, () -> Export.checkSaved(l));
+    }
+
+    /** GameState saves neither the keyword nor an exert, so the card would untap after a reload. */
+    @Test
+    public void nextUntapKeywordIsRefused() {
+        Main.Failure f = nextUntapFailure(c -> c.addHiddenExtrinsicKeywords(c.getGame().getNextTimestamp(), 0,
+                List.of("This card doesn't untap during your next untap step.")));
+        assertEquals(f.code, "export_unsupported:next_untap");
+        assertEquals(f.getMessage(), "Forest");
+    }
+
+    @Test
+    public void exertedIsRefused() {
+        Main.Failure f = nextUntapFailure(Card::exert);
+        assertEquals(f.code, "export_unsupported:next_untap");
+    }
+
     @Test
     public void exportOffTheEndIsNotAtEnd() {
         String allow = "{\"expert\":[\"Grizzly Bears\"],\"opponent\":[]}";
