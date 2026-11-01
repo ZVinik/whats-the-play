@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol, Self
 
-from wtp import paths
+from wtp import paths, procjob
 
 
 class HelperError(Exception):
@@ -39,7 +39,7 @@ class ForgeHelper:
 
     def __enter__(self) -> Self:
         # Forge's stderr is voluminous; an undrained pipe would eventually block the JVM.
-        self._proc = subprocess.Popen(
+        self._proc, self._job = procjob.start(
             self._cmd,
             cwd=self._cwd,
             stdin=subprocess.PIPE,
@@ -65,12 +65,23 @@ class ForgeHelper:
             self._proc.stdin.close()
             self._proc.wait(timeout=5)
         except (OSError, subprocess.TimeoutExpired):
-            self._proc.kill()
-            self._proc.wait()
+            self._kill()
+        else:
+            self._release()
+
+    def _kill(self) -> None:
+        # Every kill goes through here. Restart paths call _die and then __exit__ on the same
+        # helper, and Windows reuses handle values: a second close could kill another thread's
+        # helper, so the job is dropped (None) the moment it is closed.
+        procjob.kill(self._proc, self._job)
+        self._job = None
+
+    def _release(self) -> None:
+        procjob.close(self._job)
+        self._job = None
 
     def _die(self, why: str) -> HelperError:
-        self._proc.kill()
-        self._proc.wait()
+        self._kill()
         return HelperError("helper_died", why)
 
     def request(self, cmd: str, **fields: Any) -> dict[str, Any]:
