@@ -2,7 +2,7 @@ import json
 
 import pytest
 from wtp.oracle import OracleCard, OracleDb
-from wtp.puzzle import PuzzleError, build_puzzle
+from wtp.puzzle import PuzzleError, add_held, build_puzzle
 
 SECRETS = ("Secret Alpha", "Secret Beta", "Secret Gamma", "Secret Delta")
 
@@ -165,3 +165,18 @@ def test_building_leaves_the_graph_alone():
     graph = synthetic_graph()
     build(graph=graph)
     assert graph == synthetic_graph()
+
+
+def test_add_held_sets_only_end_nodes():
+    graph = synthetic_graph()
+    puzzle = build_puzzle(synthetic_row(), graph, synthetic_oracle(), "TST-001")
+    held = {0: (["Nope"], []), 2: (["Cast Bear"], []), 3: (["Cast Bear"], ["Mystery"])}
+    assert add_held(puzzle, graph, held) is puzzle
+    by_id = {n["id"]: n for n in puzzle["nodes"]}
+    assert "held" not in by_id[0] and "held" not in by_id[1]
+    assert by_id[2]["held"] == ["Cast Bear"] and "held_unpriced" not in by_id[2]
+    assert by_id[3]["held_unpriced"] == ["Mystery"]
+    # Unknown stays missing: [] would claim the user holds up nothing.
+    puzzle = build_puzzle(synthetic_row(), graph, synthetic_oracle(), "TST-001")
+    add_held(puzzle, graph, {2: None})
+    assert all("held" not in n for n in puzzle["nodes"])

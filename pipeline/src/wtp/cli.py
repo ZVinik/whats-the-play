@@ -33,12 +33,12 @@ from wtp.forge import (
     missing_cards,
     without_envelope,
 )
-from wtp.history import Held, Rebuilt, rebuild_game, settle_mana, settle_outcomes
+from wtp.history import Held, Rebuilt, _play_text, rebuild_game, settle_mana, settle_outcomes
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
 from wtp.position import VERIFIED_LAYOUTS, rebuilt_gaps
-from wtp.puzzle import PuzzleError, build_puzzle
+from wtp.puzzle import PuzzleError, add_held, build_puzzle
 from wtp.replay import Game, iter_games, previous_turn
 from wtp.viewer import describe, sample_turns
 from wtp.worktree import remove_worktree
@@ -497,6 +497,33 @@ def _write_lf(path: Path, value: object) -> None:
     path.write_bytes((json.dumps(value) + "\n").encode())
 
 
+def _price_ends(helper, row: dict, graph: dict) -> dict[int, tuple[list[str], list[str]] | None]:
+    """The plays held up at each end node, or None where the helper's answer can't be trusted.
+    A dead helper propagates: the caller skips the puzzle rather than ship it half priced."""
+    ov = row["block_overrides"] or None
+    held: dict[int, tuple[list[str], list[str]] | None] = {}
+    for end in (n for n in graph["nodes"] if n["kind"] == "end"):
+        try:
+            r = helper.request(
+                "step", position=row["position"], seed=row["seed"], path=end["path"],
+                held_up=True, **({"block_overrides": ov} if ov else {}),
+            )  # fmt: skip
+        except HelperError as e:
+            if e.code == "helper_died":
+                raise
+            held[end["id"]] = None
+            continue
+        h = r["held_up"]
+        if r["fingerprint"] != end["fingerprint"] or isinstance(h, str):
+            held[end["id"]] = None
+        else:
+            held[end["id"]] = (
+                sorted(_play_text(p) for p in h["plays"]),
+                sorted(_play_text(p) for p in h["unpriced"]),
+            )
+    return held
+
+
 def _puzzles(args: argparse.Namespace) -> int:
     rows = [json.loads(line) for line in args.rows.read_text("utf-8").splitlines() if line.strip()]
     rows = sorted(
@@ -532,12 +559,19 @@ def _puzzles(args: argparse.Namespace) -> int:
             if graph["status"] != "complete" or len(graph["nodes"]) != row["nodes"]:
                 raise PuzzleError(f"graph changed ({graph['status']}, {len(graph['nodes'])} nodes)")
             puzzle = build_puzzle(row, graph, oracle, pid)
+            note = ""
+            if args.held_up:
+                with ForgeHelper() as helper:
+                    held = _price_ends(helper, row, graph)
+                add_held(puzzle, graph, held)
+                unknown = sum(v is None for v in held.values())
+                note = f", {len(held) - unknown} ends priced, {unknown} unknown"
         except (HelperError, PuzzleError) as e:
             print(f"{pid}: skipped: {e}", file=sys.stderr)
             continue
         _write_lf(args.out / f"{pid}.json", puzzle)
         size = (args.out / f"{pid}.json").stat().st_size / 1024
-        print(f"{pid}: {len(puzzle['nodes'])} nodes, {size:.0f} KB")
+        print(f"{pid}: {len(puzzle['nodes'])} nodes, {size:.0f} KB{note}")
     written = sorted(p.stem for p in args.out.glob("*.json") if p.name != "index.json")
     _write_lf(args.out / "index.json", [{"id": i} for i in written])
     return 0
@@ -612,6 +646,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     puzzles.add_argument("--max-nodes", type=int, default=1000, help="as expert-lines")
     puzzles.add_argument("--limit", type=int, default=None, help="build only the first N rows")
+    puzzles.add_argument(
+        "--held-up", action="store_true", help="price the plays held up at each end (starts Forge)"
+    )
     puzzles.set_defaults(run=_puzzles)
     rm = sub.add_parser("remove-worktree", help="remove a git worktree, refusing if it holds links")
     rm.add_argument("path", type=Path)

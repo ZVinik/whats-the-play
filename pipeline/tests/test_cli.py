@@ -872,7 +872,7 @@ def test_game_seconds_sets_each_games_budget(tmp_path, monkeypatch):
         assert second is not None and second > high - 1  # the second game got a fresh budget
 
 
-def puzzle_run(monkeypatch, tmp_path, rows, graph=None, builds=None):
+def puzzle_run(monkeypatch, tmp_path, rows, graph=None, builds=None, extra=()):
     """Run `wtp puzzles` on ROWS with Forge and the oracle stubbed; returns (exit code, out dir)."""
     graph = graph or synthetic_graph()
     monkeypatch.setattr(
@@ -895,6 +895,7 @@ def puzzle_run(monkeypatch, tmp_path, rows, graph=None, builds=None):
         str(tmp_path),
         "--out",
         str(out),
+        *extra,
     ]
     return main(argv), out
 
@@ -968,3 +969,103 @@ def test_puzzles_saves_the_id_map_when_a_run_crashes(tmp_path, monkeypatch):
         main([*argv, "--out", str(tmp_path / "out")])
     ids = json.loads((paths.puzzles_dir(tmp_path) / "TST-ids.json").read_text("utf-8"))
     assert ids == {"g1:3": "TST-001", "g2:3": "TST-002"}
+
+
+def play(name, ability=None, x=None) -> dict:
+    return {"name": name, "ability": ability, "x": x}
+
+
+class HeldHelper:
+    """Fake ForgeHelper: `replies` maps a path (as a tuple) to a reply, or an exception to raise."""
+
+    replies: dict = {}
+    requests: list = []
+    started = 0
+
+    def __enter__(self):
+        HeldHelper.started += 1
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+    def request(self, cmd, **fields):
+        HeldHelper.requests.append((cmd, fields))
+        r = HeldHelper.replies[tuple(fields["path"])]
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+def held_run(monkeypatch, tmp_path, replies, rows=None, flag=True):
+    """Runs `wtp puzzles` on a graph whose two ends have distinct paths and fingerprints."""
+    graph = synthetic_graph()
+    graph["nodes"][2] |= {"path": [0, 0], "fingerprint": "f2"}
+    graph["nodes"][3] |= {"path": [2], "fingerprint": "f3"}
+    HeldHelper.replies, HeldHelper.requests, HeldHelper.started = replies, [], 0
+    monkeypatch.setattr("wtp.cli.ForgeHelper", HeldHelper)
+    extra = ["--held-up"] if flag else []
+    return puzzle_run(monkeypatch, tmp_path, rows or puzzle_rows("g1"), graph=graph, extra=extra)
+
+
+def ok(plays, unpriced=(), fp="f2"):
+    return {"fingerprint": fp, "held_up": {"plays": plays, "unpriced": list(unpriced)}}
+
+
+def end_nodes(out):
+    return {n["id"]: n for n in json.loads((out / "TST-001.json").read_text())["nodes"]
+            if n["kind"] == "end"}  # fmt: skip
+
+
+def test_held_up_unpriced_play_is_listed(tmp_path, monkeypatch, capsys):
+    replies = {
+        (0, 0): ok([play("Zed", "Ping"), play("Bear", x=2)], [play("Mystery")]),
+        (2,): ok([], fp="f3"),
+    }
+    code, out = held_run(monkeypatch, tmp_path, replies)
+    ends = end_nodes(out)
+    assert ends[2]["held"] == ["Bear (X=2)", "Zed: Ping"]
+    assert ends[2]["held_unpriced"] == ["Mystery"]
+    assert ends[3]["held"] == [] and "held_unpriced" not in ends[3]
+    assert "2 ends priced, 0 unknown" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "bad", [ok([], fp="other"), {"fingerprint": "f2", "held_up": "no_position"}]
+)
+def test_held_up_unusable_reply_has_no_held(tmp_path, monkeypatch, capsys, bad):
+    replies = {(0, 0): bad, (2,): ok([play("Bear")], fp="f3")}
+    code, out = held_run(monkeypatch, tmp_path, replies)
+    ends = end_nodes(out)
+    assert "held" not in ends[2] and ends[3]["held"] == ["Bear"]
+    assert "1 ends priced, 1 unknown" in capsys.readouterr().out
+
+
+def test_held_up_non_fatal_helper_error_has_no_held(tmp_path, monkeypatch):
+    replies = {(0, 0): HelperError("bad_path"), (2,): ok([], fp="f3")}
+    code, out = held_run(monkeypatch, tmp_path, replies)
+    assert "held" not in end_nodes(out)[2] and end_nodes(out)[3]["held"] == []
+
+
+@pytest.mark.parametrize("overrides", [{}, OVERRIDES])
+def test_held_up_passes_block_overrides(tmp_path, monkeypatch, overrides):
+    replies = {(0, 0): ok([]), (2,): ok([], fp="f3")}
+    held_run(monkeypatch, tmp_path, replies, [synthetic_row() | {"block_overrides": overrides}])
+    assert len(HeldHelper.requests) == 2 and HeldHelper.started == 1
+    for cmd, f in HeldHelper.requests:
+        assert cmd == "step" and f["held_up"] is True and f["seed"] == 1 and f["position"] == {}
+        assert ("block_overrides" in f) == bool(overrides)
+        assert f.get("block_overrides") == (overrides or None)
+
+
+def test_held_up_helper_died_skips_the_puzzle(tmp_path, monkeypatch, capsys):
+    replies = {(0, 0): HelperError("helper_died"), (2,): ok([], fp="f3")}
+    code, out = held_run(monkeypatch, tmp_path, replies)
+    assert code == 0 and "TST-001: skipped" in capsys.readouterr().err
+    assert [p.name for p in out.iterdir()] == ["index.json"]
+
+
+def test_without_held_up_flag_the_helper_is_never_started(tmp_path, monkeypatch):
+    code, out = held_run(monkeypatch, tmp_path, {}, flag=False)
+    assert HeldHelper.started == 0 and HeldHelper.requests == []
+    assert all("held" not in n for n in json.loads((out / "TST-001.json").read_text())["nodes"])

@@ -90,3 +90,17 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
         "cards": cards,
         "nodes": nodes,
     }
+
+
+def add_held(
+    puzzle: dict, graph: dict, held: dict[int, tuple[list[str], list[str]] | None]
+) -> dict:
+    """Sets each priced end node's `held` (and `held_unpriced`, when non-empty). A missing `held`
+    means not known, which the site must not read as "holds up nothing"."""
+    ends = {n["id"] for n in graph["nodes"] if n["kind"] == "end"}
+    for node in puzzle["nodes"]:
+        if node["id"] in ends and (priced := held.get(node["id"])):
+            node["held"], unpriced = priced
+            if unpriced:
+                node["held_unpriced"] = unpriced
+    return puzzle
