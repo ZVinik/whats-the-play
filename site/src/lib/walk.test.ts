@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { card, fixture, land, node, puzzle, view } from "../test/fixture";
+import { loadPuzzle } from "./puzzle";
+import { choose, crossesReveal, current, nodesOf, reset, start, undo, type Walk } from "./walk";
+
+const follow = (w: Walk, ...indices: number[]) => indices.reduce(choose, w);
+const root = () => start(fixture);
+
+describe("walk", () => {
+  it("choose follows option.index, not array position", () => {
+    // The root's options are indexed 0, 1, 2, 4: the gap is a rolled-back play.
+    expect(current(choose(root(), 4)).id).toBe(4);
+    expect(() => choose(root(), 3)).toThrow();
+  });
+
+  it("undo pops one step from a merged node", () => {
+    const viaShockFirst = follow(root(), 0, 2, 0, 0);
+    const viaForestFirst = follow(root(), 1, 0, 2, 0, 0);
+    expect(current(viaShockFirst).id).toBe(9);
+    expect(current(viaForestFirst).id).toBe(9);
+    expect(current(undo(viaShockFirst)).id).toBe(7);
+    expect(current(undo(viaForestFirst)).id).toBe(10);
+  });
+
+  it("reset returns to the root and undo at the root stays there", () => {
+    const w = follow(root(), 1, 0);
+    expect(reset(w).path).toEqual([]);
+    expect(undo(root()).path).toEqual([]);
+  });
+
+  it("the expert path ends at an end node", () => {
+    const nodes = nodesOf(fixture, fixture.expert_path);
+    expect(nodes.at(-1)?.kind).toBe("end");
+  });
+
+  it("loadPuzzle rejects format 2", () => {
+    expect(() => loadPuzzle({ ...fixture, format: 2 })).toThrow("unsupported puzzle format");
+    expect(loadPuzzle(fixture)).toBe(fixture);
+  });
+});
+
+describe("crossesReveal", () => {
+  const attacked = () => follow(root(), 1, 0, 2, 0, 0, 0, 0, 0, 0, 2);
+
+  it("undoing past an attack the opponent could block flags blocks", () => {
+    expect([...crossesReveal(attacked(), 1)]).toEqual(["blocks"]);
+  });
+
+  it("undoing within the main phase flags nothing", () => {
+    expect(crossesReveal(follow(root(), 1), 1).size).toBe(0);
+  });
+
+  it("an empty attack shows no blocks", () => {
+    expect(crossesReveal(follow(root(), 4, 0), 1).size).toBe(0);
+  });
+
+  it("undo records the flag; flags survive later undo and grow on reset", () => {
+    const w = undo(undo(attacked()));
+    expect([...w.explored]).toEqual(["blocks"]);
+    expect([...reset(w).explored].sort()).toEqual(["blocks", "library"]); // the trigger node shows a library card
+  });
+
+  it("reset counts every step it pops", () => {
+    expect([...crossesReveal(attacked(), 99)].sort()).toEqual(["blocks", "library"]);
+  });
+
+  const hand = (...names: string[]) => names.map((n, i) => card(i + 1, n));
+  const turn = (v: Parameters<typeof view>[0]) => view(v);
+
+  it("a scry flags library, a bounce to hand does not", () => {
+    const scry = puzzle([
+      node(0, "priority", turn({ expert: { library_count: 30 } }), [[0, { action: "pass" }, 1]]),
+      node(1, "scry", turn({ expert: { library_count: 30, library: [card(41, "Island")] } }), [[0, { top: [41] }, 2]]),
+      node(2, "priority", turn({ expert: { library_count: 30 } }), []),
+    ]);
+    expect([...crossesReveal(follow(start(scry), 0, 0), 2)]).toEqual(["library"]);
+    expect(crossesReveal(follow(start(scry), 0, 0), 1).size).toBe(0);
+
+    const bounce = puzzle([
+      node(0, "priority", turn({ expert: { battlefield: [land(1)], hand: [] } }), [[0, { action: "activate", card: 1 }, 1]]),
+      node(1, "priority", turn({ expert: { battlefield: [], hand: [land(1)] } })),
+    ]);
+    expect(crossesReveal(follow(start(bounce), 0), 1).size).toBe(0);
+  });
+
+  it("a draw flags library, and so does a newly shown sampled card", () => {
+    const draw = puzzle([
+      node(0, "priority", turn({ expert: { library_count: 30, hand: hand("A") } }), [[0, { action: "pass" }, 1]]),
+      node(1, "priority", turn({ expert: { library_count: 29, hand: hand("A", "B") } })),
+    ]);
+    expect([...crossesReveal(follow(start(draw), 0), 1)]).toEqual(["library"]);
+
+    const sampled = puzzle([
+      node(0, "priority", turn({ opponent: { hand: [] } }), [[0, { action: "pass" }, 1]]),
+      node(1, "priority", turn({ opponent: { hand: [card(50, "Shock", { sampled: true })] } })),
+    ]);
+    expect([...crossesReveal(follow(start(sampled), 0), 1)]).toEqual(["library"]);
+  });
+});

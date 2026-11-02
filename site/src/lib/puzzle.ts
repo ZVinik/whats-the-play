@@ -1,0 +1,89 @@
+// Types mirror docs/puzzle-format.md (format 1). The site holds no rules: it only reads these shapes.
+
+export type ViewCard = {
+  id: number;
+  name?: string; // absent on a hidden card
+  hidden?: boolean;
+  tapped?: boolean;
+  sick?: boolean;
+  counters?: Record<string, number>;
+  attached_to?: number | null;
+  damage?: number;
+  power?: number | null;
+  toughness?: number | null;
+  token?: boolean;
+  keywords?: string[];
+  abilities?: string[]; // kept only on cards with no CardInfo entry
+  sampled?: boolean;
+  on_adventure?: boolean;
+  until_leaves?: number;
+};
+
+export type CommandEffect = { id: number; name: string; text: string[]; affects: (number | string)[] };
+
+export type ViewPlayer = {
+  life: number;
+  lands_played: number;
+  pool: string[];
+  hand: ViewCard[];
+  battlefield: ViewCard[];
+  graveyard: ViewCard[];
+  exile: ViewCard[];
+  library_count: number;
+  library: ViewCard[]; // only cards some option label of the node names
+  command: CommandEffect[];
+};
+
+export type StackItem = { name: string; controller: "expert" | "opponent"; targets: (number | string)[] };
+
+export type View = {
+  turn: number;
+  phase: string;
+  active: "expert" | "opponent";
+  expert: ViewPlayer;
+  opponent: ViewPlayer;
+  stack: StackItem[];
+  combat: { attacker: number; blockers: number[] }[];
+};
+
+// Labels differ by node kind (forge-helper/README.md), so the shape is read where it is used.
+export type Label = { action?: string; card?: number; face?: string; attackers?: number[]; [key: string]: unknown };
+
+export type Option = { index: number; label: Label; child: number };
+
+export type PuzzleNode = {
+  id: number;
+  kind: string;
+  phase?: string;
+  state: View;
+  options: Option[];
+  held?: string[];
+  held_unpriced?: string[];
+};
+
+export type CardInfo = {
+  names: string[];
+  faces: string[];
+  large: string[];
+  power: string[];
+  toughness: string[];
+};
+
+export type Puzzle = {
+  format: 1;
+  id: string;
+  seed: number;
+  root: number;
+  expert_path: number[];
+  uncompared: number[];
+  held_up: string[] | null;
+  held_detail: string;
+  held_unpriced: string[];
+  cards: Record<string, CardInfo>;
+  nodes: PuzzleNode[];
+};
+
+export function loadPuzzle(json: unknown): Puzzle {
+  if ((json as { format?: unknown } | null)?.format !== 1) throw new Error("unsupported puzzle format");
+  return json as Puzzle;
+}

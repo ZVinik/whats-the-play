@@ -37,3 +37,7 @@ target/
 
 # Generated puzzle files (wtp puzzles)
 site/public/puzzles/
+
+# Site dependencies and build output
+site/node_modules/
+site/dist/
