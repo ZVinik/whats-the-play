@@ -180,3 +180,43 @@ def test_add_held_sets_only_end_nodes():
     puzzle = build_puzzle(synthetic_row(), graph, synthetic_oracle(), "TST-001")
     add_held(puzzle, graph, {2: None})
     assert all("held" not in n for n in puzzle["nodes"])
+
+
+def _targets_with(*fired: list) -> dict:
+    graph = synthetic_graph()
+    node = graph["nodes"][1]
+    template = node["options"][0]
+    node["options"] = [template | {"index": i, "fired": f} for i, f in enumerate(fired)]
+    return graph
+
+
+BEARS = {"player": "expert", "card": "Bear"}
+
+
+def test_choice_node_names_the_trigger_all_its_options_fired():
+    node = build(graph=_targets_with([BEARS], [BEARS]))["nodes"][1]
+    assert node["source"] == BEARS
+    assert "fired" not in json.dumps(node)
+
+
+def test_token_flag_comes_through():
+    token = BEARS | {"token": True}
+    assert build(graph=_targets_with([token], [token, BEARS]))["nodes"][1]["source"] == token
+
+
+@pytest.mark.parametrize(
+    "fired",
+    [
+        ([BEARS], []),
+        ([BEARS], [{"player": "opponent", "card": "Bear"}]),
+    ],
+)
+def test_no_source_unless_every_option_shares_a_firing(fired):
+    assert "source" not in build(graph=_targets_with(*fired))["nodes"][1]
+
+
+def test_priority_nodes_get_no_source():
+    graph = synthetic_graph()
+    for o in graph["nodes"][0]["options"]:
+        o["fired"] = [BEARS]
+    assert "source" not in build(graph=graph)["nodes"][0]

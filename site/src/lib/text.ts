@@ -137,11 +137,14 @@ export const describe = (o: Option, n: PuzzleNode, p: Puzzle) => render(o.label,
 
 export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state, cardKey);
 
-// The view names the source only while it is on the stack, so a node without one gets a generic question.
+// A trigger's targets are chosen before it reaches the stack, so its choice names it by the node's `source` (the
+// pipeline's firing); a spell's choice names the stack top; anything else gets a generic question.
 export function prompt(n: PuzzleNode): string {
   const v = n.state;
   const top = v.stack.at(-1)?.name;
-  const of = (ask: string) => (top ? `${top}: ${ask}` : cap(ask));
+  const src = n.source && `${n.source.player === "expert" ? "Your" : "The opponent's"} ${n.source.card}'s trigger`;
+  const from = src ?? top;
+  const of = (ask: string) => (from ? `${from}: ${ask}` : cap(ask));
   switch (n.kind) {
     case "targets":
       return of("choose targets");

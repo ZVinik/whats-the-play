@@ -59,6 +59,7 @@ export type PuzzleNode = {
   options: Option[];
   held?: string[];
   held_unpriced?: string[];
+  source?: { player: "expert" | "opponent"; card: string; token?: boolean }; // the trigger a resolution choice belongs to
 };
 
 export type CardInfo = {

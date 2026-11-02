@@ -105,10 +105,9 @@ describe("describe", () => {
 describe("prompt", () => {
   it("asks by node kind and source", () => {
     expect(prompt({ ...at(5), kind: "targets" })).toBe("Shock: choose targets");
-    expect(prompt({ ...at(13), state: view({ stack: [{ name: "Bears' enters trigger", controller: "expert", targets: [] }] }) })).toBe(
-      "Bears' enters trigger: choose targets",
-    );
-    expect(prompt(at(13))).toBe("Choose targets");
+    expect(prompt(at(13))).toBe("Your Fae Adventurer's trigger: choose targets");
+    expect(prompt({ ...at(13), source: { player: "opponent", card: "Wolf" } })).toBe("The opponent's Wolf's trigger: choose targets");
+    expect(prompt({ ...at(13), source: undefined })).toBe("Choose targets");
     expect(prompt(node(1, "cost", rv, [[0, { cards: [4] }, 2]]))).toBe("Sacrifice which?");
     expect(prompt(node(1, "modes", rv))).toBe("Choose modes");
     expect(prompt(node(1, "trigger_order", rv))).toBe("Order triggers");

@@ -250,10 +250,16 @@ export const fixture: Puzzle = puzzle(
     node(11, "priority", board({ mountains: [land(11), tapped(1)], hand: [land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 23]]),
     node(12, "priority", board({ ...afterShock, adventureCast: true, stack: onStack("Fae Adventurer") }), [[0, pass, 13]]),
     // The enters trigger's target is a resolution choice.
-    node(13, "targets", board(trigger(afterShock)), [
-      [0, targets(BEARS_C), 17],
-      [1, targets(23), 18],
-    ]),
+    node(
+      13,
+      "targets",
+      board(trigger(afterShock)),
+      [
+        [0, targets(BEARS_C), 17],
+        [1, targets(23), 18],
+      ],
+      { source: { player: "expert", card: "Fae Adventurer" } },
+    ),
     damageNode(14, afterShock, 60, 19),
     damageNode(15, altShock, 60, 16),
     node(16, "priority", board({ ...endOf(altShock), phase: "MAIN2" }), [[0, pass, 44]]),
