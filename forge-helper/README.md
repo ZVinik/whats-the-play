@@ -52,7 +52,7 @@ Commands:
 - `load {"position":<position>}` -> `{"state":<view>,"fingerprint":<hex>}`. An unknown card name fails
   with `unknown_card` and the name in `detail`.
 - `blocks {"position":<position>,"seed":1,"path":[...],"block_overrides":{...}}` ->
-  `{"state":<view>,"fingerprint":<hex>,"assignments":[{"blocks":{...}}, ...]}`: every legal block for the combat the
+  `{"state":<view>,"fingerprint":<hex>,"block_key":<hex>,"assignments":[{"blocks":{...}}, ...]}`: every legal block for the combat the
   `path` (option indices, as in the graph) leads to. The path must take the game to the opponent's block
   declaration with every index used: it ends with the attack, or with the expert's pass in the
   declare-attackers step when that step offers a play. If the run is rejected on the way (or the listing
@@ -60,12 +60,12 @@ Commands:
   gets `not_at_blocks`, with what the run reached in `detail`. When nobody can block, Forge asks for no
   blocks; the reply is then the single assignment `{"blocks":{}}`, fingerprinted where the step began.
   `state` is the view at the block declaration (the assignments' IDs are its IDs) and `fingerprint` its
-  fingerprint, the key a `block_overrides` entry uses. A path through a play Forge rolls back gets
+  fingerprint; `block_key` is the key a `block_overrides` entry uses (Block overrides, below). A path through a play Forge rolls back gets
   `not_at_blocks`. Assignments are deduplicated by card description (two identical blockers swapping is one assignment);
   "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
 - `graph {"position":<position>,"seed":1,"max_nodes":5000,"block_overrides":{...}}` -> the expert's whole
   turn as a graph (below). `max_nodes` (default 5000) and `block_overrides` are optional.
-- `step {"position":<position>,"seed":1,"path":[...],"allow":{...},"no_mana":...,"held_up":true}` -> where `path` (option
+- `step {"position":<position>,"seed":1,"path":[...],"allow":{...},"no_mana":...,"held_up":true,"block_overrides":{...}}` -> where `path` (option
   indices, as in the graph) leads, one decision at a time. At a decision: `{"kind":<choice kind>,
   "player":"expert"|"opponent","phase":<phase>,"state":<view>,"fingerprint":<hex>,"merge_key":<hex>,
   "fired":[firings],"options":[labels]}`; extend the path with an option's index to follow it. At the active player's cleanup:
@@ -197,16 +197,22 @@ local debug tool, not part of the site; its tests run with `node --test "tools/g
 
 ### Block overrides
 
-    {"<fingerprint>":{"blocks":{"12":[13,14],"15":[16]}}}
+    {"<block_key>":{"blocks":{"12":[13,14],"15":[16]}}}
 
-When the opponent is to declare blockers in a position whose fingerprint is a key, those blocks (attacker ID
+When the opponent is to declare blockers in a position whose `block_key` is a key, those blocks (attacker ID
 to blocker IDs, the IDs of that position's view) are declared instead of the AI's. Attackers not listed are
-unblocked. Blocks Forge doesn't allow there reject the run with reason `bad_block_override`. Without an
-override, Forge's AI blocks with its random stream seeded from the request seed and that fingerprint, so a
-position gets the same blocks whatever path reached it.
+unblocked. Blocks Forge doesn't allow there reject the run with reason `bad_block_override`. `blocks`, `graph`
+and `step` (without `allow`) all take `block_overrides`; replay mode (`allow`) takes none.
 
-Override keys come only from `blocks` replies, never from a graph node: the key is the position at the
-block declaration itself (step `COMBAT_DECLARE_BLOCKERS`, after any plays in the declare-attackers step),
+The `block_key` is the `fingerprint` with `tapped` removed from the active player's (the expert's) lands that
+are not creatures. Which of those lands the expert left untapped can't change how the real opponent blocked,
+since the opponent can't respond this turn, so paying a spell with either of two different lands reaches the
+same key. It keeps a land creature's tap (tapped, it can't attack or block) and the opponent's taps (they pay
+block costs). Without an override, Forge's AI blocks with its random stream seeded from the request seed and
+the plain fingerprint, so a position gets the same blocks whatever path reached it.
+
+Override keys come only from `blocks` replies (`block_key`), never from a graph node: the key is the position at
+the block declaration itself (step `COMBAT_DECLARE_BLOCKERS`, after any plays in the declare-attackers step),
 which no graph node shows, since the expert gets no priority between that step starting and the blocks.
 
 ### Combat choices

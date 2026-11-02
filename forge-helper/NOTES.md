@@ -142,3 +142,12 @@ Shared orientation for agents working on the helper or reading Forge source. **R
 ## Stall fix final fix 1 findings
 - **Two identical Juggernauts + opponent's Silent Arbiter:** the dedupe leaves one option, so Forge asks nothing; the turn runs with exactly one Juggernaut tapped and the opponent at 15. Pinned by `twoMustAttackersUnderAnAttackLimitSendExactlyOne`.
 - **Juggernaut + Ghostly Prison (expert has two Forests):** the options are `{}` and `{Juggernaut}` (CR 508.1d: a requirement with a cost need not be obeyed), and choosing `{Juggernaut}` reaches the `confirm` pay-or-decline choice, as the brief expected. Pinned by `aMustAttackerUnderAnAttackTaxMayStayHome`. Ghostly Prison's script is `Mode$ CantAttackUnless ... Cost$ 2`.
+
+## Plan 4a Task 2a findings
+- **`View.blockKey(l, view)`** is the fingerprint with `tapped` cleared on the active player's non-creature lands (found in the live game, like `mergeKey`; `withoutTaps` is shared). `Combat.Opponent.declareBlockers` looks overrides up by it; the AI's seed keeps `nodeSeed(seed, fingerprint)`, so AI blocks elsewhere are unchanged.
+- **`AtChoice` gained a `blockKey` component** (set for a `blocks` choice only, null elsewhere), because `Main`'s `blocks` handler has no live game to compute it from. The `blocks` reply adds `block_key`; the no-possible-blocker case (`unblockable`) sets it too.
+- **`step` passes `blockOverrides(req)`** to `TurnRunner.run` when there is no `allow`; replay mode is unchanged.
+- **Same-name lands make the same fingerprint already.** `canon` sorts the active side's battlefield and replaces IDs by descriptions, so two Mountains tapped either way were never different fingerprints. The key matters when the lands differ (Mountain and Forest paying Short Sword's {1}); `blockKeyIgnoresWhichLandIsTapped` uses that board.
+- **`stepHonoursBlockOverrides` uses `GIANT_AND_SHOCK`, not `TWO_ATTACKERS`:** with no spell in hand the expert never gets a choice after the blocks there (the turn runs to its end), so there is no choice to stop at. Shock keeps a priority node in the declare-blockers step. The AI's block there differs from the override (Hill Giant blocked by Bears).
+- **Creature-land test:** Dryad Arbor is in Forge's res, so `blockKeyKeepsCreatureLandAndOpponentTaps` compares live keys: an Arbor tap and an opponent land's tap change the key, a Mountain's does not.
+- Existing override tests now key by `at.blockKey()`; an old-style fingerprint key is simply never found (no error).

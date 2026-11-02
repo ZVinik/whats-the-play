@@ -52,8 +52,14 @@ def attacks(*ends: dict) -> dict:
     return done(g)
 
 
-def blocks(fp: str, *assignments: dict) -> dict:
-    return {"state": START, "fingerprint": fp, "assignments": [{"blocks": a} for a in assignments]}
+def blocks(fp: str, *assignments: dict, key: str | None = None) -> dict:
+    """The reply for a position; `key` is its block_key, which defaults to the fingerprint."""
+    return {
+        "state": START,
+        "fingerprint": fp,
+        "block_key": key or fp,
+        "assignments": [{"blocks": a} for a in assignments],
+    }
 
 
 class Helper:
@@ -104,6 +110,22 @@ def test_pinned_with_attack_uses_the_consistent_block(lk):
     assert h.overrides() == [v.block_overrides]
     # The graph the line came from, so the caller can check a fresh process rebuilds it.
     assert v.graph == attacks(REAL_END)
+
+
+def test_checkpoints_sharing_a_block_key_share_overrides(lk):
+    # Two paths that differ only in which land was tapped: different fingerprints, one block_key.
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {
+            (0, 0): blocks("fpA", {}, BLOCKED, key="kk"),
+            (0, 1, 0): blocks("fpB", {}, BLOCKED, key="kk"),
+        },
+        attacks(REAL_END, REAL_END),
+    )
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert v.reason == "pinned"
+    assert v.block_overrides == {"kk": {"blocks": BLOCKED}}
+    assert all(set(o) == {"kk"} for o in h.overrides())
 
 
 def test_ambiguous_when_two_outcomes_match(lk):

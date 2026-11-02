@@ -182,7 +182,7 @@ def expert_line(
         if not first.checkpoints:
             return _verdict("no_match", ai)
         options: dict[str, list[dict]] = {}
-        fingerprint: dict[tuple[int, ...], str] = {}
+        block_key: dict[tuple[int, ...], str] = {}
         for cp in first.checkpoints:
             try:
                 reply = helper.request("blocks", position=position, seed=seed, path=list(cp))
@@ -191,8 +191,9 @@ def expert_line(
                 if e.code == "helper_died":
                     raise
                 return _verdict(f"blocks:{e.code}", ai)
-            fp = fingerprint[cp] = reply["fingerprint"]
-            # Two lines reaching one declaration share it: same position, same assignments.
+            fp = block_key[cp] = reply["block_key"]
+            # Lines reaching one declaration, or differing only in which lands are tapped, share
+            # its key: same assignments.
             names = card_names(reply["state"])
             options.setdefault(
                 fp, [a for a in reply["assignments"] if blocks_consistent(a, names, rec)]
@@ -203,7 +204,7 @@ def expert_line(
         n = max(map(len, options.values()))
         if n > MAX_HYPOTHESES:
             return _verdict("too_many_block_hypotheses", ai)
-        # A line passes one block declaration, so pairing the k-th choices across fingerprints
+        # A line passes one block declaration, so pairing the k-th choices across block keys
         # tests every choice for every line in `n` graphs instead of their product.
         for k in range(n):
             hyp = {fp: a[k] if k < len(a) else a[0] for fp, a in options.items()}
@@ -212,8 +213,8 @@ def expert_line(
                 return stop
             m = match_lines(g, rec, lk)
             # A line whose checkpoint is unknown or got no override was blocked by the AI.
-            found += [(ln, g, hyp) for ln in m.lines if fingerprint.get(ln.checkpoint or ()) in hyp]
-            pruned = pruned or any(fingerprint.get(cp or ()) in hyp for cp in m.unfired)
+            found += [(ln, g, hyp) for ln in m.lines if block_key.get(ln.checkpoint or ()) in hyp]
+            pruned = pruned or any(block_key.get(cp or ()) in hyp for cp in m.unfired)
     outcomes = list(dict.fromkeys(ln.outcome for ln, _, _ in found))
     if not outcomes:
         return _verdict("trigger_unfired" if pruned else "no_match", ai, pruned=pruned)

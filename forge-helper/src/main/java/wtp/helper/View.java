@@ -421,13 +421,33 @@ public final class View {
                 }
             });
         }
+        return fingerprint(withoutTaps(view, untapping));
+    }
+
+    /**
+     * The key real blocks are looked up by: the fingerprint with {@code tapped} cleared on the active player's
+     * (the expert's) lands that are not creatures. Which of those lands the expert left untapped can't change
+     * how the real opponent blocked, since the opponent can't respond this turn, so paying with either of two
+     * lands reaches the same blocks. Kept: a land creature's tap (tapped, it can't attack or block) and the
+     * opponent's taps (they pay block costs). The AI's seed keeps the plain fingerprint, so its blocks elsewhere
+     * don't move.
+     */
+    static String blockKey(Games.Loaded l, JsonObject view) {
+        Set<Integer> lands = new HashSet<>();
+        l.active().getCardsIn(ZoneType.Battlefield).forEach(c -> {
+            if (c.isLand() && !c.isCreature()) lands.add(c.getId());
+        });
+        return fingerprint(withoutTaps(view, lands));
+    }
+
+    private static JsonObject withoutTaps(JsonObject view, Set<Integer> ids) {
         JsonObject v = view.deepCopy();
         for (String who : new String[] {"expert", "opponent"}) {
             v.getAsJsonObject(who).getAsJsonArray("battlefield").forEach(e -> {
-                if (untapping.contains(e.getAsJsonObject().get("id").getAsInt())) e.getAsJsonObject().remove("tapped");
+                if (ids.contains(e.getAsJsonObject().get("id").getAsInt())) e.getAsJsonObject().remove("tapped");
             });
         }
-        return fingerprint(v);
+        return v;
     }
 
     /** Keywords that make Untap choose which permanents untap (Untap.doUntap), so none can be assumed to. */

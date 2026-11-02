@@ -32,13 +32,14 @@ public final class TurnRunner {
 
     /**
      * {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. {@code mergeKey} is
-     * View.mergeKey there: history.py merges a turn's roots by it. {@code fired}: the triggers that fired after the
+     * View.mergeKey there: history.py merges a turn's roots by it. {@code blockKey}: View.blockKey, set only
+     * for a blocks choice (null elsewhere). {@code fired}: the triggers that fired after the
      * path's last choice (Firings).
      */
-    public record AtChoice(JsonObject view, String mergeKey, JsonArray fired, Choice choice, List<Integer> path) implements Outcome {
+    public record AtChoice(JsonObject view, String mergeKey, String blockKey, JsonArray fired, Choice choice, List<Integer> path) implements Outcome {
         static AtChoice of(Games.Loaded l, Firings fired, Choice choice, List<Integer> path) {
             JsonObject view = View.of(l);
-            return new AtChoice(view, View.mergeKey(l, view), fired.since(path.size()), choice, path);
+            return new AtChoice(view, View.mergeKey(l, view), choice.kind().equals("blocks") ? View.blockKey(l, view) : null, fired.since(path.size()), choice, path);
         }
     }
 
