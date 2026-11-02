@@ -18,6 +18,7 @@ from conftest import (
     write_cards_csv,
     write_oracle_jsonl,
 )
+from test_puzzle import synthetic_graph, synthetic_oracle, synthetic_row
 from wtp import cli, forge, paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
@@ -869,3 +870,78 @@ def test_game_seconds_sets_each_games_budget(tmp_path, monkeypatch):
         assert len(recorded) == 6 and all(v is not None and low < v <= high for v in recorded)
         second = seen["line"][1]
         assert second is not None and second > high - 1  # the second game got a fresh budget
+
+
+def puzzle_run(monkeypatch, tmp_path, rows, graph=None, builds=None):
+    """Run `wtp puzzles` on ROWS with Forge and the oracle stubbed; returns (exit code, out dir)."""
+    graph = graph or synthetic_graph()
+    monkeypatch.setattr(
+        "wtp.cli.build_graph",
+        lambda *a, **k: (builds.append((a, k)), graph)[1] if builds is not None else graph,
+    )
+    monkeypatch.setattr(
+        "wtp.cli.OracleDb", SimpleNamespace(from_jsonl_gz=lambda p: synthetic_oracle())
+    )
+    src = tmp_path / "rows.jsonl"
+    src.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    out = tmp_path / "out"
+    argv = [
+        "puzzles",
+        "--set",
+        "TST",
+        "--from",
+        str(src),
+        "--data-dir",
+        str(tmp_path),
+        "--out",
+        str(out),
+    ]
+    return main(argv), out
+
+
+def puzzle_rows(*keys):
+    return [synthetic_row() | {"game_key": k} for k in keys]
+
+
+def test_puzzles_writes_files_and_private_map(tmp_path, monkeypatch, capsys):
+    rows = puzzle_rows("g2", "g1") + [synthetic_row() | {"game_key": "g0", "reason": "too_large"}]
+    builds: list = []
+    code, out = puzzle_run(monkeypatch, tmp_path, rows, builds=builds)
+    assert code == 0
+    assert sorted(p.name for p in out.iterdir()) == ["TST-001.json", "TST-002.json", "index.json"]
+    assert json.loads((out / "index.json").read_text()) == [{"id": "TST-001"}, {"id": "TST-002"}]
+    assert (paths.puzzles_dir(tmp_path) / "TST-ids.json").exists()
+    ids = json.loads((paths.puzzles_dir(tmp_path) / "TST-ids.json").read_text())
+    assert ids == {"g1:3": "TST-001", "g2:3": "TST-002"}
+    assert all("g1" not in p.read_text() and "g2" not in p.read_text() for p in out.iterdir())
+    assert all(b"\r" not in p.read_bytes() for p in out.iterdir())
+    assert builds[0][1]["block_overrides"] is None and builds[0][1]["verify"] is False
+    assert "TST-001: 4 nodes" in capsys.readouterr().out
+
+
+def test_puzzle_ids_are_stable(tmp_path, monkeypatch):
+    puzzle_run(monkeypatch, tmp_path, puzzle_rows("g1", "g3"))
+    code, out = puzzle_run(monkeypatch, tmp_path, puzzle_rows("g1", "g2", "g3"))
+    ids = json.loads((paths.puzzles_dir(tmp_path) / "TST-ids.json").read_text())
+    assert ids == {"g1:3": "TST-001", "g3:3": "TST-002", "g2:3": "TST-003"}
+    assert [e["id"] for e in json.loads((out / "index.json").read_text())] == [
+        "TST-001", "TST-002", "TST-003",
+    ]  # fmt: skip
+
+
+def test_puzzles_skips_a_bad_row(tmp_path, monkeypatch, capsys):
+    bad = synthetic_row() | {"game_key": "g1", "path": [0]}
+    code, out = puzzle_run(monkeypatch, tmp_path, [bad] + puzzle_rows("g2"))
+    assert code == 0
+    assert "TST-001" in capsys.readouterr().err
+    assert sorted(p.name for p in out.iterdir()) == ["TST-002.json", "index.json"]
+
+
+@pytest.mark.parametrize("change", [{"nodes": 5}, {"status": "too_large"}])
+def test_puzzles_skips_a_changed_graph(tmp_path, monkeypatch, capsys, change):
+    row = synthetic_row() | {"nodes": change.get("nodes", 4)}
+    graph = synthetic_graph() | {"status": change.get("status", "complete")}
+    code, out = puzzle_run(monkeypatch, tmp_path, [row], graph=graph)
+    assert code == 0
+    assert "TST-001" in capsys.readouterr().err
+    assert [p.name for p in out.iterdir()] == ["index.json"]

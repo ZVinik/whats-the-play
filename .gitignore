@@ -34,3 +34,6 @@ vendor/
 
 # Maven output
 target/
+
+# Generated puzzle files (wtp puzzles)
+site/public/puzzles/
