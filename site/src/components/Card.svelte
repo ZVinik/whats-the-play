@@ -11,14 +11,17 @@
     selected?: boolean;
     tgt?: boolean; // a choice on the board can take this card
     dim?: boolean; // a choice is open and this card is not an answer
+    gold?: boolean; // a land the hovered or dragged spell will tap
+    bad?: string; // why the pool can't pay for this card, shown as its tooltip
     chosen?: number; // how many of a pile are picked
     draggable?: boolean;
     ondragstart?: (e: DragEvent) => void;
     ondragend?: () => void;
     onclick?: (e: MouseEvent) => void;
     onhover?: (large: string | null, el: HTMLElement) => void; // the Board draws the preview, outside any rotation
+    onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
   };
-  let { puzzle, card, count = 1, tag, selected = false, tgt = false, dim = false, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover }: Props = $props();
+  let { puzzle, card, count = 1, tag, selected = false, tgt = false, dim = false, gold = false, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
 
   const image = $derived(imageFor(puzzle, card));
   const creature = $derived(isCreature(card));
@@ -70,19 +73,27 @@
   class:selected
   class:tgt
   class:dim
+  class:gold
+  class:bad={!!bad}
   class:clickable={!!onclick && !card.hidden}
   style:--n={count - 1}
   data-card={card.id}
   role="presentation"
-  onmouseenter={(e) => onhover?.(image?.large ?? null, e.currentTarget)}
-  onmouseleave={(e) => onhover?.(null, e.currentTarget)}
+  onmouseenter={(e) => {
+    onhover?.(image?.large ?? null, e.currentTarget);
+    onaim?.(true);
+  }}
+  onmouseleave={(e) => {
+    onhover?.(null, e.currentTarget);
+    onaim?.(false);
+  }}
 >
   <div class="turn">
     {#each under as depth (depth)}
       <span class="copy" style:--i={depth}>{#if image}<img src={image.src} alt="" />{/if}</span>
     {/each}
     {#if onclick && !card.hidden}
-      <button type="button" class="face" {draggable} {ondragstart} {ondragend} {onclick}>{@render face()}</button>
+      <button type="button" class="face" title={bad} {draggable} {ondragstart} {ondragend} {onclick}>{@render face()}</button>
     {:else}
       <div class="face">{@render face()}</div>
     {/if}
@@ -154,6 +165,13 @@
   }
   .tgt .face {
     box-shadow: 0 0 0 2px var(--tgt), 0 0 18px var(--tgt);
+  }
+  .gold .face {
+    box-shadow: 0 0 0 2px var(--gold), 0 0 18px var(--gold);
+  }
+  .bad .face,
+  .bad:hover button.face {
+    box-shadow: 0 0 0 3px #e5484d, 0 0 14px #e5484d99;
   }
   .dim .face {
     filter: brightness(0.45) saturate(0.6);

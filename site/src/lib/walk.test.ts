@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { card, fixture, land, node, puzzle, view } from "../test/fixture";
+import { card, fixture, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
 import { loadPuzzle } from "./puzzle";
 import { choose, chooseAuto, crossesReveal, current, nodesOf, reset, start, undo, undoSteps, type Walk } from "./walk";
 
@@ -121,5 +121,21 @@ describe("crossesReveal", () => {
       node(1, "priority", turn({ opponent: { hand: [card(50, "Shock", { sampled: true })] } })),
     ]);
     expect([...crossesReveal(follow(start(sampled), 0), 1)]).toEqual(["library"]);
+  });
+});
+
+describe("undo across an auto payment", () => {
+  const w = start(manaPuzzle);
+
+  it("an auto-paid Shock goes back to its targets node, never onto the payment node", () => {
+    const paid = chooseAuto(follow(w, 0, 0), 0);
+    expect(current(paid).id).toBe(4);
+    const back = undo(paid);
+    expect(current(back).id).toBe(1);
+  });
+
+  it("a spell without targets goes back before the cast", () => {
+    const paid = chooseAuto(follow(w, 2), 0);
+    expect(current(undo(paid)).id).toBe(0);
   });
 });

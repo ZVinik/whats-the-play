@@ -2,9 +2,10 @@
   import type { Snippet } from "svelte";
   import { events } from "../lib/events";
   import { attackOption, autoOption, boardChoice, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
+  import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
   import type { Option, ViewCard, ViewPlayer } from "../lib/puzzle";
-  import { cardName, cardText, describe, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
-  import { choose, current, nodesOf, type Walk } from "../lib/walk";
+  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
+  import { choose, chooseAuto, current, nodesOf, type Walk } from "../lib/walk";
   import Card from "./Card.svelte";
   import ChoicePanel from "./ChoicePanel.svelte";
   import Controls from "./Controls.svelte";
@@ -21,7 +22,7 @@
 
   // A selection or menu belongs to the node it was made on, so each is stored with the path it was made at and
   // reads as empty once the walk has moved. An effect that cleared them would race a click made right after mount.
-  type Menu = { options: Option[]; x: number; y: number; above: boolean };
+  type Menu = { options: Option[]; x: number; y: number; above: boolean; tap?: number }; // `tap`: a card that also taps for mana
   type Picked = number | string; // a card ID, or "expert" / "opponent" for a life circle
   let picked = $state({ at: "", ids: [] as Picked[], menu: null as Menu | null });
   const here = $derived(walk.path.join());
@@ -36,7 +37,34 @@
   let hovered = $state<{ at: string; src: string; left: boolean } | null>(null);
   const preview = $derived(hovered?.at === here ? hovered : null);
 
-  const take = (o: Option) => (walk = choose(walk, o.index));
+  // The lands the user tapped by hand (card IDs), kept with the priority node they were tapped at, and not with `here`:
+  // the cast's own targets nodes must keep them. `cast` says a spell was taken from that node, after which the pool lives
+  // only along that cast's choices, so an Undo back to the node finds the lands untapped.
+  let tapped = $state({ at: "", ids: [] as number[], cast: false });
+  let notice = $state({ at: "", text: "" });
+  const pool = $derived.by(() => {
+    const base = tapped.at ? tapped.at.split(",").length : 0;
+    const along = walk.path.slice(0, base).join() === tapped.at && nodes.slice(base + 1).every((n) => n.kind !== "priority");
+    return (tapped.cast ? along && walk.path.length > base : here === tapped.at) ? tapped.ids : [];
+  });
+  const note = $derived(notice.at === here ? notice.text : "");
+
+  // A spell or ability is the one move that spends the pool; any other priority option untaps it. The payment node a
+  // cast reaches is never shown: the site takes autoPay's pick and marks the step, so Undo takes it back with the cast.
+  function take(o: Option) {
+    const priority = node.kind === "priority";
+    const spending = priority && spends(o);
+    if (priority && pool.length && spending) {
+      if (!payable(puzzle, node, o, pool)) return;
+      tapped = { ...tapped, cast: true };
+    }
+    let w = choose(walk, o.index);
+    for (let n = current(w); n.kind === "payment"; n = current(w)) w = chooseAuto(w, (autoPay(puzzle, n, pool) ?? autoPay(puzzle, n, []))!.index);
+    const untap = priority && pool.length > 0 && !spending;
+    if (untap) tapped = { at: "", ids: [], cast: false }; // else an Undo to this node would tap them again
+    notice = untap ? { at: w.path.join(), text: "Unspent mana: lands untapped" } : { at: "", text: "" };
+    walk = w;
+  }
   const step = $derived(phaseStep(view.phase));
   const isLand = (c: ViewCard) => !!c.name && !!puzzle.cards[c.name]?.land;
 
@@ -49,7 +77,7 @@
   const sel = $derived(board ? selectable(puzzle, node) : new Set<Picked>());
   const matches = $derived(board ? choiceOptions(puzzle, node, selected) : []);
   const items = $derived.by(() => {
-    if (["priority", "attackers", "end"].includes(node.kind)) return [];
+    if (["priority", "attackers", "end", "payment"].includes(node.kind)) return [];
     if (!board) return node.options.map((o) => ({ text: describe(o, node, puzzle), run: () => take(o) }));
     const none = choiceOptions(puzzle, node, [])[0];
     return [
@@ -91,9 +119,31 @@
         : undefined;
     if (board) return sel.has(c.id) ? () => choosePick(group) : undefined;
     const options = cardOptions(puzzle, node, c.id);
-    if (!options.length) return undefined;
-    return (e) => (options.length === 1 ? take(options[0]) : (picked = { at: here, ids: [], menu: { options, ...anchor(e) } }));
+    const mana = node.kind === "priority" && seat === "expert" && view.expert.battlefield.some((x) => x.id === c.id) && tappable(puzzle, c);
+    if (!options.length) return mana ? () => tapLand(group[0] as number) : undefined;
+    return (e) =>
+      options.length === 1 && !mana ? take(options[0]) : (picked = { at: here, ids: [], menu: { options, ...anchor(e), tap: mana ? (group[0] as number) : undefined } });
   }
+
+  // A second click on a tapped land untaps it. Identical lands in a pile are interchangeable, so the pile's first stands in.
+  function tapLand(id: number) {
+    tapped = { at: here, cast: false, ids: pool.includes(id) ? pool.filter((x) => x !== id) : [...pool, id] };
+    picked = { at: here, ids: [], menu: null };
+  }
+
+  // Lands the hovered or dragged card would tap beyond the pool, and the card the pool can't pay for.
+  let aimed = $state<{ at: string; id: number } | null>(null);
+  const spenders = (id: number) => (node.kind === "priority" ? cardOptions(puzzle, node, id).filter(spends) : []);
+  const glow = $derived.by(() => {
+    const id = dragging ?? (aimed?.at === here ? aimed.id : null);
+    const o = id === null ? undefined : spenders(id).find((x) => payable(puzzle, node, x, pool));
+    return new Set(o ? payPreview(puzzle, node, o, pool) : []);
+  });
+  const badTip = "Your tapped mana can't pay for this. Click a tapped land to untap it.";
+  const unpayable = (id: number) => {
+    const own = pool.length ? spenders(id) : [];
+    return own.length > 0 && !own.some((o) => payable(puzzle, node, o, pool));
+  };
 
   const frozen = () => !!table?.closest("fieldset[disabled]");
 
@@ -147,7 +197,7 @@
     const piles = new Map<string, { card: ViewCard; ids: number[] }>();
     for (const c of p.battlefield.filter(back)) {
       // cardText holds everything that sets a land apart (tapped, counters, damage); options match on it too.
-      const key = cardText(puzzle, view, c.id);
+      const key = cardText(puzzle, view, c.id) + (pool.includes(c.id) ? "|pool" : glow.has(c.id) ? "|glow" : "");
       piles.set(key, { card: piles.get(key)?.card ?? c, ids: [...(piles.get(key)?.ids ?? []), c.id] });
     }
     const ids = new Set(p.battlefield.map((c) => c.id));
@@ -166,7 +216,10 @@
   {@const n = group.filter((id) => selected.includes(id)).length}
   <Card
     {puzzle}
-    card={c}
+    card={pool.includes(c.id) ? { ...c, tapped: true } : c}
+    gold={group.some((id) => glow.has(id))}
+    bad={unpayable(c.id) ? badTip : undefined}
+    onaim={(on) => (aimed = on ? { at: here, id: c.id } : null)}
     count={group.length}
     tag={extra.tag}
     selected={n > 0}
@@ -208,6 +261,10 @@
         {/if}
         <div class="who">{seat === "expert" ? "You" : "Opponent"} · {p.hand.length} in hand</div>
         <div class="who">{dropText(p.lands_played)}</div>
+        {#if seat === "expert" && pool.length}
+          <div class="pool" aria-label="Mana pool">{#each pool as id}<span>{poolSymbol(puzzle, find(view, id)!.card)}</span>{/each}</div>
+        {/if}
+        {#if seat === "expert" && note}<span class="note">{note}</span>{/if}
         {#if p.pool.length}<span class="pill mana">Mana: {p.pool.join(" ")}</span>{/if}
         {#each p.command as effect (effect.id)}<span class="pill">{effect.text.join(" ")}</span>{/each}
       </div>
@@ -341,6 +398,7 @@
     {#if menu}
       <div class="menu popover" class:above={menu.above} style:left="{menu.x}px" style:top="{menu.y}px">
         {#each menu.options as o (o.index)}<button type="button" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>{/each}
+        {#if menu.tap !== undefined}<button type="button" onclick={() => tapLand(menu.tap!)}>Tap for mana</button>{/if}
         <button type="button" class="close" onclick={() => (picked = { at: here, ids: selected, menu: null })}>Close</button>
       </div>
     {/if}
@@ -473,6 +531,19 @@
   }
   .mana {
     color: #9fe39f;
+  }
+  .pool {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 6px;
+    color: #ffd27a;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .note {
+    color: #ffb4a8;
+    font-size: 11.5px;
   }
 
   .front {

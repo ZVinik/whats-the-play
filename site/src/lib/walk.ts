@@ -11,7 +11,7 @@ export type Walk = { puzzle: Puzzle; path: number[]; auto: number[]; explored: S
 
 const indexes = new WeakMap<Puzzle, Map<number, PuzzleNode>>();
 
-function node(p: Puzzle, id: number): PuzzleNode {
+export function node(p: Puzzle, id: number): PuzzleNode {
   let byId = indexes.get(p);
   if (!byId) indexes.set(p, (byId = new Map(p.nodes.map((n) => [n.id, n]))));
   const n = byId.get(id);

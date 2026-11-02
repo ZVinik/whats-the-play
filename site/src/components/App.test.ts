@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compare } from "../lib/compare";
-import { fixture } from "../test/fixture";
+import { fixture, manaPuzzle } from "../test/fixture";
 import App from "../App.svelte";
 
 // The fixture's attackers node 35 as the root: the expert attacks with Bears A and Giant, assigns Giant's damage, passes.
@@ -136,5 +136,59 @@ describe("App choices on the board", () => {
     target.querySelector(".expert .front")!.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
     flushSync();
     expect(target.querySelector('[data-card="3"]')).not.toBeNull();
+  });
+});
+
+describe("App mana", () => {
+  beforeEach(() => vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => manaPuzzle })));
+  const tapped = (id: number) => target.querySelector(`[data-card="${id}"]`)!.classList.contains("tapped");
+
+  it("Shock, then its target, pays by itself with the basic Mountain", async () => {
+    await render("#/p/TST-001");
+    click(cardButton(10));
+    click(cardButton(20));
+    expect(button("Resolve Shock")).not.toBeNull();
+    expect(tapped(1)).toBe(true);
+    expect(tapped(5)).toBe(false);
+    expect(target.querySelector(".choice")).toBeNull();
+  });
+
+  it("a land tapped first pays instead", async () => {
+    await render("#/p/TST-001");
+    click(cardButton(5));
+    click(cardButton(10));
+    expect(tapped(5)).toBe(true); // held through the targets node
+    click(cardButton(20));
+    expect(button("Resolve Shock")).not.toBeNull();
+    expect(tapped(5)).toBe(true);
+    expect(tapped(1)).toBe(false);
+  });
+
+  it("passing with lands tapped untaps them and says so; the notice ends with the next step", async () => {
+    await render("#/p/TST-001");
+    click(cardButton(5));
+    click(button("Go to combat"));
+    expect(tapped(5)).toBe(false);
+    expect(target.querySelector(".expert .pool")).toBeNull();
+    expect(target.textContent).toContain("Unspent mana: lands untapped");
+    click(button("Undo"));
+    expect(target.textContent).not.toContain("Unspent mana");
+    expect(tapped(5)).toBe(false);
+  });
+
+  it("Undo after the auto-paid Shock returns to its targets node", async () => {
+    await render("#/p/TST-001");
+    click(cardButton(10));
+    click(cardButton(20));
+    click(button("Undo"));
+    expect(target.textContent).toContain("Shock: choose targets");
+    expect(tapped(1)).toBe(false);
+  });
+
+  it("Lock in freezes the lands", async () => {
+    await render("#/p/TST-001");
+    click(button("Lock in my play"));
+    click(cardButton(5));
+    expect(tapped(5)).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import { choose, start, type Walk } from "../lib/walk";
-import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
+import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
 import type { Puzzle } from "../lib/puzzle";
 import Board from "./Board.svelte";
 
@@ -346,5 +346,109 @@ describe("Board choices", () => {
     drag(31);
     expect(r.walk.path).toEqual([]);
     expect(target.querySelectorAll(".menu button").length).toBe(3);
+  });
+});
+
+describe("Board mana", () => {
+  const tapped = (id: number) => cardEl(id).classList.contains("tapped");
+  const hover = (id: number) => {
+    cardEl(id).dispatchEvent(new MouseEvent("mouseenter"));
+    flushSync();
+  };
+
+  it("a click on an untapped land taps it into the pool, under the life total; a second click untaps it", () => {
+    render([], manaPuzzle);
+    click(cardEl(5).querySelector("button"));
+    expect(tapped(5)).toBe(true);
+    expect(target.querySelector(".expert .pool")!.textContent).toContain("{B/R}");
+    click(cardEl(5).querySelector("button"));
+    expect(tapped(5)).toBe(false);
+    expect(target.querySelector(".expert .pool")).toBeNull();
+  });
+
+  it("a land the view shows tapped can't be tapped again", () => {
+    render([0, 0, 0], manaPuzzle);
+    expect(cardEl(1).querySelector("button")).toBeNull();
+  });
+
+  it("taps a pile of identical lands one land at a time", () => {
+    render([], manaPuzzle);
+    click(cardEl(1).querySelector("button"));
+    expect(target.querySelectorAll(".expert .pool span").length).toBe(1);
+    expect(tapped(1)).toBe(true);
+    expect(tapped(2)).toBe(false);
+  });
+
+  it("a payment node is never a list: the site takes the payment after the target", () => {
+    const r = render([0], manaPuzzle);
+    click(cardEl(20).querySelector("button"));
+    expect(r.walk.path).toEqual([0, 0, 0]);
+    expect(r.walk.auto).toEqual([2]);
+  });
+
+  it("a payment node reached by a path shows no list", () => {
+    render([0, 0], manaPuzzle);
+    expect(target.textContent).not.toContain("Pay with");
+    expect(target.querySelector(".choice")).toBeNull();
+  });
+
+  it("hovering Shock glows the one Mountain it will tap", () => {
+    render([], manaPuzzle);
+    hover(10);
+    expect(cardEl(1).classList.contains("gold")).toBe(true);
+    expect(target.querySelectorAll(".gold").length).toBe(1);
+  });
+
+  it("with a land already tapped, the preview glows only what is still to tap", () => {
+    render([], manaPuzzle);
+    click(cardEl(5).querySelector("button"));
+    hover(10);
+    expect(target.querySelectorAll(".gold").length).toBe(0);
+  });
+
+  it("a hover on a card with nothing to cast glows nothing", () => {
+    render([], manaPuzzle);
+    hover(3);
+    expect(target.querySelectorAll(".gold").length).toBe(0);
+  });
+
+  it("an over-tapped pool outlines Shock red with a tooltip, and a click does nothing", () => {
+    const r = render([], manaPuzzle);
+    click(cardEl(1).querySelector("button"));
+    click(cardEl(2).querySelector("button"));
+    expect(cardEl(10).classList.contains("bad")).toBe(true);
+    expect(cardEl(10).querySelector("button")!.title).toBe("Your tapped mana can't pay for this. Click a tapped land to untap it.");
+    click(cardEl(10).querySelector("button"));
+    expect(r.walk.path).toEqual([]);
+  });
+
+  it("a pool the spells can use outlines nothing", () => {
+    render([], manaPuzzle);
+    click(cardEl(1).querySelector("button"));
+    expect(target.querySelectorAll(".bad").length).toBe(0);
+  });
+
+  // A mana creature: the Elf (sick or not) taps for {G}; its other ability is an activate option.
+  const elves = (sick: boolean, activate: boolean): Puzzle =>
+    puzzle(
+      [
+        node(0, "priority", view({ expert: { battlefield: [card(31, "Elf", { sick })] } }), activate ? [[0, { action: "activate", card: 31, ability: "{1}: Draw" }, 1]] : []),
+        node(1, "priority", view()),
+      ],
+      { cards: { Elf: { ...info("Elf", "1", "1"), mana: ["{T}: Add {G}."] } } },
+    );
+
+  it("a permanent with its own activate option opens a menu with Tap for mana beside it", () => {
+    const r = render([], elves(false, true));
+    click(cardEl(31).querySelector("button"));
+    expect(r.walk.path).toEqual([]);
+    click(button("Tap for mana"));
+    expect(tapped(31)).toBe(true);
+    expect(target.querySelector(".menu")).toBeNull();
+  });
+
+  it("a summoning-sick creature can't be tapped for mana", () => {
+    render([], elves(true, false));
+    expect(cardEl(31).querySelector("button")).toBeNull();
   });
 });

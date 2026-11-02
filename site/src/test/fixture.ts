@@ -237,8 +237,8 @@ export const fixture: Puzzle = puzzle(
       [0, { action: "play_land", card: 1 }, 9],
     ]),
     node(8, "payment", board({ mountains: [land(11), land(1)], hand: [land(2)] }), [
-      [0, { pay: [11] }, 10],
-      [1, { pay: [1] }, 11],
+      [0, { use: [{ card: 11, ability: "{T}: Add {R}." }] }, 10],
+      [1, { use: [{ card: 1, ability: "{T}: Add {R}." }] }, 11],
     ]),
     // Both orders (Shock then Mountain, Mountain then Shock) merge here.
     node(9, "priority", board(afterShock), [
@@ -328,6 +328,72 @@ export const fixture: Puzzle = puzzle(
         power: ["1", "3"],
         toughness: ["1", "3"],
       },
+    },
+  },
+);
+
+// Mana: Mountains 1 and 2, Forest 3 and Cavern 5 ("{B} or {R}") for the expert; hand Shock 10 ({R}, instant; a payment node
+// whose options differ), Rock 11 ({1}; no payment node, its tap shows only in the view) and Cub 12 ({1}; a payment node, no targets).
+const LANDS: [number, string][] = [[1, "Mountain"], [2, "Mountain"], [3, "Forest"], [5, "Cavern"]];
+const HAND = [10, 11, 12];
+const manaView = (hand: number[], tapped: number[] = [], on?: string) =>
+  view({
+    stack: on ? onStack(on) : [],
+    expert: {
+      hand: hand.map((id) => card(id, ["Shock", "Rock", "Cub"][id - 10], { power: 0, toughness: 0 })),
+      battlefield: LANDS.map(([id, name]) => land(id, name, { tapped: tapped.includes(id) })),
+    },
+    opponent: { battlefield: [card(BEARS_C, "Grizzly Bears", { power: 2, toughness: 3 })] },
+  });
+const without = (id: number) => HAND.filter((h) => h !== id);
+const uses = (card: number, ability: string): Label => ({ use: [{ card, ability }] });
+const R = "{T}: Add {R}.";
+const spellInfo = (name: string, cost: string, instant: boolean): CardInfo => ({
+  ...info(name),
+  power: [""],
+  toughness: [""],
+  mana: [],
+  costs: [cost],
+  instant: [instant],
+});
+const landInfo = (name: string, ...mana: string[]): CardInfo => ({ ...info(name), land: true, mana });
+
+export const manaPuzzle: Puzzle = puzzle(
+  [
+    node(0, "priority", manaView(HAND), [
+      [0, cast(10, "Shock"), 1],
+      [1, cast(11, "Rock"), 3],
+      [2, cast(12, "Cub"), 6],
+      [3, pass, 9],
+    ]),
+    node(1, "targets", manaView(without(10), [], "Shock"), [
+      [0, targets(BEARS_C), 2],
+      [1, { targets: ["opponent"] }, 2],
+    ]),
+    node(2, "payment", manaView(without(10), [], "Shock"), [
+      [0, uses(1, R), 4],
+      [1, uses(5, "{T}: Add {B} or {R}."), 10],
+    ]),
+    node(3, "priority", manaView(without(11), [1], "Rock"), [[0, pass, 9]]),
+    node(4, "priority", manaView(without(10), [1], "Shock"), [[0, pass, 9]]),
+    node(6, "payment", manaView(without(12), [], "Cub"), [
+      [0, uses(1, R), 7],
+      [1, uses(3, "{T}: Add {G}."), 8],
+    ]),
+    node(7, "priority", manaView(without(12), [1], "Cub"), [[0, pass, 9]]),
+    node(8, "priority", manaView(without(12), [3], "Cub"), [[0, pass, 9]]),
+    node(9, "end", manaView(HAND)),
+    node(10, "priority", manaView(without(10), [5], "Shock"), [[0, pass, 9]]),
+  ],
+  {
+    cards: {
+      "Grizzly Bears": info("Grizzly Bears"),
+      Mountain: landInfo("Mountain", R),
+      Forest: landInfo("Forest", "{T}: Add {G}."),
+      Cavern: landInfo("Cavern", "{T}: Add {B} or {R}."),
+      Shock: spellInfo("Shock", "{R}", true),
+      Rock: spellInfo("Rock", "{1}", false),
+      Cub: spellInfo("Cub", "{1}", false),
     },
   },
 );
