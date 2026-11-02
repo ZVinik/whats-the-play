@@ -61,8 +61,9 @@ describe("App", () => {
     const { total } = compare(puzzle, puzzle.expert_path);
     expect(target.textContent).toContain(`Matched ${total} of ${total}`);
     expect(target.textContent).toContain("Same final position");
-    const buttons = [...target.querySelectorAll(".board button, .controls button")] as HTMLButtonElement[];
-    expect(buttons.length).toBeGreaterThan(0);
+    // Each region must still have buttons, so a renamed container fails here instead of passing with nothing checked.
+    for (const region of [".table", ".controls"]) expect(target.querySelectorAll(`${region} button`).length).toBeGreaterThan(0);
+    const buttons = [...target.querySelectorAll(".table button, .controls button")] as HTMLButtonElement[];
     expect(buttons.filter((b) => !b.matches(":disabled")).map((b) => b.outerHTML)).toEqual([]);
     expect(button("Lock in my play")!.matches(":disabled")).toBe(true); // via the fieldset: the .disabled property stays false
   });
@@ -83,6 +84,18 @@ describe("App", () => {
     click(button("Go back"));
     click(button("Lock in my play"));
     expect(target.textContent).toContain("You went back after seeing the blocks");
+  });
+
+  // mouseleave never fires on a card that leaves the DOM (cast from hand), so the preview must not outlive the move.
+  it("drops the hover preview when a click casts the hovered card", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => fixture }));
+    await render("#/p/TST-001");
+    target.querySelector('[data-card="3"]')!.dispatchEvent(new MouseEvent("mouseenter"));
+    flushSync();
+    expect(target.querySelector(".preview")).not.toBeNull();
+    click(cardButton(3)); // Shock: its one option, the cast
+    expect(target.querySelector('[data-card="3"]')).toBeNull();
+    expect(target.querySelector(".preview")).toBeNull();
   });
 
   // Fetched puzzle files are untrusted: a bad one must end in a message, never a page stuck on "Loading".

@@ -28,7 +28,10 @@
   const menu = $derived(picked.at === here ? picked.menu : null);
   let open: string[] = $state([]);
   let table: HTMLElement | undefined = $state();
-  let preview: { src: string; left: boolean } | null = $state(null);
+  // Kept with its path like `picked`: mouseleave never fires on a card that leaves the DOM (cast, played), so a
+  // preview from an earlier node must read as gone.
+  let hovered = $state<{ at: string; src: string; left: boolean } | null>(null);
+  const preview = $derived(hovered?.at === here ? hovered : null);
 
   const take = (o: Option) => (walk = choose(walk, o.index));
   const step = $derived(phaseStep(view.phase));
@@ -68,7 +71,7 @@
   // The preview goes on the side of the screen away from the card, so it never covers what is being read.
   function hover(large: string | null, el: HTMLElement) {
     const r = el.getBoundingClientRect();
-    preview = large ? { src: large, left: r.left + r.width / 2 > innerWidth / 2 } : null;
+    hovered = large ? { at: here, src: large, left: r.left + r.width / 2 > innerWidth / 2 } : null;
   }
 
   const toggle = (key: string) => (open = open.includes(key) ? open.filter((k) => k !== key) : [key]);
