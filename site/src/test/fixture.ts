@@ -114,12 +114,22 @@ type Board = {
   bearsC?: "alive" | "shocked" | "dead";
   adventureResolved?: boolean;
   oppLife?: number;
+  lost?: number[]; // your creatures that died, now in the graveyard
+  adventureCast?: boolean; // the Adventure creature is being cast, so it has left exile
 };
 
 function board(b: Board = {}): View {
   const forests = b.forests ?? [land(11)];
   const resolved = b.adventureResolved;
+  const dead = (c: ViewCard) => b.lost?.includes(c.id) ?? false;
   const bearsC = b.bearsC ?? "alive";
+  const mine = [
+    card(BEARS_A, "Grizzly Bears"),
+    card(5, "Grizzly Bears"),
+    card(6, "Grizzly Bears", { counters: { "+1/+1": 1 }, power: 3, toughness: 3 }),
+    card(7, "Elk", { sick: true }),
+    card(GIANT, "Giant", { power: 4, toughness: 4 }),
+  ];
   return view({
     phase: b.phase,
     stack: b.stack,
@@ -129,15 +139,12 @@ function board(b: Board = {}): View {
       hand: b.hand ?? [land(1), land(2), shockCard()],
       battlefield: [
         ...forests,
-        card(BEARS_A, "Grizzly Bears"),
-        card(5, "Grizzly Bears"),
-        card(6, "Grizzly Bears", { counters: { "+1/+1": 1 }, power: 3, toughness: 3 }),
-        card(7, "Elk", { sick: true }),
-        card(GIANT, "Giant", { power: 4, toughness: 4 }),
+        ...mine.filter((c) => !dead(c)),
         ...(resolved ? [card(9, "Fae Adventurer", { power: 3, toughness: 3, sick: true })] : []),
         ...(b.extra ?? []),
       ],
-      exile: resolved ? [] : [card(9, "Fae Adventurer", { on_adventure: true })],
+      graveyard: mine.filter(dead),
+      exile: resolved || b.adventureCast ? [] : [card(9, "Fae Adventurer", { on_adventure: true })],
       library: b.library,
     },
     opponent: {
@@ -154,9 +161,9 @@ function board(b: Board = {}): View {
 const pass: Label = { action: "pass" };
 const cast = (id: number, face: string): Label => ({ action: "cast", card: id, face });
 const targets = (...t: number[]): Label => ({ targets: t });
-const pickTarget = (next: number): Opt[] => [
-  [0, targets(BEARS_A), next],
-  [1, targets(5), next],
+const pickTarget = (next: number, onA: number, onB: number): Opt[] => [
+  [0, targets(BEARS_A), onA],
+  [1, targets(5), onB],
   [2, targets(BEARS_C), next],
 ];
 
@@ -199,6 +206,13 @@ const damageNode = (id: number, b: Board, soldierId: number, next: number) =>
     ],
   );
 
+// Shock on a Bears: the stack node (`id`) and the end after it resolves (`id + 1`, the Bears dead). Skips the
+// payment a real line has between the target and the stack.
+const shockAt = (id: number, target: number, b: Board) => [
+  node(id, "priority", board({ ...b, stack: onStack("Shock", [target]) }), [[0, pass, id + 1]]),
+  node(id + 1, "end", board(settled({ ...b, lost: [target] }, 20))),
+];
+
 export const fixture: Puzzle = puzzle(
   [
     node(0, "priority", board(), [
@@ -208,17 +222,17 @@ export const fixture: Puzzle = puzzle(
       [4, pass, 4],
     ]),
     // Shock first: the lone Forest pays, so there is no payment node.
-    node(1, "targets", board({ hand: [land(1), land(2)] }), pickTarget(5)),
+    node(1, "targets", board({ hand: [land(1), land(2)] }), pickTarget(5, 48, 50)),
     // Forest first.
     node(2, "priority", board({ forests: [land(11), land(1)], hand: [land(2), shockCard()] }), [
       [0, cast(3, "Shock"), 6],
-      [1, pass, 32],
+      [1, pass, 45],
     ]),
-    node(3, "priority", board({ stack: onStack("Fae Adventurer") }), [[0, pass, 22]]),
+    node(3, "priority", board({ adventureCast: true, stack: onStack("Fae Adventurer") }), [[0, pass, 22]]),
     // Passing at the root: nothing played.
     attackers(4, {}, [30, 31]),
     node(5, "priority", board({ forests: [tapped(11)], hand: [land(1), land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 7]]),
-    node(6, "targets", board({ forests: [land(11), land(1)], hand: [land(2)] }), pickTarget(8)),
+    node(6, "targets", board({ forests: [land(11), land(1)], hand: [land(2)] }), pickTarget(8, 52, 54)),
     node(7, "priority", board({ forests: [tapped(11)], hand: [land(1), land(2)], bearsC: "shocked" }), [
       [0, { action: "play_land", card: 1 }, 9],
     ]),
@@ -234,7 +248,7 @@ export const fixture: Puzzle = puzzle(
     node(10, "priority", board({ forests: [tapped(11), land(1)], hand: [land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 9]]),
     // The other Forest paid: a full parallel line (23 to 29, 15, 16, 44) with the same decisions.
     node(11, "priority", board({ forests: [land(11), tapped(1)], hand: [land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 23]]),
-    node(12, "priority", board({ ...afterShock, stack: onStack("Fae Adventurer") }), [[0, pass, 13]]),
+    node(12, "priority", board({ ...afterShock, adventureCast: true, stack: onStack("Fae Adventurer") }), [[0, pass, 13]]),
     // The enters trigger's target is a resolution choice.
     node(13, "targets", board(trigger(afterShock)), [
       [0, targets(BEARS_C), 17],
@@ -246,13 +260,13 @@ export const fixture: Puzzle = puzzle(
     // Two trigger targets, two Soldier IDs: each branch has its own attack decision.
     node(17, "priority", board(withSoldier(afterShock, 60)), [[0, pass, 35]]),
     node(18, "priority", board(withSoldier(afterShock, 61)), [[0, pass, 36]]),
-    // Both damage nodes merge here; the Soldier has a different ID on the two parents.
+    // Both damage nodes merge here; a merged node keeps the first path's view, so the Soldier is 60 though parent 43 has 61.
     node(19, "priority", board({ ...endOf(afterShock), phase: "MAIN2" }), [[0, pass, 20]]),
     node(20, "end", board(endOf(afterShock))),
     // The Adventure creature cast from the root, then the turn passed.
     node(22, "end", board(settled(trigger({}), 20))),
     node(23, "priority", board(altShock), [[0, cast(9, "Fae Adventurer"), 24]]),
-    node(24, "priority", board({ ...altShock, stack: onStack("Fae Adventurer") }), [[0, pass, 25]]),
+    node(24, "priority", board({ ...altShock, adventureCast: true, stack: onStack("Fae Adventurer") }), [[0, pass, 25]]),
     // Off the expert's path: this trigger node also offers a look at the top card (41).
     node(25, "targets", board({ ...trigger(altShock), library: [card(41, "Island", { power: null, toughness: null })] }), [
       [0, targets(BEARS_C), 26],
@@ -275,6 +289,15 @@ export const fixture: Puzzle = puzzle(
     node(39, "end", board(settled(withSoldier(afterShock, 61), 20))),
     damageNode(43, afterShock, 61, 19),
     node(42, "end", board(settled(withSoldier(afterShock, 61), 18))),
+    // Forest A played, then pass: Shock never cast.
+    attackers(45, { forests: [land(11), land(1)], hand: [land(2), shockCard()] }, [46, 47]),
+    node(46, "end", board(settled({ forests: [land(11), land(1)], hand: [land(2), shockCard()] }, 20))),
+    node(47, "end", board(settled({ forests: [land(11), land(1)], hand: [land(2), shockCard()] }, 18))),
+    // Shock at Bears A or B: just far enough to show the chosen target on the stack and its result.
+    ...shockAt(48, BEARS_A, { forests: [tapped(11)], hand: [land(1), land(2)] }),
+    ...shockAt(50, 5, { forests: [tapped(11)], hand: [land(1), land(2)] }),
+    ...shockAt(52, BEARS_A, { forests: [tapped(11), land(1)], hand: [land(2)] }),
+    ...shockAt(54, 5, { forests: [tapped(11), land(1)], hand: [land(2)] }),
     // The expert's line with the other Forest tapped: differs from 20 only in which Forest is tapped.
     node(44, "end", board(endOf(altShock))),
   ],
