@@ -279,3 +279,68 @@ describe("held-up row", () => {
     expect(held(run(["Shock", "Bite"]).rows)).toMatchObject({ status: "noted", note: "You held up more: Bite", counted: false });
   });
 });
+
+describe("sacrifices, guessed plays and the end board", () => {
+  const sacrifice = (pick: number[]) => {
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { hand: [card(3, "Bite", noCard)] } }), [[0, cast(3, "Bite"), 1]]),
+        node(1, "cost", view({ expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Treasure", noCard), card(6, "Food", noCard)] } }), [
+          [0, { cards: [4] }, 2],
+          [1, { cards: [5] }, 2],
+          [2, { cards: [6] }, 2],
+        ]),
+        node(2, "end", view()),
+      ],
+      { expert_path: [0, 0] },
+    );
+    return [p, decisions(p, [0, ...pick])[0]] as const;
+  };
+
+  it("grades a creature sacrifice as a real choice", () => {
+    const [p, cast] = sacrifice([0]);
+    expect(cast.details).toEqual(["Choose your Grizzly Bears"]);
+    expect(compare(p, [0, 1]).rows[0].status).toBe("different");
+  });
+
+  it("leaves a Treasure or Food sacrifice ungraded as payment", () => {
+    expect(sacrifice([1])[1].details).toEqual([]);
+    expect(sacrifice([2])[1].details).toEqual([]);
+  });
+
+  it("marks an unpaired guessed play ungraded and uncounted", () => {
+    const mystery = card(40, "Mystery", { ...noCard, sampled: true });
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { hand: [mystery] } }), [
+          [0, cast(40, "Mystery"), 1],
+          [1, pass, 1],
+        ]),
+        node(1, "end", view()),
+      ],
+      { expert_path: [1] },
+    );
+    const r = compare(p, [0]);
+    expect(r.rows[0]).toMatchObject({ status: "ungraded", counted: false, note: "Involves a card the real game didn't show" });
+  });
+
+  it("ignores a tapped land at the end but not a tapped Treasure", () => {
+    const board = (mountainTapped: boolean, treasureTapped: boolean) =>
+      view({ expert: { battlefield: [land(1, "Mountain", { tapped: mountainTapped }), card(5, "Treasure", { ...noCard, tapped: treasureTapped })] } });
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { hand: [land(1)] } }), [
+          [0, { action: "play_land", card: 1 }, 1],
+          [1, { action: "play_land", card: 1 }, 2],
+          [2, { action: "play_land", card: 1 }, 3],
+        ]),
+        node(1, "end", board(false, false)),
+        node(2, "end", board(true, false)),
+        node(3, "end", board(false, true)),
+      ],
+      { expert_path: [0] },
+    );
+    expect(compare(p, [1]).sameEnd).toBe(true);
+    expect(compare(p, [2]).sameEnd).toBe(false);
+  });
+});

@@ -64,7 +64,8 @@ function outcomeFrom(nodes: PuzzleNode[], i: number, settled: (n: PuzzleNode) =>
 }
 
 const KIND = { cast: "cast", play_land: "land", activate: "activate" } as const;
-const NOT_GRADED = new Set(["payment", "cost"]); // payment is never graded, Treasure and Food sacrifices included
+// Payment is never graded. A `cost` node is a typed sacrifice: payment only when it takes Treasure or Food (ruled), else a real choice.
+const FREE_FOOD = new Set(["Treasure", "Food"]);
 
 export function decisions(p: Puzzle, path: number[]): Decision[] {
   const nodes = nodesOf(p, path);
@@ -96,7 +97,8 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
       passed = null;
       return;
     }
-    if (NOT_GRADED.has(n.kind)) return;
+    if (n.kind === "payment") return;
+    if (n.kind === "cost" && ((label.cards as number[] | undefined) ?? []).every((id) => FREE_FOOD.has(find(v, id)?.card.name ?? ""))) return;
     if (n.kind === "damage") {
       const blocker = Number(Object.keys((label.assign as object) ?? {})[0]);
       const attacker = v.combat.find((c) => c.blockers.includes(blocker))?.attacker;
@@ -177,12 +179,16 @@ function heldRow(p: Puzzle, end: PuzzleNode): Row {
   return row("different", `Expert held up: ${list(expert)}; you held up: ${list(end.held)}`, counted);
 }
 
-// A creature tapped for mana still differs, but a land's tapped doesn't: which land paid is payment.
-function endKey(v: View): string {
+// A tapped land is ignored (which land paid is payment); a creature, mana rock or Treasure still counts. The view has
+// no types, so a land is a card named by some play_land option in the puzzle.
+const landNames = (p: Puzzle) =>
+  new Set(p.nodes.flatMap((n) => n.options.filter((o) => o.label.action === "play_land").map((o) => find(n.state, o.label.card!)?.card.name ?? "")));
+
+function endKey(v: View, lands: Set<string>): string {
   const flat = { ...v };
   for (const s of SEATS) {
     const side: Record<string, unknown> = { ...v[s] };
-    for (const z of ZONES) side[z] = v[s][z].map((c) => (c.power == null ? { ...c, tapped: false } : c));
+    for (const z of ZONES) side[z] = v[s][z].map((c) => (c.power == null && lands.has(c.name ?? "") ? { ...c, tapped: false } : c));
     flat[s] = side as View["expert"];
   }
   const facts = SEATS.map((s) => [v[s].life, v[s].library_count, [...v[s].pool].sort()]);
@@ -205,8 +211,9 @@ export function compare(p: Puzzle, userPath: number[]) {
       note = status === "ungraded" ? "Involves a card the real game didn't show" : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
       if (you.phase !== expert.phase) note = [note, "(different phase: timing not graded yet)"].filter(Boolean).join(" ");
     } else {
-      status = you ? "only_you" : "only_expert";
-      note = you ? onlyNote("Only you", you) : onlyNote("Only the expert", expert!);
+      const d = (you ?? expert)!;
+      status = d.ungraded ? "ungraded" : you ? "only_you" : "only_expert";
+      note = d.ungraded ? "Involves a card the real game didn't show" : onlyNote(you ? "Only you" : "Only the expert", d);
     }
     const after = late(you, uAttack) || late(expert, eAttack);
     if (after) note = [note, "(after different blocks)"].filter(Boolean).join(" ");
@@ -230,10 +237,11 @@ export function compare(p: Puzzle, userPath: number[]) {
   const [uEnd, eEnd] = [uNodes[uNodes.length - 1], eNodes[eNodes.length - 1]];
   const rows = [...(extras.get(null) ?? []).flatMap(flatten), ...main.flatMap(flatten), heldRow(p, uEnd)];
 
+  const lands = landNames(p);
   const counted = rows.filter((r) => r.counted);
   return {
     rows,
-    sameEnd: uEnd.kind === "end" && eEnd.kind === "end" && endKey(uEnd.state) === endKey(eEnd.state),
+    sameEnd: uEnd.kind === "end" && eEnd.kind === "end" && endKey(uEnd.state, lands) === endKey(eEnd.state, lands),
     blocksReal,
     matched: counted.filter((r) => r.status === "same").length,
     total: counted.length,
