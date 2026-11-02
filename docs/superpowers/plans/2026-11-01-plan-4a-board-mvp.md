@@ -33,7 +33,7 @@
   - Combat-trick timing (pump before or after blocks) stays ungraded in 4a. It is a must-do for 4b, not optional.
   - Holding up more than the expert: the held-up row shows the difference but is not marked wrong. The cast the user didn't make is what the comparison marks.
   - Trigger order and damage splits are graded only by outcome (which creatures die, damage to each player), never by the exact split.
-  - Sacrificing a Treasure or Food to pay is payment: ungraded. The different end board still shows.
+  - Sacrificing a Treasure to pay is payment: ungraded. The different end board still shows. A Food sacrifice is graded like any other (user, 2026-11-02: Food gains life, it doesn't make mana).
 
 ## Review Focus
 
