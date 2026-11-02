@@ -64,9 +64,9 @@ function outcomeFrom(nodes: PuzzleNode[], i: number, settled: (n: PuzzleNode) =>
 }
 
 const KIND = { cast: "cast", play_land: "land", activate: "activate" } as const;
-// Payment is never graded. A `cost` node is a typed sacrifice: payment only when it takes Treasure or Food (ruled), else a real choice.
-const FREE_FOOD = new Set(["Treasure", "Food"]); // named as view_name does: Forge calls a token "Treasure Token"
-const isFreeFood = (c?: ViewCard) => !!c && FREE_FOOD.has(c.token ? (c.name ?? "").replace(/ Token$/, "") : (c.name ?? ""));
+// Payment is never graded. A `cost` node is a typed sacrifice: payment only when it takes a Treasure (ruled, 2026-11-02:
+// Food gains life rather than making mana, so it is a real choice). Named as view_name does: Forge calls it "Treasure Token".
+const isTreasure = (c?: ViewCard) => !!c && (c.token ? (c.name ?? "").replace(/ Token$/, "") : c.name) === "Treasure";
 
 export function decisions(p: Puzzle, path: number[]): Decision[] {
   const nodes = nodesOf(p, path);
@@ -99,7 +99,7 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
       return;
     }
     if (n.kind === "payment") return;
-    if (n.kind === "cost" && ((label.cards as number[] | undefined) ?? []).every((id) => isFreeFood(find(v, id)?.card))) return;
+    if (n.kind === "cost" && ((label.cards as number[] | undefined) ?? []).every((id) => isTreasure(find(v, id)?.card))) return;
     if (n.kind === "damage") {
       const blocker = Number(Object.keys((label.assign as object) ?? {})[0]);
       const attacker = v.combat.find((c) => c.blockers.includes(blocker))?.attacker;
