@@ -1,5 +1,5 @@
 import { entries, events } from "./events";
-import type { Label, Puzzle, PuzzleNode, View } from "./puzzle";
+import type { Label, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
 import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find } from "./text";
 import { nodesOf } from "./walk";
 
@@ -65,7 +65,8 @@ function outcomeFrom(nodes: PuzzleNode[], i: number, settled: (n: PuzzleNode) =>
 
 const KIND = { cast: "cast", play_land: "land", activate: "activate" } as const;
 // Payment is never graded. A `cost` node is a typed sacrifice: payment only when it takes Treasure or Food (ruled), else a real choice.
-const FREE_FOOD = new Set(["Treasure", "Food"]);
+const FREE_FOOD = new Set(["Treasure", "Food"]); // named as view_name does: Forge calls a token "Treasure Token"
+const isFreeFood = (c?: ViewCard) => !!c && FREE_FOOD.has(c.token ? (c.name ?? "").replace(/ Token$/, "") : (c.name ?? ""));
 
 export function decisions(p: Puzzle, path: number[]): Decision[] {
   const nodes = nodesOf(p, path);
@@ -98,7 +99,7 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
       return;
     }
     if (n.kind === "payment") return;
-    if (n.kind === "cost" && ((label.cards as number[] | undefined) ?? []).every((id) => FREE_FOOD.has(find(v, id)?.card.name ?? ""))) return;
+    if (n.kind === "cost" && ((label.cards as number[] | undefined) ?? []).every((id) => isFreeFood(find(v, id)?.card))) return;
     if (n.kind === "damage") {
       const blocker = Number(Object.keys((label.assign as object) ?? {})[0]);
       const attacker = v.combat.find((c) => c.blockers.includes(blocker))?.attacker;

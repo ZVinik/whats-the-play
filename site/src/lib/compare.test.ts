@@ -285,7 +285,7 @@ describe("sacrifices, guessed plays and the end board", () => {
     const p = puzzle(
       [
         node(0, "priority", view({ expert: { hand: [card(3, "Bite", noCard)] } }), [[0, cast(3, "Bite"), 1]]),
-        node(1, "cost", view({ expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Treasure", noCard), card(6, "Food", noCard)] } }), [
+        node(1, "cost", view({ expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Treasure Token", { ...noCard, token: true }), card(6, "Food Token", { ...noCard, token: true })] } }), [
           [0, { cards: [4] }, 2],
           [1, { cards: [5] }, 2],
           [2, { cards: [6] }, 2],
