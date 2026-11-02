@@ -26,7 +26,8 @@ export const tappable = (p: Puzzle, c: ViewCard) => !c.tapped && !(c.sick && isC
 
 export const spends = (o: Option) => o.label.action === "cast" || o.label.action === "activate";
 
-const uses = (o: Option): number[] => ((o.label.use as { card: number }[] | undefined) ?? []).map((u) => u.card);
+const uses2 = (o: Option) => (o.label.use as { card: number; ability?: string }[] | undefined) ?? [];
+const uses = (o: Option): number[] => uses2(o).map((u) => u.card);
 
 // `a` inside `b` as multisets. Identical lands are interchangeable (options name one of them), so everything compares by cardText.
 function within(a: string[], b: string[]): boolean {
@@ -53,21 +54,23 @@ function affordable(cost: string, sources: string[]): boolean {
 
 const BASIC = /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest)$/;
 
-// Smaller wins, left to right: the user's rulings in order (creature sources, other non-lands, other lands; then the
+// Smaller wins, left to right: the user's rulings in order (lands before creatures before Treasures and other sacrifices,
+// basics before other lands; then the
 // most instants in hand still castable; then the most colours left; then the fewest sources), the option's index last.
 function score(p: Puzzle, v: View, o: Option): number[] {
   const ids = uses(o);
-  const used = ids.flatMap((id) => find(v, id)?.card ?? []);
+  const used = uses2(o).flatMap((u) => { const card = find(v, u.card)?.card; return card ? [{ card, ability: u.ability }] : []; });
   const left = v.expert.battlefield.filter((c) => tappable(p, c) && !ids.includes(c.id)).map((c) => colours(p, c));
   const castable = v.expert.hand.filter((h) => {
     const info = h.name ? p.cards[h.name] : undefined;
     return info?.instant?.some((instant, face) => instant && info.costs?.[face] !== undefined && affordable(info.costs[face], left));
   }).length;
   const isLand = (c: ViewCard) => !!c.name && !!p.cards[c.name]?.land;
+  const sacrifice = (u: (typeof used)[number]) => !isLand(u.card) && !isCreature(u.card) || /sacrifice/i.test(u.ability ?? "");
   return [
-    used.filter(isCreature).length,
-    used.filter((c) => !isLand(c)).length,
-    used.filter((c) => !BASIC.test(c.name ?? "")).length,
+    used.filter(sacrifice).length,
+    used.filter((u) => isCreature(u.card) && !sacrifice(u)).length,
+    used.filter((u) => isLand(u.card) && !BASIC.test(u.card.name ?? "")).length,
     -castable,
     -new Set(left.join("")).size,
     ids.length,

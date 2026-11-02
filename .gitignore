@@ -39,5 +39,5 @@ target/
 site/public/puzzles/
 
 # Site dependencies and build output
-site/node_modules/
+node_modules/
 site/dist/

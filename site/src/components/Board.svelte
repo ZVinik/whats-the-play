@@ -52,15 +52,16 @@
   // A spell or ability is the one move that spends the pool; any other priority option untaps it. The payment node a
   // cast reaches is never shown: the site takes autoPay's pick and marks the step, so Undo takes it back with the cast.
   function take(o: Option) {
+    const held = pool; // marking the cast below makes `pool` read empty until the walk moves
     const priority = node.kind === "priority";
     const spending = priority && spends(o);
-    if (priority && pool.length && spending) {
-      if (!payable(puzzle, node, o, pool)) return;
+    if (priority && held.length && spending) {
+      if (!payable(puzzle, node, o, held)) return;
       tapped = { ...tapped, cast: true };
     }
     let w = choose(walk, o.index);
-    for (let n = current(w); n.kind === "payment"; n = current(w)) w = chooseAuto(w, (autoPay(puzzle, n, pool) ?? autoPay(puzzle, n, []))!.index);
-    const untap = priority && pool.length > 0 && !spending;
+    for (let n = current(w); n.kind === "payment"; n = current(w)) w = chooseAuto(w, (autoPay(puzzle, n, held) ?? autoPay(puzzle, n, []))!.index);
+    const untap = priority && held.length > 0 && !spending;
     if (untap) tapped = { at: "", ids: [], cast: false }; // else an Undo to this node would tap them again
     notice = untap ? { at: w.path.join(), text: "Unspent mana: lands untapped" } : { at: "", text: "" };
     walk = w;

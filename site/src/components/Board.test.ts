@@ -451,4 +451,12 @@ describe("Board mana", () => {
     render([], elves(true, false));
     expect(cardEl(31).querySelector("button")).toBeNull();
   });
+
+  it.each([[1, 0], [3, 1]])("tapping land %i then casting Cub records payment option %i as the auto step", (land, index) => {
+    const r = render([], manaPuzzle);
+    click(cardEl(land).querySelector("button"));
+    click(cardEl(12).querySelector("button"));
+    expect(r.walk.path).toEqual([2, index]);
+    expect(r.walk.auto).toEqual([1]);
+  });
 });

@@ -191,4 +191,19 @@ describe("App mana", () => {
     click(cardButton(5));
     expect(tapped(5)).toBe(false);
   });
+
+  // Review Focus 10: each payment option is reached by tapping exactly its lands, then casting. The child views differ
+  // by which land is tapped, so the land tapped afterwards names the option taken.
+  const options = manaPuzzle.nodes
+    .filter((n) => n.kind === "payment")
+    .flatMap((n) => n.options.map((o) => ({ spell: n.id === 2 ? 10 : 12, id: o.index, lands: (o.label.use as { card: number }[]).map((u) => u.card) })));
+
+  it.each(options)("tapping $lands then casting $spell takes payment option $id", async ({ spell, lands }) => {
+    await render("#/p/TST-001");
+    for (const id of lands) click(cardButton(id));
+    click(cardButton(spell));
+    if (spell === 10) click(cardButton(20));
+    expect(button("Resolve " + (spell === 10 ? "Shock" : "Cub"))).not.toBeNull();
+    for (const id of [1, 3, 5]) expect(tapped(id)).toBe(lands.includes(id));
+  });
 });

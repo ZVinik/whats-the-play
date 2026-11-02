@@ -55,6 +55,15 @@ describe("autoPay", () => {
     expect(autoPay(p, n, [])?.index).toBe(1);
   });
 
+  it("prefers a creature to a Treasure, and a basic to another land", () => {
+    const t = card(6, "Treasure", { power: 0, toughness: 0, token: true });
+    const a = pay([], [elf(4), t], [6], [4]);
+    expect(autoPay(a.p, a.n, [])?.index).toBe(1);
+    const b = pay([], [{ ...f(2), name: "Cavern" }, m(1)], [2], [1]);
+    b.p.cards.Cavern = { ...info("Cavern"), land: true, mana: [R] };
+    expect(autoPay(b.p, b.n, [])?.index).toBe(1);
+  });
+
   it("uses a creature when nothing else pays", () => {
     const { p, n } = pay([], [elf(4)], [4]);
     expect(autoPay(p, n, [])?.index).toBe(0);
