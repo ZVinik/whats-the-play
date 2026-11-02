@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // Content-Security-Policy backs these rules up at runtime; this keeps the source honest before it ships.
-const sources = import.meta.glob<string>("/src/**/*.{ts,svelte}", { query: "?raw", import: "default", eager: true });
+const sources = import.meta.glob<string>("/src/**/*.{ts,svelte,js,css,html}", { query: "?raw", import: "default", eager: true });
 const files = Object.entries(sources).filter(([path]) => !path.endsWith("safety.test.ts"));
 
 describe("source safety", () => {

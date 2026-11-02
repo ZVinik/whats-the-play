@@ -160,16 +160,44 @@ const pickTarget = (next: number): Opt[] => [
   [2, targets(BEARS_C), next],
 ];
 
+// Every node's view must agree with each of its parents, as the helper's views would. A board that several lines
+// share is built from one description; a line that differs (a Soldier ID, the Forest tapped) gets its own nodes.
 const afterShock: Board = { forests: [tapped(11), land(1)], hand: [land(2)], bearsC: "shocked" };
-const endTurn: Board = {
-  phase: "CLEANUP",
-  forests: [tapped(11), land(1)],
-  hand: [land(2)],
-  bearsC: "dead",
-  adventureResolved: true,
-  oppLife: 18,
-  extra: [soldier(60)],
-};
+const altShock: Board = { forests: [land(11), tapped(1)], hand: [land(2)], bearsC: "shocked" };
+const trigger = (b: Board): Board => ({ ...b, adventureResolved: true });
+const withSoldier = (b: Board, id: number): Board => ({ ...trigger(b), extra: [soldier(id)] });
+const endOf = (b: Board): Board => ({ ...withSoldier(b, 60), phase: "CLEANUP", bearsC: "dead", oppLife: 18 });
+const settled = (b: Board, life: number): Board => ({ ...b, phase: "CLEANUP", oppLife: life });
+
+// The two small attacks end the turn with Bears C alive (the second takes 2 off the opponent); the full attack
+// goes to a damage node when the line has one.
+function attackers(id: number, b: Board, ends: [number, number], damage?: number): PuzzleNode {
+  const options: Opt[] = [
+    [0, { attackers: [] }, ends[0]],
+    [1, { attackers: [BEARS_A] }, ends[1]],
+  ];
+  if (damage !== undefined) options.push([2, { attackers: [BEARS_A, GIANT] }, damage]);
+  return node(id, "attackers", board({ ...b, phase: "BEGIN_COMBAT" }), options);
+}
+
+// Bears C blocks Giant.
+const damageNode = (id: number, b: Board, soldierId: number, next: number) =>
+  node(
+    id,
+    "damage",
+    board({
+      ...withSoldier(b, soldierId),
+      phase: "DECLARE_BLOCKERS",
+      combat: [
+        { attacker: GIANT, blockers: [BEARS_C] },
+        { attacker: BEARS_A, blockers: [] },
+      ],
+    }),
+    [
+      [0, { assign: { [BEARS_C]: 4 } }, next],
+      [1, { assign: { [BEARS_C]: 3 } }, next],
+    ],
+  );
 
 export const fixture: Puzzle = puzzle(
   [
@@ -184,14 +212,11 @@ export const fixture: Puzzle = puzzle(
     // Forest first.
     node(2, "priority", board({ forests: [land(11), land(1)], hand: [land(2), shockCard()] }), [
       [0, cast(3, "Shock"), 6],
-      [1, pass, 4],
+      [1, pass, 32],
     ]),
-    node(3, "priority", board({ stack: onStack("Fae Adventurer") }), [[0, pass, 4]]),
-    node(4, "attackers", board({ phase: "BEGIN_COMBAT" }), [
-      [0, { attackers: [] }, 16],
-      [1, { attackers: [BEARS_A] }, 16],
-      [2, { attackers: [BEARS_A, GIANT] }, 14],
-    ]),
+    node(3, "priority", board({ stack: onStack("Fae Adventurer") }), [[0, pass, 22]]),
+    // Passing at the root: nothing played.
+    attackers(4, {}, [30, 31]),
     node(5, "priority", board({ forests: [tapped(11)], hand: [land(1), land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 7]]),
     node(6, "targets", board({ forests: [land(11), land(1)], hand: [land(2)] }), pickTarget(8)),
     node(7, "priority", board({ forests: [tapped(11)], hand: [land(1), land(2)], bearsC: "shocked" }), [
@@ -204,52 +229,58 @@ export const fixture: Puzzle = puzzle(
     // Both orders (Shock then Forest, Forest then Shock) merge here.
     node(9, "priority", board(afterShock), [
       [0, cast(9, "Fae Adventurer"), 12],
-      [1, pass, 4],
+      [1, pass, 32],
     ]),
     node(10, "priority", board({ forests: [tapped(11), land(1)], hand: [land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 9]]),
-    // The other Forest paid. This jumps straight to its end, which differs from the expert's only in the tapped Forest.
-    node(11, "priority", board({ forests: [land(11), tapped(1)], hand: [land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 15]]),
+    // The other Forest paid: a full parallel line (23 to 29, 15, 16, 44) with the same decisions.
+    node(11, "priority", board({ forests: [land(11), tapped(1)], hand: [land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 23]]),
     node(12, "priority", board({ ...afterShock, stack: onStack("Fae Adventurer") }), [[0, pass, 13]]),
-    // The enters trigger's target is a resolution choice, and shows the expert's library card 41.
-    node(
-      13,
-      "targets",
-      board({ ...afterShock, adventureResolved: true, library: [card(41, "Island", { power: null, toughness: null })] }),
-      [
-        [0, targets(BEARS_C), 17],
-        [1, targets(23), 18],
-      ],
-    ),
-    // The opponent's Bears C blocks Giant.
-    node(
-      14,
-      "damage",
-      board({
-        ...afterShock,
-        phase: "DECLARE_BLOCKERS",
-        adventureResolved: true,
-        extra: [soldier(60)],
-        combat: [
-          { attacker: GIANT, blockers: [BEARS_C] },
-          { attacker: BEARS_A, blockers: [] },
-        ],
-      }),
-      [
-        [0, { assign: { [BEARS_C]: 4 } }, 19],
-        [1, { assign: { [BEARS_C]: 3 } }, 19],
-      ],
-    ),
-    node(15, "end", board({ ...endTurn, forests: [land(11), tapped(1)] })),
-    node(16, "end", board({ ...endTurn, bearsC: "alive", oppLife: 20 })),
-    // Two triggers' targets, two Soldier IDs, one merged node (4) after.
-    node(17, "priority", board({ ...afterShock, adventureResolved: true, extra: [soldier(60)] }), [[0, pass, 4]]),
-    node(18, "priority", board({ ...afterShock, adventureResolved: true, extra: [soldier(61)] }), [[0, pass, 4]]),
-    node(19, "priority", board({ ...endTurn, phase: "MAIN2" }), [[0, pass, 20]]),
-    node(20, "end", board(endTurn)),
+    // The enters trigger's target is a resolution choice.
+    node(13, "targets", board(trigger(afterShock)), [
+      [0, targets(BEARS_C), 17],
+      [1, targets(23), 18],
+    ]),
+    damageNode(14, afterShock, 60, 19),
+    damageNode(15, altShock, 60, 16),
+    node(16, "priority", board({ ...endOf(altShock), phase: "MAIN2" }), [[0, pass, 44]]),
+    // Two trigger targets, two Soldier IDs: each branch has its own attack decision.
+    node(17, "priority", board(withSoldier(afterShock, 60)), [[0, pass, 35]]),
+    node(18, "priority", board(withSoldier(afterShock, 61)), [[0, pass, 36]]),
+    // Both damage nodes merge here; the Soldier has a different ID on the two parents.
+    node(19, "priority", board({ ...endOf(afterShock), phase: "MAIN2" }), [[0, pass, 20]]),
+    node(20, "end", board(endOf(afterShock))),
+    // The Adventure creature cast from the root, then the turn passed.
+    node(22, "end", board(settled(trigger({}), 20))),
+    node(23, "priority", board(altShock), [[0, cast(9, "Fae Adventurer"), 24]]),
+    node(24, "priority", board({ ...altShock, stack: onStack("Fae Adventurer") }), [[0, pass, 25]]),
+    // Off the expert's path: this trigger node also offers a look at the top card (41).
+    node(25, "targets", board({ ...trigger(altShock), library: [card(41, "Island", { power: null, toughness: null })] }), [
+      [0, targets(BEARS_C), 26],
+      [1, targets(23), 26],
+      [2, { top: [41] }, 26],
+    ]),
+    node(26, "priority", board(withSoldier(altShock, 60)), [[0, pass, 27]]),
+    attackers(27, withSoldier(altShock, 60), [28, 29], 15),
+    node(28, "end", board(settled(withSoldier(altShock, 60), 20))),
+    node(29, "end", board(settled(withSoldier(altShock, 60), 18))),
+    node(30, "end", board(settled({}, 20))),
+    node(31, "end", board(settled({}, 18))),
+    attackers(32, afterShock, [33, 34]),
+    node(33, "end", board(settled(afterShock, 20))),
+    node(34, "end", board(settled(afterShock, 18))),
+    attackers(35, withSoldier(afterShock, 60), [37, 38], 14),
+    attackers(36, withSoldier(afterShock, 61), [39, 42], 43),
+    node(37, "end", board(settled(withSoldier(afterShock, 60), 20))),
+    node(38, "end", board(settled(withSoldier(afterShock, 60), 18))),
+    node(39, "end", board(settled(withSoldier(afterShock, 61), 20))),
+    damageNode(43, afterShock, 61, 19),
+    node(42, "end", board(settled(withSoldier(afterShock, 61), 18))),
+    // The expert's line with the other Forest tapped: differs from 20 only in which Forest is tapped.
+    node(44, "end", board(endOf(altShock))),
   ],
   {
     // Forest A, Shock at Bears C, pay with Forest 11, resolve, cast the Adventure creature, resolve, its trigger
-    // at Bears C, attack with Bears A and Giant, Giant's 4 damage to Bears C, end turn.
+    // at Bears C, pass to combat, attack with Bears A and Giant, Giant's 4 damage to Bears C, end turn.
     expert_path: [1, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0],
     held_up: ["Shock"],
     cards: {

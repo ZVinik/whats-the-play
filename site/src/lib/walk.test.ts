@@ -54,14 +54,14 @@ describe("crossesReveal", () => {
     expect(crossesReveal(follow(root(), 4, 0), 1).size).toBe(0);
   });
 
-  it("undo records the flag; flags survive later undo and grow on reset", () => {
+  it("undo records the flag; flags survive later undo and reset", () => {
     const w = undo(undo(attacked()));
     expect([...w.explored]).toEqual(["blocks"]);
-    expect([...reset(w).explored].sort()).toEqual(["blocks", "library"]); // the trigger node shows a library card
+    expect([...reset(w).explored]).toEqual(["blocks"]);
   });
 
   it("reset counts every step it pops", () => {
-    expect([...crossesReveal(attacked(), 99)].sort()).toEqual(["blocks", "library"]);
+    expect([...crossesReveal(attacked(), 99)]).toEqual(["blocks"]);
   });
 
   const hand = (...names: string[]) => names.map((n, i) => card(i + 1, n));
