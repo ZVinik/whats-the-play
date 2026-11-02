@@ -18,7 +18,7 @@ export const card = (id: number, name: string, extra: Partial<ViewCard> = {}): V
   ...extra,
 });
 
-export const land = (id: number, name = "Forest", extra: Partial<ViewCard> = {}) =>
+export const land = (id: number, name = "Mountain", extra: Partial<ViewCard> = {}) =>
   card(id, name, { power: null, toughness: null, ...extra });
 
 export const hidden = (id: number): ViewCard => ({ id, hidden: true });
@@ -90,8 +90,8 @@ export const puzzle = (nodes: PuzzleNode[], extra: Partial<Puzzle> = {}): Puzzle
   ...extra,
 });
 
-// Card IDs. Expert: Forest A 1, Forest B 2, Shock 3, Bears A 4, Bears B 5, Bears D 6 (+1/+1 counter),
-// Elk 7 (sick), Giant 8, the Adventure card 9 (in exile), battlefield Forest 11. Opponent: Bears C 20 (a 2/3, so
+// Card IDs. Expert: Mountain A 1, Mountain B 2, Shock 3, Bears A 4, Bears B 5, Bears D 6 (+1/+1 counter),
+// Elk 7 (sick), Giant 8, the Adventure card 9 (in exile), battlefield Mountain 11. Opponent: Bears C 20 (a 2/3, so
 // Shock leaves it alive until it blocks Giant), hidden hand 21 and 22, tapped Wolf 23. Library card 41 is
 // shown in the trigger node. The Soldier token is 60 or 61 depending on the trigger's target.
 const BEARS_A = 4;
@@ -99,13 +99,13 @@ const GIANT = 8;
 const BEARS_C = 20;
 
 const shockCard = () => card(3, "Shock", { power: null, toughness: null });
-const tapped = (id: number) => land(id, "Forest", { tapped: true });
+const tapped = (id: number) => land(id, "Mountain", { tapped: true });
 const soldier = (id: number) => card(id, "Soldier", { token: true, power: 1, toughness: 1 });
 const onStack = (name: string, targets: number[] = []) => [{ name, controller: "expert" as const, targets }];
 
 type Board = {
   hand?: ViewCard[];
-  forests?: ViewCard[];
+  mountains?: ViewCard[];
   stack?: View["stack"];
   extra?: ViewCard[];
   combat?: View["combat"];
@@ -119,7 +119,7 @@ type Board = {
 };
 
 function board(b: Board = {}): View {
-  const forests = b.forests ?? [land(11)];
+  const mountains = b.mountains ?? [land(11)];
   const resolved = b.adventureResolved;
   const dead = (c: ViewCard) => b.lost?.includes(c.id) ?? false;
   const bearsC = b.bearsC ?? "alive";
@@ -135,10 +135,10 @@ function board(b: Board = {}): View {
     stack: b.stack,
     combat: b.combat,
     expert: {
-      lands_played: forests.length - 1,
+      lands_played: mountains.length - 1,
       hand: b.hand ?? [land(1), land(2), shockCard()],
       battlefield: [
-        ...forests,
+        ...mountains,
         ...mine.filter((c) => !dead(c)),
         ...(resolved ? [card(9, "Fae Adventurer", { power: 3, toughness: 3, sick: true })] : []),
         ...(b.extra ?? []),
@@ -168,9 +168,9 @@ const pickTarget = (next: number, onA: number, onB: number): Opt[] => [
 ];
 
 // Every node's view must agree with each of its parents, as the helper's views would. A board that several lines
-// share is built from one description; a line that differs (a Soldier ID, the Forest tapped) gets its own nodes.
-const afterShock: Board = { forests: [tapped(11), land(1)], hand: [land(2)], bearsC: "shocked" };
-const altShock: Board = { forests: [land(11), tapped(1)], hand: [land(2)], bearsC: "shocked" };
+// share is built from one description; a line that differs (a Soldier ID, the Mountain tapped) gets its own nodes.
+const afterShock: Board = { mountains: [tapped(11), land(1)], hand: [land(2)], bearsC: "shocked" };
+const altShock: Board = { mountains: [land(11), tapped(1)], hand: [land(2)], bearsC: "shocked" };
 const trigger = (b: Board): Board => ({ ...b, adventureResolved: true });
 const withSoldier = (b: Board, id: number): Board => ({ ...trigger(b), extra: [soldier(id)] });
 const endOf = (b: Board): Board => ({ ...withSoldier(b, 60), phase: "CLEANUP", bearsC: "dead", oppLife: 18 });
@@ -221,33 +221,33 @@ export const fixture: Puzzle = puzzle(
       [2, cast(9, "Fae Adventurer"), 3],
       [4, pass, 4],
     ]),
-    // Shock first: the lone Forest pays, so there is no payment node.
+    // Shock first: the lone Mountain pays, so there is no payment node.
     node(1, "targets", board({ hand: [land(1), land(2)] }), pickTarget(5, 48, 50)),
-    // Forest first.
-    node(2, "priority", board({ forests: [land(11), land(1)], hand: [land(2), shockCard()] }), [
+    // Mountain first.
+    node(2, "priority", board({ mountains: [land(11), land(1)], hand: [land(2), shockCard()] }), [
       [0, cast(3, "Shock"), 6],
       [1, pass, 45],
     ]),
     node(3, "priority", board({ adventureCast: true, stack: onStack("Fae Adventurer") }), [[0, pass, 22]]),
     // Passing at the root: nothing played.
     attackers(4, {}, [30, 31]),
-    node(5, "priority", board({ forests: [tapped(11)], hand: [land(1), land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 7]]),
-    node(6, "targets", board({ forests: [land(11), land(1)], hand: [land(2)] }), pickTarget(8, 52, 54)),
-    node(7, "priority", board({ forests: [tapped(11)], hand: [land(1), land(2)], bearsC: "shocked" }), [
+    node(5, "priority", board({ mountains: [tapped(11)], hand: [land(1), land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 7]]),
+    node(6, "targets", board({ mountains: [land(11), land(1)], hand: [land(2)] }), pickTarget(8, 52, 54)),
+    node(7, "priority", board({ mountains: [tapped(11)], hand: [land(1), land(2)], bearsC: "shocked" }), [
       [0, { action: "play_land", card: 1 }, 9],
     ]),
-    node(8, "payment", board({ forests: [land(11), land(1)], hand: [land(2)] }), [
+    node(8, "payment", board({ mountains: [land(11), land(1)], hand: [land(2)] }), [
       [0, { pay: [11] }, 10],
       [1, { pay: [1] }, 11],
     ]),
-    // Both orders (Shock then Forest, Forest then Shock) merge here.
+    // Both orders (Shock then Mountain, Mountain then Shock) merge here.
     node(9, "priority", board(afterShock), [
       [0, cast(9, "Fae Adventurer"), 12],
       [1, pass, 32],
     ]),
-    node(10, "priority", board({ forests: [tapped(11), land(1)], hand: [land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 9]]),
-    // The other Forest paid: a full parallel line (23 to 29, 15, 16, 44) with the same decisions.
-    node(11, "priority", board({ forests: [land(11), tapped(1)], hand: [land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 23]]),
+    node(10, "priority", board({ mountains: [tapped(11), land(1)], hand: [land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 9]]),
+    // The other Mountain paid: a full parallel line (23 to 29, 15, 16, 44) with the same decisions.
+    node(11, "priority", board({ mountains: [land(11), tapped(1)], hand: [land(2)], stack: onStack("Shock", [BEARS_C]) }), [[0, pass, 23]]),
     node(12, "priority", board({ ...afterShock, adventureCast: true, stack: onStack("Fae Adventurer") }), [[0, pass, 13]]),
     // The enters trigger's target is a resolution choice.
     node(13, "targets", board(trigger(afterShock)), [
@@ -289,29 +289,29 @@ export const fixture: Puzzle = puzzle(
     node(39, "end", board(settled(withSoldier(afterShock, 61), 20))),
     damageNode(43, afterShock, 61, 19),
     node(42, "end", board(settled(withSoldier(afterShock, 61), 18))),
-    // Forest A played, then pass: Shock never cast.
-    attackers(45, { forests: [land(11), land(1)], hand: [land(2), shockCard()] }, [46, 47]),
-    node(46, "end", board(settled({ forests: [land(11), land(1)], hand: [land(2), shockCard()] }, 20))),
-    node(47, "end", board(settled({ forests: [land(11), land(1)], hand: [land(2), shockCard()] }, 18))),
+    // Mountain A played, then pass: Shock never cast.
+    attackers(45, { mountains: [land(11), land(1)], hand: [land(2), shockCard()] }, [46, 47]),
+    node(46, "end", board(settled({ mountains: [land(11), land(1)], hand: [land(2), shockCard()] }, 20))),
+    node(47, "end", board(settled({ mountains: [land(11), land(1)], hand: [land(2), shockCard()] }, 18))),
     // Shock at Bears A or B: just far enough to show the chosen target on the stack and its result.
-    ...shockAt(48, BEARS_A, { forests: [tapped(11)], hand: [land(1), land(2)] }),
-    ...shockAt(50, 5, { forests: [tapped(11)], hand: [land(1), land(2)] }),
-    ...shockAt(52, BEARS_A, { forests: [tapped(11), land(1)], hand: [land(2)] }),
-    ...shockAt(54, 5, { forests: [tapped(11), land(1)], hand: [land(2)] }),
-    // The expert's line with the other Forest tapped: differs from 20 only in which Forest is tapped.
+    ...shockAt(48, BEARS_A, { mountains: [tapped(11)], hand: [land(1), land(2)] }),
+    ...shockAt(50, 5, { mountains: [tapped(11)], hand: [land(1), land(2)] }),
+    ...shockAt(52, BEARS_A, { mountains: [tapped(11), land(1)], hand: [land(2)] }),
+    ...shockAt(54, 5, { mountains: [tapped(11), land(1)], hand: [land(2)] }),
+    // The expert's line with the other Mountain tapped: differs from 20 only in which Mountain is tapped.
     node(44, "end", board(endOf(altShock))),
   ],
   {
-    // Forest A, Shock at Bears C, pay with Forest 11, resolve, cast the Adventure creature, resolve, its trigger
+    // Mountain A, Shock at Bears C, pay with Mountain 11, resolve, cast the Adventure creature, resolve, its trigger
     // at Bears C, pass to combat, attack with Bears A and Giant, Giant's 4 damage to Bears C, end turn.
     expert_path: [1, 0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0],
-    held_up: ["Shock"],
+    held_up: [],
     cards: {
       "Grizzly Bears": info("Grizzly Bears"),
       Giant: info("Giant", "4", "4"),
       Elk: info("Elk"),
       Shock: { ...info("Shock"), power: [""], toughness: [""] },
-      Forest: info("Forest"),
+      Mountain: info("Mountain"),
       "Fae Adventurer": { ...info("Fae Adventurer", "3", "3"), names: ["Fae Adventurer", "Unexpected Visit"] },
       Soldier: info("Soldier", "1", "1"),
       // Two faces, each with its own image.

@@ -15,11 +15,11 @@ describe("walk", () => {
 
   it("undo pops one step from a merged node", () => {
     const viaShockFirst = follow(root(), 0, 2, 0, 0);
-    const viaForestFirst = follow(root(), 1, 0, 2, 0, 0);
+    const viaMountainFirst = follow(root(), 1, 0, 2, 0, 0);
     expect(current(viaShockFirst).id).toBe(9);
-    expect(current(viaForestFirst).id).toBe(9);
+    expect(current(viaMountainFirst).id).toBe(9);
     expect(current(undo(viaShockFirst)).id).toBe(7);
-    expect(current(undo(viaForestFirst)).id).toBe(10);
+    expect(current(undo(viaMountainFirst)).id).toBe(10);
   });
 
   it("reset returns to the root and undo at the root stays there", () => {

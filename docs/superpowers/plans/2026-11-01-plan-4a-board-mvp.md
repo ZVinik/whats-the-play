@@ -211,15 +211,15 @@ Bring the numbers to the user, who decides one of two outcomes:
 - Create: `site/package.json`, `site/package-lock.json`, `site/vite.config.ts`, `site/tsconfig.json`, `site/svelte.config.js`, `site/index.html`, `site/src/main.ts`
 - Create: `site/src/lib/puzzle.ts` (types + `loadPuzzle`), `site/src/lib/walk.ts`
 - Create: `site/src/test/fixture.ts`. It exports a hand-written TST puzzle in format 1, the **main fixture** (about 15 nodes), plus small builder helpers (`node`, `card`, `puzzle`) that later tasks use for **per-test puzzles** when a case needs something the main fixture lacks. Later tasks add cases as per-test puzzles, not by growing the main fixture. The main fixture has:
-  - Board: the expert has two Forests in hand (A, B), Shock in hand, Bears A and Bears B (identical, untapped), Bears D (with a +1/+1 counter), Elk (`sick`) and Giant on the battlefield, and an Adventure card in exile `on_adventure`. The opponent has Bears C, two `hidden` hand cards, and a tapped creature. `cards` has a `transform` entry with two faces, and a library card 41 shown in a look-at-top label.
-  - Root priority (MAIN1): cast Shock (index 0), play Forest A (1), cast the Adventure's creature from exile (2), pass (4, a gap).
+  - Board: the expert has two Mountains in hand (A, B), Shock in hand, Bears A and Bears B (identical, untapped), Bears D (with a +1/+1 counter), Elk (`sick`) and Giant on the battlefield, and an Adventure card in exile `on_adventure`. The opponent has Bears C, two `hidden` hand cards, and a tapped creature. `cards` has a `transform` entry with two faces, and a library card 41 shown in a look-at-top label.
+  - Root priority (MAIN1): cast Shock (index 0), play Mountain A (1), cast the Adventure's creature from exile (2), pass (4, a gap).
   - Shock's `targets` node (your Bears A, your Bears B, the opponent's Bears C), then a `payment` node, then a MAIN1 priority node with Shock on the `stack`, whose pass resolves it.
   - The Adventure creature's cast, whose pass resolves it, then a `targets` node for its enters trigger (a resolution choice), which creates a Soldier token.
   - An `attackers` node with options `[]`, `[Bears A]` and `[Bears A, Giant]`; after the attack, the opponent's Bears C blocks Giant, then a `damage` node for Giant with two `assign` options that kill Bears C either way.
-  - A MAIN2 priority node that two paths merge into (Shock then Forest, or Forest then Shock), where the Soldier token has different IDs on the two paths' parents.
-  - Three `end` nodes: the expert's, one that differs only in which Forest is tapped, and one that differs in a creature.
-  - `expert_path`: Forest A, Shock targeting the opponent's Bears C, its payment, resolve, cast the Adventure creature, resolve, its trigger's target, attack with Bears A and Giant, damage, end turn. Written out as indices in the file.
-  - `held_up: ["Shock"]`, no `held` on any end.
+  - A MAIN2 priority node that two paths merge into (Shock then Mountain, or Mountain then Shock), where the Soldier token has different IDs on the two paths' parents.
+  - Three `end` nodes: the expert's, one that differs only in which Mountain is tapped, and one that differs in a creature.
+  - `expert_path`: Mountain A, Shock targeting the opponent's Bears C, its payment, resolve, cast the Adventure creature, resolve, its trigger's target, attack with Bears A and Giant, damage, end turn. Written out as indices in the file.
+  - `held_up: []` (the expert casts Shock, so nothing is held), no `held` on any end. Tests needing a non-empty `held_up` use a per-test copy.
 
   Per-test puzzles cover: a `sampled` card and an option naming it, a `trigger_order` node, a draw, a scry (`library` shown, `library_count` dropping), and the `describe` labels the main fixture doesn't reach (modes, top/bottom, type, n, counter, face+cost, order). Each later test names the fixture or per-test puzzle it uses.
 - Create: `site/src/test/safety.test.ts`
@@ -317,7 +317,7 @@ Bring the numbers to the user, who decides one of two outcomes:
     - Changes to a card that stayed: counters added or removed, damage marked, P/T or keywords changed ("Your Bears gets +3/+3"), attached or unattached, tapped or untapped (non-lands).
     - Cards drawn, discarded or milled, by count for hidden cards; a drawn `sampled` card is tagged "(simulated)".
     - Life changes: "The opponent: 20 → 17".
-- [ ] **Step 1: Write the failing tests.** One `describe` case per table row, using the fixture's views where it reaches them and synthetic options otherwise. A `#99` case for an ID not in the view. "Target your Bears" and "Target the opponent's Bears" differ. The pass on the node with Shock on the stack is "Resolve Shock". A `prompt` case for the enters-trigger `targets` node. For `events`: a before/after pair where blocks are declared, a creature dies and opponent life drops, expecting the three notes in that order; a pair with an identical Forest on both sides expects no note; the merged MAIN2 node, reached by the path whose parent's token has a different ID, expects no made-up "entered" or "left" note; a per-test pair where Bears gets a +1/+1 counter expects one "changed" note, not "left" plus "entered". `cardKey` is equal for a tapped and an untapped Bears, and differs for your Bears and theirs.
+- [ ] **Step 1: Write the failing tests.** One `describe` case per table row, using the fixture's views where it reaches them and synthetic options otherwise. A `#99` case for an ID not in the view. "Target your Bears" and "Target the opponent's Bears" differ. The pass on the node with Shock on the stack is "Resolve Shock". A `prompt` case for the enters-trigger `targets` node. For `events`: a before/after pair where blocks are declared, a creature dies and opponent life drops, expecting the three notes in that order; a pair with an identical Mountain on both sides expects no note; the merged MAIN2 node, reached by the path whose parent's token has a different ID, expects no made-up "entered" or "left" note; a per-test pair where Bears gets a +1/+1 counter expects one "changed" note, not "left" plus "entered". `cardKey` is equal for a tapped and an untapped Bears, and differs for your Bears and theirs.
 - [ ] **Step 2: Run the tests and confirm they fail.** Run `npm --prefix site run check`. Expected: FAIL.
 - [ ] **Step 3: Implement both.**
 - [ ] **Step 4: Run the tests and confirm they pass.** Run `npm --prefix site run check`. Expected: PASS.
@@ -379,19 +379,19 @@ Bring the numbers to the user, who decides one of two outcomes:
   - `skipping a spell is only_expert`.
   - `extra land is only_you`.
   - `different attackers pair as one different row`.
-  - `swapped order of two casts still pairs same`: Shock then Forest against Forest then Shock.
+  - `swapped order of two casts still pairs same`: Shock then Mountain against Mountain then Shock.
   - `resolution choice is its own Decision`: the enters trigger's target is a "choice" Decision named "… enters trigger", not a detail of the cast before it.
   - `damage graded by outcome`: the two `assign` options both kill Bears C and are "same".
   - `trigger order graded by outcome` (per-test).
   - `user choice over a sampled card is ungraded` (per-test), and `a guessed detail stays out of details while the cast is graded` (per-test). The guessed rule agrees with the puzzle's `uncompared` on that per-test puzzle.
   - `payment differences never make a row different`.
-  - `ends differing only in a tapped Forest are sameEnd`, and the end differing in a creature isn't.
+  - `ends differing only in a tapped Mountain are sameEnd`, and the end differing in a creature isn't.
   - `different attack: later rows on both sides say after different blocks, blocksReal is false, and they are not counted`.
   - `matched never exceeds total`.
   - `lock in before end`: the user path stops at Shock's targets node, the expert's later Decisions (the Attack included) are `only_expert`, and the held-up row says "You locked in before the end of the turn".
-  - `held-up row without user data is ungraded, not missing`: the fixture has `held_up: ["Shock"]` and no `held` on any end, so exactly one row has the note "Your held-up plays weren't computed for this puzzle".
+  - `held-up row without user data is ungraded, not missing`: the fixture has `held_up: []` and no `held` on any end, so exactly one row has the note "Your held-up plays weren't computed for this puzzle".
   - `held-up row with held_up [] is present and not counted`.
-  - `held-up row compares when known`: with `held: ["Shock"]` on the user's end it is "same", with `held: []` it is "different", and with `held: ["Shock", "Bite"]` it is "noted".
+  - `held-up row compares when known` (a per-test copy with `held_up: ["Shock"]`): with `held: ["Shock"]` on the user's end it is "same", with `held: []` it is "different", and with `held: ["Shock", "Bite"]` it is "noted".
 - [ ] **Step 2: Run the tests and confirm they fail.** Run `npm --prefix site run check`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the tests and confirm they pass.** Run `npm --prefix site run check`. Expected: PASS.
@@ -406,7 +406,7 @@ Bring the numbers to the user, who decides one of two outcomes:
 **Interfaces:**
 - Consumes: Tasks 3–4 (`cardText`, `printedPT` from Task 4).
 - Produces:
-  - `cardOptions(node: PuzzleNode, cardId: number): Option[]`: the priority options whose `label.card` is the card. When none name it, the options whose card has the same `cardText` in the same zone (options are deduplicated by description, so only Forest A carries the `play_land`).
+  - `cardOptions(node: PuzzleNode, cardId: number): Option[]`: the priority options whose `label.card` is the card. When none name it, the options whose card has the same `cardText` in the same zone (options are deduplicated by description, so only Mountain A carries the `play_land`).
   - `attackOption(node: PuzzleNode, selected: number[]): Option | undefined`. It returns the option whose attacker set equals `selected`. Failing that, the option whose attackers have the same multiset of `cardText` (name, controller, P/T, counters, attachments, keywords, tapped).
   - `passOption(node): Option | undefined`
   - `otherOptions(node): Option[]`: the priority options no board card reaches with `cardOptions` (a card in a zone the board doesn't make clickable, a player as the source). The board lists them under "Other actions", so no option is ever unreachable.
@@ -414,7 +414,7 @@ Bring the numbers to the user, who decides one of two outcomes:
 
 - [ ] **Step 1: Write the failing tests.** In `interact.test.ts`:
   - `cardOptions` finds Shock's cast, and the Adventure creature's cast from exile.
-  - `cardOptions` on Forest B returns Forest A's `play_land`.
+  - `cardOptions` on Mountain B returns Mountain A's `play_land`.
   - `every priority option is reachable`: for each priority node in the fixture, every non-pass option is in some `cardOptions` of a card in its view or in `otherOptions`.
   - `attackOption` on `[Bears B]` returns the `[Bears A]` option only when the two have the same `cardText`; the countered Bears doesn't stand in for the plain one.
   - `attackOption` on an illegal set returns undefined.
