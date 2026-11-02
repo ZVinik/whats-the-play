@@ -61,7 +61,10 @@ describe("App", () => {
     const { total } = compare(puzzle, puzzle.expert_path);
     expect(target.textContent).toContain(`matched ${total} of ${total}`);
     expect(target.textContent).toContain("Same final position");
-    expect([...target.querySelectorAll(".board button, .controls button")].every((b) => (b as HTMLButtonElement).matches(":disabled"))).toBe(true);
+    const buttons = [...target.querySelectorAll(".board button, .controls button")] as HTMLButtonElement[];
+    expect(buttons.length).toBeGreaterThan(0);
+    expect(buttons.filter((b) => !b.matches(":disabled")).map((b) => b.outerHTML)).toEqual([]);
+    expect(button("Lock in my play")!.matches(":disabled")).toBe(true); // via the fieldset: the .disabled property stays false
   });
 
   it("a different attack says the blocks were simulated", async () => {
@@ -80,5 +83,23 @@ describe("App", () => {
     click(button("Go back"));
     click(button("Lock in my play"));
     expect(target.textContent).toContain("You went back after seeing the blocks");
+  });
+
+  // Fetched puzzle files are untrusted: a bad one must end in a message, never a page stuck on "Loading".
+  it("shows an error for a puzzle of an unsupported format", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ format: 2 }) }));
+    location.hash = "#/p/TST-001";
+    target = document.body.appendChild(document.createElement("div"));
+    app = mount(App, { target });
+    await vi.waitFor(() => expect(target.textContent).toContain("Couldn't load TST-001"));
+    expect(target.textContent).not.toContain("Loading");
+  });
+
+  it("shows an error when the puzzle file is missing", async () => {
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 404 }));
+    location.hash = "#/p/TST-001";
+    target = document.body.appendChild(document.createElement("div"));
+    app = mount(App, { target });
+    await vi.waitFor(() => expect(target.textContent).toContain("Couldn't load TST-001"));
   });
 });

@@ -34,10 +34,9 @@
     error = "";
     if (route.page !== "puzzle") return;
     let stale = false;
-    get(`puzzles/${route.id}.json`).then(
-      (j) => !stale && (walk = start(loadPuzzle(j))),
-      (e) => !stale && (error = String(e.message ?? e)),
-    );
+    get(`puzzles/${route.id}.json`)
+      .then((j) => !stale && (walk = start(loadPuzzle(j))))
+      .catch((e) => !stale && (error = String(e.message ?? e)));
     return () => (stale = true);
   });
 </script>
