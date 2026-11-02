@@ -147,6 +147,9 @@ describe("keywordText", () => {
     expect(k("Ward:2")).toBe("Ward {2}");
     expect(k("Kicker:1 G")).toBe("Kicker {1}{G}");
     expect(k("Crew:2")).toBe("Crew 2");
+    expect(k("Annihilator:2")).toBe("Annihilator 2");
+    expect(k("Toxic:1")).toBe("Toxic 1");
+    expect(k("Dredge:3")).toBe("Dredge 3");
     expect(k("Enchant:Creature")).toBe("Enchant creature");
     expect(k("Protection:Red")).toBe("Protection from red");
     expect(k("Hexproof:Black")).toBe("Hexproof from black");

@@ -57,6 +57,14 @@ export const counterText = (kind: string, n: number) => (n === 1 ? `${counterNam
 // Forge-internal keywords that are no printed ability of the card.
 const HIDDEN = new Set(["Chapter", "ETBReplacement", "AlternateAdditionalCost"]);
 
+// Keywords whose argument is a mana cost; any other `Name:N` (Annihilator:2, Toxic:1, Crew:2) takes a plain number.
+const COST_KEYWORDS = new Set([
+  "Equip", "Flashback", "Ward", "Kicker", "Multikicker", "Cycling", "Madness", "Plot", "Buyback", "Echo", "Evoke", "Morph",
+  "Disguise", "Ninjutsu", "Unearth", "Dash", "Bestow", "Embalm", "Eternalize", "Blitz", "Disturb", "Foretell", "Reconfigure",
+  "Offspring", "Escape", "Prowl", "Mutate", "Emerge", "Surge", "Spectacle", "Replicate", "Entwine", "Transmute", "Megamorph",
+  "Outlast", "Scavenge", "Encore", "Craft",
+]);
+
 const symbols = (cost: string) => cost.split(" ").map((s) => `{${s}}`).join("");
 
 // A Forge keyword ("Equip:1", "TypeCycling:Halfling:4") as printed, or null when it is never shown.
@@ -67,10 +75,10 @@ export function keywordText(raw: string, cardName: string): string | null {
   const quality = (a: string) => (a === "CARDNAME" ? cardName : a.toLowerCase());
   const text =
     head === "TypeCycling" && args.length === 2 ? `${args[0]}cycling ${symbols(args[1])}`
-    : head === "Crew" && arg ? `Crew ${arg}`
     : head === "Enchant" && arg ? `Enchant ${arg.toLowerCase()}`
     : (head === "Protection" || head === "Hexproof") && arg ? `${head} from ${quality(arg)}`
-    : /^[\dWUBRGCX/ ]+$/.test(arg) ? `${head} ${symbols(arg)}`
+    : COST_KEYWORDS.has(head) && /^[\dWUBRGCX/ ]+$/.test(arg) ? `${head} ${symbols(arg)}`
+    : /^\d+$/.test(arg) ? `${head} ${arg}`
     : head;
   return text.replaceAll("CARDNAME", cardName);
 }
