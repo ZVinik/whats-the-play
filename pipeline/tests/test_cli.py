@@ -961,11 +961,9 @@ def test_puzzles_saves_the_id_map_when_a_run_crashes(tmp_path, monkeypatch):
     )
     monkeypatch.setattr("wtp.cli.build_graph", build)
     src = tmp_path / "rows.jsonl"
-    src.write_text(
-        "".join(json.dumps(r) + chr(10) for r in puzzle_rows("g1", "g2")), encoding="utf-8"
-    )
+    src.write_text("".join(json.dumps(r) + "\n" for r in puzzle_rows("g1", "g2")), encoding="utf-8")
     argv = ["puzzles", "--set", "TST", "--from", str(src), "--data-dir", str(tmp_path)]
     with pytest.raises(RuntimeError):
         main([*argv, "--out", str(tmp_path / "out")])
-    ids = json.loads((paths.puzzles_dir(tmp_path) / "TST-ids.json").read_text())
+    ids = json.loads((paths.puzzles_dir(tmp_path) / "TST-ids.json").read_text("utf-8"))
     assert ids == {"g1:3": "TST-001", "g2:3": "TST-002"}
