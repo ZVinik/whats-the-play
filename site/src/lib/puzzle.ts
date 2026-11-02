@@ -69,6 +69,11 @@ export type CardInfo = {
   land?: boolean; // the face shown is a land (the view has no types)
   power: string[];
   toughness: string[];
+  // Optional: files written before these were added lack them.
+  keywords?: string[]; // as printed, so the site can show only granted ones
+  mana?: string[]; // mana ability lines of every face, e.g. "{T}: Add {G}."
+  costs?: string[]; // per face
+  instant?: boolean[]; // per face: castable at instant speed (Instant type or Flash)
 };
 
 export type Puzzle = {

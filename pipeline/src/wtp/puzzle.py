@@ -3,11 +3,12 @@ what the site may show. The site is a static page that holds the whole file, so 
 it is public: the opponent's hidden cards stay IDs only, and a library card appears only when an
 option of the node names it (a look-at-top choice)."""
 
+import re
 from copy import deepcopy
 
 from wtp.lines import label_ids
 from wtp.matching import view_name
-from wtp.oracle import OracleDb
+from wtp.oracle import _REMINDER, OracleDb
 
 # Graph bookkeeping that would identify a position in the pipeline's data, not the puzzle.
 _DROPPED_NODE_KEYS = ("path", "fingerprint")
@@ -45,6 +46,21 @@ def _view_cards(view: dict):
             yield from view[side].get(zone, ())
 
 
+_MANA_ABILITY = re.compile(r'[^:"]*\{T\}[^:"]*:\s*Add\b')
+
+
+def _mana_lines(text: str) -> list[str]:
+    # A basic land's ability is only reminder text, wrapped whole in parentheses; elsewhere
+    # reminders trail real text and are cut.
+    lines = [
+        line[1:-1]
+        if line.startswith("(") and line.endswith(")")
+        else _REMINDER.sub("", line).strip()
+        for line in text.splitlines()
+    ]
+    return [line for line in lines if _MANA_ABILITY.match(line)]
+
+
 def _card_entry(view_card: dict, oracle: OracleDb) -> dict | None:
     card = oracle.get(view_name(view_card))
     if card is None:
@@ -58,6 +74,15 @@ def _card_entry(view_card: dict, oracle: OracleDb) -> dict | None:
     face = card.faces.index(view_card.get("name")) if view_card.get("name") in card.faces else 0
     if "Land" in parts[min(face, len(parts) - 1)]:
         entry["land"] = True
+    # Printed keywords let the site show only granted ones (the view can't tell them apart). Mana
+    # comes from the text: Forge asks about payment only when the ways to pay differ.
+    entry["keywords"] = list(card.keywords)
+    entry["mana"] = [m for t in card.face_texts for m in _mana_lines(t)]
+    entry["costs"] = list(card.face_mana_costs)
+    entry["instant"] = [
+        "Instant" in parts[min(i, len(parts) - 1)] or "Flash" in card.keywords
+        for i in range(len(card.faces))
+    ]
     return entry
 
 

@@ -136,6 +136,7 @@ def test_cards_cover_every_view_name():
         "faces": ["https://cards.scryfall.io/normal/front/Soldier.jpg"],
         "large": ["https://cards.scryfall.io/large/front/Soldier.jpg"],
         "power": ["1"], "toughness": ["1"],
+            "keywords": [], "mana": [], "costs": [], "instant": [False],
     }  # fmt: skip
 
 
@@ -241,3 +242,32 @@ def test_land_flag_follows_the_face_the_view_shows():
     assert "land" not in entry("Bear")
     assert "land" not in entry("Day")
     assert entry("Night")["land"] is True
+
+
+def test_entry_carries_keywords_mana_costs_and_instant_speed():
+    def card(name, cost, type_line, text, keywords=()):
+        return OracleCard(name, cost, type_line, text, keywords, "normal", (name,),
+                          face_texts=(text,))  # fmt: skip
+
+    oracle = OracleDb([
+        card("Forest", "", "Basic Land — Forest", "({T}: Add {G}.)"),
+        card("Dual", "", "Land", "Dual enters tapped.\n{T}: Add {B} or {R}."),
+        card("Bird", "{1}{U}", "Creature — Bird", "Flying", ("Flying", "Flash")),
+        card("Bear", "{1}{G}", "Creature — Bear", "", ()),
+        OracleCard("Hero // Quest", "{1}{G}", "Creature — Elf // Instant — Adventure", "", (),
+                   "adventure", ("Hero", "Quest"), face_texts=("", ""),
+                   face_mana_costs=("{1}{G}", "{G}")),
+    ])  # fmt: skip
+
+    def entry(name):
+        found = _card_entry({"id": 1, "name": name}, oracle)
+        assert found is not None
+        return found
+
+    assert entry("Forest")["mana"] == ["{T}: Add {G}."]
+    assert entry("Dual")["mana"] == ["{T}: Add {B} or {R}."]
+    assert entry("Bear")["mana"] == [] and entry("Bear")["keywords"] == []
+    assert entry("Bird")["keywords"] == ["Flying", "Flash"]
+    assert entry("Bird")["instant"] == [True] and entry("Bear")["instant"] == [False]
+    assert entry("Hero")["costs"] == ["{1}{G}", "{G}"]
+    assert entry("Hero")["instant"] == [False, True]

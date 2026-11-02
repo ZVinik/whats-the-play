@@ -186,3 +186,15 @@ def test_card_keeps_images_and_power(tmp_path):
     assert flip.face_power == ("1", "4")
     assert len(hero.images) == 1 and hero.face_power == ("2", None)
     assert bare.images == bare.large_images == () and bare.face_power == (None,)
+
+
+def test_face_mana_costs_per_face_else_the_entrys(tmp_path):
+    cards = [
+        {"name": "Hero // Quest", "layout": "adventure", "mana_cost": "{1}{G} // {G}",
+         "card_faces": [{"name": "Hero", "mana_cost": "{1}{G}"},
+                        {"name": "Quest", "mana_cost": "{G}"}]},
+        {"name": "Plain", "layout": "normal", "mana_cost": "{2}"},
+    ]  # fmt: skip
+    db = OracleDb.from_jsonl_gz(write_oracle_jsonl(tmp_path / "o.jsonl.gz", cards))
+    assert db.get("Hero").face_mana_costs == ("{1}{G}", "{G}")  # type: ignore[union-attr]
+    assert db.get("Plain").face_mana_costs == ("{2}",)  # type: ignore[union-attr]

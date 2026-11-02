@@ -30,6 +30,8 @@ class OracleCard:
     large_images: tuple[str, ...] = ()
     face_power: tuple[str | None, ...] = ()
     face_toughness: tuple[str | None, ...] = ()
+    # Per face, unlike `mana_cost` (the front face's, which the tapped-out filters read).
+    face_mana_costs: tuple[str, ...] = ()
 
 
 def _images(entry: dict, faces: list[dict], size: str) -> tuple[str, ...]:
@@ -56,6 +58,7 @@ def _card(entry: dict) -> OracleCard:
         large_images=_images(entry, faces, "large"),
         face_power=tuple(f.get("power") for f in faces),
         face_toughness=tuple(f.get("toughness") for f in faces),
+        face_mana_costs=tuple(f.get("mana_cost", "") for f in faces),
     )
 
 
