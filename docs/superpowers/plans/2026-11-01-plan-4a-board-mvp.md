@@ -495,7 +495,100 @@ Bring the numbers to the user, who decides one of two outcomes:
 - [ ] **Step 4: Run the tests and confirm they pass.** Run `npm --prefix site run check`. Expected: PASS. Then run `npm --prefix site run build`, and the CSP test passes on the real build.
 - [ ] **Step 5: Commit.** Message: `feat(site): puzzle list, Lock in, comparison panel and credits`.
 
+### Amendment after the user's first look (2026-11-02): Tasks 8a–9
+
+The user's first look, before Gate B: the page is unstyled (white, default fonts) and far from the validated mockup; there's no dragging; a tapped card's hover preview is rotated; non-creatures show P/T; the comparison needs a proper table; and choosing a trigger's target from a list of buttons is wrong: like Arena, you click the permanent itself. The controller's screenshot (headless Edge) also showed "0/0" on every land and spell, raw Forge keywords ("Chapter:4:DBTreasure,…", "Equip:1"), and "P1P1 counter".
+
+Cause: no 4a task referenced the mockup the spec cites (`board-v5.html`), it lived only in the gitignored `.superpowers/brainstorm/`, and no task looked at the page in a browser. The mockup and its screenshot are now in `docs/mockups/` (`board-v5.html`, `board-v5.png`). The mockup builds its DOM with `innerHTML`; take its layout and CSS, never its code (CLAUDE.md).
+
+Still 4b (unchanged): land highlights while dragging, the mana pool and click-to-tap mana, targeting arrows, card motion between zones, the expert's turn replayed on the board.
+
+Every UI task from here has a **visual check**: build, `npm --prefix site run preview`, screenshot real puzzles with headless Edge at 1600×1000, e.g. `"/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --window-size=1600,1000 --virtual-time-budget=8000 --screenshot=<scratch>/hob-008.png "http://localhost:4173/#/p/HOB-008"`, look at the PNG, compare it with `docs/mockups/board-v5.png`, and name the screenshot paths in the report. Screenshots are a check, not a test: tests still use only the fixture. (A headless screenshot shows the starting position only; states after clicks are checked by tests.)
+
+Data facts from the 19 HOB puzzles (controller survey, 2026-11-02): every non-creature in the view has `power: 0, toughness: 0`; counter kinds are Forge's (`P1P1`, `LORE`); keywords are Forge's strings: plain (`Flying`, `First Strike`) or `Name:args` (`Crew:2`, `Equip:1`, `Flashback:3 R`, `Enchant:Creature`, `TypeCycling:Halfling:4`) or internal (`Chapter:…`, `ETBReplacement:…`, `AlternateAdditionalCost:…`). Non-priority choice kinds by count: `targets` 286, `payment` 211, `discard` 193, `confirm` 96, `cost` 27, `trigger_order` 13, `order` 11.
+
+### Task 8a: Printed keywords in the puzzle file (Python)
+
+**Files:**
+- Modify: `pipeline/src/wtp/puzzle.py`: `_card_entry` (~line 48).
+- Modify: `docs/puzzle-format.md` (the `cards` entry).
+- Test: `pipeline/tests/test_puzzle.py`.
+
+**Interfaces:**
+- `CardInfo` gains `keywords: string[]`: the oracle card's Scryfall `keywords` (`OracleCard.keywords`, oracle.py ~line 22), as printed, e.g. `["Flying", "Ward"]`. Always present (empty list when none). The view can't tell a printed keyword from a granted one; this list lets the site show only granted ones (Task 6b ruling, now fixed).
+- [ ] **Step 1: Write the failing test.** A card whose oracle entry has keywords gets them in its `cards` entry; one with none gets `[]`.
+- [ ] **Step 2: Run it and confirm it fails.** `.venv/Scripts/python.exe -m pytest pipeline/tests/test_puzzle.py`.
+- [ ] **Step 3: Implement.** Add `keywords` to `puzzle.ts`'s `CardInfo` as optional (old files lack it) and document it in `docs/puzzle-format.md`.
+- [ ] **Step 4: Run the tests and confirm they pass** (the pre-commit hook runs the whole suite).
+- [ ] **Step 5: Commit.** Message: `feat(puzzle): printed keywords per card`.
+
+### Task 8b: Card text: P/T, counters and keywords as a player reads them
+
+**Files:**
+- Modify: `site/src/lib/text.ts`: `printedPT` (~line 39), `counterText` (~line 45), `cardText` (~line 61–74).
+- Modify: `site/src/components/Card.svelte`: the marks (~lines 36–48).
+- Test: `site/src/lib/text.test.ts`, `site/src/components/Board.test.ts`.
+
+**Interfaces:**
+- `hasPT(p, card): boolean`: true when the card has a printed P/T (`printedPT` non-null), or is a token the oracle lacks with a `power`, or its power or toughness isn't 0 (an animated land). So a land, an instant, an Equipment or a Saga never shows P/T. `cardText`'s P/T part (~line 66) and Card's badge and text card use it.
+- `counterText(kind, n)`: Forge kinds read as printed: `P1P1` → "+1/+1", `M1M1` → "-1/-1", any other kind in lower case (`LORE` → "lore"). It feeds `cardKey` too, so the comparison's keys change on both sides alike.
+- `keywordText(raw): string | null`: a Forge keyword as printed: `Crew:2` → "Crew 2", `Equip:1` → "Equip {1}", `Flashback:3 R` → "Flashback {3}{R}", `Enchant:Creature` → "Enchant creature", `TypeCycling:Halfling:4` → "Halflingcycling {4}". Null (never shown) for `Chapter`, `ETBReplacement` and `AlternateAdditionalCost`. Another `Name:args` keyword shows its name alone. Plain ones are unchanged.
+- `grantedKeywords(p, card): string[]`: the card's `keywordText`s whose name isn't in its `CardInfo.keywords` (case-insensitive; a token the oracle lacks, or an old file without `keywords`, shows them all). Card's keyword mark shows only these. `cardText` keeps listing every keyword (attack matching needs a granted Flying to differ, Task 6a), but through `keywordText`, so menus never show a raw Forge string.
+- [ ] **Step 1: Write the failing tests.** `hasPT` for a land (0/0, no printed P/T: false), a creature, an oracle-less token, an animated land (3/3, no printed P/T: true). `counterText("P1P1", 2)` is "2 +1/+1 counters". Each `keywordText` example above. `grantedKeywords` drops a printed Flying and keeps a granted Haste. `cardText` of a land has no "0/0". Board: the fixture's land shows no P/T mark.
+- [ ] **Step 2: Run them and confirm they fail.** `npm --prefix site run check`.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them and confirm they pass.**
+- [ ] **Step 5: Commit.** Message: `fix(site): card text reads as printed: no P/T on non-creatures, +1/+1 counters, readable keywords`.
+
+### Task 8c: The Arena look
+
+**Files:**
+- Modify: `site/src/App.svelte`, `site/src/components/Board.svelte`, `Card.svelte`, `Controls.svelte`, `ChoicePanel.svelte`, `Comparison.svelte`, `Credits.svelte` (markup and `<style>` blocks), `site/index.html` (a global stylesheet link only if one is needed; CSP `style-src 'self'` holds for a bundled CSS file).
+- Test: `site/src/components/Board.test.ts`, `App.test.ts` (behaviour must not change: every existing test passes unchanged except selectors that move).
+
+**Reference:** `docs/mockups/board-v5.png` (the look) and `docs/mockups/board-v5.html` (its CSS: colours `--gold:#c8a45a`, background `#0b0d11`, `font: 14px/1.4 system-ui, sans-serif`, the felt gradient, life circles, pills). Use the frontend-design skill for anything the mockup doesn't show (the comparison table, the choice panel, the list page). System fonts only: no font files, no third-party fonts.
+
+**Requirements:**
+- Dark page, the mockup's top bar: title, a pill with the puzzle ID and turn, Undo, Reset and "Lock in my play" (green, pulsing on an end node) at the right.
+- The table: a felt-green board of fixed proportions centred in the page, opponent on top. Each side: lands in the back row as piles with an "x3" count; creatures and other permanents in the front row facing the centre line; the life total in a gold-ringed circle at the centre with "Opponent · N in hand"; library and graveyard as card-sized piles at the right with counts, exile beside them when non-empty. The opponent's hand as small face-down cards along the top edge. The user's hand fanned along the bottom edge, overlapping, rising on hover.
+- The centre line: the phase bar (every step, the current one gold) and the prompt in a pill ("Main phase · your move", or the choice's `prompt`). The stack, when non-empty, at the centre right as large cards, newest overlapping older ones. The phase button big and gold at the right, like the mockup's "To Combat".
+- Cards are whole Scryfall images at board size, never clipped (CLAUDE.md). Marks (P/T when changed, counters, damage, granted keywords, summoning sick, simulated) are small pills over the card's art area that never cover the artist or copyright line at the bottom. A face-down card is a plain dark box with a subtle pattern in CSS, no card-back art.
+- Hover preview: the `large` image, **always upright** even when the card is tapped, fixed beside the board, never off-screen.
+- Combat: attackers pushed toward the centre line; blockers beside their attacker.
+- The comparison (after Lock in) is a table under the board: columns Step, You, Expert, Result, Note. Result is a coloured pill: same green, different amber, only you / only the expert red, noted and ungraded grey. "Matched X of Y" and "Same final position" as a header; the went-back flags and the simulated-blocks line above the table; the expert's line and held-up plays below it.
+- The list page and the credits in the same style. The credits stay in full, verbatim, readable (not tiny grey text).
+- Keep every `style:` / class-only rule (safety test): no `style=` attributes, no `transition:`/`animate:` directives. CSS transitions for hover and the tapped rotation are fine.
+- [ ] **Step 1: Visual check of the starting point.** Build, preview, screenshot HOB-008, HOB-003 and HOB-012 (see the amendment's command). Save to the scratch folder.
+- [ ] **Step 2: Implement.** Restyle; keep behaviour. Run `npm --prefix site run check` as you go.
+- [ ] **Step 3: Visual check.** Rebuild, screenshot the same three, look at them beside `board-v5.png`, fix what differs, repeat. Report the final screenshot paths and what still differs from the mockup and why.
+- [ ] **Step 4: Tests pass.** `npm --prefix site run check`, `npm --prefix site run build`.
+- [ ] **Step 5: Commit.** Message: `feat(site): the Arena look`.
+
+### Task 9: Choices on the board, and drag to cast
+
+**Files:**
+- Modify: `site/src/lib/interact.ts` (new helpers), `site/src/components/Board.svelte` (`pick` ~line 42, the ChoicePanel condition ~line 169), `ChoicePanel.svelte`, `Card.svelte` (a selectable glow).
+- Test: `site/src/lib/interact.test.ts`, `site/src/components/Board.test.ts`.
+
+**Interfaces:**
+- `boardChoice(node): boolean`: true for a node whose options all name a list of cards or players: `targets` (`label.targets`), `cost` and `discard` (`label.cards`), `payment` (`label.use[].card`). For these the board is the input; ChoicePanel shows only the prompt and the buttons below.
+- `selectable(node): Set<number | "expert" | "opponent">`: every ID some option names.
+- `choiceOptions(p, node, selected): Option[]`: the options whose ID multiset equals `selected`; failing that, the options whose cards have the same multiset of `cardText` (identical cards, Review Focus 3). Players match by ID.
+- On a board choice:
+  - Selectable cards glow (blue, as the mockup's `--tgt`); a selectable player's life circle glows. Everything else is dimmed and not clickable.
+  - Clicking toggles a card or player in the selection. When exactly one option matches and no option's list is longer and contains the selection, it is taken at once (the common case: one target). Otherwise a "Confirm" button is enabled while some option matches; if several match (the same cards in different slots, e.g. "2 damage to one target and 1 to another", or payments that differ only in `float`), Confirm opens a small menu of their `describe` texts.
+  - An option naming nothing ("Choose nothing", no targets) is a button in the panel.
+  - The prompt names the source as `prompt(node)` does, in the centre pill.
+- Drag to cast: dragging a card from the hand (or a castable exile card) and dropping it on the battlefield does what clicking it does (`cardOptions`: one option taken, several open the menu). Dropping elsewhere does nothing. Clicking still works. Native HTML5 drag events are enough.
+- Review Focus 10 still holds: every option of every fixture node is reachable by clicking the board, a panel button or "Other actions".
+- [ ] **Step 1: Write the failing tests.** `boardChoice` true for the fixture's Shock targets node and false for a confirm. On the Shock targets node: clicking the opponent's Bears takes that option and no target button is shown; the non-selectable cards are not clickable. A player target via the life circle (per-test copy). Identical cards: clicking Bears B takes Bears A's option. Two options with the same cards in different order: Confirm opens a menu of two. A payment node is paid by clicking the land. Dragging Shock from the hand onto the battlefield takes its cast. The reachability test covers board choices.
+- [ ] **Step 2: Run them and confirm they fail.** `npm --prefix site run check`.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them and confirm they pass, then the visual check** (Task 8c's command): a puzzle whose root has a target choice reachable is checked by tests, the screenshots confirm nothing regressed.
+- [ ] **Step 5: Commit.** Message: `feat(site): choose targets and costs on the board, drag to cast`.
+
 **GATE B (stop): joint review with the user.**
+0. The controller screenshots HOB-008, HOB-003 and HOB-012 and compares them with `docs/mockups/board-v5.png` before handing over.
 1. Regenerate the HOB puzzles (Gate A's `wtp puzzles` command) and run `npm --prefix site run preview`.
 2. Check in the browser that the console shows no CSP violations and that images load.
 3. The user plays at least 5 puzzles: some by the expert's line, some deliberately off it, including the turns with block overrides and one where Undo crosses the blocks. Every puzzle's comparison shows the held-up row.

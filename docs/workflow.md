@@ -28,6 +28,7 @@ Every helper or Java task brief says: read [forge-helper/NOTES.md](../forge-help
 
 ## Habits
 
+- **UI work has a visual reference and a screenshot check (user, 2026-11-02).** A UI task's brief names its reference (`docs/mockups/`), and the implementer and controller look at screenshots of real puzzles (headless Edge) beside it before the user does. Why: 4a's board passed every test and review and was still an unstyled white page far from the mockup, because no task pointed at the mockup and nobody looked.
 - Measure costs before choosing; give a recommendation, not a menu.
 - Keep reviews token-efficient: narrow scope, small budget.
 - **Large downloads:** before any download over a few MB (a 17Lands replay file is ~179 MB), name it and its size and get a yes. To inspect a file's shape, fetch a bounded slice (an HTTP Range of a few hundred KB).
