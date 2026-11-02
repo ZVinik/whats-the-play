@@ -75,7 +75,7 @@ _BEFORE_MAIN = frozenset({"UNTAP", "UPKEEP", "DRAW"})
 _ID_FIELDS = ("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "order")
 
 
-def _label_ids(label: dict) -> set[int]:
+def label_ids(label: dict) -> set[int]:
     ids: set[int] = set()
 
     def walk(v: Any) -> None:
@@ -110,7 +110,7 @@ def _uncompared(graph: dict, path: tuple[int, ...]) -> tuple[int, ...]:
             for c in side.get(zone, ())
             if c.get("sampled") or c.get("hidden")
         }
-        if any(_label_ids(o["label"]) & guessed for o in node["options"]):
+        if any(label_ids(o["label"]) & guessed for o in node["options"]):
             out.append(i)
         node = nodes[next(o["child"] for o in node["options"] if o["index"] == index)]
     return tuple(out)

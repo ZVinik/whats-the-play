@@ -1,0 +1,92 @@
+"""Puzzle files (docs/puzzle-format.md): a pinned expert-lines row and its graph, trimmed to
+what the site may show. The site is a static page that holds the whole file, so anything left in
+it is public: the opponent's hidden cards stay IDs only, and a library card appears only when an
+option of the node names it (a look-at-top choice)."""
+
+from copy import deepcopy
+
+from wtp.lines import label_ids
+from wtp.matching import view_name
+from wtp.oracle import OracleDb
+
+# Graph bookkeeping that would identify a position in the pipeline's data, not the puzzle.
+_DROPPED_NODE_KEYS = ("path", "fingerprint")
+
+
+class PuzzleError(Exception):
+    pass
+
+
+def _walk_path(row: dict, graph: dict) -> None:
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    node = nodes[graph["root"]]
+    for index in row["path"]:
+        child = next((o["child"] for o in node["options"] if o["index"] == index), None)
+        if child is None:
+            raise PuzzleError(f"{row['path']}: no option {index} at node {node['id']}")
+        node = nodes[child]
+    if node["kind"] != "end":
+        raise PuzzleError(f"{row['path']} stops at a {node['kind']} node, not an end")
+
+
+def _trim_view(view: dict, named: set[int]) -> dict:
+    out = deepcopy(view)  # the caller's graph keeps its cards: `abilities` is popped later
+    for side in ("expert", "opponent"):
+        s = out[side]
+        library = s.get("library", [])
+        s["library_count"] = len(library)
+        s["library"] = [c for c in library if c["id"] in named]
+    return out
+
+
+def _view_cards(view: dict):
+    for side in ("expert", "opponent"):
+        for zone in ("hand", "battlefield", "graveyard", "exile", "library"):
+            yield from view[side].get(zone, ())
+
+
+def _card_entry(view_card: dict, oracle: OracleDb) -> dict | None:
+    card = oracle.get(view_name(view_card))
+    if card is None:
+        return None
+    return {"names": list(card.faces), "faces": list(card.images), "large": list(card.large_images),
+            "power": list(card.face_power), "toughness": list(card.face_toughness)}  # fmt: skip
+
+
+def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> dict:
+    _walk_path(row, graph)
+    nodes = []
+    for n in graph["nodes"]:
+        named = set().union(*(label_ids(o["label"]) for o in n["options"]))
+        node = {k: v for k, v in n.items() if k not in _DROPPED_NODE_KEYS}
+        node["state"] = _trim_view(n["state"], named)
+        node["options"] = [{k: v for k, v in o.items() if k != "fired"} for o in n["options"]]
+        nodes.append(node)
+
+    # Built from the trimmed views, so a library card nothing names never gets an entry.
+    cards: dict[str, dict] = {}
+    for n in nodes:
+        for c in _view_cards(n["state"]):
+            name = c.get("name")
+            if name and name not in cards and (entry := _card_entry(c, oracle)):
+                cards[name] = entry
+    # A card the board draws as an image needs no rules text; one it draws as text (a token the
+    # oracle lacks) does.
+    for n in nodes:
+        for c in _view_cards(n["state"]):
+            if c.get("name") in cards:
+                c.pop("abilities", None)
+
+    return {
+        "format": 1,
+        "id": puzzle_id,
+        "seed": row["seed"],
+        "root": graph["root"],
+        "expert_path": row["path"],
+        "uncompared": row["uncompared"],
+        "held_up": row["held_up"],
+        "held_detail": row["held_detail"],
+        "held_unpriced": row["held_unpriced"],
+        "cards": cards,
+        "nodes": nodes,
+    }

@@ -1,0 +1,163 @@
+import json
+
+import pytest
+from wtp.oracle import OracleCard, OracleDb
+from wtp.puzzle import PuzzleError, build_puzzle
+
+SECRETS = ("Secret Alpha", "Secret Beta", "Secret Gamma", "Secret Delta")
+
+
+def _view_card(id: int, name: str, **extra) -> dict:
+    return {"id": id, "name": name, "tapped": False, "sick": False, "counters": {},
+            "damage": 0, "token": False, "keywords": [], **extra}  # fmt: skip
+
+
+def _view(node_id: int) -> dict:
+    # The expert's library holds card 41 (which the root's option names) and four more; the
+    # opponent holds two hidden cards. Tokens: the oracle has "Soldier", not "Goblin".
+    library = [_view_card(40, "Secret Alpha"), _view_card(41, "Lib Bear"),
+               _view_card(42, "Secret Beta"), _view_card(43, "Secret Gamma"),
+               _view_card(44, "Secret Delta")]  # fmt: skip
+    return {
+        "turn": 3, "phase": "MAIN1", "active": "expert", "stack": [], "combat": [],
+        "expert": {"life": 20, "lands_played": 0, "pool": [], "command": [], "exile": [],
+                   "graveyard": [], "library": library,
+                   "hand": [_view_card(12, "Bear", abilities=["Vanilla text"])],
+                   "battlefield": [
+                       _view_card(20, "Soldier Token", token=True, abilities=["Soldier text"]),
+                       _view_card(21, "Goblin Token", token=True, abilities=["Goblin text"])]},
+        "opponent": {"life": 20, "lands_played": 0, "pool": [], "command": [], "exile": [],
+                     "graveyard": [], "battlefield": [], "library": [],
+                     "hand": [{"id": 30, "hidden": True}, {"id": 31, "hidden": True}]},
+    }  # fmt: skip
+
+
+def synthetic_graph() -> dict:
+    """Four nodes: priority root (cast index 0, pass index 2), targets, and two ends."""
+
+    def end(i):
+        return {"id": i, "path": [], "kind": "end", "phase": "CLEANUP", "fingerprint": "ff",
+                "state": _view(i), "options": []}  # fmt: skip
+
+    root = {"id": 0, "path": [], "kind": "priority", "phase": "MAIN1", "fingerprint": "aa",
+            "state": _view(0),
+            "options": [
+                {"label": {"action": "cast", "card": 12, "face": "Bear", "top": [41]},
+                 "index": 0, "child": 1, "fired": ["x"]},
+                {"label": {"action": "pass"}, "index": 2, "child": 3, "fired": []}]}  # fmt: skip
+    targets = {"id": 1, "path": [0], "kind": "targets", "phase": "MAIN1", "fingerprint": "bb",
+               "state": _view(1),
+               "options": [{"label": {"action": "target", "targets": [20]}, "index": 0,
+                            "child": 2, "fired": []}]}  # fmt: skip
+    return {"status": "complete", "seed": 1, "root": 0, "root_options": 2, "root_fired": [],
+            "nodes": [root, targets, end(2), end(3)]}  # fmt: skip
+
+
+def synthetic_row() -> dict:
+    return {"game_key": "GAMEKEY-17L", "turn": 3, "seed": 1, "path": [0, 0], "uncompared": [0],
+            "held_up": ["Cast Bear"], "held_detail": "determined", "held_unpriced": [],
+            "nodes": 4, "block_overrides": {}, "position": {}, "reason": "pinned"}  # fmt: skip
+
+
+def synthetic_oracle() -> OracleDb:
+    def card(name, image_side, power, toughness, layout="normal"):
+        url = f"https://cards.scryfall.io/normal/{image_side}/{name}.jpg"
+        return OracleCard(name, "", "Creature", "", (), layout, (name,),
+                          images=(url,), large_images=(url.replace("normal", "large"),),
+                          face_power=(power,), face_toughness=(toughness,))  # fmt: skip
+
+    return OracleDb([card("Bear", "front", "2", "2"), card("Lib Bear", "front", "3", "3"),
+                     card("Soldier", "front", "1", "1", "token")])  # fmt: skip
+
+
+def build(row=None, graph=None):
+    return build_puzzle(
+        row or synthetic_row(), graph or synthetic_graph(), synthetic_oracle(), "TST-001"
+    )
+
+
+def _keys(v):
+    if isinstance(v, dict):
+        for k, x in v.items():
+            yield k
+            yield from _keys(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from _keys(x)
+
+
+def test_puzzle_has_no_17lands_ids():
+    puzzle = build()
+    assert "GAMEKEY-17L" not in json.dumps(puzzle)
+    assert not {"game_key", "fingerprint", "path", "fired"} & set(_keys(puzzle))
+    assert list(puzzle) == [
+        "format",
+        "id",
+        "seed",
+        "root",
+        "expert_path",
+        "uncompared",
+        "held_up",
+        "held_detail",
+        "held_unpriced",
+        "cards",
+        "nodes",
+    ]
+    assert (puzzle["format"], puzzle["id"], puzzle["expert_path"]) == (1, "TST-001", [0, 0])
+
+
+def test_library_trimmed_to_named_cards():
+    root, targets = build()["nodes"][:2]
+    assert root["state"]["expert"]["library_count"] == 5
+    assert [c["id"] for c in root["state"]["expert"]["library"]] == [41]
+    assert targets["state"]["expert"]["library_count"] == 5
+    assert targets["state"]["expert"]["library"] == []
+    text = json.dumps(build())
+    assert not any(name in text for name in SECRETS)
+
+
+def test_abilities_kept_only_on_text_cards():
+    battlefield = build()["nodes"][0]["state"]["expert"]["battlefield"]
+    soldier, goblin = battlefield
+    assert "abilities" not in soldier  # the oracle has the Soldier token
+    assert goblin["abilities"] == ["Goblin text"]
+    assert "abilities" not in build()["nodes"][0]["state"]["expert"]["hand"][0]
+
+
+def test_cards_cover_every_view_name():
+    cards = build()["cards"]
+    assert set(cards) == {"Bear", "Lib Bear", "Soldier Token"}
+    assert cards["Soldier Token"] == {
+        "names": ["Soldier"],
+        "faces": ["https://cards.scryfall.io/normal/front/Soldier.jpg"],
+        "large": ["https://cards.scryfall.io/large/front/Soldier.jpg"],
+        "power": ["1"], "toughness": ["1"],
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize("path", [[0], [0, 1], [2, 0]])
+def test_expert_path_must_reach_an_end(path):
+    with pytest.raises(PuzzleError):
+        build(row=synthetic_row() | {"path": path})
+
+
+def test_options_keep_index_and_child():
+    options = build()["nodes"][0]["options"]
+    assert [(o["index"], o["child"]) for o in options] == [(0, 1), (2, 3)]
+    assert options[0]["label"]["card"] == 12
+
+
+def test_row_fields_come_through_unchanged():
+    puzzle = build()
+    assert (puzzle["uncompared"], puzzle["held_up"], puzzle["held_detail"]) == (
+        [0],
+        ["Cast Bear"],
+        "determined",
+    )
+    assert puzzle["held_unpriced"] == []
+
+
+def test_building_leaves_the_graph_alone():
+    graph = synthetic_graph()
+    build(graph=graph)
+    assert graph == synthetic_graph()
