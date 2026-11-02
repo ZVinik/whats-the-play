@@ -1,6 +1,6 @@
 import { entries, events } from "./events";
 import type { Label, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
-import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature } from "./text";
+import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, type Seat } from "./text";
 import { nodesOf } from "./walk";
 
 export type Decision = {
@@ -207,7 +207,7 @@ export function compare(p: Puzzle, userPath: number[]) {
     if (you && expert) {
       status = you.ungraded || expert.ungraded ? "ungraded" : equal(you, expert) ? "same" : "different";
       note = status === "ungraded" ? "Involves a card the real game didn't show" : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
-      if (you.phase !== expert.phase) note = [note, "(different phase: timing not graded yet)"].filter(Boolean).join(" ");
+      if (you.phase !== expert.phase) note = [note, "(different phase: timing not recorded: not compared)"].filter(Boolean).join(" ");
     } else {
       const d = (you ?? expert)!;
       status = d.ungraded ? "ungraded" : you ? "only_you" : "only_expert";
@@ -243,4 +243,25 @@ export function compare(p: Puzzle, userPath: number[]) {
     matched: counted.filter((r) => r.status === "same").length,
     total: counted.length,
   };
+}
+
+export type EndSide = { life: number; died: string[]; hand: string[]; untapped: string[] };
+
+// What the end-state panel sets side by side when the final positions differ. Deaths are read step by step, as
+// the log reads them: the root against the end would miss a creature cast and killed within the turn.
+export function endSummary(p: Puzzle, path: number[]): Record<Seat, EndSide> {
+  const nodes = nodesOf(p, path);
+  const v = nodes[nodes.length - 1].state;
+  const died = nodes
+    .slice(1)
+    .flatMap((n, i) => events(nodes[i].state, n.state))
+    .map((l) => /^(Your|The opponent's) (.+) died$/.exec(l))
+    .filter((m) => m !== null);
+  const side = (s: Seat): EndSide => ({
+    life: v[s].life,
+    died: died.filter((m) => (m[1] === "Your") === (s === "expert")).map((m) => m[2]),
+    hand: v[s].hand.map((c) => (c.hidden || !c.name ? "a hidden card" : c.name)),
+    untapped: v[s].battlefield.filter((c) => !c.tapped && !!c.name && !!p.cards[c.name]?.land).map((c) => c.name!).sort(),
+  });
+  return { expert: side("expert"), opponent: side("opponent") };
 }

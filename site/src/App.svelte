@@ -41,38 +41,99 @@
   });
 </script>
 
+{#snippet title()}<h1><a href="#/">What's the Play?</a></h1>{/snippet}
+
 <main>
-  <h1><a href="#/">What's the Play?</a></h1>
-  {#if route.page === "list"}
-    {#await list}
-      <p>Loading puzzles</p>
-    {:then puzzles}
-      <ul>
-        {#each puzzles ?? [] as id}<li><a href="#/p/{id}">{id}</a></li>{/each}
-      </ul>
-    {:catch}
-      <p>Couldn't load the puzzle list.</p>
-    {/await}
-  {:else if error}
-    <p>Couldn't load {route.id}: {error}</p>
-  {:else if walk}
-    <h2>{route.id}</h2>
+  {#if route.page === "puzzle" && walk && !error}
     <!-- A disabled fieldset disables every button inside, so Lock in freezes the board without Board knowing. -->
     <fieldset disabled={locked}>
-      <Board bind:walk onlock={() => (locked = true)} />
+      <Board bind:walk onlock={() => (locked = true)}>{@render title()}</Board>
     </fieldset>
     {#if locked}<Comparison {walk} />{/if}
   {:else}
-    <p>Loading</p>
+    <header class="topbar">{@render title()}</header>
+    {#if route.page === "list"}
+      <section class="list">
+        <h2>Puzzles</h2>
+        <p class="lede">Each puzzle is one turn from a recorded game. Play it out, lock in, and compare your line with the expert's.</p>
+        {#await list}
+          <p class="quiet">Loading puzzles</p>
+        {:then puzzles}
+          <ul>
+            {#each puzzles ?? [] as id}<li><a href="#/p/{id}">{id}</a></li>{/each}
+          </ul>
+        {:catch}
+          <p class="quiet">Couldn't load the puzzle list. Reload the page to try again.</p>
+        {/await}
+      </section>
+    {:else if error}
+      <p class="quiet">Couldn't load {route.id}: {error}. <a href="#/">Back to the puzzles</a></p>
+    {:else}
+      <p class="quiet">Loading</p>
+    {/if}
   {/if}
   <Credits />
 </main>
 
 <style>
+  main {
+    max-width: 1560px;
+    margin: 0 auto;
+    padding: 8px 20px 24px;
+  }
   fieldset {
     border: 0;
     margin: 0;
     padding: 0;
     min-width: 0;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  /* The title is rendered here and, on a puzzle, inside Board's top bar: :global reaches it in both. */
+  main :global(h1) {
+    margin: 0 12px 0 0;
+    font-size: 16px;
+  }
+  main :global(h1 a) {
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .list {
+    max-width: 52rem;
+    margin: 24px auto 0;
+  }
+  .list h2 {
+    margin: 0 0 4px;
+    font-size: 22px;
+  }
+  .lede,
+  .quiet {
+    color: var(--muted);
+  }
+  ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    gap: 10px;
+    margin: 18px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  li a {
+    display: block;
+    padding: 18px 12px;
+    border: 1px solid #2a4a3e;
+    border-radius: 12px;
+    background: radial-gradient(ellipse at 50% 40%, #2d5446, #14231f);
+    color: var(--ink);
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+    box-shadow: inset 0 0 30px #0008;
+  }
+  li a:hover {
+    border-color: var(--gold);
   }
 </style>

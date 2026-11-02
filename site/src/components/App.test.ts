@@ -56,10 +56,10 @@ describe("App", () => {
     click(cardButton(4));
     click(button("Attack"));
     click(target.querySelector(".choices button"));
-    click(target.querySelector(".controls button")); // the pass
+    click(target.querySelector(".go-btn")); // the pass
     click(button("Lock in my play"));
     const { total } = compare(puzzle, puzzle.expert_path);
-    expect(target.textContent).toContain(`matched ${total} of ${total}`);
+    expect(target.textContent).toContain(`Matched ${total} of ${total}`);
     expect(target.textContent).toContain("Same final position");
     const buttons = [...target.querySelectorAll(".board button, .controls button")] as HTMLButtonElement[];
     expect(buttons.length).toBeGreaterThan(0);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, info, node, puzzle, view } from "../test/fixture";
 import type { Label, Option, PuzzleNode } from "./puzzle";
-import { cardKey, cardName, cardText, counterText, describe as say, describeKey, grantedKeywords, isCreature, keywordText, printedPT, prompt } from "./text";
+import { cardKey, cardName, cardText, counterText, describe as say, describeKey, grantedKeywords, isCreature, keywordText, phaseStep, printedPT, prompt, STEPS } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
 const opt = (label: Label): Option => ({ index: 0, label, child: 0 });
@@ -177,5 +177,19 @@ describe("grantedKeywords", () => {
   });
   it("never shows a keyword that has no wording", () => {
     expect(grantedKeywords(p, card(6, "Bird", { keywords: ["Chapter:4:X"] }))).toEqual([]);
+  });
+});
+
+describe("phaseStep", () => {
+  it("finds the step for Forge's phase names and the fixture's shorter ones", () => {
+    const name = (phase: string) => STEPS[phaseStep(phase)];
+    expect(name("MAIN1")).toMatchObject({ bar: "Main 1", arena: "Main 1" });
+    expect(name("COMBAT_DECLARE_ATTACKERS").arena).toBe("Declare attackers");
+    expect(name("DECLARE_BLOCKERS").arena).toBe("Declare blockers");
+    expect(name("BEGIN_COMBAT").bar).toBe("Begin combat");
+    expect(name("COMBAT_FIRST_STRIKE_DAMAGE").bar).toBe("Damage");
+    expect(name("COMBAT_END").bar).toBe("End combat");
+    expect(name("END_OF_TURN").arena).toBe("End step");
+    expect(phaseStep("SOMETHING_NEW")).toBe(-1);
   });
 });

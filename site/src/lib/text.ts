@@ -131,6 +131,26 @@ export function cardKey(view: View, id: Id): string {
   return !c || c.hidden ? cardName(view, id) : wrap(cardName(view, id), lasting(view, c));
 }
 
+// Every step of a turn in order: `bar` labels the board's phase bar, `arena` names the step in the comparison, as
+// Arena does. The patterns match Forge's names (COMBAT_DECLARE_ATTACKERS) and the fixture's shorter ones; End combat
+// comes before End so COMBAT_END is never read as the end step.
+export const STEPS = [
+  ["Untap", "Untap", /UNTAP/],
+  ["Upkeep", "Upkeep", /UPKEEP/],
+  ["Draw", "Draw", /DRAW/],
+  ["Main 1", "Main 1", /MAIN1/],
+  ["Begin combat", "Beginning of combat", /BEGIN_COMBAT|COMBAT_BEGIN/],
+  ["Attackers", "Declare attackers", /DECLARE_ATTACKERS/],
+  ["Blockers", "Declare blockers", /DECLARE_BLOCKERS/],
+  ["Damage", "Combat damage", /DAMAGE/],
+  ["End combat", "End of combat", /COMBAT_END|END_COMBAT/],
+  ["Main 2", "Main 2", /MAIN2/],
+  ["End", "End step", /END_OF_TURN/],
+  ["Cleanup", "Cleanup", /CLEANUP/],
+].map(([bar, arena, re]) => ({ bar: bar as string, arena: arena as string, re: re as RegExp }));
+
+export const phaseStep = (phase: string) => STEPS.findIndex((s) => s.re.test(phase));
+
 type Ref = (view: View, id: Id) => string;
 
 // Forge's step names (COMBAT_DECLARE_BLOCKERS) and the fixture's shorter ones both match once COMBAT_ is stripped.

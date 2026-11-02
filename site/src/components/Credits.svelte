@@ -8,8 +8,15 @@
 
 <style>
   footer {
-    margin-top: 2rem;
-    font-size: 0.8rem;
-    opacity: 0.8;
+    max-width: 60rem;
+    margin-top: 28px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  p {
+    margin: 0 0 4px;
   }
 </style>

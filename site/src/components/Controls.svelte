@@ -1,16 +1,10 @@
 <script lang="ts">
-  import { attackOption, passOption } from "../lib/interact";
-  import type { Option, PuzzleNode } from "../lib/puzzle";
-  import { describe } from "../lib/text";
-  import { choose, crossesReveal, reset, undo, type Walk } from "../lib/walk";
+  import type { PuzzleNode } from "../lib/puzzle";
+  import { crossesReveal, reset, undo, type Walk } from "../lib/walk";
 
-  type Props = { walk: Walk; node: PuzzleNode; selected: number[]; onlock: () => void };
-  let { walk = $bindable(), node, selected, onlock }: Props = $props();
-
-  const pass = $derived(passOption(node));
-  const attack = $derived(node.kind === "attackers" ? attackOption(walk.puzzle, node, selected) : undefined);
-  const noAttack = $derived(node.kind === "attackers" ? attackOption(walk.puzzle, node, []) : undefined);
-  const take = (o: Option) => (walk = choose(walk, o.index));
+  // The top bar's buttons. The phase button (pass, Attack) is the Board's: it sits on the table.
+  type Props = { walk: Walk; node: PuzzleNode; onlock: () => void };
+  let { walk = $bindable(), node, onlock }: Props = $props();
 
   const LINES = {
     blocks: "You've seen the blocks. Going back will flag this attempt.",
@@ -27,42 +21,66 @@
 </script>
 
 <div class="controls">
-  {#if pass}<button type="button" onclick={() => take(pass)}>{describe(pass, node, walk.puzzle)}</button>{/if}
-  {#if node.kind === "attackers"}
-    <button type="button" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
-    <button type="button" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
+  <button type="button" class="btn" disabled={!walk.path.length} onclick={() => back(undo, 1)}>Undo</button>
+  <button type="button" class="btn" disabled={!walk.path.length} onclick={() => back(reset, walk.path.length)}>Reset</button>
+  <button type="button" class="btn lock" class:pulse={node.kind === "end"} onclick={onlock}>Lock in my play</button>
+  {#if pending}
+    <div class="confirm popover" role="alertdialog" aria-label="Going back">
+      {#each pending.lines as line}<p>{line}</p>{/each}
+      <div class="row">
+        <button type="button" class="btn" onclick={() => { walk = pending!.go(walk); pending = null; }}>Go back</button>
+        <button type="button" class="btn" onclick={() => (pending = null)}>Cancel</button>
+      </div>
+    </div>
   {/if}
-  <button type="button" disabled={!walk.path.length} onclick={() => back(undo, 1)}>Undo</button>
-  <button type="button" disabled={!walk.path.length} onclick={() => back(reset, walk.path.length)}>Reset</button>
-  <button type="button" class:pulse={node.kind === "end"} onclick={onlock}>Lock in my play</button>
 </div>
-
-{#if pending}
-  <div class="confirm" role="alertdialog" aria-label="Going back">
-    {#each pending.lines as line}<p>{line}</p>{/each}
-    <button type="button" onclick={() => { walk = pending!.go(walk); pending = null; }}>Go back</button>
-    <button type="button" onclick={() => (pending = null)}>Cancel</button>
-  </div>
-{/if}
 
 <style>
   .controls {
+    position: relative;
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 8px;
+  }
+  .lock {
+    padding: 8px 16px;
+    border-color: #2a7a4c;
+    background: #2a7a4c;
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .lock:hover:not(:disabled) {
+    background: #319159;
   }
   .pulse {
-    animation: pulse 1.2s infinite;
+    background: linear-gradient(#6fe39a, #23955a);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  .pulse:disabled {
+    animation: none;
   }
   @keyframes pulse {
     50% {
-      box-shadow: 0 0 0.8rem gold;
+      box-shadow: 0 0 0 3px #0007, 0 0 26px 6px #3fd47f;
     }
   }
   .confirm {
-    padding: 0.6rem;
-    border: 2px solid gold;
-    background: #222;
-    color: #fff;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 80;
+    width: 22rem;
+    border-color: var(--gold);
+  }
+  .confirm p {
+    margin: 0 0 4px;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+  }
+  .confirm .btn {
+    padding: 6px 12px;
+    border: 1px solid #39404d;
+    background: var(--raised);
   }
 </style>

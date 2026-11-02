@@ -9,11 +9,11 @@
     count?: number; // a pile of identical lands
     tag?: string; // why an exiled card is there
     selected?: boolean;
-    onclick?: () => void;
+    onclick?: (e: MouseEvent) => void;
+    onhover?: (large: string | null, el: HTMLElement) => void; // the Board draws the preview, outside any rotation
   };
-  let { puzzle, card, count = 1, tag, selected = false, onclick }: Props = $props();
+  let { puzzle, card, count = 1, tag, selected = false, onclick, onhover }: Props = $props();
 
-  let hovered = $state(false);
   const image = $derived(imageFor(puzzle, card));
   const creature = $derived(isCreature(card));
   // The image already prints the base P/T; only a changed value (a counter, a pump) needs a badge.
@@ -23,125 +23,199 @@
   );
   const granted = $derived(grantedKeywords(puzzle, card));
   const counters = $derived(Object.entries(card.counters ?? {}).filter(([, n]) => n > 0));
+  // The copies under a pile's top card: deepest first, so each paints under the one after it.
+  const under = $derived(Array.from({ length: count - 1 }, (_, i) => count - 1 - i));
 </script>
+
+{#snippet marks()}
+  <span class="marks">
+    {#if image && changed}<span class="mark pt">{card.power}/{card.toughness}</span>{/if}
+    {#each counters as [kind, n]}<span class="mark">{counterText(kind, n)}</span>{/each}
+    {#if card.damage}<span class="mark hurt">{card.damage} damage</span>{/if}
+    {#if card.sick && creature}<span class="mark">summoning sick</span>{/if}
+    {#if granted.length}<span class="mark">{granted.join(", ")}</span>{/if}
+    {#if card.sampled}<span class="mark">simulated</span>{/if}
+    {#if tag}<span class="mark">{tag}</span>{/if}
+  </span>
+{/snippet}
 
 {#snippet face()}
   {#if card.hidden}
     <span class="back"></span>
+  {:else if image}
+    <img src={image.src} alt={card.name} />
+    {@render marks()}
   {:else}
-    {#if image}
-      <img src={image.src} alt={card.name} />
-    {:else}
-      <span class="text">
-        <strong>{card.name}</strong>
-        {#if creature}<span>{card.power}/{card.toughness}</span>{/if}
-        {#each card.abilities ?? [] as line}<span>{line}</span>{/each}
-      </span>
-    {/if}
-    <span class="marks">
-      {#if image && changed}<span class="mark">{card.power}/{card.toughness}</span>{/if}
-      {#each counters as [kind, n]}<span class="mark">{counterText(kind, n)}</span>{/each}
-      {#if card.damage}<span class="mark">{card.damage} damage</span>{/if}
-      {#if card.sick && creature}<span class="mark">summoning sick</span>{/if}
-      {#if granted.length}<span class="mark">{granted.join(", ")}</span>{/if}
-      {#if card.sampled}<span class="mark">simulated</span>{/if}
-      {#if tag}<span class="mark">{tag}</span>{/if}
-      {#if count > 1}<span class="mark">x{count}</span>{/if}
+    <span class="text">
+      <strong>{card.name}</strong>
+      {#if creature}<span>{card.power}/{card.toughness}</span>{/if}
+      {#each card.abilities ?? [] as line}<span>{line}</span>{/each}
+      {@render marks()}
     </span>
   {/if}
 {/snippet}
 
+<!-- The box takes the card's footprint, rotated when tapped; .turn turns inside it, so neighbours never overlap a
+     tapped card. A pile's copies sit lower than the card on top, each showing its bottom strip (artist and ©). -->
 <div
   class="card"
   class:tapped={card.tapped}
   class:hidden={card.hidden}
   class:selected
+  class:clickable={!!onclick && !card.hidden}
+  style:--n={count - 1}
   data-card={card.id}
   role="presentation"
-  onmouseenter={() => (hovered = true)}
-  onmouseleave={() => (hovered = false)}
+  onmouseenter={(e) => onhover?.(image?.large ?? null, e.currentTarget)}
+  onmouseleave={(e) => onhover?.(null, e.currentTarget)}
 >
-  {#if onclick && !card.hidden}
-    <button type="button" class="face" {onclick}>{@render face()}</button>
-  {:else}
-    <div class="face">{@render face()}</div>
-  {/if}
-  {#if hovered && image}<img class="large" src={image.large} alt="" />{/if}
+  <div class="turn">
+    {#each under as depth (depth)}
+      <span class="copy" style:--i={depth}>{#if image}<img src={image.src} alt="" />{/if}</span>
+    {/each}
+    {#if onclick && !card.hidden}
+      <button type="button" class="face" {onclick}>{@render face()}</button>
+    {:else}
+      <div class="face">{@render face()}</div>
+    {/if}
+  </div>
+  {#if count > 1}<span class="count">x{count}</span>{/if}
 </div>
 
 <style>
+  /* --w (the card's width) comes from where the card sits: hand, battlefield, pile, stack. */
   .card {
+    --h: calc(var(--w, 6rem) * 680 / 488);
+    --step: calc(var(--w, 6rem) * 0.11);
+    --tall: calc(var(--h) + var(--n) * var(--step));
     position: relative;
-    width: 6.5rem;
-    transition: transform 0.2s;
+    flex: none;
+    width: var(--w, 6rem);
+    height: var(--tall);
   }
   .tapped {
-    transform: rotate(90deg);
-    margin: 0 1.6rem;
+    width: var(--tall);
+    height: var(--w, 6rem);
+  }
+  .turn {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--w, 6rem);
+    height: var(--tall);
+    translate: -50% -50%;
+    transition: rotate 0.25s;
+  }
+  .tapped .turn {
+    rotate: 90deg;
+  }
+  .face,
+  .copy {
+    position: absolute;
+    left: 0;
+    width: 100%;
+    height: var(--h);
+    padding: 0;
+    border: 0;
+    border-radius: 4.5% / 3.2%;
+    background: #000;
+    box-shadow: 0 0 0 1px #000, 0 4px 10px #000a;
+    overflow: hidden;
   }
   .face {
+    top: 0;
     display: block;
-    width: 100%;
-    padding: 0;
-    border: 2px solid transparent;
-    border-radius: 6px;
-    background: none;
     color: inherit;
     font: inherit;
     text-align: left;
+    transition: box-shadow 0.2s, filter 0.25s;
+  }
+  .copy {
+    top: calc(var(--i) * var(--step));
+  }
+  .tapped .face,
+  .tapped .copy {
+    filter: brightness(0.72) saturate(0.8);
   }
   button.face {
     cursor: pointer;
   }
-  .selected .face {
-    border-color: gold;
+  .clickable:hover button.face:not(:disabled) {
+    box-shadow: 0 0 0 2px #ffd27a, 0 0 16px #ffbf4799;
+  }
+  .selected .face,
+  .selected:hover .face {
+    box-shadow: 0 0 0 3px var(--atk), 0 0 22px var(--atk);
   }
   img {
     display: block;
     width: 100%;
-    height: auto;
-  }
-  .hidden .face {
-    aspect-ratio: 488 / 680;
-    background: #445;
-    border-radius: 6px;
+    height: 100%;
   }
   .back {
     display: block;
-    min-height: 1rem;
+    width: 100%;
+    height: 100%;
+    background: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px);
+    border: 2px solid #0008;
+    border-radius: inherit;
   }
   .text {
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
-    padding: 0.4rem;
-    min-height: 8rem;
-    box-sizing: border-box;
-    border: 1px solid #889;
-    border-radius: 6px;
-    background: #fff;
-    color: #111;
-    font-size: 0.75rem;
-  }
-  .marks {
-    display: flex;
-    flex-wrap: wrap;
     gap: 0.15rem;
-    margin-top: 0.15rem;
+    height: 100%;
+    padding: 0.35rem;
+    border: 2px solid #3a4150;
+    border-radius: inherit;
+    background: #e9e4d4;
+    color: #111;
+    font-size: 0.68rem;
+    line-height: 1.25;
+  }
+  /* Over the art, never the bottom strip: the box stops well above the artist and © line. */
+  .marks {
+    position: absolute;
+    top: 12%;
+    left: 4%;
+    right: 4%;
+    bottom: 14%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .text .marks {
+    position: static;
+    margin-top: auto;
   }
   .mark {
-    padding: 0 0.3rem;
-    border-radius: 3px;
-    background: #222;
+    max-width: 100%;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: #000c;
     color: #fff;
-    font-size: 0.65rem;
+    font-size: 9.5px;
+    line-height: 14px;
   }
-  .large {
+  .mark.pt {
+    background: #1f8f4a;
+    font-weight: 700;
+  }
+  .mark.hurt {
+    background: #8e2a1f;
+  }
+  .count {
     position: absolute;
-    z-index: 10;
-    top: 0;
-    left: 100%;
-    width: 18rem;
-    pointer-events: none;
+    left: -8px;
+    top: -8px;
+    z-index: 2;
+    padding: 0 4px;
+    border: 1px solid var(--gold);
+    border-radius: 4px;
+    background: #111;
+    font-size: 11px;
   }
 </style>

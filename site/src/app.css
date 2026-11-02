@@ -1,0 +1,99 @@
+/* Page-wide tokens and the few classes several components share. Bundled as a file, so style-src 'self' holds. */
+:root {
+  --gold: #c8a45a;
+  --bg: #0b0d11;
+  --panel: #151920;
+  --raised: #1d222b;
+  --line: #2a303b;
+  --ink: #e8e8e8;
+  --muted: #9aa3b2;
+  --ok: #38b26a;
+  --diff: #e0a52c;
+  --miss: #d9534f;
+  --atk: #ff5a3c;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.4 system-ui, sans-serif;
+}
+
+a {
+  color: #e5cf9c;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.pill {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: #222731;
+  color: #bcc3cf;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.btn {
+  padding: 6px 12px;
+  border: 1px solid #39404d;
+  border-radius: 7px;
+  background: var(--raised);
+  font-size: 13px;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  background: #262c37;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Dark popovers: card menus, other actions, the confirm dialog, zone lists. */
+.popover {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid #39404d;
+  border-radius: 10px;
+  background: #12161ccc;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 10px 30px #000c;
+}
+.popover button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.popover button:hover:not(:disabled) {
+  background: #2a313d;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { card, fixture, info, land, node, puzzle, view } from "../test/fixture";
-import { compare, decisions, type Row } from "./compare";
+import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
+import { compare, decisions, endSummary, type Row } from "./compare";
 import type { Label, Puzzle, PuzzleNode } from "./puzzle";
 
 // The expert's line: Mountain A, Shock at Bears C (pay Mountain 11), Fae Adventurer and its trigger at Bears C,
@@ -353,5 +353,33 @@ describe("sacrifices, guessed plays and the end board", () => {
       { expert_path: [0], cards: { Mountain: { ...info("Mountain"), land: true } } },
     );
     expect(compare(p, [1]).sameEnd).toBe(true);
+  });
+});
+
+describe("endSummary", () => {
+  // The Elk is cast and dies within the turn, so only the steps between, never the root against the end, show its death.
+  const p = puzzle(
+    [
+      node(0, "priority", view({
+        expert: { hand: [card(5, "Elk")], battlefield: [card(4, "Grizzly Bears"), land(1), land(2)] },
+        opponent: { hand: [hidden(21), hidden(22)], battlefield: [card(20, "Wolf")] },
+      }), [[0, cast(5, "Elk"), 1]]),
+      node(1, "priority", view({
+        expert: { battlefield: [card(4, "Grizzly Bears"), land(1), land(2, "Mountain", { tapped: true }), card(5, "Elk", { sick: true })] },
+        opponent: { hand: [hidden(21), hidden(22)], battlefield: [card(20, "Wolf")] },
+      }), [[0, pass, 2]]),
+      node(2, "end", view({
+        expert: { hand: [land(3, "Island")], battlefield: [card(4, "Grizzly Bears"), land(1), land(2, "Mountain", { tapped: true })], graveyard: [card(5, "Elk")] },
+        opponent: { life: 17, hand: [hidden(21), hidden(22)], graveyard: [card(20, "Wolf")] },
+      })),
+    ],
+    { cards: { Mountain: { ...info("Mountain"), land: true }, Island: { ...info("Island"), land: true } } },
+  );
+
+  it("gives each side's life, creatures that died this turn, hand and untapped lands", () => {
+    expect(endSummary(p, [0, 0])).toEqual({
+      expert: { life: 20, died: ["Elk"], hand: ["Island"], untapped: ["Mountain"] },
+      opponent: { life: 17, died: ["Wolf"], hand: ["a hidden card", "a hidden card"], untapped: [] },
+    });
   });
 });
