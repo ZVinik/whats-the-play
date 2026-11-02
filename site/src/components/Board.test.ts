@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import { choose, start, type Walk } from "../lib/walk";
-import { fixture } from "../test/fixture";
+import { card, fixture, info, land, node, puzzle, view } from "../test/fixture";
 import type { Puzzle } from "../lib/puzzle";
 import Board from "./Board.svelte";
 
@@ -140,5 +140,45 @@ describe("Board", () => {
   it("lists what happened under the board", () => {
     render([1]);
     expect(target.querySelector(".log")!.textContent).toContain("Mountain");
+  });
+
+  // Per-test puzzles: the shared fixture has no blockers with attachments, animated lands or marked lands.
+  const small = (state: Parameters<typeof view>[0], options: Parameters<typeof node>[3] = []) =>
+    puzzle([node(0, "priority", view(state), options), node(1, "priority", view(state))], {
+      cards: { Mountain: { ...info("Mountain"), land: true }, "Grizzly Bears": info("Grizzly Bears"), Aura: info("Aura") },
+    });
+
+  it("draws and lets you click an Aura on a blocker", () => {
+    const p = small(
+      {
+        expert: { battlefield: [card(4, "Grizzly Bears")] },
+        opponent: { battlefield: [card(20, "Grizzly Bears"), card(70, "Aura", { power: null, toughness: null, attached_to: 20 })] },
+        combat: [{ attacker: 4, blockers: [20] }],
+      },
+      [[0, { action: "activate", card: 70, ability: "x" }, 1]],
+    );
+    const r = render([], p);
+    expect(target.querySelectorAll('[data-card="70"]').length).toBe(1);
+    expect(cardEl(70).closest(".blocker")).not.toBeNull();
+    click(cardEl(70).querySelector("button"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("draws an animated land in combat with its fight, once", () => {
+    const creature = (id: number) => card(id, "Mountain", { power: 2, toughness: 2 });
+    render([], small({
+      expert: { battlefield: [creature(11)] },
+      opponent: { battlefield: [creature(22)] },
+      combat: [{ attacker: 11, blockers: [22] }],
+    }));
+    expect(cardEl(11).closest(".unit")!.classList.contains("forward")).toBe(true);
+    expect(target.querySelectorAll('[data-card="22"]').length).toBe(1);
+    expect(cardEl(22).closest(".blocker")).not.toBeNull();
+  });
+
+  it("piles only identical lands: a land with a counter stands alone", () => {
+    render([], small({ expert: { battlefield: [land(1), land(2), land(3, "Mountain", { counters: { charge: 1 } })] } }));
+    expect(target.querySelectorAll(".expert .lands [data-card]").length).toBe(2);
+    expect(cardEl(3).textContent).toContain("charge counter");
   });
 });

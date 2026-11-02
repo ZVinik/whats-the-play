@@ -2,7 +2,7 @@
   import { events } from "../lib/events";
   import { cardOptions, otherOptions } from "../lib/interact";
   import type { Option, ViewCard, ViewPlayer } from "../lib/puzzle";
-  import { cardName, describe, SEATS, type Seat } from "../lib/text";
+  import { cardName, cardText, describe, SEATS, type Seat } from "../lib/text";
   import { choose, current, nodesOf, type Walk } from "../lib/walk";
   import Card from "./Card.svelte";
   import ChoicePanel from "./ChoicePanel.svelte";
@@ -58,10 +58,13 @@
   function layout(p: ViewPlayer) {
     const hosts = new Set(p.battlefield.map((c) => c.attached_to));
     const blockers = new Set(view.combat.flatMap((c) => c.blockers));
-    const back = (c: ViewCard) => isLand(c) && c.attached_to == null && !hosts.has(c.id);
+    // An animated land in combat must be drawn with its attacker or blocker, not in the pile.
+    const fighting = new Set(view.combat.flatMap((c) => [c.attacker, ...c.blockers]));
+    const back = (c: ViewCard) => isLand(c) && c.attached_to == null && !hosts.has(c.id) && !fighting.has(c.id);
     const piles = new Map<string, { card: ViewCard; count: number }>();
     for (const c of p.battlefield.filter(back)) {
-      const key = `${c.name}|${c.tapped}`;
+      // cardText holds everything that sets a land apart (tapped, counters, damage); options match on it too.
+      const key = cardText(puzzle, view, c.id);
       piles.set(key, { card: piles.get(key)?.card ?? c, count: (piles.get(key)?.count ?? 0) + 1 });
     }
     const ids = new Set(p.battlefield.map((c) => c.id));
@@ -112,7 +115,12 @@
           </div>
           {#each blockersOf(c.id) as id (id)}
             {@const b = byId(id)}
-            {#if b}<div class="blocker">{@render card(b.s, b.c)}</div>{/if}
+            {#if b}
+              <div class="blocker host">
+                {@render card(b.s, b.c)}
+                {#each view[b.s].battlefield.filter((x) => x.attached_to === b.c.id) as a (a.id)}<div class="attachment">{@render card(b.s, a)}</div>{/each}
+              </div>
+            {/if}
           {/each}
         </div>
       {/each}
