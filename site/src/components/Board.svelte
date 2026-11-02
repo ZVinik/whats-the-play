@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { events } from "../lib/events";
-  import { attackOption, cardOptions, imageFor, otherOptions, passOption } from "../lib/interact";
+  import { attackOption, autoOption, boardChoice, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
   import type { Option, ViewCard, ViewPlayer } from "../lib/puzzle";
   import { cardName, cardText, describe, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
   import { choose, current, nodesOf, type Walk } from "../lib/walk";
@@ -22,11 +22,14 @@
   // A selection or menu belongs to the node it was made on, so each is stored with the path it was made at and
   // reads as empty once the walk has moved. An effect that cleared them would race a click made right after mount.
   type Menu = { options: Option[]; x: number; y: number; above: boolean };
-  let picked = $state({ at: "", ids: [] as number[], menu: null as Menu | null });
+  type Picked = number | string; // a card ID, or "expert" / "opponent" for a life circle
+  let picked = $state({ at: "", ids: [] as Picked[], menu: null as Menu | null });
   const here = $derived(walk.path.join());
   const selected = $derived(picked.at === here ? picked.ids : []);
   const menu = $derived(picked.at === here ? picked.menu : null);
   let open: string[] = $state([]);
+  // The dragged hand card lives here, not in dataTransfer: a drop reads the options of the node it lands on.
+  let dragging: number | null = $state(null);
   let table: HTMLElement | undefined = $state();
   // Kept with its path like `picked`: mouseleave never fires on a card that leaves the DOM (cast, played), so a
   // preview from an earlier node must read as gone.
@@ -38,10 +41,22 @@
   const isLand = (c: ViewCard) => !!c.name && !!puzzle.cards[c.name]?.land;
 
   const pass = $derived(passOption(node));
-  const attack = $derived(node.kind === "attackers" ? attackOption(puzzle, node, selected) : undefined);
+  const attack = $derived(node.kind === "attackers" ? attackOption(puzzle, node, selected as number[]) : undefined);
   const noAttack = $derived(node.kind === "attackers" ? attackOption(puzzle, node, []) : undefined);
   const others = $derived(node.kind === "priority" ? otherOptions(puzzle, node) : []);
-  const choosing = $derived(!["priority", "attackers", "end"].includes(node.kind));
+  // A choice the board can show is answered by clicking cards and life circles; any other keeps the panel's list.
+  const board = $derived(boardChoice(node));
+  const sel = $derived(board ? selectable(puzzle, node) : new Set<Picked>());
+  const matches = $derived(board ? choiceOptions(puzzle, node, selected) : []);
+  const items = $derived.by(() => {
+    if (["priority", "attackers", "end"].includes(node.kind)) return [];
+    if (!board) return node.options.map((o) => ({ text: describe(o, node, puzzle), run: () => take(o) }));
+    const none = choiceOptions(puzzle, node, [])[0];
+    return [
+      ...(none ? [{ text: node.kind === "targets" ? "Done – no target" : "Choose nothing", run: () => take(none) }] : []),
+      ...(selected.length ? [{ text: `Confirm (${selected.length} chosen)`, disabled: !matches.length, run: confirm }] : []),
+    ];
+  });
   const hint = $derived(
     node.kind === "priority" ? `${STEPS[step]?.bar ?? "Your turn"} · your move`
     : node.kind === "end" ? "The turn is over · lock in your play"
@@ -57,16 +72,59 @@
     return { x: r.left + r.width / 2 - t.left, y: (above ? r.top : r.bottom) - t.top, above };
   }
 
+  function choosePick(group: Picked[]) {
+    const next = group.find((id) => !selected.includes(id));
+    const ids = next === undefined ? selected.filter((id) => !group.includes(id)) : [...selected, next];
+    const auto = autoOption(puzzle, node, ids);
+    if (auto) take(auto);
+    else picked = { at: here, ids, menu: null };
+  }
+
+  const confirm = (e: MouseEvent) =>
+    matches.length === 1 ? take(matches[0]) : (picked = { at: here, ids: selected, menu: { options: matches, ...anchor(e) } });
+
   // A card is clickable when a click can do something: toggle an attacker, take its only option, or open a menu of its options.
-  function pick(seat: Seat, c: ViewCard): ((e: MouseEvent) => void) | undefined {
+  function pick(seat: Seat, c: ViewCard, group: Picked[] = [c.id]): ((e: MouseEvent) => void) | undefined {
     if (node.kind === "attackers")
       return seat === "expert" && isCreature(c)
         ? () => (picked = { at: here, menu: null, ids: selected.includes(c.id) ? selected.filter((id) => id !== c.id) : [...selected, c.id] })
         : undefined;
+    if (board) return sel.has(c.id) ? () => choosePick(group) : undefined;
     const options = cardOptions(puzzle, node, c.id);
     if (!options.length) return undefined;
     return (e) => (options.length === 1 ? take(options[0]) : (picked = { at: here, ids: [], menu: { options, ...anchor(e) } }));
   }
+
+  const frozen = () => !!table?.closest("fieldset[disabled]");
+
+  // Only a hand card with a cast or a land play can be dragged; an activate stays a click.
+  const drag = (c: ViewCard) =>
+    node.kind === "priority" && castOptions(puzzle, node, c.id).length
+      ? {
+          draggable: true,
+          ondragstart: (e: DragEvent) => {
+            if (frozen()) return e.preventDefault();
+            dragging = c.id;
+            e.dataTransfer?.setData("text/plain", "card");
+          },
+          ondragend: () => (dragging = null),
+        }
+      : {};
+
+  const dropzone = {
+    ondragover: (e: DragEvent) => dragging !== null && e.preventDefault(),
+    ondrop: (e: DragEvent) => {
+      e.preventDefault();
+      const id = dragging;
+      dragging = null;
+      const options = id === null || frozen() ? [] : castOptions(puzzle, node, id);
+      if (options.length === 1) return take(options[0]);
+      if (!options.length) return;
+      const t = table!.getBoundingClientRect();
+      const [x, y] = [(e.clientX || 0) - t.left, (e.clientY || 0) - t.top];
+      picked = { at: here, ids: [], menu: { options, x, y, above: y > t.height / 2 } };
+    },
+  };
 
   // The preview goes on the side of the screen away from the card, so it never covers what is being read.
   function hover(large: string | null, el: HTMLElement) {
@@ -86,11 +144,11 @@
     // An animated land in combat must be drawn with its attacker or blocker, not in the pile.
     const fighting = new Set(view.combat.flatMap((c) => [c.attacker, ...c.blockers]));
     const back = (c: ViewCard) => isLand(c) && c.attached_to == null && !hosts.has(c.id) && !fighting.has(c.id);
-    const piles = new Map<string, { card: ViewCard; count: number }>();
+    const piles = new Map<string, { card: ViewCard; ids: number[] }>();
     for (const c of p.battlefield.filter(back)) {
       // cardText holds everything that sets a land apart (tapped, counters, damage); options match on it too.
       const key = cardText(puzzle, view, c.id);
-      piles.set(key, { card: piles.get(key)?.card ?? c, count: (piles.get(key)?.count ?? 0) + 1 });
+      piles.set(key, { card: piles.get(key)?.card ?? c, ids: [...(piles.get(key)?.ids ?? []), c.id] });
     }
     const ids = new Set(p.battlefield.map((c) => c.id));
     const front = p.battlefield.filter((c) => !back(c) && !blockers.has(c.id) && (c.attached_to == null || !ids.has(c.attached_to)));
@@ -102,8 +160,23 @@
   const dropText = (n: number) => (n ? `${n} land${n > 1 ? "s" : ""} played` : "No land played");
 </script>
 
-{#snippet card(seat: Seat, c: ViewCard, extra: { count?: number; tag?: string } = {})}
-  <Card {puzzle} card={c} {...extra} selected={selected.includes(c.id)} onclick={pick(seat, c)} onhover={hover} />
+<!-- `group` is a pile of identical lands: a click picks its next unpicked one. -->
+{#snippet card(seat: Seat, c: ViewCard, extra: { group?: number[]; tag?: string; hand?: boolean } = {})}
+  {@const group = extra.group ?? [c.id]}
+  {@const n = group.filter((id) => selected.includes(id)).length}
+  <Card
+    {puzzle}
+    card={c}
+    count={group.length}
+    tag={extra.tag}
+    selected={n > 0}
+    chosen={group.length > 1 ? n : 0}
+    tgt={board && sel.has(c.id)}
+    dim={board && !sel.has(c.id)}
+    onclick={pick(seat, c, group)}
+    onhover={hover}
+    {...extra.hand && seat === "expert" ? drag(c) : {}}
+  />
 {/snippet}
 
 <!-- A host on top with its Auras and Equipment tucked under it, each showing its bottom strip below the host. -->
@@ -122,20 +195,24 @@
   <section class="side {seat}" aria-label={seat === "expert" ? "Your side" : "The opponent's side"}>
     <div class="hand" style:--count={p.hand.length}>
       {#each p.hand as c, i (c.id)}
-        <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c)}</div>
+        <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
       {/each}
     </div>
-    <div class="back">
-      <div class="lands">{#each lay.lands as pile (pile.card.id)}{@render card(seat, pile.card, { count: pile.count })}{/each}</div>
+    <div class="back" {...dropzone}>
+      <div class="lands">{#each lay.lands as pile (pile.card.id)}{@render card(seat, pile.card, { group: pile.ids })}{/each}</div>
       <div class="player">
-        <div class="life">{p.life}</div>
+        {#if board && sel.has(seat)}
+          <button type="button" class="life tgt" class:selected={selected.includes(seat)} onclick={() => choosePick([seat])}>{p.life}</button>
+        {:else}
+          <div class="life" class:dim={board}>{p.life}</div>
+        {/if}
         <div class="who">{seat === "expert" ? "You" : "Opponent"} · {p.hand.length} in hand</div>
         <div class="who">{dropText(p.lands_played)}</div>
         {#if p.pool.length}<span class="pill mana">Mana: {p.pool.join(" ")}</span>{/if}
         {#each p.command as effect (effect.id)}<span class="pill">{effect.text.join(" ")}</span>{/each}
       </div>
     </div>
-    <div class="front">
+    <div class="front" {...dropzone}>
       {#each lay.front as c (c.id)}
         <div class="unit" class:forward={view.combat.some((x) => x.attacker === c.id)}>
           {@render host(seat, c, lay.attached(c.id))}
@@ -159,26 +236,30 @@
     </div>
     {#each ["graveyard", "exile"] as const as zone}
       {@const top = p[zone].at(-1)}
+      {@const key = `${seat}-${zone}`}
+      {@const holds = p[zone].some((c) => (board ? sel.has(c.id) : cardOptions(puzzle, node, c.id).length > 0))}
+      {@const shown = open.includes(key) || (board && holds)}
       {@const img = top && imageFor(puzzle, top)}
       <div class="zone">
         <button
           type="button"
           class="pile"
           class:empty={!top}
+          class:tgt={holds}
           aria-label="{who} {zone}"
-          aria-expanded={open.includes(`${seat}-${zone}`)}
-          onclick={() => toggle(`${seat}-${zone}`)}
+          aria-expanded={shown}
+          onclick={() => toggle(key)}
         >
           {#if img}<img src={img.src} alt="" />{:else if top?.hidden}<span class="facedown"></span>{:else if top}<span class="name">{top.name}</span>{/if}
           <span class="n">{p[zone].length}</span>
         </button>
         <span class="label">{zone === "exile" ? "Exile" : "Graveyard"}</span>
       </div>
-      {#if open.includes(`${seat}-${zone}`)}
+      {#if shown}
         <div class="zone-list popover">
           <div class="zone-head">
             <strong>{who} {zone}</strong>
-            <button type="button" class="btn" onclick={() => toggle(`${seat}-${zone}`)}>Close</button>
+            <button type="button" class="btn" onclick={() => toggle(key)}>Close</button>
           </div>
           <div class="zone-cards">
             {#each p[zone] as c (c.id)}{@render card(seat, c, { tag: zone === "exile" ? exileTag(c) : undefined })}{:else}<span class="none">Empty</span>{/each}
@@ -209,7 +290,7 @@
         <ol class="phases">
           {#each STEPS as s, i}<li class:now={i === step} class:done={i < step}>{s.bar}</li>{/each}
         </ol>
-        {#if choosing}<div class="choice"><ChoicePanel {puzzle} {node} {take} /></div>{/if}
+        {#if items.length}<div class="choice"><ChoicePanel {items} /></div>{/if}
       </div>
       {@render side("expert")}
     </div>
@@ -356,6 +437,9 @@
     gap: 2px;
   }
   .life {
+    padding: 0;
+    color: inherit;
+    font-family: inherit;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -368,6 +452,20 @@
     font-size: 28px;
     font-weight: 800;
     text-shadow: 0 2px 4px #000;
+  }
+  button.life {
+    cursor: pointer;
+  }
+  .life.tgt {
+    border-color: var(--tgt);
+    box-shadow: 0 0 0 4px #0006, 0 0 22px var(--tgt);
+  }
+  .life.selected {
+    border-color: var(--atk);
+    box-shadow: 0 0 0 4px #0006, 0 0 22px var(--atk);
+  }
+  .life.dim {
+    filter: brightness(0.5);
   }
   .who {
     color: #ffffffb0;
@@ -571,6 +669,9 @@
     box-shadow: 0 0 0 1px #000, 0 4px 10px #000a;
     cursor: pointer;
     overflow: hidden;
+  }
+  .pile.tgt {
+    box-shadow: 0 0 0 2px var(--tgt), 0 0 16px var(--tgt);
   }
   .pile.empty {
     background: transparent;

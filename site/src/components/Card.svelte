@@ -9,10 +9,16 @@
     count?: number; // a pile of identical lands
     tag?: string; // why an exiled card is there
     selected?: boolean;
+    tgt?: boolean; // a choice on the board can take this card
+    dim?: boolean; // a choice is open and this card is not an answer
+    chosen?: number; // how many of a pile are picked
+    draggable?: boolean;
+    ondragstart?: (e: DragEvent) => void;
+    ondragend?: () => void;
     onclick?: (e: MouseEvent) => void;
     onhover?: (large: string | null, el: HTMLElement) => void; // the Board draws the preview, outside any rotation
   };
-  let { puzzle, card, count = 1, tag, selected = false, onclick, onhover }: Props = $props();
+  let { puzzle, card, count = 1, tag, selected = false, tgt = false, dim = false, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover }: Props = $props();
 
   const image = $derived(imageFor(puzzle, card));
   const creature = $derived(isCreature(card));
@@ -62,6 +68,8 @@
   class:tapped={card.tapped}
   class:hidden={card.hidden}
   class:selected
+  class:tgt
+  class:dim
   class:clickable={!!onclick && !card.hidden}
   style:--n={count - 1}
   data-card={card.id}
@@ -74,12 +82,13 @@
       <span class="copy" style:--i={depth}>{#if image}<img src={image.src} alt="" />{/if}</span>
     {/each}
     {#if onclick && !card.hidden}
-      <button type="button" class="face" {onclick}>{@render face()}</button>
+      <button type="button" class="face" {draggable} {ondragstart} {ondragend} {onclick}>{@render face()}</button>
     {:else}
       <div class="face">{@render face()}</div>
     {/if}
   </div>
   {#if count > 1}<span class="count">x{count}</span>{/if}
+  {#if chosen}<span class="count picked">{chosen} picked</span>{/if}
 </div>
 
 <style>
@@ -142,6 +151,12 @@
   }
   .clickable:hover button.face:not(:disabled) {
     box-shadow: 0 0 0 2px #ffd27a, 0 0 16px #ffbf4799;
+  }
+  .tgt .face {
+    box-shadow: 0 0 0 2px var(--tgt), 0 0 18px var(--tgt);
+  }
+  .dim .face {
+    filter: brightness(0.45) saturate(0.6);
   }
   .selected .face,
   .selected:hover .face {
@@ -217,5 +232,9 @@
     border-radius: 4px;
     background: #111;
     font-size: 11px;
+  }
+  .picked {
+    top: auto;
+    bottom: -8px;
   }
 </style>

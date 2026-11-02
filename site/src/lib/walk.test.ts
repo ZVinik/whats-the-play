@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, land, node, puzzle, view } from "../test/fixture";
 import { loadPuzzle } from "./puzzle";
-import { choose, crossesReveal, current, nodesOf, reset, start, undo, type Walk } from "./walk";
+import { choose, chooseAuto, crossesReveal, current, nodesOf, reset, start, undo, undoSteps, type Walk } from "./walk";
 
 const follow = (w: Walk, ...indices: number[]) => indices.reduce(choose, w);
 const root = () => start(fixture);
@@ -26,6 +26,24 @@ describe("walk", () => {
     const w = follow(root(), 1, 0);
     expect(reset(w).path).toEqual([]);
     expect(undo(root()).path).toEqual([]);
+  });
+
+  it("undo pops the steps the site took itself along with the last step the user took", () => {
+    // Shock first (user), the target (user), then a step the site took by itself.
+    const w = chooseAuto(follow(root(), 0, 2), 0);
+    expect(w.auto).toEqual([2]);
+    expect(undoSteps(w)).toBe(2);
+    expect(undo(w).path).toEqual([0]);
+    expect(undo(undo(w)).path).toEqual([]);
+    expect(undoSteps(follow(root(), 0, 2))).toBe(1);
+    expect(undoSteps(root())).toBe(0);
+    expect(reset(w).auto).toEqual([]);
+  });
+
+  it("undoing across an auto step still counts what the popped steps revealed", () => {
+    const w = chooseAuto(follow(root(), 1, 0, 2, 0, 0, 0, 0, 0, 0, 2), 0);
+    expect([...crossesReveal(w, undoSteps(w))]).toEqual(["blocks"]);
+    expect([...undo(w).explored]).toEqual(["blocks"]);
   });
 
   it("the expert path ends at an end node", () => {

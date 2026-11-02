@@ -1,14 +1,12 @@
 <script lang="ts">
-  import type { Option, Puzzle, PuzzleNode } from "../lib/puzzle";
-  import { describe } from "../lib/text";
-
-  // The prompt is the Board's prompt pill; this holds only the answers.
-  let { puzzle, node, take }: { puzzle: Puzzle; node: PuzzleNode; take: (o: Option) => void } = $props();
+  // The Board words and orders the answers: the node's options for a list-only choice, a Confirm and a "none" button
+  // for a choice made on the board.
+  let { items }: { items: { text: string; run: (e: MouseEvent) => void; disabled?: boolean }[] } = $props();
 </script>
 
 <div class="choices popover">
-  {#each node.options as o (o.index)}
-    <button type="button" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>
+  {#each items as item}
+    <button type="button" disabled={item.disabled} onclick={item.run}>{item.text}</button>
   {/each}
 </div>
 

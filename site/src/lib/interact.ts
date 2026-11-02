@@ -1,5 +1,5 @@
 import type { Option, Puzzle, PuzzleNode, ViewCard } from "./puzzle";
-import { cardText, find, SEATS, ZONES } from "./text";
+import { cardText, find, SEATS, ZONES, type Zone } from "./text";
 
 // Zones the board makes clickable. A card elsewhere (the library) never reaches its options by a click, so
 // otherOptions lists them: no option may be unreachable.
@@ -41,6 +41,77 @@ export function attackOption(p: Puzzle, node: PuzzleNode, selected: number[]): O
     node.options.find((o) => sameSet(attackers(o), selected)) ??
     node.options.find((o) => attackers(o).length === selected.length && texts(attackers(o)) === texts(selected))
   );
+}
+
+// A drop on the battlefield casts or plays; an activate (cycling, channel) is click only.
+export const castOptions = (p: Puzzle, node: PuzzleNode, cardId: number) =>
+  cardOptions(p, node, cardId).filter((o) => o.label.action === "cast" || o.label.action === "play_land");
+
+type Named = number | string; // a card ID, or "expert" / "opponent" for a player
+
+// Which label key holds the IDs a choice node's options name. Payments and library searches are not here: they
+// keep the panel's list.
+const NAMES: Record<string, "targets" | "cards"> = { targets: "targets", cost: "cards", discard: "cards" };
+const BOARD_ZONES: Zone[] = ["hand", "battlefield", "graveyard", "exile"];
+
+const named = (node: PuzzleNode, o: Option): Named[] => {
+  const ids = o.label[NAMES[node.kind]];
+  return Array.isArray(ids) ? ids : [];
+};
+
+// True when the board can show every answer: each ID is a player or a visible card. An ID the board lacks (a
+// hidden card, a library card, a stack object) would leave its option unreachable, so the whole node keeps the list.
+export const boardChoice = (node: PuzzleNode): boolean =>
+  node.kind in NAMES &&
+  node.options.length > 0 &&
+  node.options.every((o) => Array.isArray(o.label[NAMES[node.kind]]) && named(node, o).every((id) => {
+    const f = find(node.state, id);
+    return typeof id === "string" ? id === "expert" || id === "opponent" : !!f && !f.card.hidden && BOARD_ZONES.includes(f.zone);
+  }));
+
+// Options are deduplicated, so a card identical to a named one (same zone, same cardText) stands in for it.
+export function selectable(p: Puzzle, node: PuzzleNode): Set<Named> {
+  const out = new Set<Named>();
+  for (const id of node.options.flatMap((o) => named(node, o))) {
+    out.add(id);
+    const here = find(node.state, id);
+    if (!here) continue;
+    const text = cardText(p, node.state, id);
+    for (const seat of SEATS)
+      for (const c of node.state[seat][here.zone]) if (cardText(p, node.state, c.id) === text) out.add(c.id);
+  }
+  return out;
+}
+
+// The options the picks could mean. Stages, first that matches wins: the IDs in click order, the IDs as a multiset,
+// then the same by cardText (a Bears for a Bears). `ordered` says the match respects the click order.
+function stage(p: Puzzle, node: PuzzleNode, picked: Named[]) {
+  const texts = (ids: Named[]) => ids.map((id) => (typeof id === "string" ? id : cardText(p, node.state, id)));
+  const stages: [(ids: Named[]) => string[], boolean][] = [
+    [(ids) => ids.map(String), true],
+    [(ids) => ids.map(String).sort(), false],
+    [texts, true],
+    [(ids) => texts(ids).sort(), false],
+  ];
+  for (const [form, ordered] of stages) {
+    const want = JSON.stringify(form(picked));
+    const options = node.options.filter((o) => JSON.stringify(form(named(node, o))) === want);
+    if (options.length) return { options, ordered, texts };
+  }
+  return { options: [], ordered: false, texts };
+}
+
+export const choiceOptions = (p: Puzzle, node: PuzzleNode, picked: Named[]): Option[] => stage(p, node, picked).options;
+
+// The one option a click can take at once: the picks name it in click order, and no option wants more targets after them.
+export function autoOption(p: Puzzle, node: PuzzleNode, picked: Named[]): Option | undefined {
+  const { options, ordered, texts } = stage(p, node, picked);
+  const head = JSON.stringify(texts(picked));
+  const longer = node.options.some((o) => {
+    const ids = named(node, o);
+    return ids.length > picked.length && JSON.stringify(texts(ids.slice(0, picked.length))) === head;
+  });
+  return picked.length && ordered && options.length === 1 && !longer ? options[0] : undefined;
 }
 
 const SCRYFALL = "https://cards.scryfall.io/";

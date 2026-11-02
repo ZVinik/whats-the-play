@@ -4,9 +4,10 @@ import { isCreature } from "./text";
 type Reveal = "blocks" | "library";
 
 // One node has many parents (the graph merges positions), so the walk is the stack of option indices taken,
-// never a parent link. `explored` outlives Undo and Reset: once an attempt has seen blocks or library cards
+// never a parent link. `auto` marks the positions in `path` the site took by itself (a payment it chose for the user),
+// which Undo takes back together with the user's step they belong to. `explored` outlives Undo and Reset: once an attempt has seen blocks or library cards
 // and gone back, the comparison flags it.
-export type Walk = { puzzle: Puzzle; path: number[]; explored: Set<Reveal> };
+export type Walk = { puzzle: Puzzle; path: number[]; auto: number[]; explored: Set<Reveal> };
 
 const indexes = new WeakMap<Puzzle, Map<number, PuzzleNode>>();
 
@@ -31,7 +32,7 @@ export function nodesOf(p: Puzzle, path: number[]): PuzzleNode[] {
   return nodes;
 }
 
-export const start = (puzzle: Puzzle): Walk => ({ puzzle, path: [], explored: new Set() });
+export const start = (puzzle: Puzzle): Walk => ({ puzzle, path: [], auto: [], explored: new Set() });
 
 export const current = (w: Walk): PuzzleNode => nodesOf(w.puzzle, w.path).at(-1)!;
 
@@ -39,6 +40,9 @@ export function choose(w: Walk, index: number): Walk {
   follow(current(w), index, w.puzzle);
   return { ...w, path: [...w.path, index] };
 }
+
+// Its own function, not a flag on choose: callers pass choose to reduce, which would hand it an array index as the flag.
+export const chooseAuto = (w: Walk, index: number): Walk => ({ ...choose(w, index), auto: [...w.auto, w.path.length] });
 
 const sampledIds = (v: View) =>
   new Set([v.expert, v.opponent].flatMap((p) => [p.hand, p.battlefield, p.graveyard, p.exile, p.library]).flat().filter((c) => c.sampled).map((c) => c.id));
@@ -67,8 +71,16 @@ export function crossesReveal(w: Walk, steps: number): Set<Reveal> {
 
 function back(w: Walk, steps: number): Walk {
   const explored = new Set([...w.explored, ...crossesReveal(w, steps)]);
-  return { ...w, path: w.path.slice(0, w.path.length - steps), explored };
+  const length = w.path.length - steps;
+  return { ...w, path: w.path.slice(0, length), auto: w.auto.filter((i) => i < length), explored };
 }
 
-export const undo = (w: Walk): Walk => back(w, Math.min(1, w.path.length));
+// The site's own steps at the end go with the user's step before them; Controls asks the reveal check about the same count.
+export function undoSteps(w: Walk): number {
+  let steps = 0;
+  while (steps < w.path.length && w.auto.includes(w.path.length - 1 - steps)) steps++;
+  return Math.min(steps + 1, w.path.length);
+}
+
+export const undo = (w: Walk): Walk => back(w, undoSteps(w));
 export const reset = (w: Walk): Walk => back(w, w.path.length);

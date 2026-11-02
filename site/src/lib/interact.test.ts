@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, node, puzzle, view } from "../test/fixture";
-import { attackOption, cardOptions, imageFor, otherOptions, passOption } from "./interact";
+import { attackOption, boardChoice, cardOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "./interact";
 import { SEATS, ZONES } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
@@ -99,5 +99,87 @@ describe("imageFor", () => {
     const dn = puzzle([root], { cards: { Night: two, Day: two } });
     expect(imageFor(dn, card(1, "Night"))?.src).toBe("https://cards.scryfall.io/b.jpg");
     expect(imageFor(dn, card(1, "Day"))?.large).toBe("https://cards.scryfall.io/la.jpg");
+  });
+});
+
+// Per-test choice nodes: Bears 4 and 5 are identical, 6 carries a counter, 20 is the opponent's.
+const choiceNode = (kind: string, state: NonNullable<Parameters<typeof view>[0]>, options: Parameters<typeof node>[3]) =>
+  node(1, kind, view({
+    expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Grizzly Bears"), card(6, "Grizzly Bears", { counters: { P1P1: 1 }, power: 3, toughness: 3 })], ...state.expert },
+    opponent: { battlefield: [card(20, "Grizzly Bears")], ...state.opponent },
+    ...state,
+  }), options);
+const bears = { "Grizzly Bears": info("Grizzly Bears") };
+const ids = (os: { index: number }[]) => os.map((o) => o.index);
+
+describe("boardChoice", () => {
+  it("is true for the fixture's targets node and false for a confirm", () => {
+    expect(boardChoice(at(1))).toBe(true);
+    expect(boardChoice(node(1, "confirm", view(), [[0, { yes: true }, 2]]))).toBe(false);
+  });
+
+  it("is true for a player target, a graveyard card, a cost and a discard", () => {
+    expect(boardChoice(choiceNode("targets", {}, [[0, { targets: ["opponent"] }, 2], [1, { targets: [] }, 2]]))).toBe(true);
+    expect(boardChoice(choiceNode("targets", { expert: { graveyard: [card(30, "Shock")] } }, [[0, { targets: [30] }, 2]]))).toBe(true);
+    expect(boardChoice(choiceNode("cost", {}, [[0, { cards: [4] }, 2]]))).toBe(true);
+    expect(boardChoice(choiceNode("discard", { expert: { hand: [card(31, "Shock")] } }, [[0, { cards: [31] }, 2]]))).toBe(true);
+  });
+
+  it("keeps the list for a hidden card, a library card, a stack object and an exert", () => {
+    expect(boardChoice(choiceNode("targets", { opponent: { hand: [hidden(21)] } }, [[0, { targets: [21] }, 2]]))).toBe(false);
+    expect(boardChoice(choiceNode("targets", { expert: { library: [card(41, "Island")] } }, [[0, { targets: [41] }, 2]]))).toBe(false);
+    expect(boardChoice(choiceNode("targets", { stack: [{ name: "Shock", controller: "expert", targets: [] }] }, [[0, { targets: [99] }, 2]]))).toBe(false);
+    expect(boardChoice(choiceNode("exert", {}, [[0, { yes: true }, 2]]))).toBe(false);
+    expect(boardChoice(choiceNode("scry", {}, [[0, { cards: [4] }, 2]]))).toBe(false);
+  });
+});
+
+describe("selectable", () => {
+  const n = choiceNode("targets", {}, [[0, { targets: [4] }, 2], [1, { targets: ["expert"] }, 2]]);
+  it("holds the named cards and players and the cards identical to them, but not a countered one", () => {
+    expect([...selectable({ ...fixture, cards: bears }, n)].sort()).toEqual([4, 5, "expert"].sort());
+  });
+});
+
+describe("choiceOptions", () => {
+  const p = { ...fixture, cards: bears };
+  const n = choiceNode("targets", { expert: { hand: [card(31, "Shock")] } }, [
+    [0, { targets: [4, 20] }, 2],
+    [1, { targets: [20, 4] }, 2],
+    [2, { targets: [6] }, 2],
+    [3, { targets: [] }, 2],
+  ]);
+
+  it("matches the picks in click order first", () => {
+    expect(ids(choiceOptions(p, n, [4, 20]))).toEqual([0]);
+    expect(ids(choiceOptions(p, n, [20, 4]))).toEqual([1]);
+  });
+
+  it("falls back to a multiset, then to cardText", () => {
+    const m = choiceNode("cost", {}, [[0, { cards: [4, 6] }, 2]]);
+    expect(ids(choiceOptions(p, m, [6, 4]))).toEqual([0]);
+    expect(ids(choiceOptions(p, m, [5, 6]))).toEqual([0]);
+    expect(ids(choiceOptions(p, m, [6, 5]))).toEqual([0]);
+  });
+
+  it("matches nothing for picks no option names; an empty option matches no picks", () => {
+    expect(choiceOptions(p, n, [5, 6])).toEqual([]);
+    expect(ids(choiceOptions(p, n, []))).toEqual([3]);
+    expect(choiceOptions(p, n, [20])).toEqual([]);
+  });
+
+  it("matches a player by ID and lists a true tie", () => {
+    const t = choiceNode("targets", {}, [[0, { targets: ["opponent"] }, 2], [1, { targets: ["opponent"] }, 3]]);
+    expect(ids(choiceOptions(p, t, ["opponent"]))).toEqual([0, 1]);
+    expect(choiceOptions(p, t, ["expert"])).toEqual([]);
+  });
+
+  it("reaches every option of every board choice in the fixture by clicking what it names", () => {
+    for (const x of fixture.nodes.filter(boardChoice)) {
+      for (const o of x.options) {
+        const named = (o.label.targets ?? o.label.cards) as (number | string)[];
+        expect(choiceOptions(fixture, x, named)).toContain(o);
+      }
+    }
   });
 });

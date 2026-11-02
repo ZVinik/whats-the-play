@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PuzzleNode } from "../lib/puzzle";
-  import { crossesReveal, reset, undo, type Walk } from "../lib/walk";
+  import { crossesReveal, reset, undo, undoSteps, type Walk } from "../lib/walk";
 
   // The top bar's buttons. The phase button (pass, Attack) is the Board's: it sits on the table.
   type Props = { walk: Walk; node: PuzzleNode; onlock: () => void };
@@ -21,7 +21,7 @@
 </script>
 
 <div class="controls">
-  <button type="button" class="btn" disabled={!walk.path.length} onclick={() => back(undo, 1)}>Undo</button>
+  <button type="button" class="btn" disabled={!walk.path.length} onclick={() => back(undo, undoSteps(walk))}>Undo</button>
   <button type="button" class="btn" disabled={!walk.path.length} onclick={() => back(reset, walk.path.length)}>Reset</button>
   <button type="button" class="btn lock" class:pulse={node.kind === "end"} onclick={onlock}>Lock in my play</button>
   {#if pending}

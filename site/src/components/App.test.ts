@@ -116,3 +116,25 @@ describe("App", () => {
     await vi.waitFor(() => expect(target.textContent).toContain("Couldn't load TST-001"));
   });
 });
+
+describe("App choices on the board", () => {
+  beforeEach(() => vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => fixture })));
+
+  it("Shock, then a click on the opponent's Bears, puts Shock on the stack", async () => {
+    await render("#/p/TST-001");
+    click(cardButton(3));
+    expect(target.querySelectorAll(".choices button").length).toBe(0);
+    click(cardButton(20));
+    expect(target.querySelector(".stack")!.textContent).toContain("Shock");
+    expect(button("Resolve Shock")).not.toBeNull();
+  });
+
+  it("Lock in refuses a drop", async () => {
+    await render("#/p/TST-001");
+    click(button("Lock in my play"));
+    cardButton(3)!.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    target.querySelector(".expert .front")!.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
+    flushSync();
+    expect(target.querySelector('[data-card="3"]')).not.toBeNull();
+  });
+});
