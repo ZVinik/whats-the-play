@@ -67,7 +67,10 @@ def synthetic_oracle() -> OracleDb:
                           face_power=(power,), face_toughness=(toughness,))  # fmt: skip
 
     return OracleDb([card("Bear", "front", "2", "2"), card("Lib Bear", "front", "3", "3"),
-                     card("Soldier", "front", "1", "1", "token")])  # fmt: skip
+                     card("Soldier", "front", "1", "1", "token"),
+                     # The oracle knows the unnamed library cards, as it does in real data, so
+                     # only building `cards` from trimmed views keeps them out.
+                     *(card(n, "front", "1", "1") for n in SECRETS)])  # fmt: skip
 
 
 def build(row=None, graph=None):
@@ -127,6 +130,7 @@ def test_abilities_kept_only_on_text_cards():
 def test_cards_cover_every_view_name():
     cards = build()["cards"]
     assert set(cards) == {"Bear", "Lib Bear", "Soldier Token"}
+    assert not set(SECRETS) & set(cards)
     assert cards["Soldier Token"] == {
         "names": ["Soldier"],
         "faces": ["https://cards.scryfall.io/normal/front/Soldier.jpg"],
