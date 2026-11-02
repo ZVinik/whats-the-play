@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { card, fixture, info, node, puzzle, view } from "../test/fixture";
+import type { Label, Option, PuzzleNode } from "./puzzle";
+import { cardKey, cardName, cardText, describe as say, describeKey, printedPT, prompt } from "./text";
+
+const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
+const opt = (label: Label): Option => ({ index: 0, label, child: 0 });
+const root = at(0);
+const rv = root.state;
+
+describe("cardName", () => {
+  it("names players, whose card it is, hidden cards and unknown IDs", () => {
+    expect(cardName(rv, "expert")).toBe("you");
+    expect(cardName(rv, "opponent")).toBe("the opponent");
+    expect(cardName(rv, 4)).toBe("your Grizzly Bears");
+    expect(cardName(rv, 20)).toBe("the opponent's Grizzly Bears");
+    expect(cardName(rv, 21)).toBe("a hidden card");
+    expect(cardName(rv, 99)).toBe("#99");
+  });
+});
+
+describe("printedPT", () => {
+  it("reads the face the view shows, and is null with no body or no entry", () => {
+    expect(printedPT(fixture, card(8, "Giant"))).toEqual(["4", "4"]);
+    expect(printedPT(fixture, card(3, "Shock"))).toBeNull();
+    expect(printedPT(fixture, card(9, "Unknown"))).toBeNull();
+    const p = puzzle([node(1, "end", rv)], { cards: { Night: { ...info("Day"), names: ["Day", "Night"], power: ["1", "3"], toughness: ["1", "4"] } } });
+    expect(printedPT(p, card(1, "Night"))).toEqual(["3", "4"]);
+  });
+});
+
+describe("cardText", () => {
+  it("lists counters, and P/T only when it differs from the printed one", () => {
+    expect(cardText(fixture, rv, 4)).toBe("your Grizzly Bears");
+    expect(cardText(fixture, rv, 6)).toBe("your Grizzly Bears (+1/+1 counter, 3/3)");
+  });
+
+  it("lists tapped, attachments, damage and keywords", () => {
+    const v = view({
+      expert: { battlefield: [card(1, "Grizzly Bears", { tapped: true, damage: 1, keywords: ["Flying"] }), card(2, "Pacifism", { attached_to: 1, power: null, toughness: null })] },
+      opponent: { hand: [{ id: 5, hidden: true }] },
+    });
+    expect(cardText(fixture, v, 1)).toBe("your Grizzly Bears (tapped, attached: your Pacifism, 1 damage, Flying)");
+    expect(cardText(fixture, v, 5)).toBe("a hidden card");
+  });
+});
+
+describe("cardKey", () => {
+  const v = view({
+    expert: { battlefield: [card(1, "Grizzly Bears", { tapped: true, damage: 1, keywords: ["Flying"], power: 5 }), card(2, "Grizzly Bears")] },
+    opponent: { battlefield: [card(3, "Grizzly Bears")] },
+  });
+  it("ignores what changes within a turn", () => expect(cardKey(v, 1)).toBe(cardKey(v, 2)));
+  it("separates your card from theirs", () => expect(cardKey(v, 2)).not.toBe(cardKey(v, 3)));
+  it("keeps counters", () => expect(cardKey(rv, 6)).not.toBe(cardKey(rv, 4)));
+});
+
+describe("describe", () => {
+  const d = (label: Label, n: PuzzleNode = root) => say(opt(label), n, fixture);
+
+  it("passes", () => {
+    expect(d({ action: "pass" })).toBe("Go to combat");
+    expect(d({ action: "pass" }, at(5))).toBe("Resolve Shock");
+    expect(d({ action: "pass" }, at(16))).toBe("End turn");
+    expect(d({ action: "pass" }, at(14))).toBe("Go to damage");
+    expect(d({ action: "pass" }, at(20))).toBe("Continue");
+  });
+
+  it("covers every other label shape", () => {
+    expect(d({ action: "cast", card: 9, face: "Unexpected Visit" })).toBe("Cast Unexpected Visit");
+    expect(d({ action: "play_land", card: 1 })).toBe("Play Mountain");
+    expect(d({ action: "activate", card: 11, ability: "{T}: Add {R}." })).toBe("Activate Mountain: {T}: Add {R}.");
+    expect(d({ modes: ["Draw a card", "Gain 2 life"] })).toBe("Choose: Draw a card; Gain 2 life");
+    expect(d({ use: [{ card: 11 }, { card: 1 }], float: ["R"] })).toBe("Pay with your Mountain, your Mountain (float R)");
+    expect(d({ attackers: [4, 8] })).toBe("Attack with your Grizzly Bears, your Giant");
+    expect(d({ attackers: [] })).toBe("No attack");
+    expect(d({ assign: { 20: 3, opponent: 1 } })).toBe("3 to the opponent's Grizzly Bears (2/3), 1 to the opponent");
+    expect(d({ cards: [4] })).toBe("Choose your Grizzly Bears");
+    expect(d({ cards: [] })).toBe("Choose nothing");
+    expect(d({ top: [4], bottom: [5] })).toBe("Top: your Grizzly Bears; bottom: your Grizzly Bears");
+    expect(d({ top: [4], graveyard: [] })).toBe("Top: your Grizzly Bears; graveyard: none");
+    expect(d({ yes: true })).toBe("Yes");
+    expect(d({ yes: false })).toBe("No");
+    expect(d({ n: 3 })).toBe("3");
+    expect(d({ type: "Goblin" })).toBe("Choose Goblin");
+    expect(d({ face: "Stir Up", cost: "{B}, Sacrifice an artifact" })).toBe("Pay {B}, Sacrifice an artifact");
+    expect(d({ order: [{ card: 4, text: "Draw" }, { card: 5, text: "Scry" }] })).toBe("Order: Draw, Scry");
+    expect(d({ counter: "+1/+1" })).toBe("+1/+1");
+    expect(d({ pay: [11] })).toBe("pay: [11]");
+  });
+
+  it("targets say whose card, and a bad ID stays visible", () => {
+    expect(d({ targets: [4] })).toBe("Target your Grizzly Bears");
+    expect(d({ targets: [20] })).toBe("Target the opponent's Grizzly Bears (2/3)");
+    expect(d({ targets: [99, "opponent"] })).toBe("Target #99, the opponent");
+  });
+
+  it("describeKey drops state that changes within a turn", () => {
+    const o = opt({ attackers: [23] });
+    expect(say(o, root, fixture)).toBe("Attack with the opponent's Wolf (tapped, 3/2)");
+    expect(describeKey(o, root)).toBe("Attack with the opponent's Wolf");
+  });
+});
+
+describe("prompt", () => {
+  it("asks by node kind and source", () => {
+    expect(prompt({ ...at(5), kind: "targets" })).toBe("Shock: choose targets");
+    expect(prompt({ ...at(13), state: view({ stack: [{ name: "Bears' enters trigger", controller: "expert", targets: [] }] }) })).toBe(
+      "Bears' enters trigger: choose targets",
+    );
+    expect(prompt(at(13))).toBe("Choose targets");
+    expect(prompt(node(1, "cost", rv, [[0, { cards: [4] }, 2]]))).toBe("Sacrifice which?");
+    expect(prompt(node(1, "modes", rv))).toBe("Choose modes");
+    expect(prompt(node(1, "trigger_order", rv))).toBe("Order triggers");
+    expect(prompt(node(1, "confirm", rv))).toBe("Pay the cost?");
+    expect(prompt(at(14))).toBe("Assign Giant's damage");
+  });
+});

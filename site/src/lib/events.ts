@@ -1,0 +1,129 @@
+import type { View, ViewCard } from "./puzzle";
+import { SEATS, cap, cardName, counterText, type Seat, type Zone } from "./text";
+
+type Entry = { card: ViewCard; seat: Seat; zone: Zone; desc: string; group: string };
+
+// A card's whole state without its ID, which differs between runs. References to other cards (attached, exiled
+// until) go by name for the same reason.
+function entries(v: View): Entry[] {
+  const ref = (id: number | null | undefined) => (id == null ? null : cardName(v, id));
+  return SEATS.flatMap((seat) =>
+    (["hand", "battlefield", "graveyard", "exile", "library"] as const).flatMap((zone) =>
+      v[seat][zone].map((card) => {
+        const { id, attached_to, until_leaves, counters, ...rest } = card;
+        const state = { ...rest, counters, on: ref(attached_to), until: ref(until_leaves) };
+        return { card, seat, zone, desc: JSON.stringify(Object.entries(state).sort()), group: `${seat}|${zone}|${card.name ?? ""}` };
+      }),
+    ),
+  );
+}
+
+const combatLines = (v: View) =>
+  v.combat.map((c) => `${cap(cardName(v, c.attacker))} ${c.blockers.length ? `blocked by ${c.blockers.map((b) => cardName(v, b)).join(" and ")}` : "unblocked"}`);
+
+const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+// The parts of one note for a card that stayed. The +1/+1 counter shift is taken out of the P/T change so a counter
+// isn't reported twice.
+function changes(before: View, after: View, b: ViewCard, a: ViewCard): string[] {
+  const parts: string[] = [];
+  let shift = 0;
+  for (const k of [...new Set([...Object.keys(b.counters ?? {}), ...Object.keys(a.counters ?? {})])].sort()) {
+    const d = (a.counters?.[k] ?? 0) - (b.counters?.[k] ?? 0);
+    if (k === "+1/+1") shift += d;
+    if (k === "-1/-1") shift -= d;
+    if (d) parts.push(`${d > 0 ? "gets" : "loses"} ${Math.abs(d) === 1 ? "a " : ""}${counterText(k, Math.abs(d))}`);
+  }
+  const [dp, dt] = [(a.power ?? 0) - (b.power ?? 0), (a.toughness ?? 0) - (b.toughness ?? 0)];
+  if ((dp || dt) && (dp !== shift || dt !== shift)) parts.push(`gets ${sign(dp)}/${sign(dt)}`);
+  const [kb, ka] = [b.keywords ?? [], a.keywords ?? []];
+  for (const k of ka.filter((k) => !kb.includes(k))) parts.push(`gains ${k}`);
+  for (const k of kb.filter((k) => !ka.includes(k))) parts.push(`loses ${k}`);
+  if ((a.damage ?? 0) !== (b.damage ?? 0)) parts.push(a.damage ? `has ${a.damage} damage` : "is healed");
+  const host = (v: View, c: ViewCard) => (c.attached_to == null ? null : cardName(v, c.attached_to));
+  if (host(after, a) !== host(before, b)) parts.push(a.attached_to == null ? "is unattached" : `is attached to ${host(after, a)}`);
+  // The view has no card types, so a card with a body stands for "not a land".
+  if (a.power != null && !!a.tapped !== !!b.tapped) parts.push(a.tapped ? "taps" : "untaps");
+  return parts;
+}
+
+// The two views may come from different runs (a merged node keeps the first path's view), so cards are matched by
+// description, never by ID. Notes state only what the views show and never guess a cause.
+export function events(before: View, after: View): string[] {
+  const [bs, as] = [entries(before), entries(after)];
+  let left: Entry[] = [];
+  let entered: Entry[] = [];
+  const stayed: [Entry, Entry][] = [];
+  for (const group of new Set([...bs, ...as].map((e) => e.group))) {
+    const [lb, la] = [bs.filter((e) => e.group === group), as.filter((e) => e.group === group)];
+    for (const e of [...lb]) {
+      const j = la.findIndex((x) => x.desc === e.desc);
+      if (j < 0) continue;
+      la.splice(j, 1);
+      lb.splice(lb.indexOf(e), 1);
+    }
+    const n = Math.min(lb.length, la.length);
+    for (let i = 0; i < n; i++) stayed.push([lb[i], la[i]]);
+    left.push(...lb.slice(n));
+    entered.push(...la.slice(n));
+  }
+
+  const moves: [Entry, Entry][] = [];
+  for (const from of [...left]) {
+    const to = entered.find((e) => from.card.name && e.card.name === from.card.name && e.seat === from.seat && e.zone !== from.zone);
+    if (!to) continue;
+    moves.push([from, to]);
+    left = left.filter((e) => e !== from);
+    entered = entered.filter((e) => e !== to);
+  }
+
+  const out = combatLines(after).filter((l) => !combatLines(before).includes(l));
+
+  const gone: [Entry, Entry | undefined][] = [
+    ...moves.filter(([f]) => f.zone === "battlefield"),
+    ...left.filter((e) => e.zone === "battlefield").map((e): [Entry, undefined] => [e, undefined]),
+  ];
+  for (const [from, to] of gone) {
+    const creature = from.card.power != null;
+    const fate = !to
+      ? from.card.token && creature ? "died" : "left the battlefield"
+      : to.zone === "graveyard" ? (creature ? "died" : "went to the graveyard")
+      : to.zone === "hand" ? "returned to hand"
+      : to.zone === "exile" ? (to.card.until_leaves != null ? `was exiled until ${cardName(after, to.card.until_leaves)} leaves` : "was exiled")
+      : "went to the library";
+    out.push(`${cap(cardName(before, from.card.id))} ${fate}`);
+  }
+
+  const arrived = [...moves.map(([, t]) => t), ...entered].filter((e) => e.zone === "battlefield");
+  for (const e of arrived) out.push(`${cap(cardName(after, e.card.id))} ${e.card.token ? "was created" : "entered the battlefield"}`);
+
+  for (const [b, a] of stayed.filter(([b]) => b.zone === "battlefield")) {
+    const parts = changes(before, after, b.card, a.card);
+    if (parts.length) out.push(`${cap(cardName(after, a.card.id))} ${parts.join(", ")}`);
+  }
+
+  for (const seat of SEATS) {
+    const who = seat === "expert" ? "You" : "The opponent";
+    const what = (es: Entry[]) => {
+      const unseen = es.filter((e) => e.card.hidden).length;
+      const named = es.filter((e) => !e.card.hidden).map((e) => `${e.card.name}${e.card.sampled ? " (simulated)" : ""}`);
+      return [...named, ...(unseen ? [`${unseen} card${unseen > 1 ? "s" : ""}`] : [])].join(", ");
+    };
+    const movedTo = (from: Zone, to: Zone) => moves.filter(([f, t]) => f.seat === seat && f.zone === from && t.zone === to).map(([, t]) => t);
+    const drawn = entered.filter((e) => e.seat === seat && e.zone === "hand");
+    const graveyard = entered.filter((e) => e.seat === seat && e.zone === "graveyard");
+    // Unseen cards leaving a hand pair with graveyard arrivals as discards; arrivals the library count explains are
+    // mills; the rest (a spell resolving) the views can't attribute, so it gets no note.
+    const unseenOut = left.filter((e) => e.seat === seat && e.zone === "hand" && e.card.hidden).length;
+    const room = Math.max(0, before[seat].library_count - after[seat].library_count - drawn.length);
+    const discarded = [...movedTo("hand", "graveyard"), ...graveyard.slice(0, unseenOut)];
+    const milled = [...movedTo("library", "graveyard"), ...graveyard.slice(unseenOut, unseenOut + room)];
+    if (drawn.length) out.push(`${who} drew ${what(drawn)}`);
+    if (discarded.length) out.push(`${who} discarded ${what(discarded)}`);
+    if (milled.length) out.push(`${who} milled ${what(milled)}`);
+  }
+
+  for (const seat of SEATS)
+    if (before[seat].life !== after[seat].life) out.push(`${seat === "expert" ? "You" : "The opponent"}: ${before[seat].life} → ${after[seat].life}`);
+  return out;
+}

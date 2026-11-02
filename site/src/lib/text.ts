@@ -1,0 +1,168 @@
+import type { Label, Option, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
+
+// The site holds no rules: this only words what the puzzle file says. Display and comparison read the same
+// words, so a change here changes what counts as "the same play" (see cardKey and describeKey).
+
+export const ZONES = ["hand", "battlefield", "graveyard", "exile", "library"] as const;
+export const SEATS = ["expert", "opponent"] as const;
+export type Seat = (typeof SEATS)[number];
+export type Zone = (typeof ZONES)[number];
+type Id = number | string;
+type Found = { card: ViewCard; seat: Seat; zone: Zone };
+
+export const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+// IDs are unique within one view only, so every lookup goes through the view it came from.
+const indexes = new WeakMap<View, Map<number, Found>>();
+
+export function find(view: View, id: Id): Found | undefined {
+  let byId = indexes.get(view);
+  if (!byId) {
+    byId = new Map();
+    for (const seat of SEATS) for (const zone of ZONES) for (const card of view[seat][zone]) byId.set(card.id, { card, seat, zone });
+    indexes.set(view, byId);
+  }
+  return typeof id === "number" ? byId.get(id) : undefined;
+}
+
+// An unknown ID stays visible as #id, so a bad label is noticed rather than hidden.
+export function cardName(view: View, id: Id): string {
+  if (id === "expert") return "you";
+  if (id === "opponent") return "the opponent";
+  const f = find(view, id);
+  if (!f) return `#${id}`;
+  return f.card.hidden || !f.card.name ? "a hidden card" : `${f.seat === "expert" ? "your" : "the opponent's"} ${f.card.name}`;
+}
+
+const plain = (view: View, id: Id) => find(view, id)?.card.name ?? cardName(view, id);
+
+export function printedPT(p: Puzzle, card: ViewCard): [string, string] | null {
+  const info = card.name ? p.cards[card.name] : undefined;
+  const face = info ? info.names.indexOf(card.name!) : -1;
+  return info && face >= 0 && info.power[face] ? [info.power[face], info.toughness[face]] : null;
+}
+
+export const counterText = (kind: string, n: number) => (n === 1 ? `${kind} counter` : `${n} ${kind} counters`);
+
+const wrap = (base: string, bits: string[]) => (bits.length ? `${base} (${bits.join(", ")})` : base);
+
+// What a card keeps for the whole turn; cardText and cardKey both start from it.
+function lasting(view: View, c: ViewCard): string[] {
+  const counters = Object.entries(c.counters ?? {})
+    .filter(([, n]) => n > 0)
+    .sort()
+    .map(([k, n]) => counterText(k, n));
+  const attached = SEATS.flatMap((s) => ZONES.flatMap((z) => view[s][z])).filter((x) => x.attached_to === c.id);
+  return [...counters, ...attached.map((x) => `attached: ${cardName(view, x.id)}`).sort()];
+}
+
+// Also lists keywords the card doesn't print: the view can't tell them from printed ones, and attack matching
+// (Task 6a) relies on seeing a granted Flying.
+export function cardText(p: Puzzle, view: View, id: Id): string {
+  const base = cardName(view, id);
+  const c = find(view, id)?.card;
+  if (!c || c.hidden) return base;
+  const printed = printedPT(p, c);
+  const differs = c.power != null && (!printed || printed[0] !== String(c.power) || printed[1] !== String(c.toughness));
+  return wrap(base, [
+    ...(c.tapped ? ["tapped"] : []),
+    ...lasting(view, c),
+    ...(c.damage ? [`${c.damage} damage`] : []),
+    ...(differs ? [`${c.power}/${c.toughness}`] : []),
+    ...(c.keywords ?? []),
+  ]);
+}
+
+// Tapped, damage, P/T and keywords change within a turn (a pump before or after combat), so keying on them would
+// grade timing, which 4a never grades.
+export function cardKey(view: View, id: Id): string {
+  const c = find(view, id)?.card;
+  return !c || c.hidden ? cardName(view, id) : wrap(cardName(view, id), lasting(view, c));
+}
+
+type Ref = (view: View, id: Id) => string;
+
+// Forge's step names (COMBAT_DECLARE_BLOCKERS) and the fixture's shorter ones both match once COMBAT_ is stripped.
+const NEXT_STEP: Record<string, string> = {
+  DECLARE_ATTACKERS: "blocks",
+  DECLARE_BLOCKERS: "damage",
+  FIRST_STRIKE_DAMAGE: "damage",
+  DAMAGE: "main 2",
+  END: "main 2",
+};
+
+function pass(v: View): string {
+  if (v.stack.length) return `Resolve ${v.stack[v.stack.length - 1].name}`;
+  if (v.phase === "MAIN1") return "Go to combat";
+  if (v.phase === "MAIN2") return "End turn";
+  const next = NEXT_STEP[v.phase.replace(/^COMBAT_/, "")];
+  return next ? `Go to ${next}` : "Continue";
+}
+
+const asId = (k: string): Id => (/^\d+$/.test(k) ? Number(k) : k);
+
+// Labels differ by node kind (forge-helper/README.md), so the shape is read by which key is present.
+function render(label: Label, v: View, ref: Ref): string {
+  const l = label as Record<string, any>;
+  const names = (ids: Id[]) => ids.map((id) => ref(v, id)).join(", ");
+  switch (l.action) {
+    case "pass":
+      return pass(v);
+    case "cast":
+      return `Cast ${l.face ?? plain(v, l.card)}`;
+    case "play_land":
+      return `Play ${plain(v, l.card)}`;
+    case "activate":
+      return `Activate ${plain(v, l.card)}: ${l.ability}`;
+  }
+  if (l.targets) return `Target ${names(l.targets)}`;
+  if (l.modes) return `Choose: ${l.modes.join("; ")}`;
+  if (l.use) return `Pay with ${names(l.use.map((u: { card: number }) => u.card))}${l.float ? ` (float ${l.float.join(", ")})` : ""}`;
+  if (l.attackers) return l.attackers.length ? `Attack with ${names(l.attackers)}` : "No attack";
+  if (l.assign) return Object.entries(l.assign).map(([id, n]) => `${n} to ${ref(v, asId(id))}`).join(", ");
+  if (l.cards) return l.cards.length ? `Choose ${names(l.cards)}` : "Choose nothing";
+  const piles = ["top", "bottom", "graveyard"].filter((k) => k in l);
+  if (piles.length) return piles.map((k, i) => `${i ? k : cap(k)}: ${names(l[k]) || "none"}`).join("; ");
+  if ("yes" in l) return l.yes ? "Yes" : "No";
+  if ("n" in l) return String(l.n);
+  if ("type" in l) return `Choose ${l.type}`;
+  if (l.face && l.cost) return `Pay ${l.cost}`;
+  if (l.order) return `Order: ${l.order.map((t: { text: string }) => t.text).join(", ")}`;
+  if ("counter" in l) return String(l.counter);
+  return Object.entries(l).map(([k, x]) => `${k}: ${typeof x === "object" ? JSON.stringify(x) : x}`).join(", ");
+}
+
+// describe takes the puzzle only because cardText needs it for the printed P/T.
+export const describe = (o: Option, n: PuzzleNode, p: Puzzle) => render(o.label, n.state, (v, id) => cardText(p, v, id));
+
+export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state, cardKey);
+
+// The view names the source only while it is on the stack, so a node without one gets a generic question.
+export function prompt(n: PuzzleNode): string {
+  const v = n.state;
+  const top = v.stack.at(-1)?.name;
+  const of = (ask: string) => (top ? `${top}: ${ask}` : cap(ask));
+  switch (n.kind) {
+    case "targets":
+      return of("choose targets");
+    case "confirm":
+      return of("pay the cost?");
+    case "cost":
+      return "Sacrifice which?";
+    case "modes":
+      return "Choose modes";
+    case "trigger_order":
+      return "Order triggers";
+    case "attackers":
+      return "Choose attackers";
+    case "payment":
+      return "Choose how to pay";
+    case "damage": {
+      const blocker = Number(Object.keys((n.options[0]?.label.assign as object) ?? {})[0]);
+      const attacker = v.combat.find((c) => c.blockers.includes(blocker))?.attacker;
+      return attacker === undefined ? "Assign damage" : `Assign ${plain(v, attacker)}'s damage`;
+    }
+    default:
+      return `Choose (${n.kind})`;
+  }
+}
