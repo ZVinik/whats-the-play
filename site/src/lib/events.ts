@@ -5,7 +5,7 @@ type Entry = { card: ViewCard; seat: Seat; zone: Zone; desc: string; group: stri
 
 // A card's whole state without its ID, which differs between runs. References to other cards (attached, exiled
 // until) go by name for the same reason.
-function entries(v: View): Entry[] {
+export function entries(v: View): Entry[] {
   const ref = (id: number | null | undefined) => (id == null ? null : cardName(v, id));
   return SEATS.flatMap((seat) =>
     (["hand", "battlefield", "graveyard", "exile", "library"] as const).flatMap((zone) =>
