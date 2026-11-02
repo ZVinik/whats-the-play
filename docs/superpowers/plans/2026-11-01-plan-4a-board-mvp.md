@@ -495,13 +495,13 @@ Bring the numbers to the user, who decides one of two outcomes:
 - [ ] **Step 4: Run the tests and confirm they pass.** Run `npm --prefix site run check`. Expected: PASS. Then run `npm --prefix site run build`, and the CSP test passes on the real build.
 - [ ] **Step 5: Commit.** Message: `feat(site): puzzle list, Lock in, comparison panel and credits`.
 
-### Amendment after the user's first look (2026-11-02): Tasks 8a–9
+### Amendment after the user's first look (2026-11-02): Tasks 8a–9b
 
 The user's first look, before Gate B: the page is unstyled (white, default fonts) and far from the validated mockup; there's no dragging; a tapped card's hover preview is rotated; non-creatures show P/T; the comparison needs a proper table; and choosing a trigger's target from a list of buttons is wrong: like Arena, you click the permanent itself. The controller's screenshot (headless Edge) also showed "0/0" on every land and spell, raw Forge keywords ("Chapter:4:DBTreasure,…", "Equip:1"), and "P1P1 counter".
 
 Cause: no 4a task referenced the mockup the spec cites (`board-v5.html`), it lived only in the gitignored `.superpowers/brainstorm/`, and no task looked at the page in a browser. The mockup and its screenshot are now in `docs/mockups/` (`board-v5.html`, `board-v5.png`). The mockup builds its DOM with `innerHTML`; take its layout and CSS, never its code (CLAUDE.md).
 
-Still 4b (unchanged): land highlights while dragging, the mana pool and click-to-tap mana, targeting arrows, card motion between zones, the expert's turn replayed on the board.
+Still 4b: targeting arrows, card motion between zones, the expert's turn replayed on the board. (Land highlights while dragging and the mana pool moved into 4a, Task 9b, user 2026-11-02.)
 
 Every UI task from here has a **visual check**: build, `npm --prefix site run preview`, screenshot real puzzles with headless Edge at 1600×1000, e.g. `"/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless=new --disable-gpu --window-size=1600,1000 --virtual-time-budget=8000 --screenshot=<scratch>/hob-008.png "http://localhost:4173/#/p/HOB-008"`, look at the PNG, compare it with `docs/mockups/board-v5.png`, and name the screenshot paths in the report. Screenshots are a check, not a test: tests still use only the fixture. (A headless screenshot shows the starting position only; states after clicks are checked by tests.)
 
@@ -522,70 +522,97 @@ Data facts from the 19 HOB puzzles (controller survey, 2026-11-02): every non-cr
 - [ ] **Step 4: Run the tests and confirm they pass** (the pre-commit hook runs the whole suite).
 - [ ] **Step 5: Commit.** Message: `feat(puzzle): printed keywords per card`.
 
-### Task 8b: Card text: P/T, counters and keywords as a player reads them
+**After 8a (controller):** regenerate the HOB puzzles (`wtp puzzles --set HOB --from data/expert-lines/4a/HOB-all.jsonl --held-up`, ~8 min, reruns Forge) so the screenshots in 8b–9b carry `keywords`.
+
+### Task 8b: Card facts as a player reads them: creatures, counters, keywords
+
+Real views give every non-creature `power: 0, toughness: 0` (never null); the fixture gives them `null`, so tests missed that "has a power" is used as "is a creature" across the site. On real data that is a **grading bug**: `endKey` (compare.ts ~line 189) never sets real tapped lands aside, so "Same final position" fails whenever the user paid with different lands.
 
 **Files:**
-- Modify: `site/src/lib/text.ts`: `printedPT` (~line 39), `counterText` (~line 45), `cardText` (~line 61–74).
-- Modify: `site/src/components/Card.svelte`: the marks (~lines 36–48).
-- Test: `site/src/lib/text.test.ts`, `site/src/components/Board.test.ts`.
+- Modify: `site/src/lib/text.ts` (`printedPT` ~39, `counterText` ~45, `cardText` ~61–74), `compare.ts` (`endKey` ~189), `walk.ts` (`hasUntappedCreature` ~45), `events.ts` (counters ~32–33, keywords ~39–40, taps ~46, "died" ~87), `site/src/components/Board.svelte` (attack toggle ~44), `Card.svelte` (`creature` ~18, marks ~36–48), `site/src/test/fixture.ts` (non-creatures carry `power: 0, toughness: 0`, as real data does; counters keyed `P1P1`, ~line 129).
+- Test: `text.test.ts`, `compare.test.ts`, `events.test.ts`, `walk.test.ts`, `Board.test.ts`.
 
 **Interfaces:**
-- `hasPT(p, card): boolean`: true when the card has a printed P/T (`printedPT` non-null), or is a token the oracle lacks with a `power`, or its power or toughness isn't 0 (an animated land). So a land, an instant, an Equipment or a Saga never shows P/T. `cardText`'s P/T part (~line 66) and Card's badge and text card use it.
-- `counterText(kind, n)`: Forge kinds read as printed: `P1P1` → "+1/+1", `M1M1` → "-1/-1", any other kind in lower case (`LORE` → "lore"). It feeds `cardKey` too, so the comparison's keys change on both sides alike.
-- `keywordText(raw): string | null`: a Forge keyword as printed: `Crew:2` → "Crew 2", `Equip:1` → "Equip {1}", `Flashback:3 R` → "Flashback {3}{R}", `Enchant:Creature` → "Enchant creature", `TypeCycling:Halfling:4` → "Halflingcycling {4}". Null (never shown) for `Chapter`, `ETBReplacement` and `AlternateAdditionalCost`. Another `Name:args` keyword shows its name alone. Plain ones are unchanged.
-- `grantedKeywords(p, card): string[]`: the card's `keywordText`s whose name isn't in its `CardInfo.keywords` (case-insensitive; a token the oracle lacks, or an old file without `keywords`, shows them all). Card's keyword mark shows only these. `cardText` keeps listing every keyword (attack matching needs a granted Flying to differ, Task 6a), but through `keywordText`, so menus never show a raw Forge string.
-- [ ] **Step 1: Write the failing tests.** `hasPT` for a land (0/0, no printed P/T: false), a creature, an oracle-less token, an animated land (3/3, no printed P/T: true). `counterText("P1P1", 2)` is "2 +1/+1 counters". Each `keywordText` example above. `grantedKeywords` drops a printed Flying and keeps a granted Haste. `cardText` of a land has no "0/0". Board: the fixture's land shows no P/T mark.
-- [ ] **Step 2: Run them and confirm they fail.** `npm --prefix site run check`.
+- `isCreature(card): boolean` = power or toughness isn't 0 (`(power ?? 0) !== 0 || (toughness ?? 0) !== 0`). It needs only the card, so events.ts and walk.ts can use it. A land, instant, Equipment, Saga, Treasure or Food is not one; an animated land, a token creature and a Vehicle are (Forge reports a Vehicle's printed P/T crewed or not, so it shows P/T as in Arena; walk's blocks check may count an uncrewed Vehicle: harmless, it only asks before Undo). Every "has power means creature" test above uses it, and Card shows P/T, "summoning sick" and the attack toggle only for creatures.
+- `counterText(kind, n)`: Forge kinds as printed: `P<a>P<b>` → "+a/+b", `M<a>M<b>` → "-a/-b" (any digits), any other kind lower case (`LORE` → "lore"; lore counters stay visible). It feeds `cardKey` too, so both sides of the comparison change alike. events.ts compares against `P1P1`/`M1M1`, not "+1/+1".
+- `keywordText(raw, cardName): string | null`: a Forge keyword as printed. `Name:args`: args that read as a mana cost (`/^[\dWUBRGCX\/ ]+$/`) become symbols (`Equip:1` → "Equip {1}", `Flashback:3 R` → "Flashback {3}{R}", `Ward:2` → "Ward {2}", likewise Kicker, Cycling, Madness, Plot); `Crew:2` → "Crew 2"; `Enchant:Creature` → "Enchant creature"; `Protection`/`Hexproof` with their quality ("Protection from red"); `TypeCycling:Halfling:4` → "Halflingcycling {4}". Null (never shown) for `Chapter`, `ETBReplacement`, `AlternateAdditionalCost`. Another `Name:args` shows its name alone. `CARDNAME` in a keyword becomes the card's name. events.ts's gained/lost keywords and `cardText` go through it (nulls dropped), so no raw Forge string reaches the page.
+- `grantedKeywords(p, card): string[]`: the card's `keywordText`s that aren't printed. A keyword counts as printed when Forge's raw name (before the first `:`, e.g. `TypeCycling`) or the shown name ("Halflingcycling") matches one of `CardInfo.keywords` case-insensitively. A token the oracle lacks, or an old file without `keywords`, shows them all. Card's keyword mark shows only these; `cardText` keeps every keyword (attack matching, Task 6a).
+- [ ] **Step 1: Write the failing tests.** `isCreature`: a 0/0 land false, a 2/2 true, an oracle-less 1/1 token true, a 0/0 Treasure false, an animated 3/3 land true. `endKey`: two ends differing only in which Mountain is tapped, with real-data `power: 0`, are the same end. `hasUntappedCreature` ignores an untapped 0/0 land. events: a land tapping is not reported as a creature event; a +1/+1 counter `P1P1` reads "gets a +1/+1 counter" once, with no extra "gets +1/+1"; a gained `Chapter:…` is not reported. `counterText("P1P1", 2)` is "2 +1/+1 counters", `counterText("LORE", 1)` "lore counter". Every `keywordText` example. `grantedKeywords` drops a printed Flying, keeps a granted Haste, and treats `TypeCycling:Halfling:4` as printed when the oracle lists either "Typecycling" or "Halflingcycling". Board: the fixture's lands show no P/T and no "summoning sick".
+- [ ] **Step 2: Run them and confirm they fail** (after the fixture change; existing tests that relied on `null` are updated, not deleted).
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them and confirm they pass.**
-- [ ] **Step 5: Commit.** Message: `fix(site): card text reads as printed: no P/T on non-creatures, +1/+1 counters, readable keywords`.
+- [ ] **Step 4: Run them and confirm they pass** (`npm --prefix site run check`), then the visual check.
+- [ ] **Step 5: Commit.** Message: `fix(site): creatures are what has P/T; counters and keywords read as printed`.
 
 ### Task 8c: The Arena look
 
 **Files:**
-- Modify: `site/src/App.svelte`, `site/src/components/Board.svelte`, `Card.svelte`, `Controls.svelte`, `ChoicePanel.svelte`, `Comparison.svelte`, `Credits.svelte` (markup and `<style>` blocks), `site/index.html` (a global stylesheet link only if one is needed; CSP `style-src 'self'` holds for a bundled CSS file).
-- Test: `site/src/components/Board.test.ts`, `App.test.ts` (behaviour must not change: every existing test passes unchanged except selectors that move).
+- Modify: `site/src/App.svelte`, `site/src/main.ts` (`import "./app.css"` for page-wide styles: bundled as a file, so `style-src 'self'` and csp.test hold), create `site/src/app.css`; `site/src/components/Board.svelte`, `Card.svelte`, `Controls.svelte`, `ChoicePanel.svelte`, `Comparison.svelte`, `Credits.svelte` (markup and `<style>`); `site/src/lib/compare.ts` (`endSummary`).
+- Test: `Board.test.ts`, `App.test.ts` (behaviour doesn't change; only selectors that move are updated), `compare.test.ts` for `endSummary`.
 
-**Reference:** `docs/mockups/board-v5.png` (the look) and `docs/mockups/board-v5.html` (its CSS: colours `--gold:#c8a45a`, background `#0b0d11`, `font: 14px/1.4 system-ui, sans-serif`, the felt gradient, life circles, pills). Use the frontend-design skill for anything the mockup doesn't show (the comparison table, the choice panel, the list page). System fonts only: no font files, no third-party fonts.
+**Reference:** `docs/mockups/board-v5.png` and `board-v5.html` (its CSS: `--gold:#c8a45a`, background `#0b0d11`, `font: 14px/1.4 system-ui, sans-serif`, the felt gradient, life circles, pills). Frontend-design skill for what the mockup doesn't show. System fonts only. **Unlike the mockup, no card is cut off by the board or page edge, and overlaps never cover a card's bottom strip** (artist and ©, CLAUDE.md; user ruling 2026-11-02): piles and the stack cascade upward so each covered card's bottom strip shows, the hand fans with every card's bottom edge on the page, and hover shows the whole card.
 
 **Requirements:**
-- Dark page, the mockup's top bar: title, a pill with the puzzle ID and turn, Undo, Reset and "Lock in my play" (green, pulsing on an end node) at the right.
-- The table: a felt-green board of fixed proportions centred in the page, opponent on top. Each side: lands in the back row as piles with an "x3" count; creatures and other permanents in the front row facing the centre line; the life total in a gold-ringed circle at the centre with "Opponent · N in hand"; library and graveyard as card-sized piles at the right with counts, exile beside them when non-empty. The opponent's hand as small face-down cards along the top edge. The user's hand fanned along the bottom edge, overlapping, rising on hover.
-- The centre line: the phase bar (every step, the current one gold) and the prompt in a pill ("Main phase · your move", or the choice's `prompt`). The stack, when non-empty, at the centre right as large cards, newest overlapping older ones. The phase button big and gold at the right, like the mockup's "To Combat".
-- Cards are whole Scryfall images at board size, never clipped (CLAUDE.md). Marks (P/T when changed, counters, damage, granted keywords, summoning sick, simulated) are small pills over the card's art area that never cover the artist or copyright line at the bottom. A face-down card is a plain dark box with a subtle pattern in CSS, no card-back art.
-- Hover preview: the `large` image, **always upright** even when the card is tapped, fixed beside the board, never off-screen.
+- Dark page; the mockup's top bar: title, a pill with the puzzle ID and turn, Undo, Reset and "Lock in my play" (green, pulsing on an end node).
+- The table: a felt-green board centred in the page, opponent on top. Each side: lands in the back row as piles with an "x3" count (untapped and tapped apart; a land with counters, an Aura or animation alone: piles already key on `cardText`); creatures and other permanents in the front row facing the centre line, Auras and Equipment tucked under their host offset upward; the life total in a gold-ringed circle at the centre with "N in hand" and the land drop used; the library as a face-down pile with its count labelled "Library"; graveyard and exile as piles showing their top card face up with a count, opening on click into a list of whole cards; exile cards tagged with what holds them ("until … leaves", "on an adventure"). The opponent's hand as small face-down cards along the top edge; the user's hand fanned along the bottom edge, rising on hover.
+- The centre line: the phase bar (every step, the current one gold) and one prompt pill ("Main 1 · your move", or the choice's `prompt`; the prompt lives only here, not repeated in ChoicePanel). The stack at the centre right as large cards, newest on top, cascading. The phase button big and gold at the right, not covering a pile. The "opponent can't respond" line as a small note under the top bar. "Other actions" and card menus as dark popovers by the card. The events log in a narrow dark panel beside or under the board. The credits as a readable footer.
+- Cards are whole Scryfall images, never clipped. Marks (P/T when changed, counters, damage, granted keywords, summoning sick, simulated) are small pills over the art area, never over the bottom strip. A face-down card is a plain dark box with a CSS pattern, no card-back art.
+- Hover preview: the `large` image, **always upright**, rendered outside the rotated card (Card.svelte ~68 is why it rotates now), fixed beside the board, never off-screen.
 - Combat: attackers pushed toward the centre line; blockers beside their attacker.
-- The comparison (after Lock in) is a table under the board: columns Step, You, Expert, Result, Note. Result is a coloured pill: same green, different amber, only you / only the expert red, noted and ungraded grey. "Matched X of Y" and "Same final position" as a header; the went-back flags and the simulated-blocks line above the table; the expert's line and held-up plays below it.
-- The list page and the credits in the same style. The credits stay in full, verbatim, readable (not tiny grey text).
-- Keep every `style:` / class-only rule (safety test): no `style=` attributes, no `transition:`/`animate:` directives. CSS transitions for hover and the tapped rotation are fine.
-- [ ] **Step 1: Visual check of the starting point.** Build, preview, screenshot HOB-008, HOB-003 and HOB-012 (see the amendment's command). Save to the scratch folder.
-- [ ] **Step 2: Implement.** Restyle; keep behaviour. Run `npm --prefix site run check` as you go.
-- [ ] **Step 3: Visual check.** Rebuild, screenshot the same three, look at them beside `board-v5.png`, fix what differs, repeat. Report the final screenshot paths and what still differs from the mockup and why.
+- The comparison (after Lock in), under the board:
+  - A header: "Matched X of Y", "Same final position" when `sameEnd`, the went-back flags and the simulated-blocks line.
+  - A table: Step (Arena phase names: "Main 1", "Declare attackers"), You, Expert, Result (a pill: same green, different amber, only you / only the expert red, noted and ungraded grey), Note (with "timing not recorded: not compared" where it applies).
+  - When the final positions differ, an end-state panel, You vs Expert: each player's life, creatures that died on each side, cards in hand, untapped lands left (by name). A pure helper `endSummary(p, node)` in compare.ts, tested.
+  - The expert's line and held-up plays below.
+- The list page and credits in the same style; the credits verbatim and readable.
+- No `style=` attributes, no `transition:`/`animate:` directives (safety test); `style:` directives, CSS transitions and `@keyframes` in `<style>` are fine.
+- [ ] **Step 1: Visual check of the starting point.** The visual check: `npm --prefix site run build`; start `npm --prefix site run preview` in the background; screenshot HOB-008, HOB-003, HOB-012 with headless Edge (the amendment's command); stop the preview after. Headless screenshots don't show CSP violations: those stay at Gate B step 2.
+- [ ] **Step 2: Write the failing test** for `endSummary`, then implement it and the restyle. `npm --prefix site run check` as you go.
+- [ ] **Step 3: Visual check,** beside `board-v5.png`; fix what differs; repeat. Report the final screenshot paths and what still differs from the mockup and why.
 - [ ] **Step 4: Tests pass.** `npm --prefix site run check`, `npm --prefix site run build`.
 - [ ] **Step 5: Commit.** Message: `feat(site): the Arena look`.
 
 ### Task 9: Choices on the board, and drag to cast
 
 **Files:**
-- Modify: `site/src/lib/interact.ts` (new helpers), `site/src/components/Board.svelte` (`pick` ~line 42, the ChoicePanel condition ~line 169), `ChoicePanel.svelte`, `Card.svelte` (a selectable glow).
-- Test: `site/src/lib/interact.test.ts`, `site/src/components/Board.test.ts`.
+- Modify: `site/src/lib/interact.ts`, `site/src/lib/walk.ts` (auto steps), `site/src/components/Board.svelte` (`pick` ~42, the ChoicePanel condition ~169, piles), `ChoicePanel.svelte`, `Card.svelte` (glow, dim).
+- Test: `interact.test.ts`, `walk.test.ts`, `Board.test.ts`.
 
 **Interfaces:**
-- `boardChoice(node): boolean`: true for a node whose options all name a list of cards or players: `targets` (`label.targets`), `cost` and `discard` (`label.cards`), `payment` (`label.use[].card`). For these the board is the input; ChoicePanel shows only the prompt and the buttons below.
-- `selectable(node): Set<number | "expert" | "opponent">`: every ID some option names.
-- `choiceOptions(p, node, selected): Option[]`: the options whose ID multiset equals `selected`; failing that, the options whose cards have the same multiset of `cardText` (identical cards, Review Focus 3). Players match by ID.
-- On a board choice:
-  - Selectable cards glow (blue, as the mockup's `--tgt`); a selectable player's life circle glows. Everything else is dimmed and not clickable.
-  - Clicking toggles a card or player in the selection. When exactly one option matches and no option's list is longer and contains the selection, it is taken at once (the common case: one target). Otherwise a "Confirm" button is enabled while some option matches; if several match (the same cards in different slots, e.g. "2 damage to one target and 1 to another", or payments that differ only in `float`), Confirm opens a small menu of their `describe` texts.
-  - An option naming nothing ("Choose nothing", no targets) is a button in the panel.
-  - The prompt names the source as `prompt(node)` does, in the centre pill.
-- Drag to cast: dragging a card from the hand (or a castable exile card) and dropping it on the battlefield does what clicking it does (`cardOptions`: one option taken, several open the menu). Dropping elsewhere does nothing. Clicking still works. Native HTML5 drag events are enough.
-- Review Focus 10 still holds: every option of every fixture node is reachable by clicking the board, a panel button or "Other actions".
-- [ ] **Step 1: Write the failing tests.** `boardChoice` true for the fixture's Shock targets node and false for a confirm. On the Shock targets node: clicking the opponent's Bears takes that option and no target button is shown; the non-selectable cards are not clickable. A player target via the life circle (per-test copy). Identical cards: clicking Bears B takes Bears A's option. Two options with the same cards in different order: Confirm opens a menu of two. A payment node is paid by clicking the land. Dragging Shock from the hand onto the battlefield takes its cast. The reachability test covers board choices.
-- [ ] **Step 2: Run them and confirm they fail.** `npm --prefix site run check`.
+- `boardChoice(node): boolean`, by `node.kind`: `targets` (`label.targets`), `cost` and `discard` (`label.cards`), when every ID the options name is a player or a card the board shows (hand, battlefield, graveyard, exile; a pile holding one opens by itself). A node naming a hidden card, a library card or a stack object keeps ChoicePanel's list. `exert` and library searches keep the list. (Payment is Task 9b.)
+- `selectable(p, node)`: every card or player some option names, plus every card whose `cardText` in the same zone equals a named card's (options are deduplicated: Bears B must be clickable for Bears A's option, Review Focus 3).
+- `choiceOptions(p, node, picked: (number|string)[])`: options whose IDs equal the picks **in click order**; failing that, as a multiset; failing that, by `cardText` (in order, then as a multiset). Players match by ID.
+- On a board choice: selectable cards and life circles glow (`--tgt` blue), the rest dim and don't click. A click adds the card (a click on a pile adds its next unpicked card; the pile shows how many are picked); a click on a picked card removes it. When the picks match exactly one option in click order and no option has more targets that start with them, it's taken at once (one target). Otherwise "Confirm (N chosen)" is enabled while some option matches; a true tie (several options for the same cards in the same order) opens a menu of their `describe` texts. An option naming nothing is a panel button reading "Done – no target" (targets) or "Choose nothing". Graveyard or exile cards an option names show as glowing cards in the opened pile.
+- Casting from other zones: a castable graveyard card (Flashback) or exile card makes its pile glow; opening the pile shows it clickable.
+- Drag to cast: dragging a hand card, and dropping it on the battlefield, takes its `cast` or `play_land` option (several: the menu, e.g. an Adventure card's two casts). A drop never takes an `activate` (cycling, channel: click only). The dragged card's ID lives in component state, not `dataTransfer` (jsdom has none). Clicking still works.
+- `walk.auto`: the path positions the site took by itself (Task 9b's payments). Undo pops back through auto steps to before the last step the user took; the reveal check covers the popped steps.
+- Review Focus 10 still holds: every option of every fixture node is reachable by the board, a panel button or "Other actions".
+- [ ] **Step 1: Write the failing tests.** `boardChoice` true for the fixture's Shock targets node, false for a confirm and for a node naming a hidden card. On the Shock targets node: clicking the opponent's Bears takes that option; no target buttons; dimmed cards don't click. A player target via the life circle (per-test copy). Bears B takes Bears A's option. Two-slot targets: picks in click order choose the matching option without a menu. Two picks from one pile. A graveyard target in an auto-opened pile. A Flashback cast from the graveyard (per-test copy). Dragging Shock onto the battlefield casts it; dragging a card whose only option is `activate` does nothing. Undo across an auto step. Reachability covers board choices.
+- [ ] **Step 2: Run them and confirm they fail.**
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run them and confirm they pass, then the visual check** (Task 8c's command): a puzzle whose root has a target choice reachable is checked by tests, the screenshots confirm nothing regressed.
+- [ ] **Step 4: Run them and confirm they pass,** then the visual check.
 - [ ] **Step 5: Commit.** Message: `feat(site): choose targets and costs on the board, drag to cast`.
+
+### Task 9b: Mana as in Arena: auto-pay with a preview, or tap lands into a pool
+
+User ruling (2026-11-02), pulling the spec's "Manual mana" and drag highlights from 4b into 4a: the interaction is Arena's. Clicking or dragging a spell auto-pays; hovering or dragging it glows the lands auto-pay will tap. Or the user taps lands first: their mana goes into a pool shown under the life total, and the spell spends the pool, auto-tapping the rest (the preview glows only the lands still to tap). Payments stay ungraded; what they leave untapped feeds the graded held-up plays.
+
+Forge's graph has no "tap a land" action: a cast leads (after its targets) to a `payment` node whose options are `{"use":[{"card","ability"}], "float"?, "spend"?}` (ManaPayments.java ~129; e.g. `{"use":[{"card":35,"ability":"{T}: Add {B}."},{"card":36,"ability":"{T}: Add {R}."}]}`). So the pool is site state, mapped onto a payment option when the payment node comes.
+
+**Files:**
+- Create: `site/src/lib/mana.ts`. Modify: `Board.svelte`, `Card.svelte`, `Controls.svelte` (pool display near the life circle), `walk.ts` if needed.
+- Test: `site/src/lib/mana.test.ts`, `Board.test.ts`.
+
+**Interfaces:**
+- `manaAbilities(p, node, cardId): string[]`: a permanent's mana abilities, read from the `ability` texts of every payment option in the puzzle naming that card or one with the same `cardText`. A permanent never seen paying can't be tapped by hand (it never pays in the graph either).
+- `autoPay(p, node, pool: {card, ability}[]): Option | undefined` at a payment node: among the options whose `use` contains every pool entry (by ID, else `cardText`), and whose `float` equals the pool's unspent mana if any is left over: (1) none that sacrifices (an ability with "Sacrifice", a Treasure) unless all do; (2) the most distinct colours still producible by the untapped sources left (colours parsed from their abilities' `{W}{U}{B}{R}{G}{C}`); (3) the fewest sources; (4) the lowest `index`. Undefined when no option fits the pool.
+- `payPreview(p, node, option): number[]`: from a priority option, follow its child through non-payment nodes by their first option to the first payment node, and return the card IDs `autoPay` would tap there (mapped back to this node's cards by `cardText`). Empty for a free spell. An approximation when targets come first (the first target is assumed); documented in a comment.
+- Board: hovering or dragging a castable card glows the preview lands gold (the mockup's highlight). A click on an untapped land with one mana ability adds it to the pool and shows it tapped; with several, a small menu of them; a second click on a pool land untaps it. The pool shows under the life circle as mana symbols. Taking any option empties the pool: a cast spends it (the payment node takes `autoPay(pool)` and is marked auto in `walk.auto`); any other option untaps the pool's lands (a deviation from Magic, where they'd stay tapped: the graph can't represent it; a note in the code). A spell the pool can't pay for (`autoPay` undefined) is outlined red and doesn't cast.
+- A payment node is never shown as a list unless `autoPay` is undefined with an empty pool (then ChoicePanel, as now). Review Focus 10: every payment option stays reachable through the pool (tapping exactly its lands).
+- [ ] **Step 1: Write the failing tests.** `autoPay` keeps a Mountain over a Swamp when that leaves two colours; avoids a Treasure while lands suffice; honours a pool (a tapped Mountain is used); returns undefined for a pool that can't pay. `payPreview` for Shock names one Mountain. Board: clicking Shock with nothing tapped casts and auto-pays (path includes the payment index, marked auto); tapping Mountain B then casting pays with it; hovering Shock glows a Mountain; tapping a land then passing untaps it; Undo after an auto-paid cast returns to before the cast.
+- [ ] **Step 2: Run them and confirm they fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them and confirm they pass,** then the visual check.
+- [ ] **Step 5: Commit.** Message: `feat(site): mana as in Arena: auto-pay with a preview, or tap lands into a pool`.
 
 **GATE B (stop): joint review with the user.**
 0. The controller screenshots HOB-008, HOB-003 and HOB-012 and compares them with `docs/mockups/board-v5.png` before handing over.
