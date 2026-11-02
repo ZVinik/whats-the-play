@@ -180,15 +180,12 @@ function heldRow(p: Puzzle, end: PuzzleNode): Row {
 }
 
 // A tapped land is ignored (which land paid is payment); a creature, mana rock or Treasure still counts. The view has
-// no types, so a land is a card named by some play_land option in the puzzle.
-const landNames = (p: Puzzle) =>
-  new Set(p.nodes.flatMap((n) => n.options.filter((o) => o.label.action === "play_land").map((o) => find(n.state, o.label.card!)?.card.name ?? "")));
-
-function endKey(v: View, lands: Set<string>): string {
+// no types, so the card data says what is a land; a land creature (it has power) still counts.
+function endKey(p: Puzzle, v: View): string {
   const flat = { ...v };
   for (const s of SEATS) {
     const side: Record<string, unknown> = { ...v[s] };
-    for (const z of ZONES) side[z] = v[s][z].map((c) => (c.power == null && lands.has(c.name ?? "") ? { ...c, tapped: false } : c));
+    for (const z of ZONES) side[z] = v[s][z].map((c) => (c.power == null && c.name && p.cards[c.name]?.land ? { ...c, tapped: false } : c));
     flat[s] = side as View["expert"];
   }
   const facts = SEATS.map((s) => [v[s].life, v[s].library_count, [...v[s].pool].sort()]);
@@ -237,11 +234,10 @@ export function compare(p: Puzzle, userPath: number[]) {
   const [uEnd, eEnd] = [uNodes[uNodes.length - 1], eNodes[eNodes.length - 1]];
   const rows = [...(extras.get(null) ?? []).flatMap(flatten), ...main.flatMap(flatten), heldRow(p, uEnd)];
 
-  const lands = landNames(p);
   const counted = rows.filter((r) => r.counted);
   return {
     rows,
-    sameEnd: uEnd.kind === "end" && eEnd.kind === "end" && endKey(uEnd.state, lands) === endKey(eEnd.state, lands),
+    sameEnd: uEnd.kind === "end" && eEnd.kind === "end" && endKey(p, uEnd.state) === endKey(p, eEnd.state),
     blocksReal,
     matched: counted.filter((r) => r.status === "same").length,
     total: counted.length,

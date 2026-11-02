@@ -66,6 +66,7 @@ export type CardInfo = {
   names: string[];
   faces: string[];
   large: string[];
+  land?: boolean; // the face shown is a land (the view has no types)
   power: string[];
   toughness: string[];
 };

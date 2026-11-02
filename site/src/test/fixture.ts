@@ -317,7 +317,7 @@ export const fixture: Puzzle = puzzle(
       Giant: info("Giant", "4", "4"),
       Elk: info("Elk"),
       Shock: { ...info("Shock"), power: [""], toughness: [""] },
-      Mountain: info("Mountain"),
+      Mountain: { ...info("Mountain"), land: true },
       "Fae Adventurer": { ...info("Fae Adventurer", "3", "3"), names: ["Fae Adventurer", "Unexpected Visit"] },
       Soldier: info("Soldier", "1", "1"),
       // Two faces, each with its own image.

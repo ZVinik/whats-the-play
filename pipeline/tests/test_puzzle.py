@@ -2,7 +2,7 @@ import json
 
 import pytest
 from wtp.oracle import OracleCard, OracleDb
-from wtp.puzzle import PuzzleError, add_held, build_puzzle
+from wtp.puzzle import PuzzleError, _card_entry, add_held, build_puzzle
 
 SECRETS = ("Secret Alpha", "Secret Beta", "Secret Gamma", "Secret Delta")
 
@@ -220,3 +220,24 @@ def test_priority_nodes_get_no_source():
     for o in graph["nodes"][0]["options"]:
         o["fired"] = [BEARS]
     assert "source" not in build(graph=graph)["nodes"][0]
+
+
+def test_land_flag_follows_the_face_the_view_shows():
+    def card(name, type_line, faces):
+        return OracleCard(name, "", type_line, "", (), "normal", faces)
+
+    oracle = OracleDb([
+        card("Forest", "Basic Land — Forest", ("Forest",)),
+        card("Bear", "Creature — Bear", ("Bear",)),
+        card("Day // Night", "Creature — Scout // Land", ("Day", "Night")),
+    ])  # fmt: skip
+
+    def entry(name):
+        found = _card_entry({"id": 1, "name": name}, oracle)
+        assert found is not None
+        return found
+
+    assert entry("Forest")["land"] is True
+    assert "land" not in entry("Bear")
+    assert "land" not in entry("Day")
+    assert entry("Night")["land"] is True

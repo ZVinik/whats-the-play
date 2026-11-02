@@ -49,8 +49,16 @@ def _card_entry(view_card: dict, oracle: OracleDb) -> dict | None:
     card = oracle.get(view_name(view_card))
     if card is None:
         return None
-    return {"names": list(card.faces), "faces": list(card.images), "large": list(card.large_images),
-            "power": list(card.face_power), "toughness": list(card.face_toughness)}  # fmt: skip
+    entry = {"names": list(card.faces), "faces": list(card.images),
+             "large": list(card.large_images), "power": list(card.face_power),
+             "toughness": list(card.face_toughness)}  # fmt: skip
+    # The site can't tell a land from the view (no types), and needs it to ignore which land paid.
+    # A token's name isn't a face name, so it falls back to the first face.
+    parts = card.type_line.split(" // ")
+    face = card.faces.index(view_card.get("name")) if view_card.get("name") in card.faces else 0
+    if "Land" in parts[min(face, len(parts) - 1)]:
+        entry["land"] = True
+    return entry
 
 
 def _source(node: dict) -> dict | None:

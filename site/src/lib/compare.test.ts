@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { card, fixture, land, node, puzzle, view } from "../test/fixture";
+import { card, fixture, info, land, node, puzzle, view } from "../test/fixture";
 import { compare, decisions, type Row } from "./compare";
 import type { Label, Puzzle, PuzzleNode } from "./puzzle";
 
@@ -329,16 +329,16 @@ describe("sacrifices, guessed plays and the end board", () => {
       view({ expert: { battlefield: [land(1, "Mountain", { tapped: mountainTapped }), card(5, "Treasure", { ...noCard, tapped: treasureTapped })] } });
     const p = puzzle(
       [
-        node(0, "priority", view({ expert: { hand: [land(1)] } }), [
-          [0, { action: "play_land", card: 1 }, 1],
-          [1, { action: "play_land", card: 1 }, 2],
-          [2, { action: "play_land", card: 1 }, 3],
+        node(0, "priority", view(), [
+          [0, pass, 1],
+          [1, pass, 2],
+          [2, pass, 3],
         ]),
         node(1, "end", board(false, false)),
         node(2, "end", board(true, false)),
         node(3, "end", board(false, true)),
       ],
-      { expert_path: [0] },
+      { expert_path: [0], cards: { Mountain: { ...info("Mountain"), land: true }, Treasure: info("Treasure") } },
     );
     expect(compare(p, [1]).sameEnd).toBe(true);
     expect(compare(p, [2]).sameEnd).toBe(false);
