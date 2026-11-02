@@ -151,3 +151,7 @@ Shared orientation for agents working on the helper or reading Forge source. **R
 - **`stepHonoursBlockOverrides` uses `GIANT_AND_SHOCK`, not `TWO_ATTACKERS`:** with no spell in hand the expert never gets a choice after the blocks there (the turn runs to its end), so there is no choice to stop at. Shock keeps a priority node in the declare-blockers step. The AI's block there differs from the override (Hill Giant blocked by Bears).
 - **Creature-land test:** Dryad Arbor is in Forge's res, so `blockKeyKeepsCreatureLandAndOpponentTaps` compares live keys: an Arbor tap and an opponent land's tap change the key, a Mountain's does not.
 - Existing override tests now key by `at.blockKey()`; an old-style fingerprint key is simply never found (no error).
+
+## Plan 4a fixture follow-up findings
+
+- **Colour is Forge's alone.** Neither the site nor the pipeline checks mana colour (the pipeline's `mana_produced` counts amounts only, and only for conservative selection filters). `PaymentTest.offColorManaCannotPay` pins that Forge offers no cast of Shock with two Forests and does with a Mountain; `unpayableSpellIsNotOffered` fails on amount, so it never covered colour.
