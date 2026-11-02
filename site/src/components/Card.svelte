@@ -1,7 +1,7 @@
 <script lang="ts">
   import { imageFor } from "../lib/interact";
   import type { Puzzle, ViewCard } from "../lib/puzzle";
-  import { counterText, printedPT } from "../lib/text";
+  import { counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
 
   type Props = {
     puzzle: Puzzle;
@@ -15,12 +15,13 @@
 
   let hovered = $state(false);
   const image = $derived(imageFor(puzzle, card));
-  const creature = $derived(card.power != null);
+  const creature = $derived(isCreature(card));
   // The image already prints the base P/T; only a changed value (a counter, a pump) needs a badge.
   const printed = $derived(printedPT(puzzle, card));
   const changed = $derived(
     creature && (!printed || printed[0] !== String(card.power) || printed[1] !== String(card.toughness)),
   );
+  const granted = $derived(grantedKeywords(puzzle, card));
   const counters = $derived(Object.entries(card.counters ?? {}).filter(([, n]) => n > 0));
 </script>
 
@@ -42,7 +43,7 @@
       {#each counters as [kind, n]}<span class="mark">{counterText(kind, n)}</span>{/each}
       {#if card.damage}<span class="mark">{card.damage} damage</span>{/if}
       {#if card.sick && creature}<span class="mark">summoning sick</span>{/if}
-      {#if card.keywords?.length}<span class="mark">{card.keywords.join(", ")}</span>{/if}
+      {#if granted.length}<span class="mark">{granted.join(", ")}</span>{/if}
       {#if card.sampled}<span class="mark">simulated</span>{/if}
       {#if tag}<span class="mark">{tag}</span>{/if}
       {#if count > 1}<span class="mark">x{count}</span>{/if}

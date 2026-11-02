@@ -45,17 +45,17 @@ describe("events", () => {
 
   it("reports one change for a card that stayed, not left plus entered", () => {
     const before = view({ expert: { battlefield: [card(1, "Grizzly Bears")] } });
-    const after = view({ expert: { battlefield: [card(1, "Grizzly Bears", { counters: { "+1/+1": 1 }, power: 3, toughness: 3 })] } });
+    const after = view({ expert: { battlefield: [card(1, "Grizzly Bears", { counters: { P1P1: 1 }, power: 3, toughness: 3 })] } });
     expect(events(before, after)).toEqual(["Your Grizzly Bears gets a +1/+1 counter"]);
   });
 
   it("reports a pump, tapping, damage, keywords and attachment", () => {
-    const before = view({ expert: { battlefield: [card(1, "Grizzly Bears"), card(2, "Pacifism", { power: null, toughness: null })] } });
+    const before = view({ expert: { battlefield: [card(1, "Grizzly Bears"), card(2, "Pacifism", { power: 0, toughness: 0 })] } });
     const after = view({
       expert: {
         battlefield: [
           card(1, "Grizzly Bears", { power: 5, toughness: 5, tapped: true, damage: 2, keywords: ["Flying"] }),
-          card(2, "Pacifism", { power: null, toughness: null, attached_to: 1 }),
+          card(2, "Pacifism", { power: 0, toughness: 0, attached_to: 1 }),
         ],
       },
     });
@@ -67,6 +67,18 @@ describe("events", () => {
 
   it("does not report a land tapping", () => {
     expect(events(view({ expert: { battlefield: [land(1)] } }), view({ expert: { battlefield: [land(1, "Mountain", { tapped: true })] } }))).toEqual([]);
+  });
+
+  it("words a gained keyword as printed and drops Forge-internal ones", () => {
+    const before = view({ expert: { battlefield: [card(1, "Saga", { power: 0, toughness: 0 })] } });
+    const after = view({ expert: { battlefield: [card(1, "Saga", { power: 0, toughness: 0, keywords: ["Chapter:4:DBA", "Equip:1"] })] } });
+    expect(events(before, after)).toEqual(["Your Saga gains Equip {1}"]);
+  });
+
+  it("a land or token that is not a creature goes to the graveyard or leaves without dying", () => {
+    expect(events(view({ expert: { battlefield: [land(1)] } }), view({ expert: { graveyard: [land(1)] } }))).toEqual(["Your Mountain went to the graveyard"]);
+    const treasure = card(2, "Treasure", { token: true, power: 0, toughness: 0 });
+    expect(events(view({ expert: { battlefield: [treasure] } }), view())).toEqual(["Your Treasure left the battlefield"]);
   });
 
   it("follows a card across zones", () => {
@@ -83,7 +95,7 @@ describe("events", () => {
   });
 
   it("reports a destroyed non-creature, a vanished token and new permanents", () => {
-    const relic = card(1, "Relic", { power: null, toughness: null });
+    const relic = card(1, "Relic", { power: 0, toughness: 0 });
     expect(events(view({ expert: { battlefield: [relic] } }), view({ expert: { graveyard: [relic] } }))).toEqual(["Your Relic went to the graveyard"]);
     expect(events(view({ expert: { battlefield: [card(1, "Soldier", { token: true })] } }), view())).toEqual(["Your Soldier died"]);
     expect(events(view(), view({ expert: { battlefield: [card(1, "Soldier", { token: true }), card(2, "Elk")] } }))).toEqual([

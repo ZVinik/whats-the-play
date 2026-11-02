@@ -19,7 +19,7 @@ export const card = (id: number, name: string, extra: Partial<ViewCard> = {}): V
 });
 
 export const land = (id: number, name = "Mountain", extra: Partial<ViewCard> = {}) =>
-  card(id, name, { power: null, toughness: null, ...extra });
+  card(id, name, { power: 0, toughness: 0, ...extra });
 
 export const hidden = (id: number): ViewCard => ({ id, hidden: true });
 
@@ -98,7 +98,7 @@ const BEARS_A = 4;
 const GIANT = 8;
 const BEARS_C = 20;
 
-const shockCard = () => card(3, "Shock", { power: null, toughness: null });
+const shockCard = () => card(3, "Shock", { power: 0, toughness: 0 });
 const tapped = (id: number) => land(id, "Mountain", { tapped: true });
 const soldier = (id: number) => card(id, "Soldier", { token: true, power: 1, toughness: 1 });
 const onStack = (name: string, targets: number[] = []) => [{ name, controller: "expert" as const, targets }];
@@ -126,7 +126,7 @@ function board(b: Board = {}): View {
   const mine = [
     card(BEARS_A, "Grizzly Bears"),
     card(5, "Grizzly Bears"),
-    card(6, "Grizzly Bears", { counters: { "+1/+1": 1 }, power: 3, toughness: 3 }),
+    card(6, "Grizzly Bears", { counters: { P1P1: 1 }, power: 3, toughness: 3 }),
     card(7, "Elk", { sick: true }),
     card(GIANT, "Giant", { power: 4, toughness: 4 }),
   ];
@@ -274,7 +274,7 @@ export const fixture: Puzzle = puzzle(
     node(23, "priority", board(altShock), [[0, cast(9, "Fae Adventurer"), 24]]),
     node(24, "priority", board({ ...altShock, adventureCast: true, stack: onStack("Fae Adventurer") }), [[0, pass, 25]]),
     // Off the expert's path: this trigger node also offers a look at the top card (41).
-    node(25, "targets", board({ ...trigger(altShock), library: [card(41, "Island", { power: null, toughness: null })] }), [
+    node(25, "targets", board({ ...trigger(altShock), library: [card(41, "Island", { power: 0, toughness: 0 })] }), [
       [0, targets(BEARS_C), 26],
       [1, targets(23), 26],
       [2, { top: [41] }, 26],

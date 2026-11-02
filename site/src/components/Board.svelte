@@ -2,7 +2,7 @@
   import { events } from "../lib/events";
   import { cardOptions, otherOptions } from "../lib/interact";
   import type { Option, ViewCard, ViewPlayer } from "../lib/puzzle";
-  import { cardName, cardText, describe, SEATS, type Seat } from "../lib/text";
+  import { cardName, cardText, describe, isCreature, SEATS, type Seat } from "../lib/text";
   import { choose, current, nodesOf, type Walk } from "../lib/walk";
   import Card from "./Card.svelte";
   import ChoicePanel from "./ChoicePanel.svelte";
@@ -41,7 +41,7 @@
   // A card is clickable when a click can do something: toggle an attacker, take its only option, or open a menu of its options.
   function pick(seat: Seat, c: ViewCard): (() => void) | undefined {
     if (node.kind === "attackers")
-      return seat === "expert" && c.power != null
+      return seat === "expert" && isCreature(c)
         ? () => (picked = { at: here, menu: null, ids: selected.includes(c.id) ? selected.filter((id) => id !== c.id) : [...selected, c.id] })
         : undefined;
     const options = cardOptions(puzzle, node, c.id);

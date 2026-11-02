@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, info, node, puzzle, view } from "../test/fixture";
 import type { Label, Option, PuzzleNode } from "./puzzle";
-import { cardKey, cardName, cardText, describe as say, describeKey, printedPT, prompt } from "./text";
+import { cardKey, cardName, cardText, counterText, describe as say, describeKey, grantedKeywords, isCreature, keywordText, printedPT, prompt } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
 const opt = (label: Label): Option => ({ index: 0, label, child: 0 });
@@ -37,7 +37,7 @@ describe("cardText", () => {
 
   it("lists tapped, attachments, damage and keywords", () => {
     const v = view({
-      expert: { battlefield: [card(1, "Grizzly Bears", { tapped: true, damage: 1, keywords: ["Flying"] }), card(2, "Pacifism", { attached_to: 1, power: null, toughness: null })] },
+      expert: { battlefield: [card(1, "Grizzly Bears", { tapped: true, damage: 1, keywords: ["Flying"] }), card(2, "Pacifism", { attached_to: 1, power: 0, toughness: 0 })] },
       opponent: { hand: [{ id: 5, hidden: true }] },
     });
     expect(cardText(fixture, v, 1)).toBe("your Grizzly Bears (tapped, attached: your Pacifism, 1 damage, Flying)");
@@ -113,5 +113,66 @@ describe("prompt", () => {
     expect(prompt(node(1, "trigger_order", rv))).toBe("Order triggers");
     expect(prompt(node(1, "confirm", rv))).toBe("Pay the cost?");
     expect(prompt(at(14))).toBe("Assign Giant's damage");
+  });
+});
+
+describe("isCreature", () => {
+  it("is what has power or toughness, whatever the card data says", () => {
+    expect(isCreature(card(1, "Mountain", { power: 0, toughness: 0 }))).toBe(false);
+    expect(isCreature(card(2, "Treasure", { power: 0, toughness: 0 }))).toBe(false);
+    expect(isCreature(card(3, "Bears"))).toBe(true);
+    expect(isCreature(card(4, "Mountain", { power: 3, toughness: 3 }))).toBe(true);
+    expect(isCreature(card(5, "Spirit", { token: true, power: 1, toughness: 1 }))).toBe(true);
+    expect(isCreature(card(6, "Wall", { power: 0, toughness: 4 }))).toBe(true);
+    expect(isCreature(card(7, "Shock", { power: null, toughness: null }))).toBe(false);
+  });
+});
+
+describe("counterText", () => {
+  it("words Forge's counter kinds as printed", () => {
+    expect(counterText("P1P1", 2)).toBe("2 +1/+1 counters");
+    expect(counterText("P1P1", 1)).toBe("+1/+1 counter");
+    expect(counterText("M2M2", 1)).toBe("-2/-2 counter");
+    expect(counterText("P12P12", 3)).toBe("3 +12/+12 counters");
+    expect(counterText("LORE", 1)).toBe("lore counter");
+  });
+});
+
+describe("keywordText", () => {
+  it("words a Forge keyword as printed", () => {
+    const k = (raw: string) => keywordText(raw, "Hob");
+    expect(k("Flying")).toBe("Flying");
+    expect(k("Equip:1")).toBe("Equip {1}");
+    expect(k("Flashback:3 R")).toBe("Flashback {3}{R}");
+    expect(k("Ward:2")).toBe("Ward {2}");
+    expect(k("Kicker:1 G")).toBe("Kicker {1}{G}");
+    expect(k("Crew:2")).toBe("Crew 2");
+    expect(k("Enchant:Creature")).toBe("Enchant creature");
+    expect(k("Protection:Red")).toBe("Protection from red");
+    expect(k("Hexproof:Black")).toBe("Hexproof from black");
+    expect(k("TypeCycling:Halfling:4")).toBe("Halflingcycling {4}");
+    expect(k("Chapter:4:DBA,DBB")).toBeNull();
+    expect(k("ETBReplacement:Other:DBX")).toBeNull();
+    expect(k("AlternateAdditionalCost:Sac<1/Artifact>")).toBeNull();
+    expect(k("Mystery:whatever")).toBe("Mystery");
+    expect(keywordText("Protection:CARDNAME", "Hob")).toBe("Protection from Hob");
+  });
+});
+
+describe("grantedKeywords", () => {
+  const cards = { Bird: { ...info("Bird"), keywords: ["Flying", "Typecycling"] }, Elf: { ...info("Elf"), keywords: ["Halflingcycling"] } };
+  const p = puzzle([node(1, "end", rv)], { cards });
+  it("drops printed keywords and keeps granted ones", () => {
+    expect(grantedKeywords(p, card(1, "Bird", { keywords: ["Flying", "Haste"] }))).toEqual(["Haste"]);
+    expect(grantedKeywords(p, card(2, "Bird", { keywords: ["TypeCycling:Halfling:4"] }))).toEqual([]);
+    expect(grantedKeywords(p, card(3, "Elf", { keywords: ["TypeCycling:Halfling:4"] }))).toEqual([]);
+  });
+  it("shows all of them for a token or an old file without keywords", () => {
+    expect(grantedKeywords(p, card(4, "Spirit", { keywords: ["Flying"] }))).toEqual(["Flying"]);
+    const old = puzzle([node(1, "end", rv)], { cards: { Bird: info("Bird") } });
+    expect(grantedKeywords(old, card(5, "Bird", { keywords: ["Flying"] }))).toEqual(["Flying"]);
+  });
+  it("never shows a keyword that has no wording", () => {
+    expect(grantedKeywords(p, card(6, "Bird", { keywords: ["Chapter:4:X"] }))).toEqual([]);
   });
 });

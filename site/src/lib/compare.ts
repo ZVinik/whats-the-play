@@ -1,6 +1,6 @@
 import { entries, events } from "./events";
 import type { Label, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
-import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find } from "./text";
+import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature } from "./text";
 import { nodesOf } from "./walk";
 
 export type Decision = {
@@ -181,12 +181,12 @@ function heldRow(p: Puzzle, end: PuzzleNode): Row {
 }
 
 // A tapped land is ignored (which land paid is payment); a creature, mana rock or Treasure still counts. The view has
-// no types, so the card data says what is a land; a land creature (it has power) still counts.
+// no types, so the card data says what is a land; an animated land (it has power) still counts.
 function endKey(p: Puzzle, v: View): string {
   const flat = { ...v };
   for (const s of SEATS) {
     const side: Record<string, unknown> = { ...v[s] };
-    for (const z of ZONES) side[z] = v[s][z].map((c) => (c.power == null && c.name && p.cards[c.name]?.land ? { ...c, tapped: false } : c));
+    for (const z of ZONES) side[z] = v[s][z].map((c) => (!isCreature(c) && c.name && p.cards[c.name]?.land ? { ...c, tapped: false } : c));
     flat[s] = side as View["expert"];
   }
   const facts = SEATS.map((s) => [v[s].life, v[s].library_count, [...v[s].pool].sort()]);

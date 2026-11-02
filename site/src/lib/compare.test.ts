@@ -21,7 +21,7 @@ const held = (rows: Row[]) => rows.at(-1)!;
 
 const pass: Label = { action: "pass" };
 const cast = (id: number, face: string): Label => ({ action: "cast", card: id, face });
-const noCard = { power: null, toughness: null };
+const noCard = { power: 0, toughness: 0 };
 
 describe("decisions", () => {
   it("a resolution choice is its own Decision, named by the trigger's source", () => {
@@ -344,5 +344,14 @@ describe("sacrifices, guessed plays and the end board", () => {
     );
     expect(compare(p, [1]).sameEnd).toBe(true);
     expect(compare(p, [2]).sameEnd).toBe(false);
+  });
+
+  it("sees two Mountains tapped differently as one end when the view gives lands 0/0", () => {
+    const two = (a: boolean, b: boolean) => view({ expert: { battlefield: [land(1, "Mountain", { tapped: a }), land(2, "Mountain", { tapped: b })] } });
+    const p = puzzle(
+      [node(0, "priority", view(), [[0, pass, 1], [1, pass, 2]]), node(1, "end", two(true, false)), node(2, "end", two(false, true))],
+      { expert_path: [0], cards: { Mountain: { ...info("Mountain"), land: true } } },
+    );
+    expect(compare(p, [1]).sameEnd).toBe(true);
   });
 });

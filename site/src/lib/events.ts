@@ -1,5 +1,5 @@
 import type { View, ViewCard } from "./puzzle";
-import { SEATS, cap, cardName, counterText, type Seat, type Zone } from "./text";
+import { SEATS, cap, cardName, counterText, isCreature, keywordText, type Seat, type Zone } from "./text";
 
 type Entry = { card: ViewCard; seat: Seat; zone: Zone; desc: string; group: string };
 
@@ -30,20 +30,20 @@ function changes(before: View, after: View, b: ViewCard, a: ViewCard): string[] 
   let shift = 0;
   for (const k of [...new Set([...Object.keys(b.counters ?? {}), ...Object.keys(a.counters ?? {})])].sort()) {
     const d = (a.counters?.[k] ?? 0) - (b.counters?.[k] ?? 0);
-    if (k === "+1/+1") shift += d;
-    if (k === "-1/-1") shift -= d;
+    if (k === "P1P1") shift += d;
+    if (k === "M1M1") shift -= d;
     if (d) parts.push(`${d > 0 ? "gets" : "loses"} ${Math.abs(d) === 1 ? "a " : ""}${counterText(k, Math.abs(d))}`);
   }
   const [dp, dt] = [(a.power ?? 0) - (b.power ?? 0), (a.toughness ?? 0) - (b.toughness ?? 0)];
   if ((dp || dt) && (dp !== shift || dt !== shift)) parts.push(`gets ${sign(dp)}/${sign(dt)}`);
   const [kb, ka] = [b.keywords ?? [], a.keywords ?? []];
-  for (const k of ka.filter((k) => !kb.includes(k))) parts.push(`gains ${k}`);
-  for (const k of kb.filter((k) => !ka.includes(k))) parts.push(`loses ${k}`);
+  const said = (k: string) => keywordText(k, a.name ?? "");
+  for (const k of ka.filter((k) => !kb.includes(k) && said(k))) parts.push(`gains ${said(k)}`);
+  for (const k of kb.filter((k) => !ka.includes(k) && said(k))) parts.push(`loses ${said(k)}`);
   if ((a.damage ?? 0) !== (b.damage ?? 0)) parts.push(a.damage ? `has ${a.damage} damage` : "is healed");
   const host = (v: View, c: ViewCard) => (c.attached_to == null ? null : cardName(v, c.attached_to));
   if (host(after, a) !== host(before, b)) parts.push(a.attached_to == null ? "is unattached" : `is attached to ${host(after, a)}`);
-  // The view has no card types, so a card with a body stands for "not a land".
-  if (a.power != null && !!a.tapped !== !!b.tapped) parts.push(a.tapped ? "taps" : "untaps");
+  if (isCreature(a) && !!a.tapped !== !!b.tapped) parts.push(a.tapped ? "taps" : "untaps");
   return parts;
 }
 
@@ -84,7 +84,7 @@ export function events(before: View, after: View): string[] {
     ...left.filter((e) => e.zone === "battlefield").map((e): [Entry, undefined] => [e, undefined]),
   ];
   for (const [from, to] of gone) {
-    const creature = from.card.power != null;
+    const creature = isCreature(from.card);
     const fate = !to
       ? from.card.token && creature ? "died" : "left the battlefield"
       : to.zone === "graveyard" ? (creature ? "died" : "went to the graveyard")

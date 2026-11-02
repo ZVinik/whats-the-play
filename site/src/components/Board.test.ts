@@ -152,7 +152,7 @@ describe("Board", () => {
     const p = small(
       {
         expert: { battlefield: [card(4, "Grizzly Bears")] },
-        opponent: { battlefield: [card(20, "Grizzly Bears"), card(70, "Aura", { power: null, toughness: null, attached_to: 20 })] },
+        opponent: { battlefield: [card(20, "Grizzly Bears"), card(70, "Aura", { power: 0, toughness: 0, attached_to: 20 })] },
         combat: [{ attacker: 4, blockers: [20] }],
       },
       [[0, { action: "activate", card: 70, ability: "x" }, 1]],
@@ -174,6 +174,15 @@ describe("Board", () => {
     expect(cardEl(11).closest(".unit")!.classList.contains("forward")).toBe(true);
     expect(target.querySelectorAll('[data-card="22"]').length).toBe(1);
     expect(cardEl(22).closest(".blocker")).not.toBeNull();
+  });
+
+  it("shows a land with no P/T or sickness, and it is no attacker", () => {
+    // No CardInfo, so the card is drawn as text, which is where a 0/0 would show.
+    const p = puzzle([node(0, "attackers", view({ expert: { battlefield: [land(1, "Forest", { sick: true })] } }), [[0, { attackers: [] }, 1]]), node(1, "priority", view())]);
+    render([], p);
+    expect(cardEl(1).textContent).not.toContain("0/0");
+    expect(cardEl(1).textContent).not.toContain("summoning sick");
+    expect(cardEl(1).querySelector("button")).toBeNull();
   });
 
   it("piles only identical lands: a land with a counter stands alone", () => {

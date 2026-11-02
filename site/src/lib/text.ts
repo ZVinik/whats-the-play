@@ -42,7 +42,50 @@ export function printedPT(p: Puzzle, card: ViewCard): [string, string] | null {
   return info && face >= 0 && info.power[face] ? [info.power[face], info.toughness[face]] : null;
 }
 
-export const counterText = (kind: string, n: number) => (n === 1 ? `${kind} counter` : `${n} ${kind} counters`);
+// The view gives every non-creature power 0 and toughness 0 (never null), so "has a power" can't mean "is a creature".
+export const isCreature = (c: ViewCard) => (c.power ?? 0) !== 0 || (c.toughness ?? 0) !== 0;
+
+// Forge's counter kinds (P1P1, M1M1, LORE) as printed. cardKey uses this too, so both sides of a comparison change alike.
+function counterName(kind: string): string {
+  const pt = /^([PM])(\d+)\1(\d+)$/.exec(kind);
+  const sign = pt?.[1] === "P" ? "+" : "-";
+  return pt ? `${sign}${pt[2]}/${sign}${pt[3]}` : kind.toLowerCase();
+}
+
+export const counterText = (kind: string, n: number) => (n === 1 ? `${counterName(kind)} counter` : `${n} ${counterName(kind)} counters`);
+
+// Forge-internal keywords that are no printed ability of the card.
+const HIDDEN = new Set(["Chapter", "ETBReplacement", "AlternateAdditionalCost"]);
+
+const symbols = (cost: string) => cost.split(" ").map((s) => `{${s}}`).join("");
+
+// A Forge keyword ("Equip:1", "TypeCycling:Halfling:4") as printed, or null when it is never shown.
+export function keywordText(raw: string, cardName: string): string | null {
+  const [head, ...args] = raw.split(":");
+  if (HIDDEN.has(head)) return null;
+  const arg = args.join(":");
+  const quality = (a: string) => (a === "CARDNAME" ? cardName : a.toLowerCase());
+  const text =
+    head === "TypeCycling" && args.length === 2 ? `${args[0]}cycling ${symbols(args[1])}`
+    : head === "Crew" && arg ? `Crew ${arg}`
+    : head === "Enchant" && arg ? `Enchant ${arg.toLowerCase()}`
+    : (head === "Protection" || head === "Hexproof") && arg ? `${head} from ${quality(arg)}`
+    : /^[\dWUBRGCX/ ]+$/.test(arg) ? `${head} ${symbols(arg)}`
+    : head;
+  return text.replaceAll("CARDNAME", cardName);
+}
+
+// The keywords on a card that its printing lacks (granted ones). The oracle names a keyword by Forge's name
+// (TypeCycling) or as shown (Halflingcycling), so either matches. A token, or a file written before the oracle listed
+// keywords, has nothing to compare with and shows them all.
+export function grantedKeywords(p: Puzzle, card: ViewCard): string[] {
+  const printed = new Set((card.name ? p.cards[card.name]?.keywords : undefined)?.map((k) => k.toLowerCase()));
+  return (card.keywords ?? []).flatMap((raw) => {
+    const text = keywordText(raw, card.name ?? "");
+    const names = [raw.split(":")[0], text?.split(" ")[0]].map((n) => n?.toLowerCase());
+    return text && !names.some((n) => n && printed.has(n)) ? [text] : [];
+  });
+}
 
 const wrap = (base: string, bits: string[]) => (bits.length ? `${base} (${bits.join(", ")})` : base);
 
@@ -63,13 +106,13 @@ export function cardText(p: Puzzle, view: View, id: Id): string {
   const c = find(view, id)?.card;
   if (!c || c.hidden) return base;
   const printed = printedPT(p, c);
-  const differs = c.power != null && (!printed || printed[0] !== String(c.power) || printed[1] !== String(c.toughness));
+  const differs = isCreature(c) && (!printed || printed[0] !== String(c.power) || printed[1] !== String(c.toughness));
   return wrap(base, [
     ...(c.tapped ? ["tapped"] : []),
     ...lasting(view, c),
     ...(c.damage ? [`${c.damage} damage`] : []),
     ...(differs ? [`${c.power}/${c.toughness}`] : []),
-    ...(c.keywords ?? []),
+    ...(c.keywords ?? []).flatMap((k) => keywordText(k, c.name ?? "") ?? []),
   ]);
 }
 

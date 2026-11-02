@@ -50,6 +50,14 @@ describe("crossesReveal", () => {
     expect(crossesReveal(follow(root(), 1), 1).size).toBe(0);
   });
 
+  it("an untapped land on the other side is not a possible blocker", () => {
+    const p = puzzle([
+      node(0, "attackers", view({ expert: { battlefield: [card(1, "Bears")] }, opponent: { battlefield: [land(5)] } }), [[0, { attackers: [1] }, 1]]),
+      node(1, "priority", view()),
+    ]);
+    expect(crossesReveal(follow(start(p), 0), 1).size).toBe(0);
+  });
+
   it("an empty attack shows no blocks", () => {
     expect(crossesReveal(follow(root(), 4, 0), 1).size).toBe(0);
   });

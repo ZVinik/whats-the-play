@@ -1,4 +1,5 @@
 import type { Puzzle, PuzzleNode, View } from "./puzzle";
+import { isCreature } from "./text";
 
 type Reveal = "blocks" | "library";
 
@@ -42,7 +43,7 @@ export function choose(w: Walk, index: number): Walk {
 const sampledIds = (v: View) =>
   new Set([v.expert, v.opponent].flatMap((p) => [p.hand, p.battlefield, p.graveyard, p.exile, p.library]).flat().filter((c) => c.sampled).map((c) => c.id));
 
-const hasUntappedCreature = (v: View) => v.opponent.battlefield.some((c) => c.power != null && !c.tapped);
+const hasUntappedCreature = (v: View) => v.opponent.battlefield.some((c) => isCreature(c) && !c.tapped);
 
 // What going back `steps` steps would unsee. Library cards are the expert's own: the opponent's are never shown.
 export function crossesReveal(w: Walk, steps: number): Set<Reveal> {
