@@ -914,7 +914,8 @@ def test_puzzles_writes_files_and_private_map(tmp_path, monkeypatch, capsys):
     ids = json.loads((paths.puzzles_dir(tmp_path) / "TST-ids.json").read_text())
     assert ids == {"g1:3": "TST-001", "g2:3": "TST-002"}
     assert all("g1" not in p.read_text() and "g2" not in p.read_text() for p in out.iterdir())
-    assert all(b"\r" not in p.read_bytes() for p in out.iterdir())
+    ids_file = paths.puzzles_dir(tmp_path) / "TST-ids.json"
+    assert all(b"\r" not in p.read_bytes() for p in [*out.iterdir(), ids_file])
     assert builds[0][1]["block_overrides"] is None and builds[0][1]["verify"] is False
     assert "TST-001: 4 nodes" in capsys.readouterr().out
 
