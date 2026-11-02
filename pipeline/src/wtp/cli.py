@@ -507,13 +507,18 @@ def _puzzles(args: argparse.Namespace) -> int:
     ids: dict[str, str] = json.loads(ids_file.read_text("utf-8")) if ids_file.exists() else {}
     oracle = OracleDb.from_jsonl_gz(paths.oracle_file(args.data_dir))
     args.out.mkdir(parents=True, exist_ok=True)
-    for row in rows[: args.limit]:
-        # Numbered from the highest, so IDs never change or get reused.
+    rows = rows[: args.limit]
+    # Numbered from the highest, so IDs never change or get reused. All are assigned and saved
+    # before any build: a crash mid-run must not leave written files whose IDs the map forgot.
+    for row in rows:
         key = f"{row['game_key']}:{row['turn']}"
         if key not in ids:
             top = max((int(i.rsplit("-", 1)[1]) for i in ids.values()), default=0)
             ids[key] = f"{args.set}-{top + 1:03d}"
-        pid = ids[key]
+    ids_file.parent.mkdir(parents=True, exist_ok=True)
+    _write_lf(ids_file, ids)
+    for row in rows:
+        pid = ids[f"{row['game_key']}:{row['turn']}"]
         try:
             graph = build_graph(
                 row["position"],
@@ -533,8 +538,6 @@ def _puzzles(args: argparse.Namespace) -> int:
         _write_lf(args.out / f"{pid}.json", puzzle)
         size = (args.out / f"{pid}.json").stat().st_size / 1024
         print(f"{pid}: {len(puzzle['nodes'])} nodes, {size:.0f} KB")
-    ids_file.parent.mkdir(parents=True, exist_ok=True)
-    _write_lf(ids_file, ids)
     written = sorted(p.stem for p in args.out.glob("*.json") if p.name != "index.json")
     _write_lf(args.out / "index.json", [{"id": i} for i in written])
     return 0
