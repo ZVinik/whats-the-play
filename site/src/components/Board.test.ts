@@ -4,7 +4,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { choose, start, type Walk } from "../lib/walk";
 import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
-import type { Puzzle } from "../lib/puzzle";
+import type { Option, Puzzle, PuzzleNode } from "../lib/puzzle";
 import { CARD_BACK } from "../lib/interact";
 import Board from "./Board.svelte";
 
@@ -656,6 +656,40 @@ describe("Board log, fired triggers", () => {
     expect(lines.some((l) => / taps$/.test(l) || l.includes(", taps"))).toBe(false);
     expect(lines.findIndex((l) => l.includes("blocked by"))).toBeGreaterThan(trigger);
     expect(lines.findIndex((l) => l.startsWith("Blocks simulated"))).toBeGreaterThan(trigger);
+  });
+});
+
+describe("Board log, a cast", () => {
+  const lines = () => [...target.querySelectorAll(".log li")].map((li) => li.textContent);
+  // Shock (3) resolves in its own edge, so the next view has it in the graveyard.
+  const shock = (extra: PuzzleNode[], opt: Partial<Option>, label: Option["label"] = { action: "cast", card: 3 }) => {
+    const spell = card(3, "Shock", { power: 0, toughness: 0 });
+    const opponent = { battlefield: [card(20, "Grizzly Bears")] };
+    return puzzle([
+      { ...node(0, "priority", view({ expert: { hand: [spell] }, opponent }), []), options: [{ index: 0, label, child: extra[0]?.id ?? 1, ...opt }] },
+      ...extra,
+      node(1, "end", view({ expert: { graveyard: [spell] }, opponent })),
+    ]);
+  };
+
+  it("says what was cast and on what, from the option's own targets, never a discard", () => {
+    render([0], shock([], { targets: [20] }));
+    expect(lines()).toEqual(["You cast Shock on the opponent's Grizzly Bears"]);
+  });
+
+  it("takes the targets from the next targets node on the path when the option has none", () => {
+    const pick = node(2, "targets", view({ opponent: { battlefield: [card(20, "Grizzly Bears")] } }), [[0, { targets: ["opponent"] }, 1], [1, { targets: [20] }, 1]]);
+    render([0, 1], shock([pick], {}));
+    expect(lines()[0]).toBe("You cast Shock on the opponent's Grizzly Bears");
+  });
+
+  it("is just 'You cast X' without targets, and names an Adventure face", () => {
+    render([0], shock([], {}));
+    expect(lines()).toEqual(["You cast Shock"]);
+    unmount(app);
+    target.remove();
+    render([0], shock([], {}, { action: "cast", card: 3, face: "Shock Face" }));
+    expect(lines()).toEqual(["You cast Shock Face"]);
   });
 });
 

@@ -104,6 +104,14 @@ describe("events", () => {
     expect(events(view({ expert: { battlefield: [treasure] } }), view())).toEqual(["Your Treasure left the battlefield"]);
   });
 
+  it("a cast card that left the hand for the graveyard was resolved, not discarded; another card still is", () => {
+    const [spell, other] = [card(5, "Rage", { power: 0, toughness: 0 }), card(6, "Wolf")];
+    const before = view({ expert: { hand: [spell, other] } });
+    const after = view({ expert: { graveyard: [spell, other] } });
+    expect(steps(before, after).rest).toEqual(["You discarded Rage, Wolf"]);
+    expect(steps(before, after, { cast: 5 }).rest).toEqual(["You discarded Wolf"]);
+  });
+
   it("follows a card across zones", () => {
     const g = card(1, "Giant");
     const away = (zone: "hand" | "exile") => events(view({ expert: { battlefield: [g] } }), view({ expert: { [zone]: [g] } }));

@@ -117,7 +117,7 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
       const named = es.filter((e) => !e.card.hidden).map((e) => `${e.card.name}${e.card.sampled ? " (simulated)" : ""}`);
       return [...named, ...(unseen ? [`${unseen} card${unseen > 1 ? "s" : ""}`] : [])].join(", ");
     };
-    const movedTo = (from: Zone, to: Zone) => moves.filter(([f, t]) => f.seat === seat && f.zone === from && t.zone === to).map(([, t]) => t);
+    const movedTo = (from: Zone, to: Zone) => moves.filter(([f, t]) => f.seat === seat && f.zone === from && t.zone === to && f.card.id !== cast).map(([, t]) => t);
     const drawn = entered.filter((e) => e.seat === seat && e.zone === "hand");
     const graveyard = entered.filter((e) => e.seat === seat && e.zone === "graveyard");
     // Unseen cards leaving a hand pair with graveyard arrivals as discards; arrivals the library count explains are

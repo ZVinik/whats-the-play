@@ -28,15 +28,25 @@
     const attack = decisions(puzzle, walk.path).find((d) => d.kind === "attack");
     return attack && realBlocks(puzzle, walk.path) === false ? blocksStep(nodes, attack) : -1;
   });
+  // A cast's targets are the option's own, else those chosen at the next targets node on the path. They are read from the
+  // option on the path: an instant's repeat on every priority node that offers the cast.
+  function cast(i: number, o?: Option): string[] {
+    if (o?.label.action !== "cast") return [];
+    const next = nodes[i + 1];
+    const chosen = next?.kind === "targets" ? next.options.find((x) => x.index === walk.path[i + 1])?.label.targets as (number | string)[] | undefined : undefined;
+    const [ids, v] = o.targets ? [o.targets, nodes[i].state] : [chosen ?? [], next?.state ?? nodes[i].state];
+    const on = ids.map((id) => cardName(v, id)).join(", ");
+    return [`You cast ${o.label.face ?? find(nodes[i].state, o.label.card!)?.card.name}${on ? ` on ${on}` : ""}`];
+  }
   // An attack's triggers go on the stack once attackers are declared, before blocks; any other step's fire after it.
   const log = $derived(
     nodes.slice(1).flatMap((n, i) => {
       // Option indices skip numbers (see walk.ts), so the step is found by `index`.
       const o = nodes[i].options.find((o) => o.index === walk.path[i]);
-      const { attacks, combat, rest } = steps(nodes[i].state, n.state, { attackers: o?.label.attackers, blocks: o?.blocks });
+      const { attacks, combat, rest } = steps(nodes[i].state, n.state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined });
       const fired = (o?.fired ?? []).map(firingText);
       const attack = !!o?.label.attackers?.length;
-      return [...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...rest, ...(attack ? [] : fired)];
+      return [...cast(i, o), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...rest, ...(attack ? [] : fired)];
     }),
   );
 
