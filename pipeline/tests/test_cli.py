@@ -910,10 +910,23 @@ def puzzle_rows(*keys):
 def test_puzzles_writes_files_and_private_map(tmp_path, monkeypatch, capsys):
     rows = puzzle_rows("g2", "g1") + [synthetic_row() | {"game_key": "g0", "reason": "too_large"}]
     builds: list = []
+    (tmp_path / "out").mkdir()
+    # An older file in the out dir has no grade; the index reports it as null.
+    (tmp_path / "out" / "TST-009.json").write_text('{"id": "TST-009"}', encoding="utf-8")
     code, out = puzzle_run(monkeypatch, tmp_path, rows, builds=builds)
     assert code == 0
-    assert sorted(p.name for p in out.iterdir()) == ["TST-001.json", "TST-002.json", "index.json"]
-    assert json.loads((out / "index.json").read_text()) == [{"id": "TST-001"}, {"id": "TST-002"}]
+    assert sorted(p.name for p in out.iterdir()) == [
+        "TST-001.json", "TST-002.json", "TST-009.json", "index.json",
+    ]  # fmt: skip
+    written = json.loads((out / "TST-001.json").read_text())
+    assert isinstance(written["grade"], int) and isinstance(written["grade_why"], list)
+    keys = list(written)
+    assert keys[keys.index("held_unpriced") + 1] == "grade"
+    assert json.loads((out / "index.json").read_text()) == [
+        {"id": "TST-001", "grade": written["grade"]},
+        {"id": "TST-002", "grade": written["grade"]},
+        {"id": "TST-009", "grade": None},
+    ]
     assert (paths.puzzles_dir(tmp_path) / "TST-ids.json").exists()
     ids = json.loads((paths.puzzles_dir(tmp_path) / "TST-ids.json").read_text())
     assert ids == {"g1:3": "TST-001", "g2:3": "TST-002"}

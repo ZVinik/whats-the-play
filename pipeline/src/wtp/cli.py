@@ -572,11 +572,15 @@ def _puzzles(args: argparse.Namespace) -> int:
         except (HelperError, PuzzleError) as e:
             print(f"{pid}: skipped: {e}", file=sys.stderr)
             continue
-        _write_lf(args.out / f"{pid}.json", puzzle)
+        _write_lf(args.out / f"{pid}.json", with_grade(puzzle, grade_puzzle(puzzle, oracle)))
         size = (args.out / f"{pid}.json").stat().st_size / 1024
         print(f"{pid}: {len(puzzle['nodes'])} nodes, {size:.0f} KB{note}")
     written = sorted(p.stem for p in args.out.glob("*.json") if p.name != "index.json")
-    _write_lf(args.out / "index.json", [{"id": i} for i in written])
+    # Read back from the files: the glob also finds files from earlier runs, which may lack a grade.
+    grades = {
+        i: json.loads((args.out / f"{i}.json").read_text("utf-8")).get("grade") for i in written
+    }
+    _write_lf(args.out / "index.json", [{"id": i, "grade": g} for i, g in grades.items()])
     return 0
 
 
