@@ -644,7 +644,7 @@ The user's play-through of HOB-003 found fixes to make before Gate B resumes (le
 Plan reviews (2026-11-02, technical and Limited specialist): both "ready after fixes"; their findings are folded in below.
 
 Further constraints for Tasks 11–12 (on top of Global Constraints):
-- **Arena-inspired, not a copy.** Take Arena's layout conventions (lands in the back row, piles with a count, the life total under a round emblem at the centre of each side's edge, attackers forward, the phase button at the bottom right). Never use Arena's or Wizards' art, avatars, logos, card backs or fonts. The background is CSS only. The images in `docs/mockups/arena/` are third-party screenshots for reference only: never copy them into `site/`.
+- **Arena-inspired, not a copy.** Take Arena's layout conventions (lands in the back row, piles with a count, the life total under a round emblem at the centre of each side's edge, attackers forward, the phase button at the bottom right). Never use Arena's or Wizards' art, avatars, logos or fonts; card images come only from Scryfall (faces, and since 2026-11-03 the standard card back, Task 16). The background is CSS only. The images in `docs/mockups/arena/` are third-party screenshots for reference only: never copy them into `site/`.
 - **Fonts (user, 2026-11-02):** one free display font under the SIL Open Font License, self-hosted as an unmodified `woff2` (no subsetting: a Reserved Font Name would then force a rename) under `site/src/assets/fonts/` with its `OFL.txt`, loaded by `@font-face` in `app.css`. CSP `default-src 'self'` covers it, and `assetsInlineLimit: 0` (vite.config.ts ~20) keeps it a file, never a `data:` URL. Use it for headings, the life totals and the phase button. Body text stays the system sans stack. Download it from the font's official repository (e.g. `github.com/google/fonts`, `ofl/<name>`) at a pinned commit, and name the URL and commit in `site/README.md`. Not Beleren or any other Wizards font.
 - **The artist and copyright rule still holds** (CLAUDE.md; user ruling 2026-11-02): no card's bottom strip (artist, ©) is covered, by another card or by the board's edge. Arena's own stacks cover it, so ours differ there.
 
@@ -925,7 +925,10 @@ Controller fix before this amendment (user ruling 2026-11-03, d055bbd): below 12
   - the `edge` snippet (~397–423) and `emblem` (~382–395);
   - `side` (~425–458; `.bottom` and the hand);
   - CSS: `.edge`, `.expert .edge`, `.facts`, `.slot` (~655–725), `.opponent .hand` (~726–736), `.life` (~738 on), `.bottom`, `.expert .hand`, `.fan`, `.fan:hover` (~956–985).
-- `site/src/components/Card.svelte`: the `.back` style (`.hidden`), only if the opponent's backs need it.
+- `site/src/components/Card.svelte`: the hidden face (`face` snippet `.back`, ~52; `.back` CSS ~202).
+- `site/src/lib/interact.ts`: `SCRYFALL` and `imageFor` (~117–124), for the card back's URL.
+- `site/vite.config.ts` (~7) and `site/src/test/csp.test.ts` (~6): the CSP's `img-src`.
+- `site/src/components/Board.svelte` `zones` (~460–470, `.library` CSS ~1046–1065): the library pile shows the back too.
 - Tests: `Board.test.ts` (Task 15's emblem, slot and `fit` tests, ~400–480).
 - Reference: the measurements above, and `docs/mockups/arena/board-and-stack.png` for the emblem and the hand.
 
@@ -933,13 +936,15 @@ Controller fix before this amendment (user ruling 2026-11-03, d055bbd): below 12
 - **Back row:** lands right-aligned against the centre column, other permanents left-aligned against it (`justify-content: flex-end` / `flex-start`). The centre column stays reserved and `fit` keeps `2 × max(lands, others) + EDGE + 2 × GAP`, so both emblems stay at `.main`'s centre within 2 px.
 - **Your emblem sits lower:** its badge rests on the hand row's top edge and its top sits about halfway up the back-row cards. The facts, step ladder, pool slot and pills stay in the centre column above it, or move beside it, whichever fits. Nothing moves when the pool or notice appears (Task 15's rule). The emblem may extend below the back row only into space `fit` counts (`HAND` or the column's height), never over a card's artist/© strip.
 - **The hand is centred on your emblem** (within 2 px): `.bottom` becomes `1fr auto 1fr` (zones in the first column, the hand in the middle; the third column is empty or balances the zones), so the zones never push the hand.
-- **The opponent's hand:** a fan of CSS card backs at the table's top edge, each about 0.7 w wide, tilted by distance from the middle like `.fan`, the top cut off by `.table`'s top edge (`overflow: clip` on the strip that holds them), centred on the opponent's emblem and drawn behind it. "N in hand" stays as text. The backs are CSS, not an image: the CSP allows images only from cards.scryfall.io. `fit` counts the strip's visible height.
+- **The card back (user, 2026-11-03; CLAUDE.md and compliance.md updated):** hidden cards show Scryfall's standard Magic card back, `https://backs.scryfall.io/large/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg` (the `card_back_id` every card carries in the bulk data; checked 200, a 131 KB JPEG). It is one constant beside `SCRYFALL` in `interact.ts`. The CSP's `img-src` adds `https://backs.scryfall.io`, and `csp.test.ts` pins it. It is used for the opponent's hand, every other hidden card (`Card`'s `.back`), and both library piles, which keep their count badge.
+- **The opponent's hand:** a fan of card backs at the table's top edge, each about 0.7 w wide, tilted by distance from the middle like `.fan`, the top cut off by `.table`'s top edge (`overflow: clip` on the strip that holds them), centred on the opponent's emblem and drawn behind it. "N in hand" stays as text. `fit` counts the strip's visible height.
 - **Your life emblem paints above your hand,** a hovered (lifted) card included (Task 15 review minor). Life targets (`button.life.tgt`) keep working.
 
 - [ ] **Step 1: Write the failing tests** where jsdom can show them:
   - `.lands` packs to the end and `.others` to the start (class or style hook the test can read);
   - `.bottom` has the zones and the hand in separate grid areas, with the hand in the middle one;
   - the opponent's hand renders one back per hidden card inside a clipping strip, before their emblem in paint order (or with a lower z-index);
+  - a hidden card and a library pile show an `<img>` whose `src` is the card-back URL; the CSP test expects `img-src 'self' https://cards.scryfall.io https://backs.scryfall.io`;
   - Task 15's tests still pass, rewritten where they assume the old column.
 - [ ] **Step 2: Run them and confirm they fail.**
 - [ ] **Step 3: Implement.**
