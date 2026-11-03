@@ -9,20 +9,26 @@ review, which decides 2 versus 3.
 Known blind spots, all left to the user's review: timing (a pump before or after blocks; 4b
 grades it), a land that matters only next turn (a land drop adds no item of its own, though a
 land that changes what can be cast shows as different cast sets), and a clearly worse option
-(a plunder nobody would take) still counts as a plan."""
+(a plunder nobody would take) still counts as a plan. An opposing vehicle with a crew, a manland,
+flash creatures and tricks can block though they are not creatures or not on the board. A discard
+payoff can make a cleanup discard the play. Evasion or "can't block" granted this turn (view
+keywords from a pump) is not read from text."""
 
 import json
+import re
 from typing import Any, NamedTuple
 
 from wtp.lines import label_ids
 from wtp.matching import normalise, view_name
-from wtp.oracle import OracleDb
+from wtp.oracle import OracleCard, OracleDb
 
 # Calibration (Gate 1) may change these and nothing else.
 ONE_MAX_PLANS = 3  # a grade of 1 needs at most this many plans (a removal spell with two targets)
 BASE_GRADE = 2
 SPELLS_MIN = 2  # this many maximal cast sets adds a grade
 MAX_GRADE = 5
+CONTESTED_WEIGHT = 2  # grades added by an attack into blockers that could kill or trade
+RACING_WEIGHT = 1  # grades added by an attack that gives up a blocker
 
 _ZONES = ("hand", "battlefield", "graveyard", "exile", "library")
 # Kinds whose options name cards but are compared another way: the site compares a cast by name
@@ -146,28 +152,59 @@ def alike_groups(node: dict, oracle: OracleDb) -> list[list[int]]:
     )
 
 
+def _face_lines(card: dict, oc: OracleCard | None) -> list[str]:
+    """The rules text lines of the face in play, lowercased and with its own name as ~."""
+    if oc is None:
+        return []
+    face = oc.faces.index(card["name"]) if card.get("name") in oc.faces else 0
+    texts = oc.face_texts or (oc.oracle_text,)
+    name = oc.faces[face] if oc.faces else oc.name
+    return [normalise(line, name) for line in texts[min(face, len(texts) - 1)].splitlines()]
+
+
+_UNBLOCKABLE = re.compile(r"(?:^|\. )~ can't be blocked\.")
+
+
+def _is_creature(card: dict, oc: OracleCard | None) -> bool:
+    # Lands carry power 0 in views, so a power field says nothing. A token the oracle lacks has
+    # its toughness to go by (a Treasure has none).
+    return "Creature" in oc.type_line if oc else _num(card.get("toughness")) >= 1
+
+
 def _attack_kind(node: dict, oracle: OracleDb) -> str | None:
     """ "contested", "racing" or None: whether attacking is a choice at this node."""
     view = node["state"]
     ids = {i for o in node["options"] for i in o["label"].get("attackers", ())}
     attackers = [c for c in view["expert"].get("battlefield", ()) if c["id"] in ids]
-    opp = [c for c in view["opponent"].get("battlefield", ()) if c.get("power") is not None]
+    opp = [
+        c
+        for c in view["opponent"].get("battlefield", ())
+        if _is_creature(c, oracle.get(view_name(c)))
+    ]
+
+    def lines(c: dict) -> list[str]:
+        return _face_lines(c, oracle.get(view_name(c)))
 
     def can_block(b: dict, a: dict) -> bool:
-        oc = oracle.get(view_name(b))
-        if b.get("tapped") or (oc and "can't block" in oc.oracle_text.lower()):
+        if b.get("tapped") or any("can't block" in ln for ln in lines(b)):
             return False
         return "flying" not in _keywords(a) or bool(_keywords(b) & {"flying", "reach"})
 
     for a in attackers:
-        blockers = [b for b in opp if can_block(b, a)]
+        unblockable = any(_UNBLOCKABLE.search(ln) for ln in lines(a))
+        blockers = [] if unblockable else [b for b in opp if can_block(b, a)]
         deadly = any(
             _num(b["power"]) >= _num(a.get("toughness")) or "deathtouch" in _keywords(b)
             for b in blockers
         )
-        if deadly and len(blockers) >= (2 if "menace" in _keywords(a) else 1):
+        if deadly and blockers and len(blockers) >= (2 if "menace" in _keywords(a) else 1):
             return "contested"
-    if opp and any("vigilance" not in _keywords(a) for a in attackers):
+    # Holding back to block only matters against a creature that could attack next turn.
+    threat = any(
+        "defender" not in _keywords(b) and not any("can't attack" in ln for ln in lines(b))
+        for b in opp
+    )
+    if threat and any("vigilance" not in _keywords(a) for a in attackers):
         return "racing"
     return None
 
@@ -187,6 +224,8 @@ def _item(node: dict, option: dict, attack: str | None, oracle: OracleDb):
         case "attackers", _:
             names = sorted(index[i][2]["name"] for i in label.get("attackers", ()) if i in index)
             return ("attack", tuple(names)) if names and attack else None
+        case "discard", _ if node.get("phase") == "CLEANUP":
+            return None  # discarding to hand size is forced, not a play
         case kind, _ if kind in _CHOOSING:
             entries = []
             for ref in [*label.get("targets", ()), *label.get("cards", ())]:
@@ -248,7 +287,7 @@ def grade_puzzle(puzzle: dict, oracle: OracleDb) -> Grade:
         grade += 1
         why.append(f"{spells} different spells to cast")
     if contested or racing:
-        grade += 1
+        grade += CONTESTED_WEIGHT if contested else RACING_WEIGHT
         why.append(WHY_CONTESTED if contested else WHY_RACING)
     if chosen:
         grade += 1

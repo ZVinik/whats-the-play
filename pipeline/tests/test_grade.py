@@ -41,6 +41,15 @@ def _oracle() -> OracleDb:
             card("Costly B", "Creature — Dwarf", "{3}{R}", "Costly B is a Dwarf."),
             card("Green B", "Creature — Dwarf", "{1}{G}", "Green B is a Dwarf."),
             card("Aura", "Enchantment — Aura", "{R}", "Enchant creature"),
+            card("Ghost", "Creature — Spirit", "{1}{U}", "Ghost can't be blocked."),
+            card(
+                "Sneak",
+                "Creature — Rogue",
+                "{1}{U}",
+                "As long as you control an artifact, Sneak can't be blocked.",
+            ),
+            card("Turtle", "Creature — Turtle", "{1}", "Defender", ("Defender",)),
+            card("Pacifist", "Creature — Cat", "{1}", "Pacifist can't attack."),
         ]
     )
 
@@ -86,12 +95,12 @@ def _view(hand=(), mine=(), theirs=(), opp_zones=None, my_zones=None):
     }
 
 
-def _node(id, kind, options, view=None):
+def _node(id, kind, options, view=None, phase="MAIN1"):
     """OPTIONS are (label, child) pairs, indexed by position; no options makes an end."""
     return {
         "id": id,
         "kind": kind if options else "end",
-        "phase": "MAIN1",
+        "phase": phase,
         "state": view or _view(),
         "options": [
             {"index": i, "label": lb, "child": c, "fired": []} for i, (lb, c) in enumerate(options)
@@ -188,7 +197,7 @@ def test_two_spells_alone_are_still_one():
 
 def test_two_spells_and_a_contested_attack():
     g = _grade(_two_spells(attack=True, theirs=[_creature(30, "Ogre", "3", "3")]))
-    assert (g.plans, g.grade) == (6, 4)
+    assert (g.plans, g.grade) == (6, 5)
     assert SPELLS in g.why and CONTESTED in g.why
 
 
@@ -387,3 +396,60 @@ def test_with_grade_places_the_fields_after_held_unpriced():
     ]
     assert with_grade(done, Grade(4, ("x",), 1))["grade"] == 4
     assert list(with_grade(done, Grade(4, ("x",), 1))) == keys
+
+
+def _attack_after_cast(attacker, theirs):
+    view = _view(hand=[_card(12, "Bear")], mine=[attacker], theirs=theirs)
+    return _puzzle(
+        [
+            _node(0, "priority", [(_cast(12, "Bear"), 1), (PASS, 1)], view),
+            _node(1, "attackers", [(ATTACK(), 2), (ATTACK(20), 3)], view),
+            _end(2),
+            _end(3),
+        ]
+    )
+
+
+def test_cleanup_discard_adds_no_plan():
+    hand = [_card(12, "Bear"), _card(13, "Shock")]
+    options = [({"cards": [12]}, 1), ({"cards": [13]}, 1)]
+    cleanup = _puzzle([_node(0, "discard", options, _view(hand=hand), phase="CLEANUP"), _end(1)])
+    none = _puzzle([_end(0)])
+    assert _grade(cleanup) == _grade(none)
+    main2 = _puzzle([_node(0, "discard", options, _view(hand=hand), phase="MAIN2"), _end(1)])
+    assert _grade(main2).plans == 2 and "a choice of target or card" in _grade(main2).why
+    old = _node(0, "discard", options, _view(hand=hand))
+    del old["phase"]
+    assert "a choice of target or card" in _grade(_puzzle([old, _end(1)])).why
+
+
+def test_lands_are_not_creatures():
+    land = _creature(30, "Mountain", "0", "0", tapped=False)
+    treasure = _creature(30, "Treasure Token", "0", "0", token=True)
+    for theirs in ([land], [treasure]):
+        assert _grade(_attack_graph(_bear(), theirs)).plans == 1
+    token = _creature(30, "Soldier Token", "1", "1", token=True)
+    assert _grade(_attack_graph(_bear(), [token])).plans == 2
+
+
+@pytest.mark.parametrize("name, kw", [("Turtle", ["defender"]), ("Pacifist", [])])
+def test_defender_does_not_make_racing(name, kw):
+    theirs = [_creature(30, name, "0", "4", tapped=True, keywords=kw)]
+    assert _grade(_attack_graph(_bear(), theirs)).plans == 1
+
+
+def test_unblockable_attacker_is_not_contested():
+    ogre = [_creature(30, "Ogre", "3", "3")]
+    g = _grade(_attack_graph(_creature(20, "Ghost", "2", "2"), ogre))
+    assert CONTESTED not in g.why and RACING in g.why
+    g = _grade(_attack_graph(_creature(20, "Sneak", "2", "2"), ogre))
+    assert CONTESTED in g.why
+
+
+def test_attack_weights():
+    ogre = [_creature(30, "Ogre", "3", "3")]
+    assert _grade(_attack_after_cast(_bear(), ogre)).grade == 4
+    assert (
+        _grade(_attack_after_cast(_bear(), [_creature(30, "Ogre", "3", "3", tapped=True)])).grade
+        == 3
+    )
