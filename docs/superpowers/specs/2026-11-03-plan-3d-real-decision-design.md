@@ -1,6 +1,6 @@
-# Plan 3d: "real decision" signal (draft design)
+# Plan 3d: "real decision" signal (design)
 
-**Status (2026-11-03): draft.** Paused for a second, less experienced grader; her grades are in (below), and tuning stays on the user's.
+**Status (2026-11-03): approved by the user.** A second, less experienced grader's grades are in (below); tuning stays on the user's.
 
 ## Intent
 
@@ -80,6 +80,24 @@ They agree at the ends and on simple boards; she graded the two busiest boards (
 - Several interacting decisions grade higher (HOB-003, HOB-009).
 - Graph size never counts.
 
-## Open
+## What gets built (Claude's proposal)
 
-- The mapping from counts to grade, and whether A separates the 3s from the 2s on 19 puzzles (risk of overfitting a small sample).
+- **The grade (pipeline).** A new pipeline step computes `grade` (1–5) and `grade_why` (the decisions it counted, as short text) for each pinned turn, from the turn's graph, the pinned row and the oracle (it needs rules text for the near-identical rule; the puzzle file drops card abilities). It runs inside `wtp puzzles` (`pipeline/src/wtp/puzzle.py` `build_puzzle`, ~line 99), which writes both fields into the puzzle file (format 1, additive). Turns under the floor are still written, with their grade, so the user can audit what is dropped; 4b's select-and-publish step applies the floor. Deterministic: no sampling, so no seed needed beyond the graph's own.
+- **The fallback (pipeline).** In `lines.expert_line` (`pipeline/src/wtp/lines.py`, the `len(outcomes) > 1` branch, ~line 250), when the outcomes left after later-turn evidence differ only in `counters` (`matching.outcome_differs`) and every one of them comes from the puzzle turn's own counter-target choice, pin one of them (the first in graph order, so it's deterministic) and add that decision's position to `uncompared`. The site already shows `uncompared` decisions as not compared. The grade ignores the decision, like any `uncompared` one.
+- **Near-identical targets (pipeline + site).** The puzzle file marks, per decision node, groups of options whose targets are near-identical (the strict rule above). The site's comparison (`site/src/lib/compare.ts`, `Comparison.svelte`) treats a pick from the expert's group as "either target is reasonable", not "different". The grade counts such a group as one option.
+- **Calibration on the 19 (user, 2026-11-03).** Fit the counts-to-grade mapping on the user's 19 grades. It passes when no puzzle the user graded 1 or 2 is predicted 3 or more, at least 5 of the user's 7 puzzles graded 3+ are predicted 3+ (HOB-011 is the likely loss: the graph can't tell it from HOB-016), and predicted grades are within one point of the user's.
+- **Fresh-sample gate, 3d's last gate (user, 2026-11-03).** Run the all-candidates sample on a new seed (~27 min wall at `--jobs 6`; the last one pinned 19). The user grades every new pin without seeing its predicted grade. It passes when, among the turns predicted 3+, at most 1 in 5 is one the user grades 2, and none is one the user grades 1. A miss sends the mapping back for tuning (an amendment, with the usual two reviewers).
+- **No change to the helper (Java)**, the site's board, or 4a's format beyond the new fields.
+
+## Claude's calls (check these)
+
+- **"Blocks can go more than one way"** is judged from the board, since the grade step has no helper: the opponent has an untapped creature that could legally block one of the attack options' attackers (flying, reach, menace and similar read from keywords), and the attack options lead to different ends.
+- **The near-identical rule covers every choice of a card**, not only targets: discarding one of two identical cards (HOB-004, HOB-009), choosing between identical lands. The site's note reads "either is reasonable" for any such group.
+- **The grade is stored, not shown.** It goes in the puzzle file and the index only; showing it and scheduling the daily mix are 4b's.
+- **The fallback pins the first matching line in graph order**, so the result is deterministic.
+- **Turns under the floor are still written** with their grade, for auditing; 4b's select step applies the floor.
+
+## Left to the builder
+
+- The exact counts and weights behind the grade, within the calibration bars above.
+- The field layout of `grade`, `grade_why` and the near-identical groups in the puzzle file.
