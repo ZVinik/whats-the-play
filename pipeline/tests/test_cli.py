@@ -867,7 +867,9 @@ def test_game_seconds_sets_each_games_budget(tmp_path, monkeypatch):
         run_expert_lines(data, "--simple-only", *extra)
         assert seen["finish"] == [None] and forge._local.deadline is None
         recorded = [*seen["line"], *seen["rebuild"]]
-        assert len(recorded) == 6 and all(v is not None and low < v <= high for v in recorded)
+        # `deadline - monotonic()` can round above the budget when no time has passed.
+        assert len(recorded) == 6
+        assert all(v is not None and low < v <= high + 1e-6 for v in recorded)
         second = seen["line"][1]
         assert second is not None and second > high - 1  # the second game got a fresh budget
 
