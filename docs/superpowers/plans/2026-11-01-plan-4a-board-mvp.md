@@ -823,3 +823,75 @@ Same implementer as Task 11 (same files; workflow, "Bundle small related tasks")
 - [ ] **Step 5: Commit.** Message: `feat(site): cards slide from hand to stack and from stack to battlefield`.
 
 **Gate B resumes** after Task 12: steps 0 and 2–5 above, with the puzzles from the regeneration after Task 13. The user plays at least 5 puzzles.
+
+### Amendment after Gate B's second play-through (2026-11-02): Tasks 14–15
+
+The user's recording of HOB-003 (ledger, "GATE B second play-through") found the board moving under the pointer. A hover's glow split a land pile, which shifted the land row, the life emblem, the hand and the other permanents sideways. The large preview, opened on the side away from the card, covered the land piles. And the life emblem's place depends on how wide the land row is. Earlier, the same split also blanked the whole board in Chromium (fixed by the controller at 3f786ce, which kept the split but stopped it resizing cards). The rule these tasks pin: **hovering or dragging never moves or covers anything on the board.** Only the user's own actions (a click, a drop, a tap into the pool) may change the layout.
+
+User rulings (2026-11-02):
+1. A pile stays whole while hovering. The glow goes on exactly as many copies as will tap, from the top (auto-pay takes a pile's lands from the top, Task 9b).
+2. The large preview always shows in the right rail, over "What happened", never over the table. As in Arena, it closes when a drag starts and doesn't open during one.
+3. Both life emblems are fixed at the board's horizontal centre: yours at the bottom, sitting on the hand row's top edge; the opponent's at the very top. Lands fill leftwards and other permanents rightwards, and never push an emblem.
+
+**The layout-stability check** (controller, after each task): a scratch script drives headless Edge over CDP at 1600×1000 and at scale 1.5. For each of the 19 puzzles, it records the bounding box of every `[data-card]` and `.life` element, hovers each card (hand, battlefield, piles, zones) and records again, then starts a drag on each castable hand card and records again. A run passes when no element other than the hovered or dragged one moved by more than 1 px, and the preview's box never intersects `.table`. The hovered hand card's own lift (a transform) is allowed. It generalizes the headless check that found the blank-board bug.
+
+### Task 14: Hover and drag never move or cover the board
+
+**Files:**
+- `site/src/components/Board.svelte`:
+  - `layout` (~271–287; the pile key's `"|glow"`);
+  - `lays` and `still` (~288–291): `still` goes, and `fit` reads `lays` again;
+  - `glow` (~212–216) and the `card` snippet's `gold` (~344);
+  - `hover` (~258–261) and `drag`/`ondragstart` (~226–237);
+  - the `.preview` CSS (~1232–1246).
+- `site/src/components/Card.svelte`: the pile copies (`under`, ~94–96; `.copy` CSS ~138–161) and `.gold` (~175).
+- Tests: `Board.test.ts` (the "Board mana" hover tests ~443–470 and the "never resizes" test).
+
+**Interfaces:**
+- `layout` no longer keys piles on the glow. A pile splits only on what the board really shows (`cardText`, `|pool`). With `still` gone, `fit` reads `lays`.
+- `Card` takes `gold: number` (how many of its pile glow, 0 = none) instead of a boolean. The top card and the next `gold - 1` copies under it get the gold outline: `.gold` on the face, a `.lit` class on those `.copy` spans. Board passes `group.filter((id) => glow.has(id)).length`. Identical lands are interchangeable, so only the count matters, and it's shown from the top.
+- The preview always takes the rail side: `hover` drops `left`, `.preview.left` goes, and `.preview` sits over the rail at the right. On narrow windows (`.arena` single column, ~585) it still never overlaps `.table`; the implementer picks that placement (e.g. bottom right, smaller) and says which.
+- `ondragstart` clears `hovered`, and `hover` ignores calls while `dragging` is set.
+
+- [ ] **Step 1: Write the failing tests.**
+  - Hovering Shock in `manaPuzzle` keeps the Mountain pile one element (the same `[data-card]` count before and after), with the top face gold and no copy lit.
+  - A pile of 3 where the cast taps 2: the face and one `.copy.lit`.
+  - The preview isn't shown while dragging; `dragstart` closes an open one.
+  - The existing "glows the one Mountain" and "never resizes" tests still pass, rewritten where they assume a split.
+- [ ] **Step 2: Run them and confirm they fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them and confirm they pass,** then the visual check. The controller runs the stability check (hover and drag parts).
+- [ ] **Step 5: Commit.** Message: `fix(site): hovering and dragging never move or cover the board`.
+
+### Task 15: Life emblems fixed at the centre, at the edges
+
+**Files:**
+- `site/src/components/Lands.svelte`: the back row (lands, `edge`, others; the `.row` grid, ~30–38).
+- `site/src/components/Board.svelte`:
+  - the `emblem` and `edge` snippets (~372–408);
+  - `side` (~410–443; `.bottom` and the hand);
+  - `fit` (~310–330, `EDGE`);
+  - the `.edge`, `.facts`, `.phases`, `.pool`, `.note`, `.pill` and `.life` CSS.
+- Reference: `docs/mockups/arena/board-and-stack.png` (the portraits at top centre and bottom centre, the player's just above the hand).
+- Tests: `Board.test.ts`.
+
+**Interfaces:**
+- Each `.life` is centred on the table's horizontal centre, whatever the rows hold:
+  - the opponent's at the top edge, with "N in hand" and their hidden hand beside it;
+  - yours at the bottom, on the top edge of your hand row, with the phase ladder, land-drop count, pool, notice and pills beside it.
+- Nothing beside an emblem changes the height or width of any row when it appears or goes (the pool, the "Unspent mana" notice): its space is reserved, or it is positioned out of flow.
+- The back rows keep lands on the left and other permanents on the right of the centre column. `fit` keeps the column free: a row's width counts `2 × max(lands, others) + EDGE`, so a wide land row shrinks cards rather than pushing the emblem. This replaces the deferred minor "a wide land row pushes its emblem off centre".
+- Life targets (`button.life.tgt`, Task 9) keep working.
+
+- [ ] **Step 1: Write the failing tests** where jsdom can show them:
+  - the emblem markup sits outside the land row's flow container;
+  - the pool and the notice render in reserved space (an element present before and after a land is tapped);
+  - `fit.cols` counts `2 × max(lands, others)`.
+  
+  The positions themselves are checked by the stability check and screenshots.
+- [ ] **Step 2: Run them and confirm they fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them and confirm they pass,** then the visual check: HOB-003, HOB-008, HOB-012 and HOB-017 at 1600×1000 and at scale 1.5, beside the Arena reference. The controller runs the stability check, plus a check that both `.life` centres are within 2 px of `.table`'s centre on all 19 puzzles.
+- [ ] **Step 5: Commit.** Message: `fix(site): life totals fixed at the centre of the board's edges`.
+
+**Gate B resumes** after Task 15: the user plays on, at least 5 puzzles in all.
