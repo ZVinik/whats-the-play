@@ -693,6 +693,14 @@ describe("Board log, a cast", () => {
   });
 });
 
+describe("Board log, an effect ending", () => {
+  it("reads a pump wearing off on the step into the end node as ending", () => {
+    const at = (power: number) => view({ expert: { battlefield: [card(1, "Attercop", { power, toughness: power })] } });
+    render([0], puzzle([node(0, "priority", at(3), [[0, { action: "pass" }, 1]]), node(1, "end", at(2))]));
+    expect([...target.querySelectorAll(".log li")].map((li) => li.textContent)).toEqual(["Your Attercop's +1/+1 ends"]);
+  });
+});
+
 // jsdom has no Web Animations and no matchMedia: the stubs record each FLIP and say whether motion is reduced.
 describe("Board motion", () => {
   let calls: { el: Element; frames: Keyframe[] }[] = [];

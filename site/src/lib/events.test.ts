@@ -112,6 +112,16 @@ describe("events", () => {
     expect(steps(before, after, { cast: 5 }).rest).toEqual(["You discarded Wolf"]);
   });
 
+  it("an effect wearing off at the end of the turn reads as ending; elsewhere a P/T drop is a change", () => {
+    const [up, down] = [card(1, "Attercop", { power: 3, toughness: 3 }), card(1, "Attercop")];
+    const [b, a] = [view({ opponent: { battlefield: [up] } }), view({ opponent: { battlefield: [down] } })];
+    expect(steps(b, a, { ending: true }).rest).toEqual(["The opponent's Attercop's +1/+1 ends"]);
+    expect(steps(b, a).rest).toEqual(["The opponent's Attercop gets -1/-1"]);
+    // A counter removed is no ended effect.
+    const counter = card(1, "Attercop", { power: 3, toughness: 3, counters: { P1P1: 1 } });
+    expect(steps(view({ opponent: { battlefield: [counter] } }), a, { ending: true }).rest).toEqual(["The opponent's Attercop loses a +1/+1 counter"]);
+  });
+
   it("follows a card across zones", () => {
     const g = card(1, "Giant");
     const away = (zone: "hand" | "exile") => events(view({ expert: { battlefield: [g] } }), view({ expert: { [zone]: [g] } }));

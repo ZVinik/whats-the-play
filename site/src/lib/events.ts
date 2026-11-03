@@ -22,7 +22,7 @@ const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
 
 // The parts of one note for a card that stayed. The +1/+1 counter shift is taken out of the P/T change so a counter
 // isn't reported twice.
-function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking: boolean): string[] {
+function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking: boolean, ending: boolean): { parts: string[]; ended?: string } {
   const parts: string[] = [];
   let shift = 0;
   for (const k of [...new Set([...Object.keys(b.counters ?? {}), ...Object.keys(a.counters ?? {})])].sort()) {
@@ -32,7 +32,12 @@ function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking:
     if (d) parts.push(`${d > 0 ? "gets" : "loses"} ${Math.abs(d) === 1 ? "a " : ""}${counterText(k, Math.abs(d))}`);
   }
   const [dp, dt] = [(a.power ?? 0) - (b.power ?? 0), (a.toughness ?? 0) - (b.toughness ?? 0)];
-  if ((dp || dt) && (dp !== shift || dt !== shift)) parts.push(`gets ${sign(dp)}/${sign(dt)}`);
+  // At the end of the turn a drop no counter explains is an effect wearing off (a landfall +1/+1), said as the effect.
+  let ended: string | undefined;
+  if ((dp || dt) && (dp !== shift || dt !== shift)) {
+    if (ending && dp <= 0 && dt <= 0) ended = `${sign(-dp)}/${sign(-dt)}`;
+    else parts.push(`gets ${sign(dp)}/${sign(dt)}`);
+  }
   const [kb, ka] = [b.keywords ?? [], a.keywords ?? []];
   const said = (k: string) => keywordText(k, a.name ?? "");
   for (const k of ka.filter((k) => !kb.includes(k) && said(k))) parts.push(`gains ${said(k)}`);
@@ -41,7 +46,7 @@ function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking:
   const host = (v: View, c: ViewCard) => (c.attached_to == null ? null : cardName(v, c.attached_to));
   if (host(after, a) !== host(before, b)) parts.push(a.attached_to == null ? "is unattached" : `is attached to ${host(after, a)}`);
   if (isCreature(a) && !!a.tapped !== !!b.tapped && !attacking) parts.push(a.tapped ? "taps" : "untaps");
-  return parts;
+  return { parts, ended };
 }
 
 // The two views may come from different runs (a merged node keeps the first path's view), so cards are matched by
@@ -51,12 +56,12 @@ export const events = (before: View, after: View): string[] => Object.values(ste
 // What the step's option adds to what the views show, with IDs in `before`. `attackers` is the attack the step declared:
 // one step can hold a whole combat, and the end view no longer shows who attacked, so they read "attacks", never
 // "taps". `blocks` is the option's block declaration; the views' `combat` is empty on most attack edges, so it is
-// never read. `cast` is the card the option casts: whatever it did in its own edge, it was not discarded.
-export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number };
+// never read. `cast` is the card the option casts: whatever it did in its own edge, it was not discarded. `ending`: the step runs into the end of the turn, where a pump wearing off shows as a P/T drop.
+export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; ending?: boolean };
 
 // A step's notes in Magic's order, in parts so the log can put an attack's triggers and the simulated-blocks label
 // between them.
-export function steps(before: View, after: View, { attackers = [], blocks = {}, cast }: Step = {}) {
+export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, ending = false }: Step = {}) {
   const [bs, as] = [entries(before), entries(after)];
   let left: Entry[] = [];
   let entered: Entry[] = [];
@@ -106,8 +111,10 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
   for (const e of arrived) out.push(`${cap(cardName(after, e.card.id))} ${e.card.token ? "was created" : "entered the battlefield"}`);
 
   for (const [b, a] of stayed.filter(([b]) => b.zone === "battlefield")) {
-    const parts = changes(before, after, b.card, a.card, attackers.includes(b.card.id));
-    if (parts.length) out.push(`${cap(cardName(after, a.card.id))} ${parts.join(", ")}`);
+    const { parts, ended } = changes(before, after, b.card, a.card, attackers.includes(b.card.id), ending);
+    const name = cap(cardName(after, a.card.id));
+    if (parts.length) out.push(`${name} ${parts.join(", ")}`);
+    if (ended) out.push(`${name}'s ${ended} ends`);
   }
 
   for (const seat of SEATS) {

@@ -43,7 +43,7 @@
     nodes.slice(1).flatMap((n, i) => {
       // Option indices skip numbers (see walk.ts), so the step is found by `index`.
       const o = nodes[i].options.find((o) => o.index === walk.path[i]);
-      const { attacks, combat, rest } = steps(nodes[i].state, n.state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined });
+      const { attacks, combat, rest } = steps(nodes[i].state, n.state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, ending: n.kind === "end" });
       const fired = (o?.fired ?? []).map(firingText);
       const attack = !!o?.label.attackers?.length;
       return [...cast(i, o), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...rest, ...(attack ? [] : fired)];
