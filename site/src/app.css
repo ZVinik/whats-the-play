@@ -31,6 +31,12 @@
   box-sizing: border-box;
 }
 
+/* The board's cards are sized to its width, so without a reserved strip the scrollbar appearing would shrink them,
+   the page would fit, the scrollbar would go, and the board would jiggle at some window heights. */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   margin: 0;
   background: var(--bg);
