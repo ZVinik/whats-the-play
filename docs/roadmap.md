@@ -103,7 +103,27 @@ Plan 3 is split four ways. Each detailed plan is written just before it starts, 
 - [ ] **Short windows:** below about 800 px tall, the land-drop count and the step ladder beside your life total get very small (HOB-013 at 1890×750, scale 1.5).
 - [ ] **A hovered hand card in the middle covers the mana pool** beside your life total (Task 16).
 - [ ] **No favicon:** a 404 in the console.
-- [ ] Plan 4a's final review adds the deferred minors it routes to 4b here.
+- [ ] **"What happened" in event order** (final review R6; user, 2026-11-03): the views can't order effects within one edge, so 4a groups them by kind (casts, triggers, deaths, life). 4b's step-by-step stack records each edge's steps and can list them in order.
+- [ ] **A sourceless choice is named after its stack card:** HOB-007's Bilbo discard row reads "your Bilbo, Luckwearer", not "Bilbo, Luckwearer's trigger", because the discard node has no `source`. The helper could record it.
+- [ ] **Grading and wording edge cases** (final review):
+  - `isCreature` reads P/T > 0, so an uncrewed Vehicle may count as a creature; use a creature flag in `cards`.
+  - A confirm prompt always reads "Pay the cost?" and a cost prompt "Sacrifice which?", wrong for behold or reveal costs.
+  - Cost keywords missing from `COST_KEYWORDS` (Squad, Bargain, Spree, Fortify) print "Name 1", not "{1}"; non-mana costs (Ward:Sac<…>) show the bare name.
+  - Flash marks every face instant (a Flash creature's sorcery Adventure would count as holdable). Flashback is protected by auto-pay only when its cost is plain mana.
+  - A creature whose ability mentions "sacrifice" ranks with Treasures in auto-pay; `manaOf` counts {C}{C} as one mana; the castable count skips hand abilities.
+  - In-group order pairing in `changes` can mis-pair identical cards where one changed and one left.
+  - The comparison's Note column repeats the You/Expert columns.
+- [ ] **Board UI leftovers:**
+  - `Board.svelte` is large: split out zones, stack and hand.
+  - Hover only on mouseenter (no keyboard); Firefox may not start a drag from a draggable `<button>` (a click still casts).
+  - An auto-opened pile can't be closed and two can overlap; clicking a fully-picked land pile clears all its picks.
+  - The `aimed` glow can reappear after Undo or Reset to the same path; `autoPay(pool) ?? autoPay([])` silently drops the pool (unreachable on HOB).
+  - Other actions opens after Lock in with its buttons disabled; `.marks` drops extra marks silently; `endSummary` regex-parses the events wording.
+  - Layout: `fit` counts the front row's rest track twice on combat boards; `2 × max(lands, others)` shrinks lopsided rows (HOB-003 99 → 92 px); a very full board scrolls rather than shrinking; the hand fan drops unbounded at 10+ cards; the top-bar notice wraps below ~1600 px; pills clamped to 3 lines show the rest only in `title`; the opponent's fan is clipped ~8 px inside the top edge.
+- [ ] **Test gaps** (site): several firings in order or on an auto step; the library confirm line, Reset, both lines, attachment overlap, exile tags, Other actions; Undo after a pool-paid cast; the fan's `inert` test checks only the attribute; jsdom can't catch a deleted packing CSS rule.
+- [ ] **Pipeline and helper minors:**
+  - `wtp puzzles`: the index sorts IDs as strings (TST-1000 < TST-999); stale files are listed without a warning; an all-skipped run exits 0; the ID map write isn't atomic (temp + `os.replace`); a helper reply missing `fingerprint` or `held_up` would raise a KeyError; `cli` imports the private `history._play_text`.
+  - Helper: `blockKeyIgnoresWhichLandIsTapped` lacks a no-override control; `onCast` reads the stack's first item as the newest (untested with a pending opponent trigger); `aCastWhoseTargetsWereAskedRecordsNone` passes with the feature absent; two block declarations are unit-tested only.
 
 ### From the stall fix's final review
 - [ ] **Does the budget drop big boards? Check on the first 500-turn run.** Compare `board` and `attackers` (the expert's creatures at the start of the turn) on `too_slow` and `too_many_options` rows against pinned rows. Rows with `detail: "skipped"` never ran, so leave them out. If the slow rows cluster on big boards, find the slow decision type before raising the budget (docs/pipeline-notes.md). The budget stays first-come per game, not shared per turn, until these numbers say otherwise (user, 2026-11-01).
