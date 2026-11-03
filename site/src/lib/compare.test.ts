@@ -299,15 +299,30 @@ describe("sacrifices, guessed plays and the end board", () => {
 
   it("grades a creature sacrifice as a real choice", () => {
     const [p, cast] = sacrifice([0]);
-    expect(cast.details).toEqual(["Choose your Grizzly Bears"]);
+    expect(cast.details).toEqual(["Sacrifice your Grizzly Bears"]);
     expect(compare(p, [0, 1]).rows[0].status).toBe("different");
   });
 
   it("leaves a Treasure sacrifice ungraded as payment but grades a Food sacrifice", () => {
     expect(sacrifice([1])[1].details).toEqual([]);
     const [p, food] = sacrifice([2]);
-    expect(food.details).toEqual(["Choose your Food Token"]);
+    expect(food.details).toEqual(["Sacrifice your Food Token"]);
     expect(compare(p, [0, 1]).rows[0].status).toBe("different"); // the expert sacrificed the Bears
+  });
+
+  it("a yes answer in a note is shown with its question, never bare", () => {
+    const hand = view({ expert: { hand: [card(3, "Gollum", noCard)] } });
+    const p = puzzle(
+      [
+        node(0, "priority", hand, [[0, cast(3, "Gollum"), 1], [1, { action: "pass" }, 3]]),
+        node(1, "confirm", view(), [[0, { yes: true }, 2], [1, { yes: false }, 2]]),
+        node(2, "end", view()),
+        node(3, "end", view()),
+      ],
+      { expert_path: [0, 0] },
+    );
+    const notes = compare(p, [1]).rows.map((r) => r.note);
+    expect(notes).toContain("Only the expert: Cast your Gollum (Pay the cost? Yes)");
   });
 
   it("marks an unpaired guessed play ungraded and uncounted", () => {

@@ -125,7 +125,7 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
     if (n.kind === "attackers") cur = null;
     passed = null;
 
-    let [details, shown] = [[describeKey(option, n)], [describe(option, n, p)]];
+    let [details, shown] = [[describeKey(option, n)], [describe(option, n, p, true)]];
     if (n.kind === "attackers") {
       const ids = [...(label.attackers ?? [])].sort((a, b) => cardKey(v, a).localeCompare(cardKey(v, b)));
       [details, shown] = ids.length ? [ids.map((id) => cardName(v, id)).sort(), ids.map((id) => cardText(p, v, id))] : [["no attack"], ["no attack"]];

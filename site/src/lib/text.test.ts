@@ -89,6 +89,23 @@ describe("describe", () => {
     expect(d({ pay: [11] })).toBe("pay: [11]");
   });
 
+  it("words a cost choice as a sacrifice and a discard choice as a discard, and keeps Choose elsewhere", () => {
+    const on = (kind: string, label: Label) => say(opt(label), node(1, kind, rv), fixture);
+    expect(on("cost", { cards: [4] })).toBe("Sacrifice your Grizzly Bears");
+    expect(on("discard", { cards: [4] })).toBe("Discard your Grizzly Bears");
+    expect(on("discard", { cards: [4, 5] })).toBe("Discard your Grizzly Bears, your Grizzly Bears");
+    expect(on("cost", { cards: [] })).toBe("Choose nothing");
+    expect(on("search", { cards: [4] })).toBe("Choose your Grizzly Bears");
+    expect(describeKey(opt({ cards: [4] }), node(1, "cost", rv))).toBe("Sacrifice your Grizzly Bears");
+  });
+
+  it("a yes or no shown beside other text carries its question; the panel button stays Yes", () => {
+    const confirm = { ...node(1, "confirm", rv), source: undefined };
+    expect(say(opt({ yes: true }), confirm, fixture)).toBe("Yes");
+    expect(say(opt({ yes: true }), confirm, fixture, true)).toBe("Pay the cost? Yes");
+    expect(say(opt({ yes: false }), confirm, fixture, true)).toBe("Pay the cost? No");
+  });
+
   it("targets say whose card, and a bad ID stays visible", () => {
     expect(d({ targets: [4] })).toBe("Target your Grizzly Bears");
     expect(d({ targets: [20] })).toBe("Target the opponent's Grizzly Bears (2/3)");

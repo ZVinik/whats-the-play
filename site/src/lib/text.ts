@@ -176,7 +176,9 @@ function pass(v: View): string {
 const asId = (k: string): Id => (/^\d+$/.test(k) ? Number(k) : k);
 
 // Labels differ by node kind (forge-helper/README.md), so the shape is read by which key is present.
-function render(label: Label, v: View, ref: Ref): string {
+// `n` is the node the label belongs to: a cost node's cards are sacrificed and a discard node's discarded. `asked`
+// puts a yes/no answer beside its question, for text read away from the panel that asks it.
+function render(label: Label, v: View, ref: Ref, n?: PuzzleNode, asked = false): string {
   const l = label as Record<string, any>;
   const names = (ids: Id[]) => ids.map((id) => ref(v, id)).join(", ");
   switch (l.action) {
@@ -194,10 +196,10 @@ function render(label: Label, v: View, ref: Ref): string {
   if (l.use) return `Pay with ${names(l.use.map((u: { card: number }) => u.card))}${l.float ? ` (float ${l.float.join(", ")})` : ""}`;
   if (l.attackers) return l.attackers.length ? `Attack with ${names(l.attackers)}` : "No attack";
   if (l.assign) return Object.entries(l.assign).map(([id, n]) => `${n} to ${ref(v, asId(id))}`).join(", ");
-  if (l.cards) return l.cards.length ? `Choose ${names(l.cards)}` : "Choose nothing";
+  if (l.cards) return l.cards.length ? `${{ cost: "Sacrifice", discard: "Discard" }[n?.kind ?? ""] ?? "Choose"} ${names(l.cards)}` : "Choose nothing";
   const piles = ["top", "bottom", "graveyard"].filter((k) => k in l);
   if (piles.length) return piles.map((k, i) => `${i ? k : cap(k)}: ${names(l[k]) || "none"}`).join("; ");
-  if ("yes" in l) return l.yes ? "Yes" : "No";
+  if ("yes" in l) return `${asked && n ? `${prompt(n)} ` : ""}${l.yes ? "Yes" : "No"}`;
   if ("n" in l) return String(l.n);
   if ("type" in l) return `Choose ${l.type}`;
   if (l.face && l.cost) return `Pay ${l.cost}`;
@@ -207,9 +209,9 @@ function render(label: Label, v: View, ref: Ref): string {
 }
 
 // describe takes the puzzle only because cardText needs it for the printed P/T.
-export const describe = (o: Option, n: PuzzleNode, p: Puzzle) => render(o.label, n.state, (v, id) => cardText(p, v, id));
+export const describe = (o: Option, n: PuzzleNode, p: Puzzle, asked = false) => render(o.label, n.state, (v, id) => cardText(p, v, id), n, asked);
 
-export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state, cardKey);
+export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state, cardKey, n);
 
 // A trigger's targets are chosen before it reaches the stack, so its choice names it by the node's `source` (the
 // pipeline's firing); a spell's choice names the stack top; anything else gets a generic question.
