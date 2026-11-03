@@ -5,7 +5,7 @@
   import { attackOption, autoOption, boardChoice, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
   import type { Option, ViewCard, ViewPlayer } from "../lib/puzzle";
-  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
+  import { cardName, cardText, describe, find, firingText, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, nodesOf, type Walk } from "../lib/walk";
   import Card from "./Card.svelte";
   import ChoicePanel from "./ChoicePanel.svelte";
@@ -28,7 +28,12 @@
     return attack && realBlocks(puzzle, walk.path) === false ? blocksStep(nodes, attack) : -1;
   });
   const log = $derived(
-    nodes.slice(1).flatMap((n, i) => [...events(nodes[i].state, n.state), ...(i === simulated ? [SIMULATED] : [])]),
+    nodes.slice(1).flatMap((n, i) => [
+      ...events(nodes[i].state, n.state),
+      ...(i === simulated ? [SIMULATED] : []),
+      // Option indices skip numbers (see walk.ts), so the step is found by `index`.
+      ...(nodes[i].options.find((o) => o.index === walk.path[i])?.fired ?? []).map(firingText),
+    ]),
   );
 
   // A selection or menu belongs to the node it was made on, so each is stored with the path it was made at and

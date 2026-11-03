@@ -1,4 +1,4 @@
-import type { Label, Option, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
+import type { Firing, Label, Option, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
 
 // The site holds no rules: this only words what the puzzle file says. Display and comparison read the same
 // words, so a change here changes what counts as "the same play" (see cardKey and describeKey).
@@ -33,6 +33,9 @@ export function cardName(view: View, id: Id): string {
   if (!f) return `#${id}`;
   return f.card.hidden || !f.card.name ? "a hidden card" : `${f.seat === "expert" ? "your" : "the opponent's"} ${f.card.name}`;
 }
+
+// Forge names an unnamed token "<Type> Token"; the card on the table is just the type.
+export const firingText = (f: Firing) => `${f.player === "expert" ? "Your" : "The opponent's"} ${f.card.replace(/ Token$/, "")}'s trigger`;
 
 const plain = (view: View, id: Id) => find(view, id)?.card.name ?? cardName(view, id);
 

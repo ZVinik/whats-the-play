@@ -43,7 +43,7 @@ def synthetic_graph() -> dict:
             "state": _view(0),
             "options": [
                 {"label": {"action": "cast", "card": 12, "face": "Bear", "top": [41]},
-                 "index": 0, "child": 1, "fired": ["x"]},
+                 "index": 0, "child": 1, "fired": []},
                 {"label": {"action": "pass"}, "index": 2, "child": 3, "fired": []}]}  # fmt: skip
     targets = {"id": 1, "path": [0], "kind": "targets", "phase": "MAIN1", "fingerprint": "bb",
                "state": _view(1),
@@ -92,7 +92,7 @@ def _keys(v):
 def test_puzzle_has_no_17lands_ids():
     puzzle = build()
     assert "GAMEKEY-17L" not in json.dumps(puzzle)
-    assert not {"game_key", "fingerprint", "path", "fired"} & set(_keys(puzzle))
+    assert not {"game_key", "fingerprint", "path"} & set(_keys(puzzle))
     assert list(puzzle) == [
         "format",
         "id",
@@ -197,7 +197,14 @@ BEARS = {"player": "expert", "card": "Bear"}
 def test_choice_node_names_the_trigger_all_its_options_fired():
     node = build(graph=_targets_with([BEARS], [BEARS]))["nodes"][1]
     assert node["source"] == BEARS
-    assert "fired" not in json.dumps(node)
+
+
+def test_options_keep_their_firings_and_drop_empty_ones():
+    token = BEARS | {"token": True}
+    options = build(graph=_targets_with([BEARS, token], []))["nodes"][1]["options"]
+    assert options[0]["fired"] == [BEARS, token]
+    assert "fired" not in options[1]
+    assert all("fired" not in o for o in build()["nodes"][0]["options"])
 
 
 def test_token_flag_comes_through():

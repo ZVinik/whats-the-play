@@ -89,8 +89,7 @@ def _card_entry(view_card: dict, oracle: OracleDb) -> dict | None:
 def _source(node: dict) -> dict | None:
     """The trigger a choice node belongs to, for the site's prompt. A firing is reported on the edge
     where the trigger reaches the stack, so on a resolution choice (an enters trigger's target)
-    every option carries it; otherwise the choice isn't known to belong to a trigger. Firings stay
-    out of the file apart from this."""
+    every option carries it; otherwise the choice isn't known to belong to a trigger."""
     if node["kind"] == "priority" or not node["options"]:
         return None
     firsts = [o["fired"][0] if o.get("fired") else None for o in node["options"]]
@@ -104,7 +103,8 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
         named = set().union(*(label_ids(o["label"]) for o in n["options"]))
         node = {k: v for k, v in n.items() if k not in _DROPPED_NODE_KEYS}
         node["state"] = _trim_view(n["state"], named)
-        node["options"] = [{k: v for k, v in o.items() if k != "fired"} for o in n["options"]]
+        # Empty firings are left off so most options stay small; "What happened" lists the rest.
+        node["options"] = [{k: v for k, v in o.items() if k != "fired" or v} for o in n["options"]]
         if source := _source(n):
             node["source"] = source
         nodes.append(node)

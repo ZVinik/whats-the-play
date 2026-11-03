@@ -49,7 +49,9 @@ export type View = {
 // Labels differ by node kind (forge-helper/README.md), so the shape is read where it is used.
 export type Label = { action?: string; card?: number; face?: string; attackers?: number[]; [key: string]: unknown };
 
-export type Option = { index: number; label: Label; child: number };
+export type Firing = { player: "expert" | "opponent"; card: string; token?: boolean }; // a trigger that fired after a choice
+
+export type Option = { index: number; label: Label; child: number; fired?: Firing[] };
 
 export type PuzzleNode = {
   id: number;
@@ -59,7 +61,7 @@ export type PuzzleNode = {
   options: Option[];
   held?: string[];
   held_unpriced?: string[];
-  source?: { player: "expert" | "opponent"; card: string; token?: boolean }; // the trigger a resolution choice belongs to
+  source?: Firing; // the trigger a resolution choice belongs to
 };
 
 export type CardInfo = {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, info, node, puzzle, view } from "../test/fixture";
 import type { Label, Option, PuzzleNode } from "./puzzle";
-import { cardKey, cardName, cardText, counterText, describe as say, describeKey, grantedKeywords, isCreature, keywordText, phaseStep, printedPT, prompt, STEPS } from "./text";
+import { cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, grantedKeywords, isCreature, keywordText, phaseStep, printedPT, prompt, STEPS } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
 const opt = (label: Label): Option => ({ index: 0, label, child: 0 });
@@ -191,5 +191,12 @@ describe("phaseStep", () => {
     expect(name("COMBAT_END").bar).toBe("End combat");
     expect(name("END_OF_TURN").arena).toBe("End step");
     expect(phaseStep("SOMETHING_NEW")).toBe(-1);
+  });
+});
+
+describe("firingText", () => {
+  it("names the trigger's host by seat, and a token host without Forge's Token suffix", () => {
+    expect(firingText({ player: "expert", card: "Nighthowl Pursuer" })).toBe("Your Nighthowl Pursuer's trigger");
+    expect(firingText({ player: "opponent", card: "Goblin Army Token", token: true })).toBe("The opponent's Goblin Army's trigger");
   });
 });

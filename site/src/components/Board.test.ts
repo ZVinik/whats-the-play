@@ -481,3 +481,13 @@ describe("Board log, simulated blocks", () => {
     expect(lines()).not.toContain(SIM);
   });
 });
+
+describe("Board log, fired triggers", () => {
+  it("lists each trigger the taken option fired right after that step's events", () => {
+    const p = structuredClone(fixture);
+    p.nodes.find((n) => n.id === 0)!.options.find((o) => o.index === 0)!.fired = [{ player: "expert", card: "Nighthowl Pursuer" }];
+    render([0], p);
+    const lines = [...target.querySelectorAll(".log li")].map((li) => li.textContent);
+    expect(lines.at(-1)).toBe("Your Nighthowl Pursuer's trigger");
+  });
+});
