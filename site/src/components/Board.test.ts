@@ -500,6 +500,20 @@ describe("Board mana", () => {
     expect(target.querySelector(".preview")).toBeNull();
   });
 
+  it("the preview opens on the side of the table away from the hovered card", () => {
+    render([], manaPuzzle);
+    const at = (el: Element, x: number, width: number) =>
+      vi.spyOn(el, "getBoundingClientRect").mockReturnValue(new DOMRect(x, 0, width, 100));
+    at(target.querySelector(".table")!, 0, 1000);
+    at(cardEl(10), 800, 100);
+    hover(10);
+    expect(target.querySelector(".preview")!.classList.contains("left")).toBe(true);
+    cardEl(10).dispatchEvent(new MouseEvent("mouseleave"));
+    at(cardEl(10), 100, 100);
+    hover(10);
+    expect(target.querySelector(".preview")!.classList.contains("left")).toBe(false);
+  });
+
   it("sizes cards from the board's measured width, not a container query", () => {
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
     render([], manaPuzzle);

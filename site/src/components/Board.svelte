@@ -55,9 +55,10 @@
   // The board's width, measured: as a size container (100cqi), Chromium lost the layout of every card inside it when a
   // hover split a land pile.
   let width = $state(0);
+  let tableH = $state(0);
   // Kept with its path like `picked`: mouseleave never fires on a card that leaves the DOM (cast, played), so a
   // preview from an earlier node must read as gone.
-  let hovered = $state<{ at: string; src: string } | null>(null);
+  let hovered = $state<{ at: string; src: string; left: boolean } | null>(null);
   const preview = $derived(hovered?.at === here ? hovered : null);
 
   // The lands the user tapped by hand (card IDs), kept with the priority node they were tapped at, and not with `here`:
@@ -261,10 +262,12 @@
     },
   };
 
-  // The preview always sits over the log column, never the table, and a drag closes it and keeps it shut: either would
-  // cover or move the board under the pointer.
-  function hover(large: string | null) {
-    hovered = large && dragging === null ? { at: here, src: large } : null;
+  // A drag closes the preview and keeps it shut: it would cover the board under the pointer. `left` is for narrow
+  // windows, where the preview sits over the table: it opens on the half away from the hovered card, as in Arena.
+  function hover(large: string | null, el: HTMLElement) {
+    const [c, t] = [el.getBoundingClientRect(), table!.getBoundingClientRect()];
+    const left = c.left + c.width / 2 > t.left + t.width / 2;
+    hovered = large && dragging === null ? { at: here, src: large, left } : null;
   }
 
   const toggle = (key: string) => (open = open.includes(key) ? open.filter((k) => k !== key) : [key]);
@@ -507,8 +510,8 @@
   <Controls bind:walk {node} {onlock} />
 </header>
 
-<div class="arena">
-  <div class="table" bind:this={table}>
+<div class="arena" style:--table-h="{tableH}px">
+  <div class="table" bind:this={table} bind:clientHeight={tableH}>
     <div class="main" bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows={fit.rows}>
       {@render side("opponent")}
       <div class="centre">
@@ -577,7 +580,7 @@
       <p class="none">Nothing yet. Your plays show up here.</p>
     {/if}
   </section>
-  {#if preview}<img class="preview" src={preview.src} alt="" />{/if}
+  {#if preview}<img class="preview" class:left={preview.left} src={preview.src} alt="" />{/if}
 </div>
 
 
@@ -1287,7 +1290,9 @@
   }
 
   /* Upright and whole, over the bottom of the log column at its width: the column is beside the table, so the preview
-     never covers a card. Below 1200px the column drops under the table and nothing beside it is free, so it is hidden. */
+     never covers a card. Below 1200px the column drops under the table, so the preview sits over the table instead,
+     centred on its height and on the half away from the hovered card (user, 2026-11-03): a log column beside the board
+     there would shrink the cards by a third. Out of flow either way, so it never moves the board. */
   .preview {
     position: absolute;
     right: 0;
@@ -1300,7 +1305,14 @@
   }
   @media (max-width: 1200px) {
     .preview {
-      display: none;
+      top: calc(var(--table-h) / 2);
+      bottom: auto;
+      right: 1.5rem;
+      transform: translateY(-50%);
+    }
+    .preview.left {
+      right: auto;
+      left: 1.5rem;
     }
   }
 </style>
