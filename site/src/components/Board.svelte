@@ -49,6 +49,9 @@
   // The dragged hand card lives here, not in dataTransfer: a drop reads the options of the node it lands on.
   let dragging: number | null = $state(null);
   let table: HTMLElement | undefined = $state();
+  // The board's width, measured: as a size container (100cqi), Chromium lost the layout of every card inside it when a
+  // hover split a land pile.
+  let width = $state(0);
   // Kept with its path like `picked`: mouseleave never fires on a card that leaves the DOM (cast, played), so a
   // preview from an earlier node must read as gone.
   let hovered = $state<{ at: string; src: string; left: boolean } | null>(null);
@@ -268,7 +271,7 @@
   // attachment stays a single card so the attachment can tuck under it. A card attached to a host in the other seat's
   // row has nothing to tuck under, so it is drawn on its own. Creatures (animated lands too) face the centre line; those
   // in combat are drawn in their fight's column instead, so a blocker sits opposite its attacker.
-  function layout(p: ViewPlayer) {
+  function layout(p: ViewPlayer, lit: Set<number>) {
     const ids = new Set(p.battlefield.map((c) => c.id));
     const hosts = new Set(p.battlefield.map((c) => c.attached_to));
     const fighting = new Set(view.combat.flatMap((c) => [c.attacker, ...c.blockers]));
@@ -278,14 +281,17 @@
     const piles = new Map<string, { card: ViewCard; ids: number[] }>();
     for (const c of back.filter(piled)) {
       // cardText holds everything that sets a land apart (tapped, counters, damage); options match on it too.
-      const key = cardText(puzzle, view, c.id) + (pool.includes(c.id) ? "|pool" : glow.has(c.id) ? "|glow" : "");
+      const key = cardText(puzzle, view, c.id) + (pool.includes(c.id) ? "|pool" : lit.has(c.id) ? "|glow" : "");
       // The newest copy is the pile's top (ids[0]), so a land just played lands on top, where its slide shows.
       piles.set(key, { card: c, ids: [c.id, ...(piles.get(key)?.ids ?? [])] });
     }
     const front = loose.filter((c) => isCreature(c) && !fighting.has(c.id));
     return { lands: [...piles.values()], others: back.filter((c) => !piled(c)), front };
   }
-  const lays = $derived({ expert: layout(view.expert), opponent: layout(view.opponent) });
+  const lays = $derived({ expert: layout(view.expert, glow), opponent: layout(view.opponent, glow) });
+  // The fit reads the piles without the hover's glow: a glow that resized the board would move the hovered card from
+  // under the pointer, end the hover, and loop (at some window heights Chromium then dropped the whole board).
+  const still = $derived({ expert: layout(view.expert, new Set()), opponent: layout(view.opponent, new Set()) });
   const byId = (id: number) => SEATS.flatMap((s) => view[s].battlefield.map((c) => ({ c, s }))).find((x) => x.c.id === id);
   const attachedTo = (s: Seat, id: number) => view[s].battlefield.filter((x) => x.attached_to === id);
   const dropText = (n: number) => (n ? `${n} land${n > 1 ? "s" : ""} played` : "No land played");
@@ -309,7 +315,7 @@
   );
   const fit = $derived.by(() => {
     const sides = SEATS.map((s) => {
-      const { lands, others, front } = lays[s];
+      const { lands, others, front } = still[s];
       const tuck = (c: ViewCard) => TUCK * attachedTo(s, c.id).length;
       const fronts = row(front.map((c) => across(c)));
       const backW = row(lands.map((p) => across(p.card, p.ids.length))) + EDGE + row(others.map((c) => across(c))) + 2 * GAP;
@@ -488,7 +494,7 @@
 
 <div class="arena">
   <div class="table" bind:this={table}>
-    <div class="main" style:--cols={fit.cols} style:--rows={fit.rows}>
+    <div class="main" bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows={fit.rows}>
       {@render side("opponent")}
       <div class="centre">
         <span class="hint">{hint}</span>
@@ -604,18 +610,17 @@
     box-shadow: inset 0 0 0 1px #ffffff0f, inset 0 0 90px #000c, 0 18px 50px #000;
     user-select: none;
   }
-  /* The battlefield's card width (--w) is the largest that fits both the board's width (100cqi) against its widest row
+  /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest row
      (--cols) and the viewport's height against its rows (--rows: the four rows and your hand), both in card widths from
      `fit`. 8.25rem is the rest of the height at 1600x1000: the page's top bar, the table's padding, the centre line
      and the hand's fan room. */
   .main {
-    container-type: inline-size;
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
   .side {
-    --w: max(2.5rem, min(9.5rem, calc(100cqi / var(--cols)), calc((100vh - 8.25rem) / var(--rows))));
+    --w: max(2.5rem, min(9.5rem, calc(var(--width) / var(--cols)), calc((100vh - 8.25rem) / var(--rows))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -891,7 +896,7 @@
   }
   .expert .hand {
     /* Battlefield size, unless the row can't hold that many: never overlapped, since overlap would cover strips. */
-    --w: min(var(--wfield), calc((100cqi - 12rem) / var(--count, 8) - 8px));
+    --w: min(var(--wfield), calc((var(--width) - 12rem) / var(--count, 8) - 8px));
     display: flex;
     justify-content: center;
     gap: 8px;

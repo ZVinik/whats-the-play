@@ -1,3 +1,4 @@
+import "../test/resize"; // before Board mounts: bind:clientWidth needs ResizeObserver
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compare } from "../lib/compare";

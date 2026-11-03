@@ -1,3 +1,4 @@
+import "../test/resize"; // before Board mounts: bind:clientWidth needs ResizeObserver
 import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -444,6 +445,23 @@ describe("Board mana", () => {
     hover(10);
     expect(cardEl(1).classList.contains("gold")).toBe(true);
     expect(target.querySelectorAll(".gold").length).toBe(1);
+  });
+
+  it("a hover never resizes the board, though the glow splits a pile", () => {
+    render([], manaPuzzle);
+    const fit = () => target.querySelector<HTMLElement>(".main")!.getAttribute("style");
+    const before = fit();
+    hover(10);
+    expect(cardEl(1).classList.contains("gold")).toBe(true);
+    expect(cardEl(2).classList.contains("gold")).toBe(false);
+    expect(fit()).toBe(before);
+  });
+
+  it("sizes cards from the board's measured width, not a container query", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+    render([], manaPuzzle);
+    expect(target.querySelector<HTMLElement>(".main")!.style.getPropertyValue("--width")).toBe("1000px");
+    width.mockRestore();
   });
 
   it("with a land already tapped, the preview glows only what is still to tap", () => {
