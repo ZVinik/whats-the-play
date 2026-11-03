@@ -174,8 +174,8 @@ describe("App mana", () => {
     click(cardButton(5));
     click(button("Go to combat"));
     expect(tapped(5)).toBe(false);
-    expect(target.querySelector(".expert .pool")).toBeNull();
-    expect(target.textContent).toContain("Unspent mana: lands untapped");
+    expect(target.querySelector(".expert .pool")!.textContent).toBe("");
+    expect(target.querySelector(".expert .note")!.textContent).toBe("Unspent mana: lands untapped");
     click(button("Undo"));
     expect(target.textContent).not.toContain("Unspent mana");
     expect(tapped(5)).toBe(false);

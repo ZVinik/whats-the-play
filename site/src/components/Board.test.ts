@@ -411,7 +411,14 @@ describe("Board mana", () => {
     expect(target.querySelector(".expert .pool")!.textContent).toContain("{B/R}");
     click(cardEl(5).querySelector("button"));
     expect(tapped(5)).toBe(false);
-    expect(target.querySelector(".expert .pool")).toBeNull();
+    expect(target.querySelector(".expert .pool")!.textContent).toBe("");
+  });
+
+  it("the pool and the notice keep their space by the emblem while empty, so tapping a land moves nothing", () => {
+    render([], manaPuzzle);
+    for (const slot of [".pool", ".note"]) {
+      expect(target.querySelector(`.expert .edge ${slot}`)!.textContent).toBe("");
+    }
   });
 
   it("a land the view shows tapped can't be tapped again", () => {
@@ -704,5 +711,42 @@ describe("Board motion", () => {
     render();
     await press(cardEl(1).querySelector("button"));
     expect(calls.length).toBe(0);
+  });
+});
+
+describe("Board edges", () => {
+  // Each land its own pile, one card wide; a Relic is a back-row permanent that is neither land nor creature.
+  const edges = (lands: number, relics: number) => {
+    const names = Array.from({ length: lands }, (_, i) => `Land ${i}`);
+    const cards = Object.fromEntries([...names.map((n) => [n, { ...info(n), land: true }]), ["Relic", info("Relic")]]);
+    const battlefield = [...names.map((n, i) => land(i + 1, n)), ...Array.from({ length: relics }, (_, i) => land(50 + i, "Relic"))];
+    return puzzle([node(0, "end", view({ expert: { battlefield } }))], { cards });
+  };
+  const cols = (lands: number, relics: number, last = false) => {
+    render([], edges(lands, relics));
+    const n = Number(target.querySelector<HTMLElement>(".main")!.style.getPropertyValue("--cols"));
+    if (!last) {
+      unmount(app);
+      target.remove();
+    }
+    return n;
+  };
+
+  it("the life emblem sits in the back row's centre column, between the lands and the rest, never in their flow", () => {
+    render([], edges(2, 1));
+    for (const seat of ["expert", "opponent"]) {
+      const life = target.querySelector(`.${seat} .back .life`)!;
+      const column = life.closest(".edge")!;
+      expect(life.closest(".lands, .others, .bottom")).toBeNull();
+      expect([...column.parentElement!.children].map((e) => e.className.split(" ")[0])).toEqual(["lands", "edge", "others"]);
+    }
+  });
+
+  it("a row counts both halves as wide as its wider half, so a wide land row shrinks cards and never pushes the emblem", () => {
+    const four = cols(4, 0);
+    expect(cols(4, 3)).toBeCloseTo(four); // the Relics fit in the half the lands already claim
+    const five = cols(5, 0);
+    expect(five).toBeCloseTo(four + 2 * (1 + 0.14));
+    expect(cols(1, 5, true)).toBeCloseTo(five); // and the other way round
   });
 });

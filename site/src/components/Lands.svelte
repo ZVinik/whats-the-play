@@ -10,7 +10,8 @@
   // One side's back row: land piles on the left, the life emblem (`edge`) at the centre of the side's edge, and the
   // other permanents that aren't creatures to its right, as in Arena. Board draws every card through its own snippets
   // (`card` for a pile, `place` for a permanent with its attachments), so clicks, drags, picks and glows stay in Board;
-  // this component only places them. Board's `fit` counts this row as its lands, the emblem and the rest side by side.
+  // this component only places them. Board's `fit` counts this row as the emblem's column between two halves as wide as
+  // the wider of the lands and the rest, so the column always sits at the board's centre.
   type Props = {
     seat: Seat;
     piles: { card: ViewCard; ids: number[] }[];
@@ -33,8 +34,8 @@
   .row {
     flex: 1;
     display: grid;
-    /* Equal halves keep the emblem centred; a land row wider than its half widens it and pushes the emblem right. */
-    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    /* Equal halves keep the emblem's column at the board's centre whatever they hold; `fit` makes both fit. */
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: inherit;
     gap: calc(var(--w) * 0.14);
     min-height: calc(var(--w) * 680 / 488);
