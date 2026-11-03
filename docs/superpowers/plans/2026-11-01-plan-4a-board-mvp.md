@@ -916,6 +916,29 @@ The user's look at HOB-003 after Task 15, in a window about 1115 CSS px wide, fo
 
 Controller fix before this amendment (user ruling 2026-11-03, d055bbd): below 1200 px, where the log column drops under the table, the hover preview opens over the table on the half away from the hovered card, centred on the table's height. Keeping the column beside the board there shrank HOB-003's cards from 106 to 70 px at 1115×838. This replaces Task 14's "hidden below 1200 px" ruling. The stability check's "preview over the table" test applies only at widths of 1200 px and above.
 
+**Plan-review fixes (2026-11-03; technical: ready after fixes, 2 blockers; Limited: proceed after changes).** These override Task 16's text below where they differ.
+- **Your emblem's geometry (blocker 1; Limited 1).** The emblem grows to about 1 w across (from 5.6em, about 0.67 w). The centre column is `EDGE` ≈ 1.72 w wide, so with `2 × GAP` the lands end about 1 w from the centre. The mechanism:
+  - The expert back row aligns its cards to the top (`.expert .back` ~862 is `flex-end` today).
+  - `EDGE_H.expert` becomes about `FRAME / 2` plus the emblem's height. `fit` counts it through `backH`, with no new term. The emblem sits at the column's bottom, its top about halfway up the cards.
+  - That leaves a band below the back-row cards, across the row, under their artist strips, so nothing in it covers one. The facts ("N in hand", the land drop) and the step ladder sit in that band left of the emblem, and the pool/notice slot to its right. Each has a fixed width and height, so a pool or notice appearing moves nothing.
+  - Pills stay in the centre column above the emblem.
+- **The hand and the emblem (Limited 2).** The emblem's badge rests on the hand's top edge and never overlaps a hand card. A hovered (lifted) hand card paints above the emblem, as in Arena, so its name and cost stay readable. This replaces "Your life emblem paints above your hand" below.
+- **The opponent's fan (blocker 2; Limited 3).** The strip goes first inside the opponent's `.edge`, which keeps Task 15's tests (Board.test.ts ~749–757, the row's children `lands, edge, others`, and the `.opponent .back .life` selector).
+  - It is the column's width, with backs overlapping past it as `.opponent .hand` does now (~734–736).
+  - Its visible height is a constant (`BACKS`, about 0.5 w) added to `EDGE_H.opponent`.
+  - A negative margin inside the column pulls the emblem up over it, with `z-index` above it.
+  - The fan tilts the other way (`rotate: calc(var(--o) * -2deg)`) and drops upward, since it hangs from the top edge.
+  - It has `pointer-events: none`, so it never takes a click meant for the opponent's life target. A test pins this.
+- **Your zones move to the rail (user, 2026-11-03; technical 3, Limited 4).** Your library, graveyard and exile move from `.bottom` to `.rail` (~524), between `.middle` and `.go`, so they sit above the phase button, with the opponent's zones at the rail's top. `.bottom` then holds only the hand, centred on `.main`'s centre (and so on your emblem). The hand's `--w` (~965) stops subtracting the zones' `12rem`. This replaces the `1fr auto 1fr` interface below. Tests that find your zones under `.bottom` or `.expert` are updated.
+- **Card back details (technical 4–7).**
+  - `imageFor` is unchanged and stays null for hidden cards, so hovering a hidden card opens no preview.
+  - `interact.ts` exports `CARD_BACK` (the URL above), rendered directly as `<img src={CARD_BACK} alt="">`. A test pins that it starts with `https://backs.scryfall.io/`.
+  - The places it is used: Card's hidden face (`.back`), both library piles, and the graveyard/exile pile's face-down top (`<span class="facedown">`, Board.svelte ~484, CSS ~1048–1059 and `.pile .facedown` ~1101).
+  - Board.test.ts ~62–68 ("the opponent's hidden hand … no image") is rewritten to expect the back's `src` and `alt=""`.
+- **Line numbers (technical 8).** Task 15's tests are at Board.test.ts ~417 and ~731–766.
+- **Crowded rows (Limited 5).** The visual check at 1115×838 also covers the puzzle with the widest back row among the 19. The implementer finds it and names it.
+- **Controller's checks.** The stability check also requires the hand's centre within 2 px of `.main`'s centre.
+
 ### Task 16: Back row packed around the emblem, hand centred on it, the opponent's hand as in Arena
 
 **Files:**
