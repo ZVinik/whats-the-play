@@ -693,9 +693,9 @@ Further constraints for Tasks 11–12 (on top of Global Constraints):
     - `compare(...).blocksReal` matches each case.
   - `Board.test.ts`: after walking the simulated case, the log has the "Blocks simulated" line once, right after the attack step. The expert's path has none.
   - `App.test.ts`: the pill reads "(blocks simulated)" on the simulated case.
-- [ ] **Step 2: Run them and confirm they fail.** `.venv/Scripts/python.exe -m pytest pipeline/tests/test_lines.py -q`; `npm --prefix site test -- --run`.
+- [ ] **Step 2: Run them and confirm they fail.** `.venv/Scripts/python.exe -m pytest pipeline/tests/test_lines.py -q`; `npm --prefix site exec vitest run`.
 - [ ] **Step 3: Implement,** and add the pipeline-notes line.
-- [ ] **Step 4: Run every test.** `.venv/Scripts/python.exe -m pytest pipeline/tests -q`, `npm --prefix site run check`, `npm --prefix site test -- --run`.
+- [ ] **Step 4: Run every test.** `.venv/Scripts/python.exe -m pytest pipeline/tests -q`, `npm --prefix site run check` (svelte-check, then vitest).
 - [ ] **Step 5: Commit.** Message: `fix(lines): real blocks only at the expert's own declaration; site labels simulated blocks`.
 
 ### Task 13: Fired triggers in "What happened"
@@ -789,7 +789,7 @@ Runs after Task 10 and before the controller's regeneration, so one regeneration
   - A big board: a scratch copy of HOB-003 saved as `site/public/puzzles/HOB-900.json` (that folder is gitignored; never commit it). Its root has 9 lands a side in 4 piles, one of them a tapped pile of 3, and 6 creatures a side, 3 of them attacking. Delete it after.
   - Fix what differs. In every screenshot, check every pile's bottom strips by eye, tapped piles included.
   - Report the paths, and what still differs from Arena and why.
-- [ ] **Step 5: Tests pass:** `npm --prefix site run check`, `npm --prefix site test -- --run`, `npm --prefix site run build` (csp.test runs against the build).
+- [ ] **Step 5: Tests pass:** `npm --prefix site run check` (svelte-check, then vitest), `npm --prefix site run build` (csp.test runs against the build).
 - [ ] **Step 6: Commit.** Message: `feat(site): the Arena restyle: full-size land stacks, playmat, fonts, life totals, combat positions`.
 
 ### Task 12: Card motion: cast and resolve
