@@ -603,6 +603,25 @@ describe("Board motion", () => {
     expect(calls.length).toBe(0);
   });
 
+  it("a trigger of a permanent already in play resolving animates nothing", async () => {
+    const board = view({ expert: { battlefield: [card(4, "Grizzly Bears")] }, stack: [{ name: "Grizzly Bears", controller: "expert", targets: [] }] });
+    const after = view({ expert: { battlefield: [card(4, "Grizzly Bears")] } });
+    render([], puzzle([node(0, "priority", board, [[0, { action: "pass" }, 1]]), node(1, "priority", after)], { cards: { "Grizzly Bears": info("Grizzly Bears") } }));
+    await press(button("Resolve Grizzly Bears"));
+    expect(calls.length).toBe(0);
+  });
+
+  it("a cast card a choice node still shows in hand waits for its stack card", async () => {
+    const p = structuredClone(fixture);
+    p.nodes.find((n) => n.id === 1)!.state.expert.hand.push(card(3, "Shock", { power: 0, toughness: 0 }));
+    render([], p);
+    await press(cardEl(3).querySelector("button"));
+    expect(calls.length).toBe(0);
+    await press(target.querySelector('.opponent [data-card="20"] button'));
+    expect(calls.length).toBe(1);
+    expect(calls[0].el.matches(".stack-card")).toBe(true);
+  });
+
   it("Undo animates nothing, and drops a move still pending", async () => {
     const r = render();
     await press(cardEl(3).querySelector("button"));
