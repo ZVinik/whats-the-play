@@ -65,7 +65,8 @@
 {/snippet}
 
 <!-- The box takes the card's footprint, rotated when tapped; .turn turns inside it, so neighbours never overlap a
-     tapped card. A pile's copies sit lower than the card on top, each showing its bottom strip (artist and ©). -->
+     tapped card. Each copy under a pile's top card sits a few pixels left and exactly one bottom strip lower, so every
+     artist and © line shows; tapped, the same offsets turn with the pile, and the strips show along its side. -->
 <div
   class="card"
   class:tapped={card.tapped}
@@ -78,6 +79,7 @@
   class:clickable={!!onclick && !card.hidden}
   style:--n={count - 1}
   data-card={card.id}
+  data-name={card.name}
   role="presentation"
   onmouseenter={(e) => {
     onhover?.(image?.large ?? null, e.currentTarget);
@@ -103,25 +105,28 @@
 </div>
 
 <style>
-  /* --w (the card's width) comes from where the card sits: hand, battlefield, pile, stack. */
+  /* --w (the card's width) comes from where the card sits: hand, battlefield, stack. Board's fit arithmetic
+     (FRAME, STRIP, SHIFT) mirrors --h, --step and --dx: change them together. */
   .card {
     --h: calc(var(--w, 6rem) * 680 / 488);
     --step: calc(var(--w, 6rem) * 0.11);
+    --dx: 5px;
     --tall: calc(var(--h) + var(--n) * var(--step));
+    --wide: calc(var(--w, 6rem) + var(--n) * var(--dx));
     position: relative;
     flex: none;
-    width: var(--w, 6rem);
+    width: var(--wide);
     height: var(--tall);
   }
   .tapped {
     width: var(--tall);
-    height: var(--w, 6rem);
+    height: var(--wide);
   }
   .turn {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: var(--w, 6rem);
+    width: var(--wide);
     height: var(--tall);
     translate: -50% -50%;
     transition: rotate 0.25s;
@@ -132,8 +137,7 @@
   .face,
   .copy {
     position: absolute;
-    left: 0;
-    width: 100%;
+    width: var(--w, 6rem);
     height: var(--h);
     padding: 0;
     border: 0;
@@ -144,6 +148,7 @@
   }
   .face {
     top: 0;
+    left: calc(var(--n) * var(--dx));
     display: block;
     color: inherit;
     font: inherit;
@@ -152,6 +157,7 @@
   }
   .copy {
     top: calc(var(--i) * var(--step));
+    left: calc((var(--n) - var(--i)) * var(--dx));
   }
   .tapped .face,
   .tapped .copy {
@@ -240,19 +246,22 @@
   .mark.hurt {
     background: #8e2a1f;
   }
+  /* On the pile's top left corner, over the frame and name, never the art's marks or the bottom strip. */
   .count {
     position: absolute;
-    left: -8px;
-    top: -8px;
+    left: -7px;
+    top: -9px;
     z-index: 2;
-    padding: 0 4px;
+    padding: 1px 6px 0;
     border: 1px solid var(--gold);
-    border-radius: 4px;
-    background: #111;
-    font-size: 11px;
+    border-radius: 99px;
+    background: #15171c;
+    box-shadow: 0 2px 6px #000c;
+    color: #f3e3bd;
+    font: 700 13px/1.1 var(--display);
   }
   .picked {
-    top: auto;
-    bottom: -8px;
+    left: auto;
+    right: -7px;
   }
 </style>

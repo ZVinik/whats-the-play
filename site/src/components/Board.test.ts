@@ -170,7 +170,7 @@ describe("Board", () => {
       opponent: { battlefield: [creature(22)] },
       combat: [{ attacker: 11, blockers: [22] }],
     }));
-    expect(cardEl(11).closest(".unit")!.classList.contains("forward")).toBe(true);
+    expect(cardEl(11).closest(".attacking")).not.toBeNull();
     expect(target.querySelectorAll('[data-card="22"]').length).toBe(1);
     expect(cardEl(22).closest(".blocker")).not.toBeNull();
   });
@@ -182,6 +182,50 @@ describe("Board", () => {
     expect(cardEl(1).textContent).not.toContain("0/0");
     expect(cardEl(1).textContent).not.toContain("summoning sick");
     expect(cardEl(1).querySelector("button")).toBeNull();
+  });
+
+  it("shows the land drop for the active player only", () => {
+    render();
+    expect(target.querySelector(".expert")!.textContent).toContain("No land played");
+    expect(target.querySelector(".opponent")!.textContent).not.toContain("land");
+  });
+
+  it("puts a loose non-creature permanent in the back row and an animated land in the front row", () => {
+    render([], small({
+      expert: { battlefield: [land(1), card(11, "Mountain", { power: 2, toughness: 2 }), card(30, "Aura", { power: 0, toughness: 0 })] },
+    }));
+    expect(cardEl(30).closest(".back")).not.toBeNull();
+    expect(cardEl(11).closest(".front")).not.toBeNull();
+    expect(cardEl(11).closest(".back")).toBeNull();
+  });
+
+  it("marks an attacking creature, and only it", () => {
+    render([], small({ expert: { battlefield: [card(4, "Grizzly Bears", { tapped: true }), card(5, "Grizzly Bears")] }, combat: [{ attacker: 4, blockers: [] }] }));
+    expect(cardEl(4).closest(".attacking")).not.toBeNull();
+    expect(cardEl(5).closest(".attacking")).toBeNull();
+  });
+
+  it("draws each blocker in its own row, in the column opposite its attacker", () => {
+    render([], small({
+      expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Grizzly Bears"), card(6, "Grizzly Bears")] },
+      opponent: { battlefield: [card(20, "Grizzly Bears"), card(21, "Grizzly Bears")] },
+      combat: [{ attacker: 4, blockers: [] }, { attacker: 5, blockers: [20] }],
+    }));
+    const column = (id: number, seat: string) => [...target.querySelectorAll(`.${seat} .front .fight`)].indexOf(cardEl(id).closest(".fight")!);
+    expect(cardEl(20).closest(".opponent")).not.toBeNull();
+    expect(column(20, "opponent")).toBe(1);
+    expect(column(5, "expert")).toBe(1);
+    expect(target.querySelectorAll(".opponent .front .fight").length).toBe(2);
+    expect(cardEl(6).closest(".fight")).toBeNull();
+  });
+
+  it("marks summoning sickness on the active player's creatures only", () => {
+    render([], small({
+      expert: { battlefield: [card(4, "Grizzly Bears", { sick: true })] },
+      opponent: { battlefield: [card(20, "Grizzly Bears", { sick: true })] },
+    }));
+    expect(cardEl(4).textContent).toContain("summoning sick");
+    expect(cardEl(20).textContent).not.toContain("summoning sick");
   });
 
   it("piles only identical lands: a land with a counter stands alone", () => {

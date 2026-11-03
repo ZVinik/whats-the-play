@@ -204,37 +204,72 @@
   const exileTag = (c: ViewCard) =>
     c.on_adventure ? "on an adventure" : c.until_leaves != null ? `until ${cardName(view, c.until_leaves)} leaves` : undefined;
 
-  // Lands pile by name and state; a land that hosts an attachment stays a single card so the attachment can overlap it.
-  // A card attached to a host in the other seat's row has nothing to overlap, so it is drawn on its own.
+  // The back row holds what isn't a creature: lands, piled by name and state, then the rest. A land that hosts an
+  // attachment stays a single card so the attachment can tuck under it. A card attached to a host in the other seat's
+  // row has nothing to tuck under, so it is drawn on its own. Creatures (animated lands too) face the centre line; those
+  // in combat are drawn in their fight's column instead, so a blocker sits opposite its attacker.
   function layout(p: ViewPlayer) {
+    const ids = new Set(p.battlefield.map((c) => c.id));
     const hosts = new Set(p.battlefield.map((c) => c.attached_to));
-    const blockers = new Set(view.combat.flatMap((c) => c.blockers));
-    // An animated land in combat must be drawn with its attacker or blocker, not in the pile.
     const fighting = new Set(view.combat.flatMap((c) => [c.attacker, ...c.blockers]));
-    const back = (c: ViewCard) => isLand(c) && c.attached_to == null && !hosts.has(c.id) && !fighting.has(c.id);
+    const loose = p.battlefield.filter((c) => c.attached_to == null || !ids.has(c.attached_to));
+    const back = loose.filter((c) => !isCreature(c) && !fighting.has(c.id));
+    const piled = (c: ViewCard) => isLand(c) && c.attached_to == null && !hosts.has(c.id);
     const piles = new Map<string, { card: ViewCard; ids: number[] }>();
-    for (const c of p.battlefield.filter(back)) {
+    for (const c of back.filter(piled)) {
       // cardText holds everything that sets a land apart (tapped, counters, damage); options match on it too.
       const key = cardText(puzzle, view, c.id) + (pool.includes(c.id) ? "|pool" : glow.has(c.id) ? "|glow" : "");
       piles.set(key, { card: piles.get(key)?.card ?? c, ids: [...(piles.get(key)?.ids ?? []), c.id] });
     }
-    const ids = new Set(p.battlefield.map((c) => c.id));
-    const front = p.battlefield.filter((c) => !back(c) && !blockers.has(c.id) && (c.attached_to == null || !ids.has(c.attached_to)));
-    return { lands: [...piles.values()], front, attached: (id: number) => p.battlefield.filter((c) => c.attached_to === id) };
+    const front = loose.filter((c) => isCreature(c) && !fighting.has(c.id));
+    return { lands: [...piles.values()], others: back.filter((c) => !piled(c)), front };
   }
-  const blockersOf = (id: number) => view.combat.find((c) => c.attacker === id)?.blockers ?? [];
+  const lays = $derived({ expert: layout(view.expert), opponent: layout(view.opponent) });
   const byId = (id: number) => SEATS.flatMap((s) => view[s].battlefield.map((c) => ({ c, s }))).find((x) => x.c.id === id);
   const attachedTo = (s: Seat, id: number) => view[s].battlefield.filter((x) => x.attached_to === id);
   const dropText = (n: number) => (n ? `${n} land${n > 1 ? "s" : ""} played` : "No land played");
+
+  // The fit: one card width for the whole battlefield, from the widest row and the tallest pair of rows, so a bigger
+  // board shrinks every card rather than clipping or scrolling. Widths and heights are in card widths; FRAME, STRIP
+  // and SHIFT mirror Card.svelte's --h, --step and --dx (5px on a card about 88px wide), GAP the rows' gap and
+  // FORWARD the room attackers step into (only while there is combat), both in Board's CSS below. Change them together.
+  const FRAME = 680 / 488, STRIP = 0.11, SHIFT = 0.06, GAP = 0.14, FORWARD = 0.3, TUCK = 0.2;
+  const turned = (c: ViewCard) => !!c.tapped || pool.includes(c.id);
+  const across = (c: ViewCard, n = 1) => (turned(c) ? FRAME + STRIP * (n - 1) : 1 + SHIFT * (n - 1));
+  const down = (c: ViewCard, n = 1) => (turned(c) ? 1 + SHIFT * (n - 1) : FRAME + STRIP * (n - 1));
+  const row = (ws: number[]) => ws.reduce((a, b) => a + b, 0) + GAP * Math.max(0, ws.length - 1);
+  // A fight's column is as wide as its attacker or its blockers side by side, the same on both sides of the line.
+  const fights = $derived(
+    view.combat.map((f) => {
+      const width = (ids: number[]) => row(ids.flatMap((id) => byId(id) ?? []).map((x) => across(x.c)));
+      return { ...f, span: Math.max(1, width([f.attacker]), width(f.blockers)) };
+    }),
+  );
+  const fit = $derived.by(() => {
+    const sides = SEATS.map((s) => {
+      const { lands, others, front } = lays[s];
+      const tuck = (c: ViewCard) => TUCK * attachedTo(s, c.id).length;
+      const fronts = row(front.map((c) => across(c)));
+      const backW = row([...lands.map((p) => across(p.card, p.ids.length)), ...others.map((c) => across(c))]) + (others.length ? 0.2 + GAP : 0);
+      const frontW = fights.length ? 2 * fronts + row(fights.map((f) => f.span)) + 2 * GAP : fronts;
+      const backH = Math.max(FRAME, ...lands.map((p) => down(p.card, p.ids.length)), ...others.map((c) => down(c) + tuck(c)));
+      const fighters = view.combat.flatMap((f) => [f.attacker, ...f.blockers]).flatMap((id) => byId(id) ?? []).filter((x) => x.s === s).map((x) => x.c);
+      const frontH = Math.max(FRAME, ...[...front, ...fighters].map((c) => down(c) + tuck(c))) + (fights.length ? FORWARD : 0);
+      return { width: Math.max(backW, frontW), height: backH + frontH };
+    });
+    // A little slack, so rounding never squeezes a fight column and breaks its line-up with the other side.
+    return { cols: Math.max(1, ...sides.map((x) => x.width)) + 0.1, rows: sides.reduce((a, x) => a + x.height, 0) };
+  });
 </script>
 
-<!-- `group` is a pile of identical lands: a click picks its next unpicked one. -->
+<!-- `group` is a pile of identical lands: a click picks its next unpicked one. Summoning sickness only matters to the
+     player whose turn it is, so only their creatures show it. -->
 {#snippet card(seat: Seat, c: ViewCard, extra: Extra = {})}
   {@const group = extra.group ?? [c.id]}
   {@const n = group.filter((id) => selected.includes(id)).length}
   <Card
     {puzzle}
-    card={pool.includes(c.id) ? { ...c, tapped: true } : c}
+    card={c.hidden ? c : { ...c, tapped: c.tapped || pool.includes(c.id), sick: c.sick && seat === view.active }}
     gold={group.some((id) => glow.has(id))}
     bad={unpayable(c.id) ? badTip : undefined}
     onaim={(on) => (aimed = on ? { at: here, id: c.id } : null)}
@@ -251,8 +286,9 @@
 {/snippet}
 
 <!-- A host on top with its Auras and Equipment tucked under it, each showing its bottom strip below the host. -->
-{#snippet host(seat: Seat, c: ViewCard, attached: ViewCard[], blocker = false)}
-  <div class="host" class:blocker style:--k={attached.length}>
+{#snippet host(seat: Seat, c: ViewCard, role: "" | "attacking" | "blocker" = "")}
+  {@const attached = attachedTo(seat, c.id)}
+  <div class="host {role}" style:--k={attached.length}>
     {#each attached.toReversed() as a, i (a.id)}
       <div class="attachment" style:--j={attached.length - i}>{@render card(seat, a)}</div>
     {/each}
@@ -260,44 +296,77 @@
   </div>
 {/snippet}
 
+{#snippet place(seat: Seat, c: ViewCard)}{@render host(seat, c)}{/snippet}
+
+{#snippet emblem(seat: Seat)}
+  {@const p = view[seat]}
+  {@const label = `${seat === "expert" ? "Your" : "The opponent's"} life: ${p.life}`}
+  {#if board && sel.has(seat)}
+    <button type="button" class="life tgt" class:selected={selected.includes(seat)} aria-label={label} onclick={() => choosePick([seat])}>
+      <span class="disc"></span><span class="num">{p.life}</span>
+    </button>
+  {:else}
+    <div class="life" class:dim={board} role="img" aria-label={label}><span class="disc"></span><span class="num">{p.life}</span></div>
+  {/if}
+{/snippet}
+
 {#snippet side(seat: Seat)}
   {@const p = view[seat]}
-  {@const lay = layout(p)}
+  {@const lay = lays[seat]}
   <section class="side {seat}" aria-label={seat === "expert" ? "Your side" : "The opponent's side"}>
-    <div class="hand" style:--count={p.hand.length}>
-      {#each p.hand as c, i (c.id)}
-        <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
-      {/each}
-    </div>
-    <div class="back" {...dropzone}>
-      <Lands {seat} piles={lay.lands} {card} />
-      <div class="player">
-        {#if board && sel.has(seat)}
-          <button type="button" class="life tgt" class:selected={selected.includes(seat)} onclick={() => choosePick([seat])}>{p.life}</button>
-        {:else}
-          <div class="life" class:dim={board}>{p.life}</div>
+    <div class="edge">
+      <div class="edge-l">
+        {#if seat === "expert"}
+          <ol class="phases" aria-label="Steps of the turn">
+            {#each STEPS as s, i}<li class:now={i === step} class:done={i < step} title={s.bar}><span>{s.bar}</span></li>{/each}
+          </ol>
         {/if}
-        <div class="who">{seat === "expert" ? "You" : "Opponent"} · {p.hand.length} in hand</div>
-        <div class="who">{dropText(p.lands_played)}</div>
+        {#if p.pool.length}<span class="pill mana">Mana: {p.pool.join(" ")}</span>{/if}
+        {#each p.command as effect (effect.id)}<span class="pill">{effect.text.join(" ")}</span>{/each}
+      </div>
+      {@render emblem(seat)}
+      <div class="edge-r">
+        <div class="facts">
+          <span class="who">{p.hand.length} in hand</span>
+          {#if seat === view.active}<span class="who">{dropText(p.lands_played)}</span>{/if}
+        </div>
+        {#if seat === "opponent"}
+          <div class="hand">{#each p.hand as c (c.id)}{@render card(seat, c, { hand: true })}{/each}</div>
+        {/if}
         {#if seat === "expert" && pool.length}
           <div class="pool" aria-label="Mana pool">{#each pool as id}<span>{poolSymbol(puzzle, find(view, id)!.card)}</span>{/each}</div>
         {/if}
         {#if seat === "expert" && note}<span class="note">{note}</span>{/if}
-        {#if p.pool.length}<span class="pill mana">Mana: {p.pool.join(" ")}</span>{/if}
-        {#each p.command as effect (effect.id)}<span class="pill">{effect.text.join(" ")}</span>{/each}
       </div>
     </div>
-    <div class="front" {...dropzone}>
-      {#each lay.front as c (c.id)}
-        <div class="unit" class:forward={view.combat.some((x) => x.attacker === c.id)}>
-          {@render host(seat, c, lay.attached(c.id))}
-          {#each blockersOf(c.id) as id (id)}
-            {@const b = byId(id)}
-            {#if b}{@render host(b.s, b.c, attachedTo(b.s, b.c.id), true)}{/if}
+    <div class="back" {...dropzone}><Lands {seat} piles={lay.lands} others={lay.others} {card} {place} /></div>
+    <div class="front" class:combat={fights.length > 0} {...dropzone}>
+      {#if fights.length}
+        <div class="rest">{#each lay.front as c (c.id)}{@render place(seat, c)}{/each}</div>
+        <div class="fights">
+          {#each fights as f (f.attacker)}
+            <div class="fight" style:--span={f.span}>
+              {#each [f.attacker, ...f.blockers] as id (id)}
+                {@const x = byId(id)}
+                {#if x && x.s === seat}{@render host(seat, x.c, id === f.attacker ? "attacking" : "blocker")}{/if}
+              {/each}
+            </div>
           {/each}
         </div>
-      {/each}
+      {:else}
+        {#each lay.front as c (c.id)}{@render place(seat, c)}{/each}
+      {/if}
     </div>
+    {#if seat === "expert"}
+      <div class="bottom">
+        {@render zones("expert")}
+        <div class="hand" style:--count={p.hand.length}>
+          {#each p.hand as c, i (c.id)}
+            <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
+          {/each}
+        </div>
+      </div>
+    {/if}
   </section>
 {/snippet}
 
@@ -358,13 +427,10 @@
 
 <div class="arena">
   <div class="table" bind:this={table}>
-    <div class="main">
+    <div class="main" style:--cols={fit.cols} style:--rows={fit.rows}>
       {@render side("opponent")}
       <div class="centre">
         <span class="hint">{hint}</span>
-        <ol class="phases">
-          {#each STEPS as s, i}<li class:now={i === step} class:done={i < step}>{s.bar}</li>{/each}
-        </ol>
         {#if items.length}<div class="choice"><ChoicePanel {items} /></div>{/if}
       </div>
       {@render side("expert")}
@@ -405,12 +471,11 @@
         {/if}
         {#if node.kind === "attackers"}
           <button type="button" class="go-btn attack" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
-          <button type="button" class="btn" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
+          <button type="button" class="sub" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
         {:else if pass}
           <button type="button" class="go-btn" onclick={() => take(pass)}>{describe(pass, node, puzzle)}</button>
         {/if}
       </div>
-      {@render zones("expert")}
     </aside>
 
     {#if menu}
@@ -445,7 +510,7 @@
     flex: 1;
   }
   .notice {
-    margin: 2px 0 8px;
+    margin: 0 0 6px;
     color: var(--muted);
     font-size: 12px;
   }
@@ -461,80 +526,79 @@
     }
   }
 
-  /* The felt. */
+  /* The playmat: slate lit warm at the centre, darker toward a vignette, with a faint line where the halves meet. */
   .table {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 13.5rem;
+    grid-template-columns: minmax(0, 1fr) 11rem;
     gap: 0 12px;
-    padding: 10px 14px;
-    border-radius: 16px;
-    background: radial-gradient(ellipse 70% 55% at 50% 50%, #2d5446 0%, #1c3530 45%, #10191b 100%);
-    box-shadow: inset 0 0 120px #000a;
+    padding: 6px 14px 8px;
+    border-radius: 14px;
+    background:
+      radial-gradient(ellipse 50% 34% at 46% 50%, #d9a55c26, transparent 72%),
+      radial-gradient(ellipse 125% 95% at 50% 50%, transparent 52%, #000000b0 100%),
+      repeating-linear-gradient(118deg, #ffffff04 0 1px, transparent 1px 7px),
+      repeating-linear-gradient(28deg, #00000012 0 2px, transparent 2px 11px),
+      linear-gradient(165deg, #2d3238, #1f2328 55%, #25282d);
+    box-shadow: inset 0 0 0 1px #ffffff0f, inset 0 0 90px #000c, 0 18px 50px #000;
     user-select: none;
   }
+  /* The battlefield's card width (--w) is set from its width (100cqi) and the viewport's height, against the board's
+     widest row (--cols) and its rows' total height (--rows), both in card widths from `fit`. 26.5rem is everything
+     above, below and between the four rows at 1600x1000: the page's top bar, the edges, the centre line and your hand. */
   .main {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
-    gap: 6px;
     min-width: 0;
   }
-
   .side {
+    --w: max(2.5rem, min(7.5rem, calc(100cqi / var(--cols)), calc((100vh - 26.5rem) / var(--rows))));
+    --gap: calc(var(--w) * 0.14);
     display: flex;
     flex-direction: column;
-    gap: 6px;
   }
-  .side.expert {
-    flex-direction: column-reverse;
+  .expert .front {
+    order: 1;
   }
-  .back {
+  .expert .back {
+    order: 2;
+  }
+  .expert .edge {
+    order: 3;
+  }
+  .expert .bottom {
+    order: 4;
+  }
+
+  /* The edge: the life emblem at the centre of each side's edge, its facts beside it. */
+  .edge {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
-    gap: 12px;
-    min-height: 6rem;
+    gap: 14px;
   }
-  .player {
+  .edge-l {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
+  }
+  .edge-r {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+  }
+  .facts {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 2px;
-  }
-  .life {
-    padding: 0;
-    color: inherit;
-    font-family: inherit;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 76px;
-    height: 76px;
-    border: 3px solid var(--gold);
-    border-radius: 50%;
-    background: radial-gradient(circle at 50% 35%, #4a5262, #1a1d24);
-    box-shadow: 0 0 0 4px #0006, 0 6px 18px #000a;
-    font-size: 28px;
-    font-weight: 800;
-    text-shadow: 0 2px 4px #000;
-  }
-  button.life {
-    cursor: pointer;
-  }
-  .life.tgt {
-    border-color: var(--tgt);
-    box-shadow: 0 0 0 4px #0006, 0 0 22px var(--tgt);
-  }
-  .life.selected {
-    border-color: var(--atk);
-    box-shadow: 0 0 0 4px #0006, 0 0 22px var(--atk);
-  }
-  .life.dim {
-    filter: brightness(0.5);
   }
   .who {
-    color: #ffffffb0;
+    color: #ffffffa8;
     font-size: 11.5px;
+    white-space: nowrap;
   }
   .mana {
     color: #9fe39f;
@@ -542,7 +606,6 @@
   .pool {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
     gap: 2px 6px;
     color: #ffd27a;
     font-size: 12px;
@@ -553,38 +616,180 @@
     font-size: 11.5px;
   }
 
-  .front {
-    --w: 6.25rem;
+  /* A round emblem in a gold rim, CSS only, with the life total on a dark badge across its lower edge. */
+  .life {
+    --seat: #2f6a5c;
+    position: relative;
+    flex: none;
+    width: 4.6rem;
+    height: 4.4rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+  }
+  .opponent .life {
+    --seat: #6a2f3c;
+  }
+  button.life {
+    cursor: pointer;
+  }
+  .disc {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: 3.7rem;
+    height: 3.7rem;
+    translate: -50% 0;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 36%, #ffffff30 0, transparent 34%),
+      repeating-conic-gradient(#ffffff0a 0 6deg, transparent 6deg 12deg),
+      radial-gradient(circle at 50% 50%, var(--seat) 0%, #181b21 74%);
+    box-shadow:
+      0 0 0 2px #2a2112,
+      0 0 0 4px var(--gold),
+      0 0 0 5px #00000099,
+      inset 0 0 0 5px #0d0f13,
+      inset 0 0 0 6px #c8a45a55,
+      0 8px 20px #000c;
+    transition: box-shadow 0.2s, filter 0.2s;
+  }
+  .num {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    min-width: 3rem;
+    padding: 1px 10px 0;
+    translate: -50% 0;
+    border: 1.5px solid #8c7442;
+    border-radius: 99px;
+    background: linear-gradient(#24272e, #0e1013);
+    box-shadow: 0 3px 10px #000c;
+    color: #f6ecd6;
+    font: 700 1.6rem/1.15 var(--display);
+    text-align: center;
+  }
+  .life.tgt .disc {
+    box-shadow: 0 0 0 2px #0d2134, 0 0 0 4px var(--tgt), 0 0 26px 4px var(--tgt), inset 0 0 0 5px #0d0f13;
+  }
+  .life.selected .disc {
+    box-shadow: 0 0 0 2px #2b0d08, 0 0 0 4px var(--atk), 0 0 26px 4px var(--atk), inset 0 0 0 5px #0d0f13;
+  }
+  .life.dim {
+    filter: brightness(0.5);
+  }
+
+  /* The steps of the turn as a small ladder by your emblem: a diamond each, the current one named. */
+  .phases {
     display: flex;
-    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .phases li {
+    width: 7px;
+    height: 7px;
+    rotate: 45deg;
+    background: #ffffff38;
+    box-shadow: 0 0 0 1px #0008;
+  }
+  .phases .done {
+    background: #c8a45a66;
+  }
+  .phases li span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .phases .now {
+    width: auto;
+    height: auto;
+    rotate: none;
+    padding: 1px 9px 0;
+    border-radius: 99px;
+    background: linear-gradient(#e7c57c, #b88d3c);
+    color: #1d1405;
+    font: 700 14px/1.2 var(--display);
+    white-space: nowrap;
+  }
+  .phases .now span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  /* The rows: cards hang from each side's outer edge and step toward the centre line. */
+  .back,
+  .front {
+    display: flex;
+    gap: var(--gap);
+    min-height: calc(var(--w) * 680 / 488);
+  }
+  .back {
+    padding: 2px 0;
+  }
+  .expert .back {
+    align-items: flex-end;
+  }
+  .front {
     justify-content: center;
-    gap: 12px;
-    min-height: calc(6.25rem * 680 / 488);
   }
   .opponent .front {
-    align-items: flex-end;
-    padding-bottom: 1rem;
+    align-items: flex-start;
   }
   .expert .front {
-    align-items: flex-start;
-    padding-top: 1rem;
+    align-items: flex-end;
   }
-  .unit {
+  .opponent .front.combat {
+    padding-bottom: calc(var(--w) * 0.3);
+  }
+  .expert .front.combat {
+    padding-top: calc(var(--w) * 0.3);
+  }
+  .expert .back :global(.lands) {
+    align-items: flex-end;
+  }
+  /* In combat each fight is a column of the same width on both sides of the line, so a blocker sits opposite its
+     attacker; the creatures not in combat wait to the left. */
+  .front.combat {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .rest,
+  .fights {
     display: flex;
+    gap: var(--gap);
+    align-items: inherit;
+  }
+  .rest {
+    justify-content: flex-end;
+  }
+  .opponent .rest,
+  .opponent .fights,
+  .opponent .fight {
     align-items: flex-start;
-    gap: 8px;
-    transition: translate 0.25s;
   }
-  /* Attackers step toward the centre line, their blockers beside them. */
-  .opponent .forward {
-    translate: 0 1rem;
+  .expert .rest,
+  .expert .fights,
+  .expert .fight {
+    align-items: flex-end;
   }
-  .expert .forward {
-    translate: 0 -1rem;
+  .fight {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    gap: var(--gap);
+    width: calc(var(--span) * var(--w));
   }
   .host {
     position: relative;
-    padding-bottom: calc(var(--k) * 1.4rem);
+    padding-bottom: calc(var(--k) * var(--w) * 0.2);
   }
   .top {
     position: relative;
@@ -593,33 +798,64 @@
   .attachment {
     position: absolute;
     left: 0;
-    top: calc(var(--j) * 1.4rem);
+    top: calc(var(--j) * var(--w) * 0.2);
   }
-  .blocker {
-    padding-left: 8px;
-    border-left: 2px dashed #ff5a3c88;
+  /* An attacker steps forward into the row's spare room toward the line, under a red chevron that points the way. */
+  .attacking {
+    --toward: -1;
+  }
+  .opponent .attacking {
+    --toward: 1;
+  }
+  .attacking {
+    translate: 0 calc(var(--toward) * var(--w) * 0.3);
+  }
+  .attacking::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    z-index: 2;
+    width: 1.7rem;
+    height: 0.65rem;
+    translate: -50% 0;
+    background: linear-gradient(#ff8a5c, #d23a1e);
+    clip-path: polygon(50% 0, 100% 70%, 100% 100%, 50% 30%, 0 100%, 0 70%);
+    filter: drop-shadow(0 0 4px #ff5a3c);
+  }
+  .expert .attacking::before {
+    top: -0.85rem;
+  }
+  .opponent .attacking::before {
+    bottom: -0.85rem;
+    rotate: 180deg;
   }
 
-  .opponent .hand {
-    --w: 2.6rem;
-    display: flex;
-    justify-content: center;
-    gap: 4px;
+  /* Your hand along the bottom, with your library and graveyard at the bottom left. */
+  .bottom {
+    display: grid;
+    grid-template-columns: 11.5rem minmax(0, 1fr) 11.5rem;
+    align-items: end;
+    padding-top: 4px;
   }
   .expert .hand {
-    --w: clamp(4.5rem, calc(56rem / var(--count, 8)), 7rem);
+    --w: min(5rem, calc((100cqi - 25rem) / var(--count, 8) - 8px));
     display: flex;
     justify-content: center;
     gap: 8px;
-    padding-top: 1.4rem;
+    padding: 0.4rem 0 1.1rem;
+  }
+  .opponent .hand {
+    --w: 1.9rem;
+    display: flex;
+    gap: 3px;
   }
   /* The fan: each card tilts by its distance from the middle and drops a little at the ends. */
-  .expert .fan {
-    rotate: calc(var(--o) * 2.5deg);
-    translate: 0 calc(var(--o) * var(--o) * 2px);
+  .fan {
+    rotate: calc(var(--o) * 2deg);
+    translate: 0 calc(var(--o) * var(--o) * 1px);
     transition: translate 0.2s;
   }
-  .expert .fan:hover {
+  .fan:hover {
     z-index: 5;
     translate: 0 -1.2rem;
   }
@@ -629,8 +865,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    padding: 4px 0;
+    padding: 6px 0;
   }
   .centre::before {
     content: "";
@@ -638,41 +873,17 @@
     left: 0;
     right: 0;
     top: 50%;
-    height: 2px;
-    background: linear-gradient(90deg, transparent, #c8a45a99, transparent);
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #c8a45a59 20%, #c8a45a59 80%, transparent);
   }
   .hint {
     position: relative;
-    padding: 5px 14px;
+    padding: 4px 14px;
+    border: 1px solid #ffffff14;
     border-radius: 99px;
-    background: #000b;
+    background: #0b0d10e0;
     color: #d6e4ff;
     font-size: 13px;
-  }
-  .phases {
-    position: relative;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 3px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .phases li {
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: #0009;
-    color: #ffffff70;
-    font-size: 10.5px;
-  }
-  .phases .done {
-    color: #ffffff38;
-  }
-  .phases .now {
-    background: var(--gold);
-    color: #111;
-    font-weight: 700;
   }
   .choice {
     position: absolute;
@@ -682,11 +893,12 @@
     translate: -50% 0;
   }
 
-  /* The rail: piles at each end, the stack and the phase button between. */
+  /* The rail at the right edge: the opponent's piles at the top, the stack, the phase button at the bottom. */
   .rail {
     display: flex;
     flex-direction: column;
     gap: 10px;
+    padding-top: 6px;
   }
   .middle {
     flex: 1;
@@ -697,14 +909,16 @@
   .zones {
     position: relative;
     display: flex;
+    gap: 8px;
+  }
+  .opponent.zones {
     justify-content: flex-end;
-    gap: 10px;
   }
   .zone {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 3px;
+    gap: 2px;
   }
   .label {
     color: #ffffff80;
@@ -714,8 +928,8 @@
   .pile,
   .facedown {
     position: relative;
-    width: 3.6rem;
-    height: calc(3.6rem * 680 / 488);
+    width: 3.1rem;
+    height: calc(3.1rem * 680 / 488);
     border-radius: 5px;
   }
   .library,
@@ -780,22 +994,26 @@
   .zone-list {
     --w: 6rem;
     position: absolute;
-    right: 0;
     z-index: 70;
     width: max-content;
     max-width: min(44rem, 80vw);
   }
   .opponent .zone-list {
     top: calc(100% + 6px);
+    right: 0;
   }
   .expert .zone-list {
     bottom: calc(100% + 6px);
+    left: 0;
   }
   .zone-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 12px;
+  }
+  .zone-head strong {
+    font: 700 17px/1.2 var(--display);
   }
   .zone-head .btn {
     padding: 3px 10px;
@@ -823,9 +1041,9 @@
   }
   /* Newest on top and highest; each older card lower and behind, its bottom strip showing. */
   .stack-cards {
-    --w: 10.5rem;
+    --w: 9.5rem;
     --h: calc(var(--w) * 680 / 488);
-    --step: 1.5rem;
+    --step: 1.4rem;
     position: relative;
     width: var(--w);
     height: calc(var(--h) + var(--n) * var(--step));
@@ -855,37 +1073,55 @@
     list-style: none;
   }
 
+  /* The phase button: Arena's place at the bottom right, in the display face. */
   .go {
     position: relative;
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
-    gap: 8px;
+    align-items: stretch;
+    gap: 6px;
+    padding-bottom: 6px;
   }
   .go-btn {
-    padding: 12px 24px;
+    padding: 10px 14px 8px;
     border: 0;
-    border-radius: 22px;
-    background: linear-gradient(#ffd27a, #e59a2c);
-    box-shadow: 0 0 0 3px #0007, 0 6px 18px #000;
-    color: #1b1306;
-    font-size: 15px;
-    font-weight: 800;
+    border-radius: 99px;
+    background: linear-gradient(#ffcf7a, #e8922b 55%, #c9701c);
+    box-shadow: 0 0 0 2px #3a2208, 0 0 0 3.5px #f5c46c99, 0 8px 22px #000;
+    color: #241503;
+    font: 700 1.45rem/1.05 var(--display);
+    text-shadow: 0 1px 0 #ffe2a666;
     cursor: pointer;
   }
   .go-btn:hover:not(:disabled) {
     filter: brightness(1.08);
   }
   .go-btn.attack {
-    background: linear-gradient(#ff8a6a, #d8442a);
-    color: #fff;
+    background: linear-gradient(#ff9a72, #de4a2c 55%, #b5321a);
+    box-shadow: 0 0 0 2px #3a0e06, 0 0 0 3.5px #ff9a7299, 0 8px 22px #000;
+    color: #fff4ec;
+    text-shadow: 0 1px 2px #0008;
   }
   .go-btn:disabled {
     filter: grayscale(1) brightness(0.6);
     cursor: default;
   }
+  .sub {
+    padding: 2px;
+    border: 0;
+    background: none;
+    color: #ffffffb0;
+    font-size: 13px;
+    text-decoration: underline #ffffff40;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .sub:hover:not(:disabled) {
+    color: #fff;
+  }
   .others summary {
     list-style: none;
+    text-align: center;
   }
   .others summary::-webkit-details-marker {
     display: none;
@@ -923,8 +1159,8 @@
   }
   .log h2 {
     margin: 0 0 6px;
-    font-size: 13px;
     color: #e5cf9c;
+    font: 700 18px/1.2 var(--display);
   }
   .log ol {
     display: flex;

@@ -95,7 +95,7 @@
   /* The title is rendered here and, on a puzzle, inside Board's top bar: :global reaches it in both. */
   main :global(h1) {
     margin: 0 12px 0 0;
-    font-size: 16px;
+    font: 700 24px/1 var(--display);
   }
   main :global(h1 a) {
     color: var(--ink);
@@ -107,7 +107,7 @@
   }
   .list h2 {
     margin: 0 0 4px;
-    font-size: 22px;
+    font: 700 30px/1.1 var(--display);
   }
   .lede,
   .quiet {

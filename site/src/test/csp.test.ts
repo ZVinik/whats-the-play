@@ -16,4 +16,10 @@ it("build adds the CSP", async () => {
   expect(scripts.length).toBeGreaterThan(0);
   expect(scripts.every((s) => /\ssrc=/.test(s))).toBe(true);
   expect(html).not.toMatch(/<style/);
+  // The display font is a bundled file: font-src falls back to default-src 'self', which a data: URL would break.
+  const css = bundle.output.filter((o) => o.fileName.endsWith(".css")).map((o) => String(o.source)).join("");
+  const faces = css.match(/@font-face\{[^}]*\}/g) ?? [];
+  expect(faces.length).toBeGreaterThan(0);
+  for (const face of faces) expect(face).toMatch(/url\("?\/assets\/[\w.-]+\.woff2"?\)/);
+  expect(faces.join("")).not.toContain("data:");
 });

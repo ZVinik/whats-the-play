@@ -1,7 +1,19 @@
 /* Page-wide tokens and the few classes several components share. Bundled as a file, so style-src 'self' holds. */
+
+/* The one display face (SIL OFL, unmodified: see site/README.md). A relative url makes Vite emit it as an asset file,
+   which font-src (default-src 'self') allows; assetsInlineLimit: 0 keeps it from becoming a data: URL. */
+@font-face {
+  font-family: "Grenze";
+  src: url("./assets/fonts/Grenze-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
+  --display: "Grenze", Georgia, serif;
   --gold: #c8a45a;
-  --bg: #0b0d11;
+  --bg: #08090b;
   --panel: #151920;
   --raised: #1d222b;
   --line: #2a303b;
