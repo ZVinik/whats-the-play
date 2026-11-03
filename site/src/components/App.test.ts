@@ -74,7 +74,7 @@ describe("App", () => {
     click(cardButton(4));
     click(button("Attack"));
     click(button("Lock in my play"));
-    expect(target.textContent).toContain("Your blocks were simulated: your attack or board at blocks differed from the real game's");
+    expect(target.textContent).toContain("The opponent's blocks were simulated: your attack or board at blocks differed from the real game's");
   });
 
   it("says when you went back after seeing the blocks", async () => {

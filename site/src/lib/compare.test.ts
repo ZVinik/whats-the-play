@@ -449,3 +449,119 @@ describe("realBlocks", () => {
     expect(realBlocks(p, [...EXPERT.slice(0, 9), 3, 0, 0])).toBe(true);
   });
 });
+
+describe("plan 4a final fix B1", () => {
+  const ATT = "COMBAT_DECLARE_ATTACKERS";
+  const bears = (extra = {}) => card(4, "Grizzly Bears", extra);
+  const sourced = { player: "expert" as const, card: "Bilbo" };
+  const isLand = (r: Row) => (r.you ?? r.expert)?.kind === "land";
+  const play = (id: number): Label => ({ action: "play_land", card: id });
+
+  it("closes the attack Decision after the attackers node, so a later choice starts its own", () => {
+    // Bilbo shape: attackers, then a sourced discard choice with no pass between.
+    const board = view({ phase: ATT, expert: { hand: [card(10, "Island"), card(11, "Swamp")], battlefield: [bears()] } });
+    const p = puzzle(
+      [
+        node(0, "attackers", board, [[0, { attackers: [4] }, 1]]),
+        node(1, "discard", board, [[0, { cards: [10] }, 2], [1, { cards: [11] }, 2]], { source: sourced }),
+        node(2, "end", view({ phase: ATT })),
+      ],
+      { expert_path: [0, 0] },
+    );
+    expect(decisions(p, [0, 0]).map((d) => [d.kind, d.name])).toEqual([["attack", "Attack"], ["choice", "your Bilbo's trigger"]]);
+    expect(realBlocks(p, [0, 1])).toBe(true);
+    const r = compare(p, [0, 1]);
+    expect(r.blocksReal).toBe(true);
+    expect(r.rows.find(isAttack)!.status).toBe("same");
+    expect(r.rows.find((x) => x.expert?.kind === "choice")).toMatchObject({ status: "different", counted: true });
+  });
+
+  describe("an attack is graded only on the same board", () => {
+    const mk = (counter: boolean) => {
+      const state = (c: boolean) => view({ phase: ATT, expert: { battlefield: [bears(c ? { counters: { "+1/+1": 1 } } : {})] } });
+      return puzzle(
+        [
+          node(0, "priority", view(), [[0, pass, 1], [1, pass, 2]]),
+          node(1, "attackers", state(false), [[0, { attackers: [4] }, 3]]),
+          node(2, "attackers", state(counter), [[0, { attackers: [4] }, 3]]),
+          node(3, "end", view()),
+        ],
+        { expert_path: [0, 0] },
+      );
+    };
+
+    it("compares attackers by identity and is ungraded when the boards differ", () => {
+      const p = mk(true);
+      expect(decisions(p, [1, 0])[0].details).toEqual(["your Grizzly Bears"]);
+      const row = compare(p, [1, 0]).rows.find(isAttack)!;
+      expect(row).toMatchObject({ status: "ungraded", counted: false, note: "Your board at the attack differs from the expert's" });
+      expect(row.you && row.expert).toBeTruthy();
+    });
+
+    it("is graded as before on the same board", () => {
+      expect(compare(mk(false), [1, 0]).rows.find(isAttack)).toMatchObject({ status: "same", counted: true });
+    });
+  });
+
+  describe("a different land drop", () => {
+    const hand = [land(1, "Plains"), land(2, "Swamp")];
+    const options = (next: number): [number, Label, number][] => [[0, play(1), next], [1, play(2), next]];
+
+    it("is one different row naming both lands", () => {
+      const p = puzzle([node(0, "priority", view({ expert: { hand } }), options(1)), node(1, "end", view())], { expert_path: [0] });
+      const rows = compare(p, [1]).rows.filter(isLand);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ status: "different", counted: true, note: "Expert: Plains; you: Swamp" });
+    });
+
+    it("pairs two land drops each in order", () => {
+      const p = puzzle(
+        [node(0, "priority", view({ expert: { hand } }), options(1)), node(1, "priority", view({ expert: { hand } }), options(2)), node(2, "end", view())],
+        { expert_path: [0, 1] },
+      );
+      const rows = compare(p, [1, 0]).rows.filter(isLand);
+      expect(rows.map((r) => r.status)).toEqual(["same", "same"]);
+    });
+
+    it("keeps different spells as two rows", () => {
+      const spells = [card(1, "Shock"), card(2, "Bolt")];
+      const p = puzzle(
+        [node(0, "priority", view({ expert: { hand: spells } }), [[0, cast(1, "Shock"), 1], [1, cast(2, "Bolt"), 1]]), node(1, "end", view())],
+        { expert_path: [0] },
+      );
+      expect(compare(p, [1]).rows.filter((r) => r.you || r.expert).map((r) => r.status).sort()).toEqual(["only_expert", "only_you"]);
+    });
+  });
+
+  it("does not count a trigger order whose options order identical triggers", () => {
+    const orders = (a: string[], b: string[]) =>
+      [[0, { order: a.map((text) => ({ text })) }, 1], [1, { order: b.map((text) => ({ text })) }, 1]] as [number, Label, number][];
+    const mk = (a: string[], b: string[]) => puzzle([node(0, "trigger_order", view(), orders(a, b)), node(1, "priority", view())], { expert_path: [0] });
+    expect(compare(mk(["Apothecary", "Apothecary"], ["Apothecary", "Apothecary"]), [0]).rows[0]).toMatchObject({ status: "same", counted: false, note: "" });
+    expect(compare(mk(["A", "B"], ["B", "A"]), [0]).rows[0].counted).toBe(true);
+  });
+
+  describe("a sourceless choice", () => {
+    const mk = (stack: { name: string; controller: "expert"; targets: number[] }[]) =>
+      puzzle([node(0, "discard", view({ stack }), [[0, { cards: [10] }, 1]]), node(1, "end", view())], { expert_path: [0] });
+
+    it("is named after the spell on its own stack", () => {
+      expect(decisions(mk([{ name: "Mind Rot", controller: "expert", targets: [] }]), [0])[0].name).toBe("your Mind Rot");
+    });
+
+    it("falls back to the node kind with an empty stack", () => {
+      expect(decisions(mk([]), [0])[0].name).toBe("discard");
+    });
+  });
+
+  it("words the phase note so the row still reads as counted", () => {
+    const hand = [card(3, "Shock", noCard)];
+    const main = (id: number, phase: string) => node(id, "priority", view({ phase, expert: { hand } }), [[0, cast(3, "Shock"), 3]]);
+    const p = puzzle(
+      [node(0, "priority", view(), [[0, pass, 1], [1, pass, 2]]), main(1, "MAIN1"), main(2, "MAIN2"), node(3, "end", view())],
+      { expert_path: [0, 0] },
+    );
+    const row = compare(p, [1, 0]).rows.find((x) => (x.you ?? x.expert)?.kind === "cast")!;
+    expect(row).toMatchObject({ counted: true, note: "(cast in a different phase; timing isn't graded)" });
+  });
+});

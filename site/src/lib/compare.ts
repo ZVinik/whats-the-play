@@ -13,6 +13,8 @@ export type Decision = {
   outcome?: string; // set for decisions graded by outcome only (damage, trigger order)
   guessed?: string[]; // choices over cards the real game didn't show: displayed, never compared
   ungraded?: "guessed";
+  board?: string[]; // an attack's: the sorted cardKeys of every creature able to attack, so rows compare only on the same board
+  inert?: boolean; // a trigger order whose options order the same triggers: nothing to score
 };
 
 export type Row = {
@@ -48,10 +50,11 @@ const unseen = (v: View) =>
 
 const whose = (player: string) => (player === "expert" ? "your" : "the opponent's");
 
-// Only a firing's `source` says which trigger a choice belongs to; a spell's choice names the stack top before the pass.
+// Only a firing's `source` says which trigger a choice belongs to; a spell's choice names the stack top before the pass,
+// else the spell on the node's own stack.
 function choiceName(n: PuzzleNode, passed: PuzzleNode | null): string {
   if (n.source) return `${whose(n.source.player)} ${n.source.card}'s trigger`;
-  const top = passed?.state.stack.at(-1);
+  const top = passed?.state.stack.at(-1) ?? n.state.stack.at(-1);
   return top ? `${whose(top.controller)} ${top.name}` : n.kind;
 }
 
@@ -108,18 +111,24 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
       return;
     }
     if (n.kind === "trigger_order") {
-      start("choice", "Trigger order").outcome = outcomeFrom(nodes, i, (x) => x.kind === "priority" && !x.state.stack.length);
+      const same = new Set(n.options.map((o) => JSON.stringify(((o.label.order as { text: string }[] | undefined) ?? []).map((t) => t.text))));
+      const d = start("choice", "Trigger order");
+      d.inert = same.size === 1;
+      d.outcome = outcomeFrom(nodes, i, (x) => x.kind === "priority" && !x.state.stack.length);
       cur = null;
       return;
     }
     // Anything else after a decision (an exert, a mode) belongs to it; after a pass or a damage step it is a new one.
-    const d = n.kind === "attackers" ? (cur = start("attack", "Attack")) : (cur ??= start("choice", choiceName(n, passed)));
+    // The attack ends with its attackers node: a choice after combat damage with no pass between is its own Decision.
+    const d = n.kind === "attackers" ? start("attack", "Attack") : (cur ??= start("choice", choiceName(n, passed)));
+    if (n.kind === "attackers") cur = null;
     passed = null;
 
     let [details, shown] = [[describeKey(option, n)], [describe(option, n, p)]];
     if (n.kind === "attackers") {
       const ids = [...(label.attackers ?? [])].sort((a, b) => cardKey(v, a).localeCompare(cardKey(v, b)));
-      [details, shown] = ids.length ? [ids.map((id) => cardKey(v, id)), ids.map((id) => cardText(p, v, id))] : [["no attack"], ["no attack"]];
+      [details, shown] = ids.length ? [ids.map((id) => cardName(v, id)).sort(), ids.map((id) => cardText(p, v, id))] : [["no attack"], ["no attack"]];
+      d.board = [...new Set(n.options.flatMap((o) => o.label.attackers ?? []))].map((id) => cardKey(v, id)).sort();
     }
     if (guess) (d.guessed ??= []).push(...shown);
     else [d.details.push(...details), d.shown.push(...shown)];
@@ -127,21 +136,24 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
   return out;
 }
 
+const landName = (d: Decision) => d.name.replace(/^(Play )?(your |the opponent's )?/, "");
 const text = (d: Decision) => (d.outcome !== undefined ? d.outcome || "nothing happened" : d.shown.join(", ") || "nothing");
 
 const VERB: Record<string, string> = { land: "Play ", cast: "Cast ", activate: "Activate " };
 const onlyNote = (who: string, d: Decision) => `${who}: ${VERB[d.kind] ?? ""}${d.name}${text(d) === "nothing" || text(d) === "nothing happened" ? "" : ` (${text(d)})`}`;
 
 const sameKind = (a: Decision, b: Decision) => a.kind === b.kind && a.name === b.name;
+// A different land drop is one row: the land played is the whole decision, so names needn't match.
+const sameLand = (a: Decision, b: Decision) => a.kind === "land" && b.kind === "land";
 const equal = (a: Decision, b: Decision) =>
   sameKind(a, b) && a.outcome === b.outcome && JSON.stringify(a.details) === JSON.stringify(b.details);
 
-// Pairs by kind and name, never across names. Equal ones first, so two Shocks cast in swapped order still pair
-// as "same"; the rest then pair in order.
+// Pairs by kind and name, never across names (except land drops). Equal ones first, so two Shocks cast in swapped
+// order still pair as "same"; the rest then pair in order.
 function pair(us: Decision[], es: Decision[]): Map<Decision, Decision> {
   const paired = new Map<Decision, Decision>();
   const taken = new Set<Decision>();
-  for (const match of [equal, sameKind])
+  for (const match of [equal, sameKind, sameLand])
     for (const u of us) {
       const e = paired.has(u) ? undefined : es.find((x) => !taken.has(x) && match(u, x));
       if (e) [paired.set(u, e), taken.add(e)];
@@ -237,9 +249,11 @@ export function compare(p: Puzzle, userPath: number[]) {
     let status: Row["status"];
     let note: string;
     if (you && expert) {
-      status = you.ungraded || expert.ungraded ? "ungraded" : equal(you, expert) ? "same" : "different";
-      note = status === "ungraded" ? "Involves a card the real game didn't show" : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
-      if (you.phase !== expert.phase) note = [note, "(different phase: timing not recorded: not compared)"].filter(Boolean).join(" ");
+      const boards = you.kind === "attack" && expert.kind === "attack" && JSON.stringify(you.board) !== JSON.stringify(expert.board);
+      status = you.ungraded || expert.ungraded || boards ? "ungraded" : equal(you, expert) ? "same" : "different";
+      note = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? "Involves a card the real game didn't show" : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
+      if (you.kind === "land" && status === "different") note = `Expert: ${landName(expert)}; you: ${landName(you)}`;
+      if (you.phase !== expert.phase) note = [note, "(cast in a different phase; timing isn't graded)"].filter(Boolean).join(" ");
     } else {
       const d = (you ?? expert)!;
       status = d.ungraded ? "ungraded" : you ? "only_you" : "only_expert";
@@ -247,7 +261,7 @@ export function compare(p: Puzzle, userPath: number[]) {
     }
     const after = late(you, uAttack) || late(expert, eAttack);
     if (after) note = [note, "(after different blocks)"].filter(Boolean).join(" ");
-    return { status, you, expert, note, counted: !after && status !== "ungraded" };
+    return { status, you, expert, note, counted: !after && status !== "ungraded" && !you?.inert && !expert?.inert };
   };
 
   const paired = pair(us, es);
