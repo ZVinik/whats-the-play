@@ -18,9 +18,6 @@ export function entries(v: View): Entry[] {
   );
 }
 
-const combatLines = (v: View) =>
-  v.combat.map((c) => `${cap(cardName(v, c.attacker))} ${c.blockers.length ? `blocked by ${c.blockers.map((b) => cardName(v, b)).join(" and ")}` : "unblocked"}`);
-
 const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
 
 // The parts of one note for a card that stayed. The +1/+1 counter shift is taken out of the P/T change so a counter
@@ -51,10 +48,15 @@ function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking:
 // description, never by ID. Notes state only what the views show and never guess a cause.
 export const events = (before: View, after: View): string[] => Object.values(steps(before, after)).flat();
 
+// What the step's option adds to what the views show, with IDs in `before`. `attackers` is the attack the step declared:
+// one step can hold a whole combat, and the end view no longer shows who attacked, so they read "attacks", never
+// "taps". `blocks` is the option's block declaration; the views' `combat` is empty on most attack edges, so it is
+// never read. `cast` is the card the option casts: whatever it did in its own edge, it was not discarded.
+export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number };
+
 // A step's notes in Magic's order, in parts so the log can put an attack's triggers and the simulated-blocks label
-// between them. `attackers`, IDs in `before`, are the attack the step declared: one step can hold a whole combat, and
-// the end view no longer shows who attacked, so they read "attacks", never "taps".
-export function steps(before: View, after: View, attackers: number[] = []) {
+// between them.
+export function steps(before: View, after: View, { attackers = [], blocks = {}, cast }: Step = {}) {
   const [bs, as] = [entries(before), entries(after)];
   let left: Entry[] = [];
   let entered: Entry[] = [];
@@ -82,7 +84,7 @@ export function steps(before: View, after: View, attackers: number[] = []) {
     entered = entered.filter((e) => e !== to);
   }
 
-  const combat = combatLines(after).filter((l) => !combatLines(before).includes(l));
+  const combat = Object.entries(blocks).map(([a, bs]) => `${cap(cardName(before, Number(a)))} ${bs.length ? `blocked by ${bs.map((b) => cardName(before, b)).join(" and ")}` : "unblocked"}`);
   const out: string[] = [];
 
   const gone: [Entry, Entry | undefined][] = [

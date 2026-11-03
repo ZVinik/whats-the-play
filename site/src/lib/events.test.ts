@@ -5,7 +5,7 @@ import { events, steps } from "./events";
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!.state;
 
 describe("events", () => {
-  it("reports blocks, a death and life, in that order", () => {
+  it("reports a death and life; blocks come only from the step's option", () => {
     const before = view({
       expert: { battlefield: [card(1, "Giant", { power: 4, toughness: 4 }), card(2, "Grizzly Bears")] },
       opponent: { battlefield: [card(10, "Goblin")] },
@@ -18,9 +18,11 @@ describe("events", () => {
         { attacker: 2, blockers: [] },
       ],
     });
-    expect(events(before, after)).toEqual([
+    expect(steps(before, after, { blocks: { 1: [10], 2: [] } }).combat).toEqual([
       "Your Giant blocked by the opponent's Goblin",
       "Your Grizzly Bears unblocked",
+    ]);
+    expect(events(before, after)).toEqual([
       "The opponent's Goblin died",
       "The opponent: 20 → 17",
     ]);
@@ -32,9 +34,17 @@ describe("events", () => {
     expect(events(v, v)).toEqual([]);
   });
 
-  it("does not repeat combat that was already declared", () => {
+  it("reads no combat lines from the views, which are empty on most attack edges", () => {
+    const bare = view({ expert: { battlefield: [card(1, "Giant")] } });
     const v = view({ expert: { battlefield: [card(1, "Giant")] }, combat: [{ attacker: 1, blockers: [] }] });
-    expect(events(v, v)).toEqual([]);
+    expect(steps(bare, v).combat).toEqual([]);
+  });
+
+  it("names a blocked attacker's several blockers from the option's blocks", () => {
+    const v = view({ expert: { battlefield: [card(1, "Large Bear")] }, opponent: { battlefield: [card(10, "Attercop"), card(11, "Goblin")] } });
+    expect(steps(v, v, { attackers: [1], blocks: { 1: [10, 11] } }).combat).toEqual([
+      "Your Large Bear blocked by the opponent's Attercop and the opponent's Goblin",
+    ]);
   });
 
   it("matches a token across a merged node's different IDs", () => {
@@ -70,9 +80,8 @@ describe("events", () => {
     const after = view({
       expert: { battlefield: [card(1, "Giant", { power: 4, toughness: 4, tapped: true }), card(2, "Grizzly Bears", { tapped: true })] },
       opponent: { life: 16 },
-      combat: [{ attacker: 1, blockers: [] }],
     });
-    expect(steps(before, after, [1])).toEqual({
+    expect(steps(before, after, { attackers: [1], blocks: { 1: [] } })).toEqual({
       attacks: ["Your Giant attacks"],
       combat: ["Your Giant unblocked"],
       rest: ["Your Grizzly Bears taps", "The opponent: 20 → 16"],

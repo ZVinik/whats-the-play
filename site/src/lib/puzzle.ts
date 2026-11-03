@@ -51,7 +51,9 @@ export type Label = { action?: string; card?: number; face?: string; attackers?:
 
 export type Firing = { player: "expert" | "opponent"; card: string; token?: boolean }; // a trigger that fired after a choice
 
-export type Option = { index: number; label: Label; child: number; fired?: Firing[] };
+// `blocks`: the opponent's declaration made on this edge (every attacker a key, [] = unblocked); `targets`: the cast's own
+// targets when Forge chose them without a targets node. Both use the source node's view IDs.
+export type Option = { index: number; label: Label; child: number; fired?: Firing[]; blocks?: Record<string, number[]>; targets?: (number | string)[] };
 
 export type PuzzleNode = {
   id: number;

@@ -615,7 +615,7 @@ describe("Board mana", () => {
 describe("Board log, simulated blocks", () => {
   const SIM = "Blocks simulated by Forge's AI: the real opponent never faced this board";
   const noShock = structuredClone(fixture);
-  noShock.nodes.find((n) => n.id === 45)!.options.push({ index: 2, label: { attackers: [4, 8] }, child: 14 });
+  noShock.nodes.find((n) => n.id === 45)!.options.push({ index: 2, label: { attackers: [4, 8] }, child: 14, blocks: { 4: [], 8: [20] } });
   const lines = () => [...target.querySelectorAll(".log li")].map((li) => li.textContent);
 
   it("says so once, right after the attack step, when the user's board at blocks was never the real one", () => {
@@ -624,7 +624,9 @@ describe("Board log, simulated blocks", () => {
     expect(at).toBeGreaterThan(0);
     expect(lines().filter((l) => l === SIM).length).toBe(1);
     // The label follows the blocks it qualifies, and the combat's results follow it.
+    expect(lines().indexOf("Your Giant blocked by the opponent's Grizzly Bears")).toBeGreaterThan(-1);
     expect(lines().indexOf("Your Giant blocked by the opponent's Grizzly Bears")).toBeLessThan(at);
+    expect(lines().filter((l) => l.includes("unblocked") || l.includes("blocked by")).length).toBe(2); // said once each
     expect(lines().findIndex((l) => l.includes("left the battlefield"))).toBeGreaterThan(at);
   });
 
@@ -645,7 +647,7 @@ describe("Board log, fired triggers", () => {
 
   it("lists an attack's triggers right after the attackers, before the blocks and the damage", () => {
     const p = structuredClone(fixture);
-    const attack = { index: 2, label: { attackers: [4, 8] }, child: 14, fired: [{ player: "expert" as const, card: "Nighthowl Pursuer" }] };
+    const attack = { index: 2, label: { attackers: [4, 8] }, child: 14, blocks: { 4: [], 8: [20] }, fired: [{ player: "expert" as const, card: "Nighthowl Pursuer" }] };
     p.nodes.find((n) => n.id === 45)!.options.push(attack);
     render([1, 1, 2, 0, 0], p);
     const lines = [...target.querySelectorAll(".log li")].map((li) => li.textContent!);
