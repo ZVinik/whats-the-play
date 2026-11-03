@@ -15,6 +15,7 @@ export type Decision = {
   ungraded?: "guessed";
   board?: string[]; // an attack's: the sorted cardKeys of every creature able to attack, so rows compare only on the same board
   inert?: boolean; // a trigger order whose options order the same triggers: nothing to score
+  alike?: boolean; // an option in an alike group was picked: its details are the group's, its `shown` its own
 };
 
 export type Row = {
@@ -125,7 +126,11 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
     if (n.kind === "attackers") cur = null;
     passed = null;
 
-    let [details, shown] = [[describeKey(option, n)], [describe(option, n, p, true)]];
+    // Every option of an alike group compares as the first one, so equal() holds across the group; `shown` stays its own.
+    const group = n.alike?.find((g) => g.includes(index));
+    const keyed = group ? n.options.find((o) => o.index === group[0])! : option;
+    let [details, shown] = [[describeKey(keyed, n)], [describe(option, n, p, true)]];
+    if (group) d.alike = true;
     if (n.kind === "attackers") {
       const ids = [...(label.attackers ?? [])].sort((a, b) => cardKey(v, a).localeCompare(cardKey(v, b)));
       [details, shown] = ids.length ? [ids.map((id) => cardName(v, id)).sort(), ids.map((id) => cardText(p, v, id))] : [["no attack"], ["no attack"]];
@@ -254,6 +259,7 @@ export function compare(p: Puzzle, userPath: number[]) {
       status = you.ungraded || expert.ungraded || boards ? "ungraded" : equal(you, expert) ? "same" : "different";
       note = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? "Involves a card the real game didn't show" : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
       if (you.kind === "land" && status === "different") note = `Expert: ${landName(expert)}; you: ${landName(you)}`;
+      if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) note = "Either is reasonable: these are alike";
       if (you.phase !== expert.phase) note = [note, "(cast in a different phase; timing isn't graded)"].filter(Boolean).join(" ");
     } else {
       const d = (you ?? expert)!;

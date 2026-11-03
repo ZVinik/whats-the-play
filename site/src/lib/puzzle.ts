@@ -64,6 +64,7 @@ export type PuzzleNode = {
   held?: string[];
   held_unpriced?: string[];
   source?: Firing; // the trigger a resolution choice belongs to
+  alike?: number[][]; // groups of option indexes a player may pick between freely (near-identical cards)
 };
 
 export type CardInfo = {

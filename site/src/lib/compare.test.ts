@@ -580,3 +580,26 @@ describe("plan 4a final fix B1", () => {
     expect(row).toMatchObject({ counted: true, note: "(cast in a different phase; timing isn't graded)" });
   });
 });
+
+describe("alike options", () => {
+  // A targets node over two near-identical cards; the expert took option 0, the user takes option 1.
+  const alikePuzzle = (alike?: number[][]) =>
+    puzzle(
+      [
+        node(0, "priority", view({ expert: { hand: [card(3, "Shock", noCard)], battlefield: [land(11)] } }), [[0, cast(3, "Shock"), 1]]),
+        node(1, "targets", view({ opponent: { battlefield: [card(30, "Imp"), card(31, "Sprite")] } }), [[0, { targets: [30] }, 2], [1, { targets: [31] }, 2]], alike ? { alike } : {}),
+        node(2, "end", view()),
+      ],
+      { expert_path: [0, 0] },
+    );
+
+  it("an alike pick compares as the same decision", () => {
+    const result = compare(alikePuzzle([[0, 1]]), [0, 1]);
+    expect(result.rows[0]).toMatchObject({ status: "same", counted: true, note: "Either is reasonable: these are alike" });
+    expect(result.matched).toBe(1);
+  });
+
+  it("alike is optional", () => {
+    expect(compare(alikePuzzle(), [0, 1]).rows[0].status).toBe("different");
+  });
+});
