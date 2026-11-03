@@ -1,10 +1,10 @@
 # Plan 3d: "real decision" signal (design)
 
-**Status (2026-11-03): approved by the user.** A second, less experienced grader's grades are in (below); tuning stays on the user's.
+**Status (2026-11-03): approved by the user, then revised the same day.** A measurement made while writing the plan (below, "Measured before planning") showed that rules over the graph can't separate the user's 2s from 3s, so the user changed what 3d promises: drop the clear 1s and rank the rest for the user's review.
 
 ## Intent
 
-3d decides which pinned turns become puzzles. It predicts the user's 1-to-5 grade for each pinned turn from the turn's graph, drops anything under 3, and keeps the grade as the puzzle's difficulty tag (spec, Puzzle selection 4 and 5). 4b's select-and-publish step uses it.
+3d screens which pinned turns reach the user's review. It predicts a 1-to-5 grade for each pinned turn from the turn's graph, drops the turns it predicts 1 (no decision), and ranks the rest so the user reviews the likely 3s and up first (spec, Puzzle selection 4 and 5). The user's own grade at review decides publishing (3 and up) and becomes the difficulty tag. 4b's select-and-publish step uses both.
 
 ## Decided by the user (2026-11-03)
 
@@ -14,13 +14,14 @@
   3. A real choice with what seems like a clear best answer.
   4. Several reasonable lines. Good players could disagree or miss it.
   5. Hard and instructive. Lots of different, seemingly reasonable lines to make.
-- **Floor:** 3 and up publish; 2 and below don't. The cutoff is one tunable number: the second grader's scores may move it.
-- **One score:** the predicted grade is both the filter and the difficulty tag (3 to 5). No separate difficulty estimate in this scope.
-- **Err toward dropping:** HOB has ~24,000 candidates, far more than a daily site needs; a dull puzzle costs more than a lost good one.
+- **Floor:** 3 and up publish; 2 and below don't, as the user grades them at review.
+- **What 3d promises (revised 2026-11-03): drop the clear 1s and rank the rest.** The predicted grade drops turns it predicts 1 and orders the rest for the user's review; the user decides 2 versus 3 (spec, Puzzle selection 8 already has a manual review). Tightening this back to a 3+ filter waits on numbers that support it.
+- **One score:** a single 1-to-5 grade, no separate difficulty estimate. The published tag is the user's review grade (3 to 5); the predicted one only screens and ranks.
+- **Err toward dropping** (for the 1s): HOB has ~24,000 candidates, far more than a daily site needs.
 - **Forge's AI against the expert: dropped.** It would need a new helper command, and a weak AI disagreeing with the expert says little.
-- **Counter-target fallback: take it.** A turn open only on its puzzle-turn +1/+1 counter target is pinned with that choice ungraded, and publishes only if the rest of the turn grades 3 or more. (An open counter in an earlier history still rejects: the starting position would be a guess.)
+- **Counter-target fallback: take it.** A turn open only on its puzzle-turn +1/+1 counter target is pinned with that choice ungraded, and is judged on the rest of the turn, like any other. (An open counter in an earlier history still rejects: the starting position would be a guess.)
 - **Near-identical targets, strict definition.** Two targets are near-identical only when they match on everything: name or full type line (creature types included), legendary or not, token or not, power and toughness, keywords, abilities, counters, damage, tapped and summoning-sick state, and attachments. Two vanilla non-legendary 2/2 Dwarf cards qualify; a Dwarf card and a 2/2 Dwarf token don't (token vs. non-token is meaningfully different). A choice between near-identical targets doesn't count toward the grade, and the comparison shows "either target is reasonable" instead of "different".
-- **Approach A** (below), pending the second grader.
+- **Approach A** (below). Approach C (Claude grading) as a second stage was offered and not chosen.
 
 ## The user's grades of the 19 HOB puzzles
 
@@ -83,11 +84,24 @@ They agree at the ends and on simple boards; she graded the two busiest boards (
 ## What gets built (Claude's proposal)
 
 - **The grade (pipeline).** A new pipeline step computes `grade` (1–5) and `grade_why` (the decisions it counted, as short text) for each pinned turn, from the turn's graph, the pinned row and the oracle (it needs rules text for the near-identical rule; the puzzle file drops card abilities). It runs inside `wtp puzzles` (`pipeline/src/wtp/puzzle.py` `build_puzzle`, ~line 99), which writes both fields into the puzzle file (format 1, additive). Turns under the floor are still written, with their grade, so the user can audit what is dropped; 4b's select-and-publish step applies the floor. Deterministic: no sampling, so no seed needed beyond the graph's own.
-- **The fallback (pipeline).** In `lines.expert_line` (`pipeline/src/wtp/lines.py`, the `len(outcomes) > 1` branch, ~line 250), when the outcomes left after later-turn evidence differ only in `counters` (`matching.outcome_differs`) and every one of them comes from the puzzle turn's own counter-target choice, pin one of them (the first in graph order, so it's deterministic) and add that decision's position to `uncompared`. The site already shows `uncompared` decisions as not compared. The grade ignores the decision, like any `uncompared` one.
-- **Near-identical targets (pipeline + site).** The puzzle file marks, per decision node, groups of options whose targets are near-identical (the strict rule above). The site's comparison (`site/src/lib/compare.ts`, `Comparison.svelte`) treats a pick from the expert's group as "either target is reasonable", not "different". The grade counts such a group as one option.
-- **Calibration on the 19 (user, 2026-11-03).** Fit the counts-to-grade mapping on the user's 19 grades. It passes when no puzzle the user graded 1 or 2 is predicted 3 or more, at least 5 of the user's 7 puzzles graded 3+ are predicted 3+ (HOB-011 is the likely loss: the graph can't tell it from HOB-016), and predicted grades are within one point of the user's.
-- **Fresh-sample gate, 3d's last gate (user, 2026-11-03).** Run the all-candidates sample on a new seed (~27 min wall at `--jobs 6`; the last one pinned 19). The user grades every new pin without seeing its predicted grade. It passes when, among the turns predicted 3+, at most 1 in 5 is one the user grades 2, and none is one the user grades 1. A miss sends the mapping back for tuning (an amendment, with the usual two reviewers).
+- **The fallback (pipeline).** In `lines.expert_line` (`pipeline/src/wtp/lines.py`, the `len(outcomes) > 1` branch, ~line 250), when the outcomes left after later-turn evidence differ only in `counters` and `power` (`matching.outcome_differs`; a +1/+1 counter changes power too, and all 3 open counter turns in the current sample show exactly that) and every one of them comes from the puzzle turn's own counter-target choice, pin one of them (the first in graph order, so it's deterministic) and add that decision's position to `uncompared`. The site already shows `uncompared` decisions as not compared. The grade ignores the decision, like any `uncompared` one.
+- **Near-identical targets (pipeline + site).** Same-name cards in the same state are already one option: the helper merges options by card description, which holds the name and all state (forge-helper/README.md; `View.describe`). So the rule only adds cards with different names that match on everything else (two different vanilla 2/2 Dwarves). The puzzle file marks, per decision node, groups of options whose targets are near-identical (the strict rule above). The site's comparison (`site/src/lib/compare.ts`, `Comparison.svelte`) treats a pick from the expert's group as "either target is reasonable", not "different". The grade counts such a group as one option.
+- **Calibration on the 19 (revised 2026-11-03).** Fit the counts-to-grade mapping on the user's 19 grades. It passes when no puzzle the user graded 3 or more is predicted 1, at least 2 of the user's three 1s are predicted 1, and the ranking puts the user's 3+ puzzles ahead: their median predicted grade is above the 2s' median. Dropping a 2 costs nothing (2s don't publish); HOB-010 (a 1) and HOB-013 (a 2) look the same to the graph (3 plans, 2 spells), so not every 1 can be caught without dropping some 2s.
+- **Fresh-sample gate, 3d's last gate (user, 2026-11-03).** Run the all-candidates sample on a new seed (~27 min wall at `--jobs 6`; the last one pinned 19). The user grades every new pin without seeing its predicted grade. It passes when no turn the user grades 3 or more was dropped, at least half the turns the user grades 1 were dropped, and the user's 3+ turns' median predicted grade is above the 2s'. A miss sends the mapping back for tuning (an amendment, with the usual two reviewers).
 - **No change to the helper (Java)**, the site's board, or 4a's format beyond the new fields.
+
+## Measured before planning (2026-11-03)
+
+A throwaway count over the 19 puzzles of distinct plans (the sets of spells cast, attacks and targets, ignoring order, payments and which land was played; discards not counted):
+
+| User's grade | Puzzles | Plans |
+|---|---|---|
+| 1 | 005, 008, 010 | 2, 2, 3 |
+| 2 | 002, 004, 007, 012, 013, 016, 017, 018, 019 | 3–36 (median 7) |
+| 3 | 006, 011, 014, 015 | 6–21 |
+| 4 | 001, 003, 009 | 5–192 |
+
+The 1s stand apart; the 2s and 3s overlap completely, because what separates them is judgment the graph can't see ("safe attacks", "one 3-drop is clearly best"). Raw node, end and decision counts overlap even more.
 
 ## Claude's calls (check these)
 
@@ -95,7 +109,8 @@ They agree at the ends and on simple boards; she graded the two busiest boards (
 - **The near-identical rule covers every choice of a card**, not only targets: discarding one of two identical cards (HOB-004, HOB-009), choosing between identical lands. The site's note reads "either is reasonable" for any such group.
 - **The grade is stored, not shown.** It goes in the puzzle file and the index only; showing it and scheduling the daily mix are 4b's.
 - **The fallback pins the first matching line in graph order**, so the result is deterministic.
-- **Turns under the floor are still written** with their grade, for auditing; 4b's select step applies the floor.
+- **Turns predicted 1 are still written** with their grade, for auditing; 4b's select step drops them.
+- **The published difficulty tag is the user's review grade**, not the predicted one, since the review decides 2 versus 3 anyway.
 
 ## Left to the builder
 
