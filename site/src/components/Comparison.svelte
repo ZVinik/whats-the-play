@@ -46,7 +46,7 @@
 <section class="comparison">
   <header>
     <h2>Matched {result.matched} of {result.total}</h2>
-    {#if result.sameEnd}<span class="pill same">Same final position</span>{/if}
+    {#if result.sameEnd}<span class="pill same">Same final position{result.blocksReal ? "" : " (blocks simulated)"}</span>{/if}
     {#if walk.explored.has("blocks")}<p class="flag">You went back after seeing the blocks</p>{/if}
     {#if walk.explored.has("library")}<p class="flag">You went back after seeing cards from your library</p>{/if}
     {#if !result.blocksReal}

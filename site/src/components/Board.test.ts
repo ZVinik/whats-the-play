@@ -460,3 +460,24 @@ describe("Board mana", () => {
     expect(r.walk.auto).toEqual([1]);
   });
 });
+
+describe("Board log, simulated blocks", () => {
+  const SIM = "Blocks simulated by Forge's AI: the real opponent never faced this board";
+  const noShock = structuredClone(fixture);
+  noShock.nodes.find((n) => n.id === 45)!.options.push({ index: 2, label: { attackers: [4, 8] }, child: 14 });
+  const lines = () => [...target.querySelectorAll(".log li")].map((li) => li.textContent);
+
+  it("says so once, right after the attack step, when the user's board at blocks was never the real one", () => {
+    render([1, 1, 2, 0, 0], noShock);
+    const at = lines().indexOf(SIM);
+    expect(at).toBeGreaterThan(0);
+    expect(lines().filter((l) => l === SIM).length).toBe(1);
+    expect(lines().slice(at - 6, at + 1)).toContain("Your Giant blocked by the opponent's Grizzly Bears"); // the attack step's own lines come before it
+    expect(lines()[at + 1]).toContain("left the battlefield"); // the damage step follows
+  });
+
+  it("is absent on the expert's own line", () => {
+    render(fixture.expert_path);
+    expect(lines()).not.toContain(SIM);
+  });
+});

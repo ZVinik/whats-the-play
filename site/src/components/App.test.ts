@@ -207,3 +207,25 @@ describe("App mana", () => {
     for (const id of [1, 3, 5]) expect(tapped(id)).toBe(lands.includes(id));
   });
 });
+
+describe("App, simulated blocks", () => {
+  it("the end pill says so when the final position matches but the blocks were simulated", async () => {
+    // The expert's attack reaches the same end through a node that shows Giant unblocked, so the user's blocked one differs.
+    const p = structuredClone(puzzle);
+    const unblocked = structuredClone(p.nodes.find((n) => n.id === 14)!);
+    unblocked.id = 71;
+    unblocked.state.combat = [{ attacker: 8, blockers: [] }, { attacker: 4, blockers: [] }];
+    p.nodes.push(unblocked);
+    p.nodes.find((n) => n.id === 35)!.options.push({ index: 3, label: { attackers: [4, 8] }, child: 71 });
+    p.expert_path = [3, 0, 0];
+    vi.stubGlobal("fetch", async (url: string) => ({ ok: true, json: async () => (url.endsWith("index.json") ? [{ id: "TST-001" }] : p) }));
+    await render("#/p/TST-001");
+    click(cardButton(8));
+    click(cardButton(4));
+    click(button("Attack"));
+    click(target.querySelector(".choices button"));
+    click(target.querySelector(".go-btn"));
+    click(button("Lock in my play"));
+    expect(target.textContent).toContain("Same final position (blocks simulated)");
+  });
+});

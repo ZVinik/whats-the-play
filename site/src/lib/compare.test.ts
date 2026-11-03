@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
-import { compare, decisions, endSummary, type Row } from "./compare";
+import { compare, decisions, endSummary, realBlocks, type Row } from "./compare";
 import type { Label, Puzzle, PuzzleNode } from "./puzzle";
 
 // The expert's line: Mountain A, Shock at Bears C (pay Mountain 11), Fae Adventurer and its trigger at Bears C,
@@ -381,5 +381,71 @@ describe("endSummary", () => {
       expert: { life: 20, died: ["Elk"], hand: ["Island"], untapped: ["Mountain"] },
       opponent: { life: 17, died: ["Wolf"], hand: ["a hidden card", "a hidden card"], untapped: [] },
     });
+  });
+});
+
+describe("realBlocks", () => {
+  // Shock never cast: Mountain A, pass, then the same attack by the same creatures as the expert's, into the expert's
+  // damage node, so even the AI's blocks equal the real ones.
+  const noShock = () => copy((_, at) => at(45).options.push({ index: 2, label: { attackers: [4, 8] }, child: 14 }));
+  const NO_SHOCK = [1, 1, 2, 0, 0];
+  const OTHER_MOUNTAIN = [1, 0, 2, 1, 0, 0, 0, 0, 0, 2, 0, 0];
+  const withSource = () => copy((_, at) => (at(25).source = { player: "expert", card: "Fae Adventurer" }));
+
+  it("is null until the attack is declared", () => {
+    expect(realBlocks(fixture, [1, 0, 2, 0, 0, 0, 0, 0, 0])).toBeNull();
+    expect(compare(fixture, [1, 0, 2, 0, 0, 0, 0, 0, 0]).blocksReal).toBe(true);
+  });
+
+  it("is true on the expert's path, and when only the Mountain that paid for Shock differs", () => {
+    expect(realBlocks(fixture, EXPERT)).toBe(true);
+    const p = withSource();
+    expect(realBlocks(p, OTHER_MOUNTAIN)).toBe(true);
+    expect(compare(p, OTHER_MOUNTAIN).blocksReal).toBe(true);
+  });
+
+  it("is false for the same attack on a different board, even when the blocks come out equal", () => {
+    const p = noShock();
+    expect(realBlocks(p, NO_SHOCK)).toBe(false);
+    expect(compare(p, NO_SHOCK).blocksReal).toBe(false);
+  });
+
+  it("is false when the blocks differ", () => {
+    const p = copy((_, at) => (at(14).state.combat = [{ attacker: 8, blockers: [] }, { attacker: 4, blockers: [] }]));
+    // The user's path reaches node 43, whose Giant is blocked; the expert's node 14 now shows it unblocked.
+    expect(realBlocks(p, [1, 0, 2, 0, 0, 0, 0, 1, 0, 2, 0, 0])).toBe(false);
+  });
+
+  it("is false when the untapped lands differ", () => {
+    const p = withSource();
+    p.nodes.find((n) => n.id === 27)!.state.expert.battlefield.find((c) => c.id === 11)!.tapped = true;
+    expect(realBlocks(p, OTHER_MOUNTAIN)).toBe(false);
+    expect(compare(p, OTHER_MOUNTAIN).blocksReal).toBe(false);
+  });
+
+  it("works when the path goes from the attack straight to the end, with no combat in any view", () => {
+    const p = copy((q, at) => {
+      at(35).options.find((o) => o.index === 2)!.child = 20;
+      q.expert_path = EXPERT.slice(0, 10);
+    });
+    expect(realBlocks(p, p.expert_path)).toBe(true);
+    expect(realBlocks(p, [1, 0, 2, 0, 0, 0, 0, 0, 0, 1])).toBe(false); // a smaller attack
+  });
+
+  it("reads blocks from the Blockers step, not the declare-attackers priority node", () => {
+    // The expert passes at declare attackers (attackers shown, no blockers yet); the user goes straight to blocks.
+    // Both end up with Giant blocked by Bears C, so reading the priority node would make them differ.
+    const p = copy((q, at) => {
+      const s = structuredClone(at(35).state);
+      s.phase = "DECLARE_ATTACKERS";
+      s.combat = [{ attacker: 8, blockers: [] }, { attacker: 4, blockers: [] }];
+      q.nodes.push(node(70, "priority", s, [[0, pass, 14]]));
+      const attack = at(35).options.find((o) => o.index === 2)!;
+      at(35).options.push({ index: 3, label: attack.label, child: 14 });
+      attack.child = 70;
+      q.expert_path = [...EXPERT.slice(0, 10), 0, ...EXPERT.slice(10)];
+    });
+    expect(realBlocks(p, p.expert_path)).toBe(true);
+    expect(realBlocks(p, [...EXPERT.slice(0, 9), 3, 0, 0])).toBe(true);
   });
 });

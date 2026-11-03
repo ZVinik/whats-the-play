@@ -5,7 +5,9 @@ Forge's AI blocks however it likes, but 17Lands records which attackers were blo
 the graph with the AI's blocks only locates the block declarations (the checkpoints of lines that
 agree with the record); `blocks` lists what the opponent could declare at each; and the graphs
 rebuilt with the recorded-consistent blocks as overrides decide the turn. A turn is used only if all
-of that leaves exactly one outcome (spec, Puzzle selection 3)."""
+of that leaves exactly one outcome (spec, Puzzle selection 3). The pinned graph then keeps the
+recorded blocks only at the expert's own declaration: every other one gets the AI's, because the
+real opponent never faced those boards (the site labels them simulated)."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -153,6 +155,37 @@ def _stopped(graph: dict) -> Verdict | None:
     return _verdict(why, graph)
 
 
+def _narrow(
+    helper: Helper,
+    position: dict,
+    seed: int,
+    max_nodes: int,
+    line: Line,
+    graph: dict,
+    hyp: dict,
+    block_key: dict[tuple[int, ...], str],
+    rec: Recorded,
+    lk: Lookups,
+) -> tuple[dict, dict] | Verdict:
+    """Rebuild the graph with the recorded blocks at the pinned line's declaration only. Option
+    indices depend on the position alone and nothing before the checkpoint sees an override, so
+    the path survives; the match checks it anyway. `uncompared` may change, since a merged node's
+    view comes from the first path found."""
+    if not hyp:
+        return graph, hyp
+    key = block_key[line.checkpoint or ()]
+    one = {key: hyp[key]}
+    if hyp == one:
+        return graph, hyp
+    g = _graph(helper, position, seed, max_nodes, block_overrides=one)
+    if stop := _stopped(g):
+        return stop
+    kept = match_lines(g, rec, lk).lines
+    if any(ln.path == line.path and ln.outcome == line.outcome for ln in kept):
+        return g, one
+    return _verdict("blocks_rebuild", g)
+
+
 def expert_line(
     helper: Helper,
     position: dict,
@@ -175,6 +208,7 @@ def expert_line(
     # Only ends on lines that can count may label the turn: on an attacking turn the AI's blocks
     # are a guess, so only the override graphs' overridden lines count, as for `found`.
     pruned = not rec.attackers and bool(first.unfired)
+    block_key: dict[tuple[int, ...], str] = {}
     found: list[tuple[Line, dict, dict]] = []  # line, its graph, that graph's overrides
     if not rec.attackers:
         found = [(ln, ai, {}) for ln in first.lines]
@@ -182,7 +216,6 @@ def expert_line(
         if not first.checkpoints:
             return _verdict("no_match", ai)
         options: dict[str, list[dict]] = {}
-        block_key: dict[tuple[int, ...], str] = {}
         for cp in first.checkpoints:
             try:
                 reply = helper.request("blocks", position=position, seed=seed, path=list(cp))
@@ -229,6 +262,14 @@ def expert_line(
                 "ambiguous", ai, pruned=pruned, detail=detail, differs=differs, kills=kills
             )
         ln, g, hyp = next(f for f in found if f[0].outcome == settled)
+        narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+        if isinstance(narrowed, Verdict):
+            return narrowed
+        g, hyp = narrowed
         return _verdict("pinned", g, ln, hyp, pruned, "later_turns", differs, kills)
     ln, g, hyp = found[0]
+    narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+    if isinstance(narrowed, Verdict):
+        return narrowed
+    g, hyp = narrowed
     return _verdict("pinned", g, ln, hyp, pruned)

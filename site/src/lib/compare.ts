@@ -1,6 +1,6 @@
 import { entries, events } from "./events";
 import type { Label, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
-import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, type Seat } from "./text";
+import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, phaseStep, type Seat } from "./text";
 import { nodesOf } from "./walk";
 
 export type Decision = {
@@ -149,9 +149,14 @@ function pair(us: Decision[], es: Decision[]): Map<Decision, Decision> {
   return paired;
 }
 
-// Blocks are compared as cards, not node IDs, so a different land tapped earlier doesn't make them differ.
+const [ATTACKERS, BLOCKERS] = [phaseStep("DECLARE_ATTACKERS"), phaseStep("DECLARE_BLOCKERS")];
+const phaseOf = (n: PuzzleNode) => phaseStep(n.phase ?? n.state.phase);
+
+// Blocks are compared as cards, not node IDs, so a different land tapped earlier doesn't make them differ. Only a
+// node at the Blockers step or later counts: the declare-attackers priority node can show attackers with `blockers: []`
+// before any block exists.
 function blocksOf(nodes: PuzzleNode[], attack: Decision): string {
-  const v = nodes.slice(attack.step + 1).find((x) => x.state.combat.length)?.state;
+  const v = nodes.slice(attack.step + 1).find((x) => phaseOf(x) >= BLOCKERS && x.state.combat.length)?.state;
   return JSON.stringify(v?.combat.flatMap((c) => c.blockers.map((b) => `${cardKey(v, c.attacker)} < ${cardKey(v, b)}`)).sort() ?? []);
 }
 
@@ -193,12 +198,39 @@ function endKey(p: Puzzle, v: View): string {
   return JSON.stringify([entries(flat).map((e) => `${e.seat}|${e.zone}|${e.desc}`).sort(), facts]);
 }
 
+// The step (nodes[i] to nodes[i + 1]) after which the attack has been declared and blocks are next, or the path's
+// last step if it never gets past the Attackers step. The board at blocks is nodes[i]. Real nodes say
+// COMBAT_DECLARE_ATTACKERS and the fixture's shorter names, so it reads phaseStep and never a phase string.
+export function blocksStep(nodes: PuzzleNode[], attack: Decision): number {
+  const next = nodes.findIndex((n, i) => i > attack.step && phaseOf(n) > ATTACKERS);
+  return next < 0 ? nodes.length - 1 : next - 1;
+}
+
+const untapped = (p: Puzzle, v: View, s: Seat) => v[s].battlefield.filter((c) => !c.tapped && !isCreature(c) && c.name && p.cards[c.name]?.land).length;
+
+// Whether the opponent's blocks on this path are the recorded ones: the real opponent only faced the expert's board
+// at blocks. Open mana counts (a blocker's decision reads it) though which land paid does not. Null while there is
+// no attack to judge, or none on the expert's line to compare with.
+export function realBlocks(p: Puzzle, path: number[]): boolean | null {
+  const attack = decisions(p, path).find((d) => d.kind === "attack");
+  const expert = decisions(p, p.expert_path).find((d) => d.kind === "attack");
+  if (!attack || !expert) return null;
+  const [mine, theirs] = [path, p.expert_path].map((x) => nodesOf(p, x));
+  const [a, b] = [mine[blocksStep(mine, attack)].state, theirs[blocksStep(theirs, expert)].state];
+  return (
+    equal(attack, expert) &&
+    endKey(p, a) === endKey(p, b) &&
+    SEATS.every((s) => untapped(p, a, s) === untapped(p, b, s)) &&
+    blocksOf(mine, attack) === blocksOf(theirs, expert)
+  );
+}
+
 export function compare(p: Puzzle, userPath: number[]) {
   const [us, es] = [decisions(p, userPath), decisions(p, p.expert_path)];
   const [uNodes, eNodes] = [nodesOf(p, userPath), nodesOf(p, p.expert_path)];
   const [uAttack, eAttack] = [us.find((d) => d.kind === "attack"), es.find((d) => d.kind === "attack")];
   // A side that never declared attackers has no blocks to differ: its missing rows already say so.
-  const blocksReal = !uAttack || !eAttack || (equal(uAttack, eAttack) && blocksOf(uNodes, uAttack) === blocksOf(eNodes, eAttack));
+  const blocksReal = realBlocks(p, userPath) ?? true;
   const late = (d: Decision | undefined, attack: Decision | undefined) => !blocksReal && !!d && !!attack && d.step > attack.step;
 
   const makeRow = (you?: Decision, expert?: Decision): Row => {

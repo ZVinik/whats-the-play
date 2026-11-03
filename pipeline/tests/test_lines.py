@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
@@ -63,10 +64,15 @@ def blocks(fp: str, *assignments: dict, key: str | None = None) -> dict:
 
 
 class Helper:
-    """Canned replies: `ai` for a graph without overrides, `real` for one with them, and `blocks`
-    by path."""
+    """Canned replies: `ai` for a graph without overrides, `real` for one with them (or a function
+    of the overrides, to answer the narrowed request differently), and `blocks` by path."""
 
-    def __init__(self, ai: dict, blocks: dict | None = None, real: dict | None = None):
+    def __init__(
+        self,
+        ai: dict,
+        blocks: dict | None = None,
+        real: dict | Callable[[dict], dict] | None = None,
+    ):
         self.ai, self.blocks, self.real = ai, blocks or {}, real
         self.calls: list[tuple[str, dict]] = []
 
@@ -79,7 +85,7 @@ class Helper:
             return reply
         graph = self.real if "block_overrides" in fields else self.ai
         assert graph is not None
-        return graph
+        return graph if isinstance(graph, dict) else graph(fields["block_overrides"])
 
     def overrides(self) -> list[dict]:
         return [f["block_overrides"] for c, f in self.calls if "block_overrides" in f]
@@ -164,9 +170,10 @@ def test_hypotheses_zip_not_product(lk):
         attacks(REAL_END, REAL_END),
     )
     assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == "pinned"
-    assert h.overrides() == [
+    assert h.overrides()[:-1] == [
         {"fpA": {"blocks": {"5": [b]}}, "fpB": {"blocks": {"5": [b]}}} for b in (21, 22, 23)
     ]
+    assert list(h.overrides()[-1]) == ["fpA"]
 
 
 def test_pinned_verdict_keeps_the_first_agreeing_hypothesis(lk):
@@ -179,7 +186,8 @@ def test_pinned_verdict_keeps_the_first_agreeing_hypothesis(lk):
     )
     v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
     assert (v.reason, v.path) == ("pinned", (0, 0))
-    assert v.block_overrides == h.overrides()[0] != h.overrides()[1]
+    assert v.block_overrides == {"fpA": h.overrides()[0]["fpA"]}
+    assert h.overrides()[0] != h.overrides()[1]
 
 
 def test_a_short_assignment_list_repeats_its_first(lk):
@@ -189,7 +197,8 @@ def test_a_short_assignment_list_repeats_its_first(lk):
         attacks(REAL_END, REAL_END),
     )
     expert_line(h, POSITION, ATTACKED, lk, 7, 100)
-    assert [o["fpB"]["blocks"]["5"] for o in h.overrides()] == [[21], [22], [21]]
+    assert [o["fpB"]["blocks"]["5"] for o in h.overrides()[:-1]] == [[21], [22], [21]]
+    assert len(h.overrides()[-1]) == 1
 
 
 @pytest.mark.parametrize("code", ["not_at_blocks", "rejected"])
@@ -382,10 +391,7 @@ def test_settled_ambiguity_is_pinned_with_detail(lk):
     assert (v.reason, v.outcome, v.detail) == ("pinned", outcome(COUNTERED, lk), "later_turns")
     assert (v.differs, v.kills) == (("counters",), ("killed:no_match@user4:oppo_life",))
     # The first found line with the settled Outcome: its graph and block overrides.
-    assert v.path == (0, 1, 0) and v.block_overrides == {
-        "fpA": {"blocks": BLOCKED},
-        "fpB": {"blocks": BLOCKED},
-    }
+    assert v.path == (0, 1, 0) and v.block_overrides == {"fpB": {"blocks": BLOCKED}}
     assert v.graph == attacks(AI_END, COUNTERED)
 
 
@@ -408,3 +414,62 @@ def test_without_settle_ambiguous_is_unchanged(lk):
         POSITION, ATTACKED, lk, 7, 100, lambda o: pytest.fail("settled a pinned turn"),
     )  # fmt: skip
     assert (pinned.reason, pinned.detail, pinned.differs) == ("pinned", None, None)
+
+
+def test_only_the_expert_lines_declaration_keeps_real_blocks(lk):
+    both = attacks(REAL_END, REAL_END)
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", BLOCKED)},
+        lambda o: both if len(o) == 2 else attacks(REAL_END, OTHER_END),
+    )
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert (v.reason, v.path) == ("pinned", (0, 0))
+    assert v.block_overrides == {"fpA": {"blocks": BLOCKED}}
+    assert h.overrides()[-1] == v.block_overrides
+    assert v.graph == attacks(REAL_END, OTHER_END)
+
+
+def test_one_declaration_needs_no_rebuild(lk):
+    h = Helper(attacks(AI_END), {(0, 0): blocks("fpA", BLOCKED)}, attacks(REAL_END))
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100)
+    assert h.overrides() == [v.block_overrides]
+
+
+def test_no_attack_is_not_narrowed(lk):
+    g = Graph()
+    g.opt(0, PASS, g.end(START))
+    h = Helper(done(g))
+    expert_line(h, POSITION, rec(START), lk, 7, 100)
+    assert [c for c, _ in h.calls] == ["graph"]
+
+
+def test_rebuild_that_loses_the_line_rejects(lk):
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", BLOCKED)},
+        lambda o: attacks(REAL_END, REAL_END) if len(o) == 2 else attacks(OTHER_END, OTHER_END),
+    )
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == "blocks_rebuild"
+
+
+def test_narrowed_graph_status_becomes_the_reason(lk):
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", BLOCKED)},
+        lambda o: (
+            attacks(REAL_END, REAL_END)
+            | ({} if len(o) == 2 else {"status": "too_large", "reason": None})
+        ),
+    )
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).reason == "too_large"
+
+
+def test_settled_ambiguity_is_narrowed_too(lk):
+    h = Helper(
+        attacks(AI_END, AI_END),
+        {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", BLOCKED)},
+        attacks(AI_END, COUNTERED),
+    )
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100, lambda o: (outcome(COUNTERED, lk), ()))
+    assert h.overrides()[-1] == v.block_overrides == {"fpB": {"blocks": BLOCKED}}

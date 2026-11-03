@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { blocksStep, decisions, realBlocks } from "../lib/compare";
   import { events } from "../lib/events";
   import { attackOption, autoOption, boardChoice, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
@@ -14,11 +15,21 @@
   // fieldset that Lock in disables.
   let { walk = $bindable(), onlock, children }: { walk: Walk; onlock: () => void; children?: Snippet } = $props();
 
+  const SIMULATED = "Blocks simulated by Forge's AI: the real opponent never faced this board";
+
   const puzzle = $derived(walk.puzzle);
   const node = $derived(current(walk));
   const view = $derived(node.state);
   const nodes = $derived(nodesOf(puzzle, walk.path));
-  const log = $derived(nodes.slice(1).flatMap((n, i) => events(nodes[i].state, n.state)));
+  // Combat lines can't carry the label (a no-blocks declaration adds none), so it is a line of its own after the step
+  // into blocks, computed once per path.
+  const simulated = $derived.by(() => {
+    const attack = decisions(puzzle, walk.path).find((d) => d.kind === "attack");
+    return attack && realBlocks(puzzle, walk.path) === false ? blocksStep(nodes, attack) : -1;
+  });
+  const log = $derived(
+    nodes.slice(1).flatMap((n, i) => [...events(nodes[i].state, n.state), ...(i === simulated ? [SIMULATED] : [])]),
+  );
 
   // A selection or menu belongs to the node it was made on, so each is stored with the path it was made at and
   // reads as empty once the walk has moved. An effect that cleared them would race a click made right after mount.
