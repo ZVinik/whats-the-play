@@ -26,6 +26,7 @@ from wtp.forge import ForgeHelper, HelperError, TooSlow
 from wtp.history import Held, Rebuilt
 from wtp.lines import Verdict
 from wtp.matching import EndState, Outcome
+from wtp.puzzle import build_puzzle
 from wtp.replay import iter_games
 
 
@@ -1071,3 +1072,30 @@ def test_without_held_up_flag_the_helper_is_never_started(tmp_path, monkeypatch)
     code, out = held_run(monkeypatch, tmp_path, {}, flag=False)
     assert HeldHelper.started == 0 and HeldHelper.requests == []
     assert all("held" not in n for n in json.loads((out / "TST-001.json").read_text())["nodes"])
+
+
+def test_grade_writes_grade_and_index(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        "wtp.cli.OracleDb", SimpleNamespace(from_jsonl_gz=lambda p: synthetic_oracle())
+    )
+    out = tmp_path / "out"
+    out.mkdir()
+    for name in ("TST-002", "TST-001"):
+        puzzle = build_puzzle(synthetic_row(), synthetic_graph(), synthetic_oracle(), name)
+        (out / f"{name}.json").write_text(json.dumps(puzzle), encoding="utf-8")
+    (out / "index.json").write_text('[{"id": "TST-001"}]', encoding="utf-8")
+    grades = tmp_path / "grades.json"
+    grades.write_text(json.dumps({"TST-001": {"user": 3, "second": 2}, "TST-002": {"user": 1}}))
+    code = main(
+        ["grade", "--data-dir", str(tmp_path), "--puzzles", str(out), "--grades", str(grades)]
+    )
+    assert code == 0
+    written = {n: json.loads((out / f"{n}.json").read_text()) for n in ("TST-001", "TST-002")}
+    assert all(isinstance(p["grade"], int) and p["grade_why"] for p in written.values())
+    index = json.loads((out / "index.json").read_text())
+    assert index == [{"id": n, "grade": written[n]["grade"]} for n in ("TST-001", "TST-002")]
+    shown = capsys.readouterr().out
+    assert len([ln for ln in shown.splitlines() if ln.startswith(("PASS", "FAIL"))]) == 3
+    assert all(
+        b"\r" not in p.read_bytes() and p.read_bytes().endswith(b"\n") for p in out.iterdir()
+    )

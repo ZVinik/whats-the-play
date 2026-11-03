@@ -1,0 +1,389 @@
+import pytest
+from wtp.grade import Grade, alike_groups, alike_key, grade_puzzle, with_grade
+from wtp.oracle import OracleCard, OracleDb
+
+CONTESTED = "an attack into blockers that could kill or trade"
+RACING = "attack or hold back to block"
+SPELLS = "2 different spells to cast"
+
+
+def _oracle() -> OracleDb:
+    def card(name, type_line="Creature — Bear", cost="{1}{G}", text="", keywords=()):
+        return OracleCard(
+            name,
+            cost,
+            type_line,
+            text,
+            tuple(keywords),
+            "normal",
+            (name,),
+            face_texts=(text,),
+            face_mana_costs=(cost,),
+        )
+
+    def dwarf(name, **kw):
+        return card(name, "Creature — Dwarf", "{1}{R}", **kw)
+
+    return OracleDb(
+        [
+            card("Bear"),
+            card("Shock", "Instant", "{R}", "Shock deals 2 damage to any target."),
+            card("Mountain", "Basic Land — Mountain", ""),
+            card("Forest", "Basic Land — Forest", ""),
+            card("Ogre", "Creature — Ogre", "{3}{R}"),
+            card("Rat", "Creature — Rat", "{B}"),
+            card("Wall", "Creature — Wall", "{1}", "Wall can't block."),
+            dwarf("Dwarf A", text="Dwarf A is a Dwarf."),
+            dwarf("Dwarf B", text="Dwarf B is a Dwarf."),
+            dwarf("Dwarf C", text="Dwarf C is a Dwarf."),
+            card("Elf B", "Creature — Elf", "{1}{R}", "Elf B is a Dwarf."),
+            dwarf("Flier B", keywords=("Flying",), text="Flier B is a Dwarf."),
+            card("Costly B", "Creature — Dwarf", "{3}{R}", "Costly B is a Dwarf."),
+            card("Green B", "Creature — Dwarf", "{1}{G}", "Green B is a Dwarf."),
+            card("Aura", "Enchantment — Aura", "{R}", "Enchant creature"),
+        ]
+    )
+
+
+def _card(id, name, **extra):
+    return {
+        "id": id,
+        "name": name,
+        "tapped": False,
+        "sick": False,
+        "counters": {},
+        "damage": 0,
+        "token": False,
+        "keywords": [],
+        **extra,
+    }
+
+
+def _creature(id, name, power, toughness, **extra):
+    return _card(id, name, power=power, toughness=toughness, **extra)
+
+
+def _view(hand=(), mine=(), theirs=(), opp_zones=None, my_zones=None):
+    side = {
+        "life": 20,
+        "lands_played": 0,
+        "pool": [],
+        "command": [],
+        "exile": [],
+        "graveyard": [],
+        "library": [],
+        "hand": [],
+        "battlefield": [],
+    }
+    return {
+        "turn": 3,
+        "phase": "MAIN1",
+        "active": "expert",
+        "stack": [],
+        "combat": [],
+        "expert": {**side, "hand": list(hand), "battlefield": list(mine), **(my_zones or {})},
+        "opponent": {**side, "battlefield": list(theirs), **(opp_zones or {})},
+    }
+
+
+def _node(id, kind, options, view=None):
+    """OPTIONS are (label, child) pairs, indexed by position; no options makes an end."""
+    return {
+        "id": id,
+        "kind": kind if options else "end",
+        "phase": "MAIN1",
+        "state": view or _view(),
+        "options": [
+            {"index": i, "label": lb, "child": c, "fired": []} for i, (lb, c) in enumerate(options)
+        ],
+    }
+
+
+def _puzzle(nodes, expert_path=()):
+    return {
+        "format": 1,
+        "id": "TST-001",
+        "root": nodes[0]["id"],
+        "expert_path": list(expert_path),
+        "uncompared": [],
+        "held_up": [],
+        "held_detail": "determined",
+        "held_unpriced": [],
+        "cards": {},
+        "nodes": nodes,
+    }
+
+
+def _cast(card, face):
+    return {"action": "cast", "card": card, "face": face}
+
+
+PASS = {"action": "pass"}
+TARGET = lambda *t: {"action": "target", "targets": list(t)}  # noqa: E731
+ATTACK = lambda *a: {"attackers": list(a)}  # noqa: E731
+
+
+def _end(id, view=None):
+    return _node(id, "end", [], view)
+
+
+def _attack_graph(attacker, theirs):
+    """Root: an attack choice for card 20, then ends."""
+    view = _view(mine=[attacker], theirs=theirs)
+    return _puzzle(
+        [_node(0, "attackers", [(ATTACK(), 1), (ATTACK(20), 2)], view), _end(1), _end(2)]
+    )
+
+
+def _bear(**kw):
+    return _creature(20, "Bear", "2", "2", **kw)
+
+
+def _grade(puzzle):
+    return grade_puzzle(puzzle, _oracle())
+
+
+def test_one_spell_and_a_land_choice_is_two_plans():
+    view = _view(hand=[_card(10, "Mountain"), _card(11, "Forest"), _card(12, "Bear")])
+    land = lambda i: {"action": "play_land", "card": i}  # noqa: E731
+    after = [_cast(12, "Bear"), PASS]
+    nodes = [
+        _node(0, "priority", [(land(10), 1), (land(11), 2)], view),
+        _node(1, "priority", [(after[0], 3), (after[1], 4)], view),
+        _node(2, "priority", [(after[0], 3), (after[1], 4)], view),
+        _end(3),
+        _end(4),
+    ]
+    assert _grade(_puzzle(nodes)) == Grade(1, ("2 plans",), 2)
+
+
+def _two_spells(attack=False, targets=("opponent",), theirs=(), reverse=False):
+    """Bear, Shock (targets as given) or pass; then, when ATTACK, an attack with the 2/2 Bear."""
+    view = _view(
+        hand=[_card(12, "Bear"), _card(13, "Shock")],
+        mine=[_bear()] if attack else [],
+        theirs=theirs,
+    )
+    done = 9 if attack else 10
+    nodes = [
+        _node(
+            0, "priority", [(_cast(12, "Bear"), done), (_cast(13, "Shock"), 1), (PASS, done)], view
+        ),
+        _node(1, "targets", [(TARGET(t), done) for t in targets], view),
+        _end(10),
+        _end(11),
+    ]
+    if attack:
+        nodes.append(_node(9, "attackers", [(ATTACK(), 10), (ATTACK(20), 11)], view))
+    if reverse:
+        for n in nodes:
+            n["options"].reverse()
+    return _puzzle(nodes)
+
+
+def test_two_spells_alone_are_still_one():
+    g = _grade(_two_spells())
+    assert (g.plans, g.grade) == (3, 1)
+
+
+def test_two_spells_and_a_contested_attack():
+    g = _grade(_two_spells(attack=True, theirs=[_creature(30, "Ogre", "3", "3")]))
+    assert (g.plans, g.grade) == (6, 4)
+    assert SPELLS in g.why and CONTESTED in g.why
+
+
+def test_one_removal_two_targets_is_not_dropped():
+    view = _view(
+        hand=[_card(13, "Shock")],
+        theirs=[_creature(30, "Ogre", "3", "3"), _creature(31, "Rat", "1", "1")],
+    )
+    nodes = [
+        _node(0, "priority", [(_cast(13, "Shock"), 1), (PASS, 4)], view),
+        _node(1, "targets", [(TARGET(30), 4), (TARGET(31), 4)], view),
+        _end(4),
+    ]
+    g = _grade(_puzzle(nodes))
+    assert g.plans == 3 and g.grade >= 2
+
+
+def test_repeated_activation_is_its_own_plan():
+    view = _view(mine=[_bear()])
+    pump = {"action": "activate", "card": 20, "ability": "{R}: +1/+0"}
+    nodes = [
+        _node(0, "priority", [(pump, 1), (PASS, 3)], view),
+        _node(1, "priority", [(pump, 3), (PASS, 3)], view),
+        _end(3),
+    ]
+    assert _grade(_puzzle(nodes)).plans == 3
+
+
+def test_free_attack_adds_no_plan():
+    view = _view(hand=[_card(12, "Bear")], mine=[_bear()])
+    nodes = [
+        _node(0, "priority", [(_cast(12, "Bear"), 1), (PASS, 1)], view),
+        _node(1, "attackers", [(ATTACK(), 2), (ATTACK(20), 3)], view),
+        _end(2),
+        _end(3),
+    ]
+    plain = [_node(0, "priority", [(_cast(12, "Bear"), 1), (PASS, 1)], view), _end(1)]
+    assert _grade(_puzzle(nodes)).plans == _grade(_puzzle(plain)).plans == 2
+
+
+def test_racing_attack_counts():
+    theirs = [_creature(30, "Ogre", "3", "3", tapped=True)]
+    g = _grade(_attack_graph(_bear(), theirs))
+    assert RACING in g.why and g.plans == 2
+    g = _grade(_attack_graph(_bear(keywords=["vigilance"]), theirs))
+    assert g.plans == 1 and RACING not in g.why
+
+
+@pytest.mark.parametrize(
+    "blocker, contested",
+    [
+        (_creature(30, "Rat", "1", "1"), False),
+        (_creature(30, "Rat", "1", "1", keywords=["deathtouch"]), True),
+        (_creature(30, "Ogre", "3", "3"), True),
+    ],
+)
+def test_safe_attack_is_not_contested(blocker, contested):
+    g = _grade(_attack_graph(_creature(20, "Bear", "3", "3"), [blocker]))
+    assert (CONTESTED in g.why) is contested
+    assert (RACING in g.why) is (not contested)
+
+
+@pytest.mark.parametrize("keyword, contested", [("", False), ("reach", True), ("flying", True)])
+def test_flyer_is_contested_only_by_flying_or_reach(keyword, contested):
+    blocker = _creature(30, "Ogre", "3", "3", keywords=[keyword] if keyword else [])
+    g = _grade(_attack_graph(_bear(keywords=["flying"]), [blocker]))
+    assert (CONTESTED in g.why) is contested
+
+
+def test_menace_needs_two_blockers():
+    ogre, other = _creature(30, "Ogre", "3", "3"), _creature(31, "Ogre", "3", "3")
+    wall = _creature(31, "Wall", "3", "3")
+    for theirs, contested in (([ogre], False), ([ogre, other], True), ([ogre, wall], False)):
+        g = _grade(_attack_graph(_bear(keywords=["menace"]), theirs))
+        assert (CONTESTED in g.why) is contested, theirs
+
+
+def test_one_spell_with_a_target_choice_is_not_dropped():
+    view = _view(
+        hand=[_card(13, "Shock")],
+        mine=[_bear()],
+        theirs=[_creature(30, "Ogre", "3", "3"), _creature(31, "Rat", "1", "1")],
+    )
+    nodes = [
+        _node(0, "priority", [(_cast(13, "Shock"), 1), (PASS, 2)], view),
+        _node(1, "targets", [(TARGET(30), 2), (TARGET(31), 2)], view),
+        _node(2, "attackers", [(ATTACK(), 3), (ATTACK(20), 4)], view),
+        _end(3),
+        _end(4),
+    ]
+    assert _grade(_puzzle(nodes)).grade >= 2
+
+
+def test_choices_over_sampled_cards_add_no_plan():
+    hand = [_card(40, "Bear", sampled=True), _card(41, "Shock", sampled=True)]
+    discard = {"cards": [40]}, {"cards": [41]}
+    nodes = [_node(0, "discard", [(discard[0], 1), (discard[1], 1)], _view(hand=hand)), _end(1)]
+    g = _grade(_puzzle(nodes))
+    assert g.plans == _grade(_puzzle([_end(0)])).plans == 1 and g.grade == 1
+
+
+def _alike_node(second="Dwarf B", extra=(), **second_fields):
+    """Targets node naming Dwarf A (30) and SECOND (31, with fields changed or placed elsewhere)."""
+    where = second_fields.pop("where", ("opponent", "battlefield"))
+    first = _creature(30, "Dwarf A", "2", "2")
+    other = _creature(31, second, "2", "2", **second_fields)
+    view = _view(theirs=[first, *extra])
+    side, zone = where
+    view[side][zone] = [*view[side][zone], other]
+    return _node(0, "targets", [(TARGET(30), 1), (TARGET(31), 1)], view)
+
+
+def test_alike_groups_cards_differing_only_in_name():
+    assert alike_groups(_alike_node(), _oracle()) == [[0, 1]]
+    assert alike_key(_alike_node()["state"], 30, _oracle()) is not None
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        dict(second="Dwarf B Token", token=True),
+        dict(tapped=True),
+        dict(counters={"P1P1": 1}),
+        dict(second="Elf B"),
+        dict(second="Flier B"),
+        dict(extra=[_card(60, "Aura", attached_to=30)]),
+        dict(second="Costly B"),
+        dict(second="Green B"),
+        dict(where=("expert", "battlefield")),
+        dict(where=("opponent", "graveyard")),
+        dict(damage=1),
+        dict(sick=True),
+        dict(keywords=["flying"]),
+    ],
+    ids=[
+        "token",
+        "tapped",
+        "counters",
+        "type",
+        "keyword",
+        "aura",
+        "cost",
+        "colour",
+        "side",
+        "zone",
+        "damage",
+        "sick",
+        "granted",
+    ],
+)
+def test_alike_requires_every_field(case):
+    second = case.get("second", "Dwarf B")
+    node = _alike_node(second, **{k: v for k, v in case.items() if k != "second"})
+    # A token has no oracle entry here unless it names one; "Dwarf B Token" resolves to Dwarf B.
+    assert alike_groups(node, _oracle()) == []
+
+
+def test_unknown_hidden_and_sampled_cards_are_alike_only_to_themselves():
+    for odd in (
+        {"id": 31, "hidden": True},
+        _creature(31, "Dwarf B", "2", "2", sampled=True),
+        _creature(31, "Mystery", "2", "2"),
+    ):
+        node = _alike_node()
+        node["state"]["opponent"]["battlefield"][1] = odd
+        assert alike_groups(node, _oracle()) == []
+        assert alike_key(node["state"], 31, _oracle()) is None
+
+
+def test_priority_and_attackers_have_no_groups():
+    node = _alike_node()
+    for kind in ("priority", "attackers", "payment"):
+        assert alike_groups({**node, "kind": kind}, _oracle()) == []
+
+
+def test_why_and_groups_are_stable():
+    theirs = [_creature(30, "Ogre", "3", "3"), _creature(31, "Rat", "1", "1")]
+    forward = _grade(_two_spells(attack=True, targets=(30, 31), theirs=theirs))
+    backward = _grade(_two_spells(attack=True, targets=(30, 31), theirs=theirs, reverse=True))
+    assert forward == backward
+    assert forward.why[1:] == (SPELLS, CONTESTED, "a choice of target or card")
+    view = _view(
+        theirs=[_creature(i, f"Dwarf {n}", "2", "2") for i, n in ((30, "A"), (31, "B"), (32, "C"))]
+    )
+    node = _node(0, "targets", [(TARGET(32), 1), (TARGET(30), 1), (TARGET(31), 1)], view)
+    assert alike_groups(node, _oracle()) == [[0, 1, 2]]
+
+
+def test_with_grade_places_the_fields_after_held_unpriced():
+    p = _puzzle([_end(0)])
+    done = with_grade(p, Grade(2, ("3 plans",), 3))
+    keys = list(done)
+    assert keys[keys.index("held_unpriced") + 1 : keys.index("held_unpriced") + 3] == [
+        "grade",
+        "grade_why",
+    ]
+    assert with_grade(done, Grade(4, ("x",), 1))["grade"] == 4
+    assert list(with_grade(done, Grade(4, ("x",), 1))) == keys

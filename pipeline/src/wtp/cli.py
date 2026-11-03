@@ -1,12 +1,14 @@
 """Command line: `python -m wtp fetch|candidates|show|forge-coverage|expert-lines|history
 --set SET`, and `python -m wtp graph POSITION_JSON --seed N`, and
-`python -m wtp remove-worktree PATH`. The set is always an argument; nothing here knows any
+`python -m wtp grade --puzzles DIR`, and `python -m wtp remove-worktree PATH`. The set is always
+an argument; nothing here knows any
 particular set."""
 
 import argparse
 import io
 import json
 import random
+import statistics
 import sys
 import threading
 import time
@@ -33,6 +35,7 @@ from wtp.forge import (
     missing_cards,
     without_envelope,
 )
+from wtp.grade import Grade, grade_puzzle, with_grade
 from wtp.history import Held, Rebuilt, _play_text, rebuild_game, settle_mana, settle_outcomes
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
@@ -577,6 +580,53 @@ def _puzzles(args: argparse.Namespace) -> int:
     return 0
 
 
+def _bars(graded: list[tuple[int, int]]) -> list[str]:
+    """PASS/FAIL for the design's calibration bars over (user grade, predicted) pairs. An empty
+    group fails: a bar that nothing tests proves nothing."""
+    high = [p for u, p in graded if u >= 3]
+    twos = [p for u, p in graded if u == 2]
+    ones = [p for u, p in graded if u == 1]
+
+    def verdict(ok: bool, empty: bool) -> str:
+        return "FAIL (no data)" if empty else "PASS" if ok else "FAIL"
+
+    caught = ones.count(1)
+    higher = bool(high and twos) and statistics.median(high) > statistics.median(twos)
+    return [
+        f"{verdict(1 not in high, not high)}: no puzzle the user graded 3+ predicted 1",
+        f"{verdict(caught * 2 >= len(ones), not ones)}: at least half the user's 1s predicted 1"
+        f" ({caught} of {len(ones)})",
+        f"{verdict(higher, not (high and twos))}: user's 3+ median predicted grade is above the "
+        "2s' median",
+    ]
+
+
+def _grade(args: argparse.Namespace) -> int:
+    oracle = OracleDb.from_jsonl_gz(paths.oracle_file(args.data_dir))
+    predicted: dict[str, Grade] = {}
+    for path in sorted(args.puzzles.glob("*.json")):
+        if path.name == "index.json":
+            continue
+        puzzle = json.loads(path.read_text("utf-8"))
+        g = grade_puzzle(puzzle, oracle)
+        _write_lf(path, with_grade(puzzle, g))
+        predicted[puzzle["id"]] = g
+        print(f"{puzzle['id']}: grade {g.grade} ({', '.join(g.why)})")
+    _write_lf(
+        args.puzzles / "index.json",
+        [{"id": i, "grade": g.grade} for i, g in sorted(predicted.items())],
+    )
+    if args.grades:
+        given = json.loads(args.grades.read_text("utf-8"))
+        both = {i: given[i] for i in predicted if i in given}
+        print("puzzle  user  second  predicted  why")
+        for i, v in both.items():
+            print(f"{i}  {v['user']}  {v.get('second', '-')}  {predicted[i].grade}  "
+                  f"{'; '.join(predicted[i].why)}")  # fmt: skip
+        print(*_bars([(v["user"], predicted[i].grade) for i, v in both.items()]), sep="\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="wtp")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -650,6 +700,13 @@ def main(argv: list[str] | None = None) -> int:
         "--held-up", action="store_true", help="price the plays held up at each end (starts Forge)"
     )
     puzzles.set_defaults(run=_puzzles)
+    grade = sub.add_parser("grade", help="write each puzzle's predicted grade and the index")
+    grade.add_argument("--data-dir", type=Path, default=None, help="defaults to the repo's data/")
+    grade.add_argument("--puzzles", type=Path, required=True, help="a directory of puzzle files")
+    grade.add_argument(
+        "--grades", type=Path, default=None, help="the user's grades, to check the bars"
+    )
+    grade.set_defaults(run=_grade)
     rm = sub.add_parser("remove-worktree", help="remove a git worktree, refusing if it holds links")
     rm.add_argument("path", type=Path)
     rm.set_defaults(run=lambda a: remove_worktree(a.path))
