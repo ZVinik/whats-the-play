@@ -631,3 +631,195 @@ User rulings (2026-11-02), pulling the spec's "Manual mana" and drag highlights 
 3. The user plays at least 5 puzzles: some by the expert's line, some deliberately off it, including the turns with block overrides and one where Undo crosses the blocks. Every puzzle's comparison shows the held-up row.
 4. Record every issue in the ledger as one of: a fix now, a 4b item, or a 3d item.
 5. Then update `docs/roadmap.md`: 4a's row with the gate numbers, and new "From plan 4a" to-do items. Add a "Running the site" section to `site/README.md`: `npm --prefix site ci`, `python -m wtp puzzles ...`, `npm --prefix site run dev`.
+
+### Amendment after Gate B's first play-through (2026-11-02): Tasks 10–13
+
+The user's play-through of HOB-003 found fixes to make before Gate B resumes (ledger, "GATE B play-through"). The step-by-step stack (a trigger going on the stack, the opponent's choice, its resolution) and all other motion stay in 4b (roadmap, 4b row).
+
+1. **Real blocks over-apply.** `expert_line` (lines.py ~184–217) asks for the recorded blocks at the checkpoint of every line that fits the record, and the row keeps all of them as `block_overrides`. 17Lands doesn't time casts, so HOB-003 fits two histories: Pinecone Strike and Crude Bent Blade cast before combat (the expert's shown line), or after it. The cast-after history's checkpoint (the opponent with a 4/4 Goblin Army and a deathtouch Warg, at 12 life facing 10 power) got "no blocks", which Forge's AI, and likely the real opponent, wouldn't choose there. **User rulings (2026-11-02):** only the block declaration on the expert's shown line keeps the recorded blocks, so following the expert still reaches the real end, even where another timing also fits the record. Every other declaration gets Forge's seeded AI blocks, and the site says they are simulated. No confirming rebuild first.
+2. **Arena restyle** (Task 11). Reference: `docs/mockups/arena/` (README there). Lands at full card size, stacked as Arena stacks them; a new table background, fonts and life totals; combat positions as in Arena (user, 2026-11-02).
+3. **Card motion** (Task 12): the cast slides from the hand to the stack or the battlefield, and a resolving permanent slides from the stack to the battlefield (user, 2026-11-02).
+4. **Fired triggers listed** (Task 13; user, 2026-11-02): HOB-017's Nighthowl Pursuer trigger appears nowhere today. "What happened" lists every trigger that fires.
+
+Plan reviews (2026-11-02, technical and Limited specialist): both "ready after fixes"; their findings are folded in below.
+
+Further constraints for Tasks 11–12 (on top of Global Constraints):
+- **Arena-inspired, not a copy.** Take Arena's layout conventions (lands in the back row, piles with a count, the life total under a round emblem at the centre of each side's edge, attackers forward, the phase button at the bottom right). Never use Arena's or Wizards' art, avatars, logos, card backs or fonts. The background is CSS only. The images in `docs/mockups/arena/` are third-party screenshots for reference only: never copy them into `site/`.
+- **Fonts (user, 2026-11-02):** one free display font under the SIL Open Font License, self-hosted as an unmodified `woff2` (no subsetting: a Reserved Font Name would then force a rename) under `site/src/assets/fonts/` with its `OFL.txt`, loaded by `@font-face` in `app.css`. CSP `default-src 'self'` covers it, and `assetsInlineLimit: 0` (vite.config.ts ~20) keeps it a file, never a `data:` URL. Use it for headings, the life totals and the phase button. Body text stays the system sans stack. Download it from the font's official repository (e.g. `github.com/google/fonts`, `ofl/<name>`) at a pinned commit, and name the URL and commit in `site/README.md`. Not Beleren or any other Wizards font.
+- **The artist and copyright rule still holds** (CLAUDE.md; user ruling 2026-11-02): no card's bottom strip (artist, ©) is covered, by another card or by the board's edge. Arena's own stacks cover it, so ours differ there.
+
+### Task 10: Real blocks only on the expert's line, and simulated blocks labelled
+
+**Files:**
+- Modify: `pipeline/src/wtp/lines.py`: `expert_line` (~line 156): both pinned returns (~231 and ~233) go through a new `_narrow`; the module docstring (~1–8) says which declarations keep real blocks.
+- Modify: `site/src/lib/compare.ts`: `blocksOf` (~153), `compare`'s `blocksReal` (~201); `site/src/components/Board.svelte` (`log`, ~21); `site/src/components/Comparison.svelte` (~52, and the "Same final position" pill).
+- Modify: `docs/pipeline-notes.md` (one line: real blocks apply only at the expert's shown declaration, and why). Puzzle files don't carry `block_overrides`, so `puzzle-format.md` is unchanged.
+- Test: `pipeline/tests/test_lines.py` (its `Helper` fake, ~65), `site/src/lib/compare.test.ts`, `site/src/components/Board.test.ts`, `Comparison` tests in `App.test.ts`.
+
+**Interfaces:**
+- `_narrow(helper, position, seed, max_nodes, line, graph, hyp, block_key, rec, lk) -> tuple[dict, dict] | Verdict` in lines.py:
+  - With no overrides (`not hyp`: a turn without an attack, where `line.checkpoint` is None) return `(graph, hyp)`.
+  - `key = block_key[line.checkpoint]` (never None on an attacking turn: `found` keeps only lines whose checkpoint's key is in `hyp`, ~216). When `hyp == {key: hyp[key]}`, return `(graph, hyp)` with no helper call.
+  - Otherwise build the graph with `{key: hyp[key]}`. If `_stopped` (~149) says it stopped (`too_large`, `unsupported`), return that verdict. Run `match_lines` on it. If one of its lines has `line`'s path and outcome, return `(new graph, {key: hyp[key]})`. Otherwise return the verdict `"blocks_rebuild"` on the AI graph.
+  - Why the expert's path can't change: option indices depend only on the position, positions before the checkpoint don't depend on any override, and below it the real blocks are unchanged. The check makes sure. A merged node's view comes from the first path found, which can change, so `uncompared` may change.
+  - The verdict's `graph`, `block_overrides` and `nodes` are the narrowed graph's. So `wtp puzzles`' node-count check (cli.py ~559), the batch's fresh-process check (~179–187) and held-up pricing (`_price_ends`, ~503) all agree with no change. A row's `block_overrides` has at most one key.
+- **The board at blocks** (site): on a path with an attack Decision, the view of the last node before the first node after the attack whose `phaseStep(phase)` (text.ts ~152) is past the Attackers step, or of the path's last node if there is none. Real nodes say `COMBAT_DECLARE_ATTACKERS`; the fixture says `BEGIN_COMBAT` and `DECLARE_BLOCKERS`, so use `phaseStep`, never a phase string.
+- `blocksOf` (~153) reads the first node after the attack whose `phaseStep` is at Blockers or later and whose view has combat. Today it takes the first node with any combat, which can be the declare-attackers priority node, before blocks exist (21 such nodes in the HOB puzzles). Where no view shows combat (HOB-003's paths go from attackers straight to the end), it gives `[]` for both sides: equal.
+- `realBlocks(p: Puzzle, path: number[]): boolean | null` in compare.ts. `null` when the path has no attack Decision yet. Otherwise true when all hold against `p.expert_path`:
+  - the attack Decisions are equal;
+  - the boards at blocks have equal `endKey` (which lands are tapped doesn't count, as with the helper's `block_key`), and each player has the same number of untapped lands there (Limited review: open mana is what a blocker reads);
+  - `blocksOf` is equal.
+  `compare`'s `blocksReal` becomes `realBlocks(p, userPath) ?? true` (unchanged meaning when a side has no attack).
+- **The log says it.** Combat lines can't carry the label: a "no blocks" declaration adds no line, and on HOB-003 no view shows combat at all. So Board's `log` adds its own line, "Blocks simulated by Forge's AI: the real opponent never faced this board", right after the step whose next node is past the Attackers step, when `realBlocks(puzzle, walk.path) === false`. It is computed once per path, not per step. `events` is unchanged.
+- **Comparison:** when `blocksReal` is false, the "Same final position" pill reads "Same final position (blocks simulated)".
+
+- [ ] **Step 1: Write the failing tests.**
+  - `test_lines.py`:
+    - `Helper`'s `real` may be a function of the overrides dict, so a test can give the narrowed request its own graph.
+    - `test_only_the_expert_lines_declaration_keeps_real_blocks`: `attacks(REAL_END, REAL_END)` with two consistent checkpoints, `fpA` at (0, 0) and `fpB` at (0, 1, 0). The verdict is pinned on (0, 0) and `v.block_overrides == {"fpA": {"blocks": BLOCKED}}`. The last graph request's overrides are exactly that, and `v.graph` is that request's reply.
+    - `test_one_declaration_needs_no_rebuild`: one checkpoint gives `h.overrides() == [v.block_overrides]` (no extra graph).
+    - `test_no_attack_is_not_narrowed`: `test_pinned_without_attack_makes_no_blocks_call` still makes exactly one graph call.
+    - `test_rebuild_that_loses_the_line_rejects`: the narrowed graph's line ends on `OTHER_END`, so the reason is `"blocks_rebuild"`.
+    - `test_narrowed_graph_status_becomes_the_reason`: the narrowed graph comes back `too_large`.
+    - `test_settled_ambiguity_is_narrowed_too`: the later-turns branch (`two_counter_outcomes`, ~365) narrows to the settled line's key.
+  - Existing tests that change, with their new expectations: `test_hypotheses_zip_not_product` (~160) and `test_a_short_assignment_list_repeats_its_first` (~185) compare `h.overrides()[:-1]` to the hypotheses, and the last call has one key. `test_pinned_verdict_keeps_the_first_agreeing_hypothesis` (~172) asserts `v.block_overrides` is the first hypothesis narrowed to `fpA`. `test_settled_ambiguity_is_pinned_with_detail` (~385) expects one key.
+  - `compare.test.ts`, on a per-test copy of the fixture whose expert path attacks:
+    - `realBlocks` is null before the attack.
+    - It is true on the expert's path, and on a path that differs only in which Mountain paid for Shock before combat.
+    - It is false when the user attacks with the same creature on a different board (Shock not cast first), even when the AI's blocks equal the expert's.
+    - It is false when the blocks differ, and when the untapped-land counts differ.
+    - It still works when the path goes from the attack straight to the end, with no combat in any view (HOB-003's shape).
+    - `blocksOf` skips a declare-attackers priority node that shows attackers with `blockers: []`.
+    - `compare(...).blocksReal` matches each case.
+  - `Board.test.ts`: after walking the simulated case, the log has the "Blocks simulated" line once, right after the attack step. The expert's path has none.
+  - `App.test.ts`: the pill reads "(blocks simulated)" on the simulated case.
+- [ ] **Step 2: Run them and confirm they fail.** `.venv/Scripts/python.exe -m pytest pipeline/tests/test_lines.py -q`; `npm --prefix site test -- --run`.
+- [ ] **Step 3: Implement,** and add the pipeline-notes line.
+- [ ] **Step 4: Run every test.** `.venv/Scripts/python.exe -m pytest pipeline/tests -q`, `npm --prefix site run check`, `npm --prefix site test -- --run`.
+- [ ] **Step 5: Commit.** Message: `fix(lines): real blocks only at the expert's own declaration; site labels simulated blocks`.
+
+### Task 13: Fired triggers in "What happened"
+
+Runs after Task 10 and before the controller's regeneration, so one regeneration serves both.
+
+**Files:**
+- Modify: `pipeline/src/wtp/puzzle.py` (~107: options keep `fired` when non-empty), `docs/puzzle-format.md` (~17: options carry `fired`), `site/src/lib/puzzle.ts` (`Option.fired?: Firing[]`, and `Firing`, reusing the `source` type at ~62), `site/src/lib/text.ts` (`firingText`), `site/src/components/Board.svelte` (`log`, ~21).
+- Test: `pipeline/tests/test_puzzle.py`, `site/src/lib/text.test.ts`, `site/src/components/Board.test.ts`.
+
+**Interfaces:**
+- A puzzle option carries `fired` exactly as the helper gave it (forge-helper/README.md, Firings, ~162: `{player, card, token?}` in the order they fired, after that option's choice). It is left off when empty. A firing holds no 17Lands identifier and no hidden card: the host is a card that fired a trigger, so it was visible.
+- `firingText(f: Firing): string` gives "Your Nighthowl Pursuer's trigger" or "The opponent's Goblin Army's trigger". A token host's Forge name loses its " Token" suffix (docs/pipeline-notes.md, Forge naming).
+- Board's `log` lists, after each step's events, one line per firing of the option the path took there (auto steps included), in order.
+- [ ] **Step 1: Write the failing tests.** `test_puzzle.py`: an option with firings keeps them in the file; one without has no `fired` key. `text.test.ts`: both seats, and a token host. `Board.test.ts`: a per-test fixture copy whose cast option fires a trigger shows "Your … trigger" in the log after the cast.
+- [ ] **Step 2: Run them and confirm they fail.**
+- [ ] **Step 3: Implement,** and document `fired` in `docs/puzzle-format.md`.
+- [ ] **Step 4: Run every test** (as Task 10).
+- [ ] **Step 5: Commit.** Message: `feat(puzzle): list fired triggers in what happened`.
+
+**After Tasks 10 and 13 (controller), with the user's go-ahead for the run time:**
+1. Re-run the all-candidates sample: `expert-lines --set HOB --sample 50 --seed 1 --jobs 6` (~25 min wall). Copy it to `data/expert-lines/4a-blocks/HOB-all.jsonl`.
+2. Compare it with `data/expert-lines/4a/HOB-all.jsonl`, ignoring `seconds`. Anything else is a stop:
+   - every row's `reason`, `path`, `outcome`, `end`, `trigger_pruned`, `held_*` and `kills` are unchanged (a non-pin turning into a pin is a stop too);
+   - a row's `block_overrides` changes only by losing keys, and its `nodes` and `uncompared` only where it lost keys;
+   - there is no `blocks_rebuild`.
+   Record per pin: keys before → after.
+3. Regenerate the puzzles: `wtp puzzles --set HOB --from data/expert-lines/4a-blocks/HOB-all.jsonl --held-up` (~8 min).
+4. On HOB-003, record Forge's AI blocks on the cast-after-combat line (attack first) for the user. Check in a browser that the line shows "Blocks simulated" there, and that HOB-017's log lists the Nighthowl Pursuer trigger.
+
+### Task 11: The Arena restyle
+
+**Implementer on Opus** (design judgment, as 8c). Frontend-design skill.
+
+**Reference:**
+- `docs/mockups/arena/board-and-stack.png` is the main reference: a current board, with a spell on the stack at the right edge.
+- `board-land-stacks.png` shows lands stacked side by side, an "x5" pile and Arena's phase button.
+- `combat-attack.jpg` shows combat: attackers pushed forward toward the centre line, each with a red chevron above it, and tapped lands stacked side by side.
+- `docs/mockups/board-v5.png` stays the reference for what Arena doesn't show: the comparison, the log, the credits.
+- Current state: `npm --prefix site run build`, preview, screenshot HOB-003 (the amendment's visual check, Tasks 8a–9b).
+
+**Files:**
+- Create: `site/src/components/Lands.svelte`, one side's back row: land piles, then other non-creature permanents. Extract it from `Board.svelte` (~255–256, the lands row). It takes the piles and Board's `card` snippet as props (`Snippet<[Seat, ViewCard, {...}]>`), so clicks, drags, picks and glows stay in Board. The `{...dropzone}` spread on `.back` (~254) stays in Board.
+- Create: `site/src/assets/fonts/<font>.woff2` and `OFL.txt`.
+- Modify: `site/src/app.css` (`@font-face`, page background, colour variables); `Board.svelte` (`layout` ~192–206, the life totals, zones, phase bar and button, combat positions); `Card.svelte` (sizes, pile offsets, the count badge); `Controls.svelte`; `site/README.md` (font source).
+- Test: `Board.test.ts` (selectors that move are updated, not deleted, plus the tests below), `site/src/test/csp.test.ts` (the built CSS's `@font-face` `url(` names an `/assets/*.woff2` file, never `data:`).
+
+**Requirements:**
+- **Lands at full card size,** the same width as the creatures on the battlefield. Lands sit in each side's back row, on the left.
+- **What goes where:**
+  - Other non-creature permanents not attached to anything (Equipment, Sagas, artifacts, enchantments) sit to the right of the lands, as in Arena. `layout` today puts them in the front row, so this changes `layout` in Step 3, not in the Step 2 extraction.
+  - Creatures sit in the front row, facing the centre. That includes animated creature-lands (`isCreature`).
+  - Auras and Equipment stay with their host.
+- **Piles:**
+  - Identical lands (the existing pile key, `cardText`) stack as one pile with a count badge ("x4") at the top left.
+  - Within a pile, each card below sits a few pixels left of the one above (about 4–6 px, so a 4-card pile stays about one card wide). It also sits lower by exactly its bottom strip, so every card's artist and © line shows.
+  - The opponent's piles also step downward: their cards are upright too. "Mirrored" means only that the rows swap, never that the offset flips.
+  - Tapped lands turn sideways, and a tapped pile steps along the turned card's bottom strip (now on a side edge), so that strip shows.
+  - Untapped and tapped piles stay apart.
+- **The life total** sits at the centre of each side's edge, as in Arena: a round emblem with a gold rim (CSS only; no portrait art), with the life number in the display font on a dark badge across its lower edge.
+  - "N in hand" sits beside it, small.
+  - The land drop shows for the active player only. The opponent's "No land played" on your turn goes.
+  - It stays the life target for board choices (`.life.tgt`, Task 9).
+- **The opponent's hand** stays as small face-down CSS backs along the top edge.
+- **The phase bar** shrinks to a small ladder beside your life emblem, as in Arena, in place of the full-width strip across the middle. The prompt pill stays at the centre line.
+- **The phase button** is big, at the bottom right, in the display font (Arena's "Next" place, with its smaller "To Combat" line under it). It must not cover a pile or a hand card.
+- **The zones** sit as in Arena: your library and graveyard at the bottom left, the opponent's at the top right. Exile sits beside each graveyard. They open on click as now.
+- **Combat positions** (user, 2026-11-02; static CSS, no motion):
+  - Attacking creatures move forward toward the centre line, with a small red chevron marking each.
+  - During blocks, each blocker sits opposite its attacker across the centre line (Board's `blockersOf`, ~208).
+- **Summoning sick** shows only on the active player's creatures.
+- **The table:** a CSS-only playmat in place of the flat felt. Dark stone or slate with a warm light at the centre, a soft vignette, and a faint line where the two halves meet. It must stay calm behind the cards. The page around it stays dark.
+- **Fit:**
+  - At 1600×1000, the starting board of every HOB puzzle fits without scrolling the board, and nothing is clipped.
+  - A bigger board shrinks the cards rather than clipping them or scrolling the board. One CSS variable sets the card width, from the side with the most columns. A tapped pile counts its turned width (`--tall`).
+- Everything Tasks 8c–9b built still works and is still visible: glows, dims, marks, the pool, the stack, popovers, the hover preview, the log, the comparison.
+
+- [ ] **Step 1: Screenshot the starting point,** beside `board-and-stack.png`.
+- [ ] **Step 2: Extract `Lands.svelte` with no visual change.** All tests pass; commit (`refactor(site): the back row in its own component`).
+- [ ] **Step 3: Write the failing tests:**
+  - the opponent's land drop isn't shown on your turn;
+  - a non-creature, non-attached permanent renders in the back row and an animated land in the front row;
+  - an attacking creature has the attacking class;
+  - a blocker renders opposite its attacker;
+  - summoning sick shows only on the active player's creatures;
+  - the csp.test font assertion.
+  Then restyle until they pass, with `npm --prefix site run check` as you go.
+- [ ] **Step 4: Visual check:**
+  - All 19 HOB puzzles, in a loop.
+  - HOB-003, HOB-012 and HOB-013 (the most lands: 4 and 5 a side, 3 piles each) side by side with `board-and-stack.png` and `board-land-stacks.png`.
+  - A big board: a scratch copy of HOB-003 saved as `site/public/puzzles/HOB-900.json` (that folder is gitignored; never commit it). Its root has 9 lands a side in 4 piles, one of them a tapped pile of 3, and 6 creatures a side, 3 of them attacking. Delete it after.
+  - Fix what differs. In every screenshot, check every pile's bottom strips by eye, tapped piles included.
+  - Report the paths, and what still differs from Arena and why.
+- [ ] **Step 5: Tests pass:** `npm --prefix site run check`, `npm --prefix site test -- --run`, `npm --prefix site run build` (csp.test runs against the build).
+- [ ] **Step 6: Commit.** Message: `feat(site): the Arena restyle: full-size land stacks, playmat, fonts, life totals, combat positions`.
+
+### Task 12: Card motion: cast and resolve
+
+Same implementer as Task 11 (same files; workflow, "Bundle small related tasks").
+
+**Files:** `site/src/components/Board.svelte` (`take`, ~54; stack cards ~364), `Card.svelte` (`data-card` with the card's ID and `data-name` with its name on the rendered card). Test: `Board.test.ts`.
+
+**Interfaces:**
+- **A pending move.** When the user takes a `cast` or `play_land` option for a card in their hand (click, menu or drop), Board records `{ id, name, rect }`, where `rect` is the hand card's `getBoundingClientRect()`. For a drop, `rect` is a card-sized box at the drop point, so the card doesn't snap back to the hand first.
+- **Playing it.** The move stays pending through the cast's own choice nodes (targets, payment). On Shock, the targets node shows Shock nowhere, so there's nothing to play yet. After each walk change (`await tick()`), Board looks for the card's element:
+  - first the same ID (`[data-card]`) anywhere on the board: battlefield, land pile, stack;
+  - failing that, the newest element with that name (`[data-name]`) in the stack or on your battlefield (merged nodes can change IDs, Review Focus 9).
+  When found, it plays a FLIP and the move ends. Undo, Reset, or reaching a priority node without finding it drops the move.
+- **The FLIP:** `el.animate([{ transform: "translate(dx, dy) scale(s)" }, { transform: "none" }], { duration: 350, easing: "ease-out" })`. Web Animations set no `style` attribute and inject no `<style>` element, so the CSP and the safety test hold.
+- **Resolution** (user, 2026-11-02): when the user's pass resolves a permanent spell of theirs, the same FLIP runs from its stack card's rect to its new battlefield element, found the same way. Instants and sorceries going to the graveyard don't animate.
+- **Stack cards** (`div.stack-card`, ~364) get `data-name` (`StackItem` has no ID).
+- **A land joins the top of its pile.** The new copy renders on top, so the slide isn't hidden under the pile and its `data-card` is the new land's ID. `layout` keeps the pile's newest card on top.
+- **No animation** when no element is found, when `el.animate` doesn't exist (jsdom), on Undo or Reset, on auto steps, or when `matchMedia("(prefers-reduced-motion: reduce)")` matches.
+
+- [ ] **Step 1: Write the failing tests** (stub `Element.prototype.animate` and `matchMedia` in the test):
+  - Playing Mountain from hand calls `animate` once, on the element whose `data-card` is that Mountain's ID (the pile's top), with a first keyframe that isn't `"none"`.
+  - Casting Shock animates nothing at its targets node and animates its stack card once the stack shows it.
+  - Fae Adventurer animates to its stack card.
+  - Passing to resolve a creature spell animates its battlefield card.
+  - Undo doesn't animate.
+  - Reduced motion doesn't animate.
+- [ ] **Step 2: Run them and confirm they fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them and confirm they pass,** then the visual check. A headless screenshot can't show motion, so the report says so. The user sees the motion at Gate B.
+- [ ] **Step 5: Commit.** Message: `feat(site): cards slide from hand to stack and from stack to battlefield`.
+
+**Gate B resumes** after Task 12: steps 0 and 2–5 above, with the puzzles from the regeneration after Task 13. The user plays at least 5 puzzles.
