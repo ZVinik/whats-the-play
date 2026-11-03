@@ -1,6 +1,6 @@
 # Plan 3d: "real decision" signal (draft design)
 
-**Status (2026-11-03): draft, paused.** The user wants a second, less experienced Limited player to grade the same 19 puzzles before the design is finished and the plan is written. Resume with their grades.
+**Status (2026-11-03): draft.** Paused for a second, less experienced grader; her grades are in (below), and tuning stays on the user's.
 
 ## Intent
 
@@ -48,6 +48,23 @@
 
 Graph size says nothing: HOB-019 (199 nodes) and HOB-012 (634) both got a 2.
 
+## The second grader's grades (2026-11-03)
+
+A less experienced Limited player, not familiar with the set, graded 8 of the 19 (same scale, without the user's grades):
+
+| Puzzle | User | Second grader |
+|---|---|---|
+| HOB-001 | 4 | 2 |
+| HOB-002 | 2 | 3 (she dislikes the expert's play, and so does the user) |
+| HOB-003 | 4 | 2 |
+| HOB-004 | 2 | 3 |
+| HOB-005 | 1 | 1 |
+| HOB-006 | 3 | 3 |
+| HOB-009 | 4 | 3–4 |
+| HOB-014 | 3 | 4–5 |
+
+They agree at the ends and on simple boards; she graded the two busiest boards (001, 003) much lower. Too few grades from a player new to the set to move the floor: tuning stays on the user's grades. A doubtful expert line (002) is worth flagging at review, since the site treats the expert's line as the answer. Her wish for explanations of why the expert's plays were good is on the roadmap (After phase 1).
+
 ## Approaches
 
 - **A. Rules over the graph (chosen).** Python reads each pinned turn's graph and counts decisions that lead to different boards; the counts map to a 1-to-5 grade, tuned against the graded puzzles. No Java changes, fast, every grade explainable. Blind to a clearly worse option (HOB-019's plunder, HOB-011's weaker 3-drop): those stay the user's call at review.
@@ -65,5 +82,4 @@ Graph size says nothing: HOB-019 (199 nodes) and HOB-012 (634) both got a 2.
 
 ## Open
 
-- The second grader's scores: same scale, without seeing the user's grades first.
 - The mapping from counts to grade, and whether A separates the 3s from the 2s on 19 puzzles (risk of overfitting a small sample).
