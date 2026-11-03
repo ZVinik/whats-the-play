@@ -311,3 +311,11 @@ def test_build_puzzle_marks_alike_options():
     puzzle = build_puzzle(synthetic_row(), graph, oracle, "TST-001")
     assert puzzle["nodes"][1]["alike"] == [[0, 1]]
     assert all("alike" not in n for n in puzzle["nodes"] if n["id"] != 1)
+
+
+def test_counter_fallback_marks_the_end_guessed():
+    assert build(synthetic_row() | {"detail": "counter_fallback:several"})["guessed"] == [
+        "counter_target"
+    ]
+    assert "guessed" not in build(synthetic_row() | {"detail": "later_turns"})
+    assert "guessed" not in build()

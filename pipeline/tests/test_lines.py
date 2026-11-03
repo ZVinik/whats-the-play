@@ -473,3 +473,62 @@ def test_settled_ambiguity_is_narrowed_too(lk):
     )
     v = expert_line(h, POSITION, ATTACKED, lk, 7, 100, lambda o: (outcome(COUNTERED, lk), ()))
     assert h.overrides()[-1] == v.block_overrides == {"fpB": {"blocks": BLOCKED}}
+
+
+OWL = card(6, "Owl", power=1)
+
+
+def counter_end(on: str, **kw) -> dict:
+    """The Hawk and the Owl, with the +1/+1 counter on one of them."""
+    return view(bf=(FOREST, FOREST2, *(
+        {**c, "counters": {"P1P1": 1} if c["name"] == on else {}, **kw} for c in (HAWK, OWL)
+    )))  # fmt: skip
+
+
+def counter_target_graph(first_kind: str = "priority", second_end: dict | None = None) -> dict:
+    """Two lines to the same end but for where the counter went. Their paths, (0, 0, 0) and
+    (0, 0, 1), differ at position 2, a `targets` node. With `first_kind` "attackers" the root's
+    two options lead to separate targets nodes, so the paths (0, 0) and (1, 1) differ twice."""
+    g = Graph()
+    g.nodes[0]["kind"] = first_kind
+    ends = (counter_end("Hawk"), second_end or counter_end("Owl"))
+    if first_kind == "priority":
+        mid = g.opt(0, PASS, g.node())
+        t = g.opt(mid, PASS, g.node(kind="targets"))
+        g.opt(t, {"action": "target", "targets": [5]}, g.end(ends[0]))
+        g.opt(t, {"action": "target", "targets": [6]}, g.end(ends[1]))
+    else:
+        for end in ends:
+            t = g.opt(0, PASS, g.node(kind="targets"))
+            g.opt(t, {"action": "target", "targets": [5]}, g.end(end))
+            g.opt(t, {"action": "target", "targets": [6]}, g.end(end))
+    return done(g)
+
+
+def run_unsettled(lk, graph: dict, settle=lambda o: ("several", ())):
+    return expert_line(Helper(graph), POSITION, rec(counter_end("Hawk")), lk, 7, 100, settle)
+
+
+def test_unsettled_counter_target_is_pinned_ungraded(lk):
+    v = run_unsettled(lk, counter_target_graph())
+    assert (v.reason, v.detail, v.differs) == ("pinned", "counter_fallback:several", ("counters",))
+    assert v.path == (0, 0, 0) and v.outcome == outcome(counter_end("Hawk"), lk)
+    assert 2 in v.uncompared
+
+
+def test_fallback_needs_a_single_divergence(lk):
+    v = run_unsettled(lk, counter_target_graph("attackers"))
+    assert (v.reason, v.detail) == ("ambiguous", "later_turns:several")
+
+
+def test_fallback_needs_counters_only(lk):
+    v = run_unsettled(lk, counter_target_graph(second_end=counter_end("Owl", tapped=True)))
+    assert (v.reason, v.detail) == ("ambiguous", "later_turns:several")
+
+
+@pytest.mark.parametrize(
+    "answer", [("none", ()), ("several", ("killed:no_match@user4:oppo_life",))]
+)
+def test_fallback_needs_several_and_no_kills(lk, answer):
+    v = run_unsettled(lk, counter_target_graph(), lambda o: answer)
+    assert (v.reason, v.outcome, v.detail) == ("ambiguous", None, f"later_turns:{answer[0]}")

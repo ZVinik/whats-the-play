@@ -1112,3 +1112,40 @@ def test_grade_writes_grade_and_index(tmp_path, monkeypatch, capsys):
     assert all(
         b"\r" not in p.read_bytes() and p.read_bytes().endswith(b"\n") for p in out.iterdir()
     )
+
+
+def test_expert_lines_turns_runs_only_those(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path)
+    log = stub_run(monkeypatch)
+    turns, out = tmp_path / "turns.json", tmp_path / "scratch" / "rows.jsonl"
+    turns.write_text(json.dumps({"d1:1:2": [3]}), encoding="utf-8")
+    out.parent.mkdir()
+    args = ["--turns", str(turns), "--out", str(out), "--seed", "4"]
+    assert main(["expert-lines", "--set", "TST", "--data-dir", str(data), *args]) == 0
+    (row,) = [json.loads(r) for r in out.read_text("utf-8").splitlines()]
+    assert (row["game_key"], row["turn"], row["seed"], row["reason"]) == ("d1:1:2", 3, 4, "pinned")
+    assert [e[1] for e in log if e[0] == "rebuild"] == ["d1:1:2"]
+    # A scratch run must never touch the sample's rows.
+    assert not paths.expert_lines_dir(data).exists()
+
+
+def test_counter_fallback_pin_is_rechecked(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    log = stub_run(monkeypatch)
+    answers = iter([(END, KILLS), ("several", ())])
+
+    def settle_outcomes(helper, game, n, position, outcomes, lk, seed, max_steps):
+        log.append(("settle", n))
+        return next(answers)
+
+    def line(helper, position, rec, lk, seed, max_nodes, settle):
+        outcome, kills = settle(frozenset({END}))
+        return Verdict("pinned", outcome, (0,), {}, 1, 1, PINNED_GRAPH, (), False,
+                       "counter_fallback:several", (), kills)  # fmt: skip
+
+    monkeypatch.setattr("wtp.cli.settle_outcomes", settle_outcomes)
+    monkeypatch.setattr("wtp.cli.expert_line", line)
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    # The fresh helper settled differently, so the pin rested on a nondeterministic replay.
+    assert [e for e in log if e[0] == "settle"] == [("settle", 3)] * 2
+    assert (row["reason"], row["detail"]) == ("nondeterministic", "counter_fallback:several")

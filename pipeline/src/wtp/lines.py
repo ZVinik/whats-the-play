@@ -10,7 +10,7 @@ recorded blocks only at the expert's own declaration: every other one gets the A
 real opponent never faced those boards (the site labels them simulated)."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from wtp.filters import Lookups
@@ -186,6 +186,30 @@ def _narrow(
     return _verdict("blocks_rebuild", g)
 
 
+def _counter_target(found: list[tuple[Line, dict, dict]], outcomes: list[Outcome]) -> int | None:
+    """The position where the first lines of all `outcomes` part, when they differ only in where a
+    +1/+1 counter went (`counters`, and `power` with it): one graph, paths of one length that
+    differ from the first's at one and the same position, a decision that isn't priority or
+    attackers. `None` otherwise: a priority or attack split is a real choice, not a target."""
+    if any(outcome_differs(outcomes[0], o) - {"counters", "power"} for o in outcomes[1:]):
+        return None
+    (line, graph, _), *others = (next(f for f in found if f[0].outcome == o) for o in outcomes)
+    parts = set()
+    for ln, g, _ in others:
+        if g is not graph or len(ln.path) != len(line.path):
+            return None
+        parts.add(
+            tuple(i for i, (a, b) in enumerate(zip(line.path, ln.path, strict=True)) if a != b)
+        )
+    if len(parts) != 1 or len(position := parts.pop()) != 1:
+        return None
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    node = nodes[graph["root"]]
+    for index in line.path[: position[0]]:
+        node = nodes[next(o["child"] for o in node["options"] if o["index"] == index)]
+    return None if node["kind"] in ("priority", "attackers") else position[0]
+
+
 def expert_line(
     helper: Helper,
     position: dict,
@@ -256,6 +280,20 @@ def expert_line(
         if settle is None:
             return _verdict("ambiguous", ai, pruned=pruned, differs=differs)
         settled, kills = settle(frozenset(outcomes))
+        if (
+            settled == "several"
+            and not kills
+            and (at := _counter_target(found, outcomes)) is not None
+        ):
+            # The record can't say which creature got the counter, and the lines parting there
+            # differ in nothing else: pin the first, show the counter target without grading it.
+            ln, g, hyp = found[0]
+            narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+            if isinstance(narrowed, Verdict):
+                return narrowed
+            g, hyp = narrowed
+            v = _verdict("pinned", g, ln, hyp, pruned, "counter_fallback:several", differs, kills)
+            return replace(v, uncompared=tuple(sorted({*v.uncompared, at})))
         if isinstance(settled, str):
             detail = f"later_turns:{settled}"
             return _verdict(

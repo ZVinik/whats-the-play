@@ -189,9 +189,12 @@ def _expert_turn(
                 helper_factory=ForgeHelper,
             )
             reason = "pinned" if again == without_envelope(v.graph) else "nondeterministic"
-            if reason == "pinned" and v.detail == "later_turns":
-                # The settled turn rests on replay-mode replays too, which the graph check above
-                # doesn't cover.
+            if reason == "pinned" and (v.detail or "").split(":")[0] in (
+                "later_turns",
+                "counter_fallback",
+            ):
+                # A settled turn, or a counter fallback after a `several`, rests on replay-mode
+                # replays too, which the graph check above doesn't cover.
                 ((outcomes, result),) = settled
                 with ForgeHelper() as fresh:
                     args_ = (fresh, game, n, position, outcomes, lk, args.seed, args.max_steps)
@@ -355,10 +358,15 @@ def _play_game(
 def _expert_lines(args: argparse.Namespace) -> int:
     d = args.data_dir
     lk = _lookups(args)
-    wanted = _sample_turns(args, args.simple_only)
-    out_dir = paths.expert_lines_dir(d)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{args.set}.jsonl"
+    if args.turns:
+        with args.turns.open(encoding="utf-8") as f:
+            wanted = {key: list(ns) for key, ns in json.load(f).items()}
+    else:
+        wanted = _sample_turns(args, args.simple_only)
+    # A chosen list of turns is a re-check of a change, so its rows go where `--out` says and
+    # never over the sample's.
+    out = args.out or paths.expert_lines_dir(d) / f"{args.set}.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     run_start = time.monotonic()
     # A run takes hours, so each row goes to disk as soon as it exists: a crash or Ctrl-C keeps
@@ -662,6 +670,10 @@ def main(argv: list[str] | None = None) -> int:
     lines.add_argument(
         "--jobs", type=int, default=1, help="games run at once, one Forge helper each"
     )
+    lines.add_argument(
+        "--turns", type=Path, help='run these turns, a JSON file {"game_key": [turn, ...]}'
+    )
+    lines.add_argument("--out", type=Path, help="write the rows here, not to the data dir")
     lines.set_defaults(run=_expert_lines)
     hist = sub.add_parser("history", help="rebuild sampled candidates' game histories via Forge")
     hist.add_argument("--sample", type=int, default=50, help="how many candidate turns to run")

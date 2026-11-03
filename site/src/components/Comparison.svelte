@@ -80,6 +80,9 @@
         {/each}
       </tbody>
     </table>
+    {#if puzzle.guessed?.includes("counter_target")}
+      <p class="sim">Where the expert's +1/+1 counter went isn't recorded.</p>
+    {/if}
   {/if}
 
   <div class="expert">

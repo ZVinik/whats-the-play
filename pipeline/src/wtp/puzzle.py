@@ -137,6 +137,12 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
         "held_up": row["held_up"],
         "held_detail": row["held_detail"],
         "held_unpriced": row["held_unpriced"],
+        # The pinned line's counter went on a creature the record couldn't name (lines.py).
+        **(
+            {"guessed": ["counter_target"]}
+            if str(row.get("detail")).startswith("counter_fallback")
+            else {}
+        ),
         "cards": cards,
         "nodes": nodes,
     }

@@ -91,6 +91,7 @@ export type Puzzle = {
   held_up: string[] | null;
   held_detail: string;
   held_unpriced: string[];
+  guessed?: string[]; // what the expert's end board guesses; "counter_target" (not a Decision's `guessed`)
   cards: Record<string, CardInfo>;
   nodes: PuzzleNode[];
 };
