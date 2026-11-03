@@ -4,7 +4,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { choose, start, type Walk } from "../lib/walk";
 import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
-import type { Option, Puzzle, PuzzleNode } from "../lib/puzzle";
+import type { Option, Puzzle, PuzzleNode, ViewCard } from "../lib/puzzle";
 import { CARD_BACK } from "../lib/interact";
 import Board from "./Board.svelte";
 
@@ -788,6 +788,28 @@ describe("Board motion", () => {
     await press(cardEl(3).querySelector("button"));
     await press(button("Undo"));
     expect(r.walk.path).toEqual([]);
+    await press(button("Go to combat"));
+    expect(calls.length).toBe(0);
+  });
+
+  it("an unpayable cast leaves no departure for the next move to animate", async () => {
+    const bear = (id: number) => card(id, "Bear");
+    const lands = [land(1, "Mountain"), land(2, "Forest")];
+    const at = (hand: ViewCard[], phase = "MAIN1") => view({ phase, expert: { hand, battlefield: [...lands, bear(9)] } });
+    const cards = {
+      Bear: { ...info("Bear"), costs: ["{1}"], instant: [false], mana: [] },
+      Mountain: { ...info("Mountain"), land: true, mana: ["{T}: Add {R}."] },
+      Forest: { ...info("Forest"), land: true, mana: ["{T}: Add {G}."] },
+    };
+    render([], puzzle([
+      node(0, "priority", at([bear(5)]), [[0, { action: "cast", card: 5, face: "Bear" }, 2], [1, { action: "pass" }, 1]]),
+      node(1, "priority", at([bear(5)], "BEGIN_COMBAT"), []),
+      node(2, "priority", at([]), []),
+    ], { cards }));
+    click(cardEl(1).querySelector("button"));
+    click(cardEl(2).querySelector("button"));
+    await press(cardEl(5).querySelector("button")); // two lands tapped for a {1} spell
+    expect(target.querySelector(".log li")).toBeNull(); // rejected: nothing happened
     await press(button("Go to combat"));
     expect(calls.length).toBe(0);
   });
