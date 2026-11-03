@@ -45,6 +45,29 @@ describe("autoPay", () => {
     expect(autoPay(p, n, [])?.index).toBe(1);
   });
 
+  it("keeps an instant castable even if that taps a mana creature rather than a land (ruling 2026-11-03)", () => {
+    const goblin = card(4, "Goblin", { power: 1, toughness: 1 });
+    const { p, n } = pay([spell(10, "Gust")], [f(2), f(3), goblin], [2], [4]);
+    p.cards.Goblin = { ...info("Goblin", "1", "1"), mana: [R], costs: ["{R}"], instant: [false] };
+    expect(autoPay(p, n, [])?.index).toBe(1);
+  });
+
+  describe("an instant-speed card in the graveyard with Flashback", () => {
+    const island = (id: number) => land(id, "Island");
+    const flash = (keyword: string) => {
+      const plunder = card(7, "Plunder", { power: 0, toughness: 0, keywords: [keyword] });
+      const n = node(1, "payment", view({ expert: { graveyard: [plunder], battlefield: [island(5), m(1), f(2)] } }), [
+        [0, { use: [{ card: 5, ability: "{T}: Add {U}." }] }, 2],
+        [1, { use: [{ card: 1, ability: R }] }, 2],
+      ]);
+      const p = puzzle([n], { cards: { ...cards, Island: { ...info("Island"), land: true, mana: ["{T}: Add {U}."] }, Plunder: { ...info("Plunder"), mana: [], costs: ["{1}{U}"], instant: [true] } } });
+      return autoPay(p, n, [])?.index;
+    };
+
+    it("stays castable by its Flashback cost", () => expect(flash("Flashback:1 U")).toBe(1));
+    it("protects nothing when the data carries no Flashback cost", () => expect(flash("Flashback")).toBe(0));
+  });
+
   it("keeps a second colour open when no instant cares (rule 3)", () => {
     const { p, n } = pay([spell(10, "Rock")], [m(1), f(2), f(3)], [1], [2]);
     expect(autoPay(p, n, [])?.index).toBe(1);
