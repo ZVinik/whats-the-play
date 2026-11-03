@@ -121,7 +121,7 @@ trigger is on the stack, so a recorded response to one's own spell or trigger is
 
     {"status":"complete","reason":null,"seed":1,"root":0,"root_options":2,"root_fired":[],
      "nodes":[{"id":0,"path":[],"kind":"priority","phase":"MAIN1","fingerprint":<hex>,"state":<view>,
-               "options":[{"label":{"action":"cast","card":12,...},"index":0,"child":1,"fired":[...]},
+               "options":[{"label":{"action":"cast","card":12,...},"index":0,"child":1,"fired":[...],"targets":[7]},
                           {"label":{"action":"pass"},"index":1,"child":3,"fired":[]}]},
               ...]}
 
@@ -168,6 +168,16 @@ its choice. The graph's `"root_fired"` holds the firings before the first decisi
 `step` gives the same list as `fired`. Firings are evidence about the line, not state, so they are never part
 of the view, `fingerprint` or `merge_key`. Two lines that reach one position are still one node, and an
 edge's firings depend only on its parent position and option.
+
+Two more optional keys on an option are evidence in the same way (outside the view, `fingerprint` and `merge_key`), recorded on the same
+segment of the run (after the option's choice). `"blocks":{"<attackerId>":[blockerIds...]}` is the block declaration made there, in the shape
+of a block override: every attacker is a key, an unblocked one maps to `[]`, and a combat Forge never asked blocks for (nobody can block)
+maps every attacker to `[]`. Absent when the segment declared none. A second declaration in one segment (an extra combat) rejects the
+run as `two_block_declarations`. The blocks command's own stop records nothing. `"targets":[refs]` is the targets (card IDs, or
+`"expert"`/`"opponent"`, as a stack item's `targets`) of the option's own spell or ability that Forge chose without asking, when it went on the
+stack in that segment; absent when it had none, when a `targets` node asked (the node's label holds them), or when the segment holds more
+than one cast by the expert. The IDs are those of the source node's view, because the child run replays its path plus one index from the same
+position and seed.
 
 A firing is reported on the edge where the trigger reaches the stack, which is not always the edge that
 caused it. Putting a trigger on the stack can ask a decision first: `trigger_order` for simultaneous

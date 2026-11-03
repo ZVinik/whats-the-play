@@ -278,3 +278,14 @@ def test_entry_carries_keywords_mana_costs_and_instant_speed():
     assert entry("Bird")["instant"] == [True] and entry("Bear")["instant"] == [False]
     assert entry("Hero")["costs"] == ["{1}{G}", "{G}"]
     assert entry("Hero")["instant"] == [False, True]
+
+
+def test_options_keep_the_blocks_and_targets_the_helper_recorded():
+    graph = synthetic_graph()
+    opt = graph["nodes"][0]["options"][0]
+    opt["blocks"] = {"12": [30], "13": []}
+    opt["targets"] = [20]
+    kept = build(graph=graph)["nodes"][0]["options"]
+    assert kept[0]["blocks"] == {"12": [30], "13": []}
+    assert kept[0]["targets"] == [20]
+    assert "blocks" not in kept[1] and "targets" not in kept[1]
