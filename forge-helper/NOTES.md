@@ -155,3 +155,11 @@ Shared orientation for agents working on the helper or reading Forge source. **R
 ## Plan 4a fixture follow-up findings
 
 - **Colour is Forge's alone.** Neither the site nor the pipeline checks mana colour (the pipeline's `mana_produced` counts amounts only, and only for conservative selection filters). `PaymentTest.offColorManaCannotPay` pins that Forge offers no cast of Shock with two Forests and does with a Mountain; `unpayableSpellIsNotOffered` fails on amount, so it never covered colour.
+
+## Plan 4a final fix A findings
+- **Where the keys come from:** `TurnRunner.Firings` records them beside firings, tagged by `chooser.consumed().size()`; `AtChoice`/`AtEnd` carry `blocks`/`targets` and `GraphBuilder.visit` puts them on the option. `step` ignores them.
+- **Blocks:** `Combat.Opponent.declareBlockers` records after the override or the AI declares. Forge skips that call when nobody can block, so `Firings.onPhase` (`COMBAT_DECLARE_BLOCKERS`, attackers present) records every attacker unblocked, replaced by the real declaration if one follows. Recording is off for the blocks command (`Opponent.declares()`). A second declaration in one tag sets a flag and the run rejects as `two_block_declarations` (`Firings.problem()`); no HOB puzzle hit it, and it is pinned only at unit level (a real second combat in one edge needs no choice between combats).
+- **A killed attacker leaves no combat:** HOB-019 node 116, attack with creature 40 then cast Magnificent End on it: that edge to the end has no `blocks`, correctly.
+- **Targets:** `onCast` takes the expert's non-trigger casts; the live top of `game.getStack()` is the new item (`MagicStack.push` adds it before the event). "Asked" is `Chooser.targetsAsked` (a `targets` choice with more than one option) rising since the last cast event, trigger events included. More than one expert cast in one tag records none; no HOB puzzle had one (checked with a temporary log).
+- **Instants repeat:** an instant with one legal target carries `targets` on every priority node that offers it (Doom Blade test: 3 nodes).
+- **HOB result:** 487 options carry `blocks`, 73 `targets`; HOB-002's Bilbo's Deadly Slice carries the destroyed creature, `[80]`; all 19 puzzles keep node counts and `expert_path`.
