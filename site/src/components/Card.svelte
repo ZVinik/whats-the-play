@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { imageFor } from "../lib/interact";
+  import { CARD_BACK, imageFor } from "../lib/interact";
   import type { Puzzle, ViewCard } from "../lib/puzzle";
   import { counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
 
@@ -50,7 +50,7 @@
 
 {#snippet face()}
   {#if card.hidden}
-    <span class="back"></span>
+    <img class="back" src={CARD_BACK} alt="" />
   {:else if image}
     <img src={image.src} alt={card.name} />
     {@render marks()}
@@ -199,13 +199,9 @@
     width: 100%;
     height: 100%;
   }
+  /* Shown until the back loads. */
   .back {
-    display: block;
-    width: 100%;
-    height: 100%;
     background: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px);
-    border: 2px solid #0008;
-    border-radius: inherit;
   }
   .text {
     display: flex;

@@ -65,7 +65,7 @@ describe("App", () => {
     // Each region must still have buttons, so a renamed container fails here instead of passing with nothing checked.
     for (const region of [".table", ".controls"]) expect(target.querySelectorAll(`${region} button`).length).toBeGreaterThan(0);
     const buttons = [...target.querySelectorAll(".table button, .controls button")] as HTMLButtonElement[];
-    expect(buttons.filter((b) => !b.matches(":disabled")).map((b) => b.outerHTML)).toEqual([]);
+    expect(buttons.filter((b) => !b.matches(":disabled")).map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([]);
     expect(button("Lock in my play")!.matches(":disabled")).toBe(true); // via the fieldset: the .disabled property stays false
   });
 

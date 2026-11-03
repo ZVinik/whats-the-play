@@ -3,7 +3,7 @@ import { build } from "vite";
 import { expect, it } from "vitest";
 
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://cards.scryfall.io; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://cards.scryfall.io https://backs.scryfall.io; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 it("build adds the CSP", async () => {
   // Built in memory (write: false): no temp directory, and public/ (the generated puzzles) is not copied.

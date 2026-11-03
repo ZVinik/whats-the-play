@@ -2,7 +2,7 @@
   import { tick, type Snippet } from "svelte";
   import { blocksStep, decisions, realBlocks } from "../lib/compare";
   import { steps } from "../lib/events";
-  import { attackOption, autoOption, boardChoice, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
+  import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
   import type { Option, ViewCard, ViewPlayer } from "../lib/puzzle";
   import { cardName, cardText, describe, find, firingText, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
@@ -306,14 +306,18 @@
   // board shrinks every card rather than clipping or scrolling. Widths and heights are in card widths; FRAME, STRIP
   // and SHIFT mirror Card.svelte's --h, --step and --dx (5px on a card about 88px wide), GAP the rows' gap and
   // FORWARD the room attackers step into (only while there is combat), both in Board's CSS below. Change them together.
-  // HAND is your hand's row with its fan room. EDGE and EDGE_H are the life emblem's column at the centre of each back
-  // row, which Board's CSS draws from them (--edge, --edge-h): everything in it is sized in em of a font that is 0.12
-  // card widths, so the column's contents scale with the cards and always fit. Your column holds the emblem, two lines
-  // of facts, the step ladder and a two-line slot for the pool or the notice; the opponent's the emblem, two lines and
-  // their hidden hand. PILL is one more pill (a floating pool, an effect), three lines at most.
+  // HAND is your hand's row with its fan room. EDGE is the life emblem's column at the centre of each back row, and
+  // `edges` its height per seat, which Board's CSS draws from (--edge, --edge-h): everything in it is sized in em of a
+  // font that is 0.12 card widths (an emblem about 1 card width across), so it scales with the cards and always fits.
+  // EDGE + 2 GAP puts each half's inner card 1 card width from the centre, as in Arena.
+  // - Your column ends BAND below your tallest back-row card (the cards hang from the row's top), with the emblem at its
+  //   bottom, its top about halfway up a card. The band holds your facts and step ladder left of the emblem and the pool
+  //   slot right of it, wider than the column: BAND_W is their span, centred.
+  // - The opponent's column is the strip of their hand's backs (BACKS of it visible), the emblem pulled up over it, and
+  //   two lines of facts: OPP_EDGE after the strip.
+  // PILL is one more pill (a floating pool, an effect), three lines at most.
   const FRAME = 680 / 488, STRIP = 0.11, SHIFT = 0.06, GAP = 0.14, FORWARD = 0.3, TUCK = 0.2, HAND = FRAME + 0.2;
-  const EDGE = 1.32, EDGE_H = { expert: 1.6, opponent: 1.32 }, PILL = 0.45;
-  const edgeH = (s: Seat) => EDGE_H[s] + PILL * ((view[s].pool.length ? 1 : 0) + view[s].command.length);
+  const EDGE = 1.72, BAND = 0.3, BAND_W = 5.8, BACKS = 0.5, OPP_EDGE = 0.98, PILL = 0.45;
   const turned = (c: ViewCard) => !!c.tapped || pool.includes(c.id);
   const across = (c: ViewCard, n = 1) => (turned(c) ? FRAME + STRIP * (n - 1) : 1 + SHIFT * (n - 1));
   const down = (c: ViewCard, n = 1) => (turned(c) ? 1 + SHIFT * (n - 1) : FRAME + STRIP * (n - 1));
@@ -331,15 +335,23 @@
       const tuck = (c: ViewCard) => TUCK * attachedTo(s, c.id).length;
       const fronts = row(front.map((c) => across(c)));
       // Both halves are as wide as the wider, so the column stays at the centre and a wide half shrinks the cards.
-      const backW = 2 * Math.max(row(lands.map((p) => across(p.card, p.ids.length))), row(others.map((c) => across(c)))) + EDGE + 2 * GAP;
+      const halves = 2 * Math.max(row(lands.map((p) => across(p.card, p.ids.length))), row(others.map((c) => across(c)))) + EDGE + 2 * GAP;
+      const backW = Math.max(halves, s === "expert" ? BAND_W : 0);
       const frontW = fights.length ? 2 * fronts + row(fights.map((f) => f.span)) + 2 * GAP : fronts;
-      const backH = Math.max(FRAME, edgeH(s), ...lands.map((p) => down(p.card, p.ids.length)), ...others.map((c) => down(c) + tuck(c)));
+      const tall = Math.max(FRAME, ...lands.map((p) => down(p.card, p.ids.length)), ...others.map((c) => down(c) + tuck(c)));
+      const pills = PILL * ((view[s].pool.length ? 1 : 0) + view[s].command.length);
+      const edge = (s === "expert" ? tall + BAND : BACKS + OPP_EDGE) + pills;
+      const backH = Math.max(tall, edge);
       const fighters = view.combat.flatMap((f) => [f.attacker, ...f.blockers]).flatMap((id) => byId(id) ?? []).filter((x) => x.s === s).map((x) => x.c);
       const frontH = Math.max(FRAME, ...[...front, ...fighters].map((c) => down(c) + tuck(c))) + (fights.length ? FORWARD : 0);
-      return { width: Math.max(backW, frontW), height: backH + frontH };
+      return { width: Math.max(backW, frontW), height: backH + frontH, edge };
     });
     // A little slack, so rounding never squeezes a fight column and breaks its line-up with the other side.
-    return { cols: Math.max(1, ...sides.map((x) => x.width)) + 0.1, rows: sides.reduce((a, x) => a + x.height, HAND) };
+    return {
+      cols: Math.max(1, ...sides.map((x) => x.width)) + 0.1,
+      rows: sides.reduce((a, x) => a + x.height, HAND),
+      edges: Object.fromEntries(SEATS.map((s, i) => [s, sides[i].edge])) as Record<Seat, number>,
+    };
   });
 </script>
 
@@ -392,34 +404,48 @@
 {/snippet}
 
 <!-- The life emblem's column at the centre of each side's edge, in the back row between the lands and the other
-     permanents, its facts stacked toward the centre line. The column's size is fixed by `fit` (--edge, --edge-h) and
-     each slot in it keeps its height while empty, so nothing that comes or goes here moves a card. -->
+     permanents. The column's size is fixed by `fit` (--edge, --edge-h) and each slot in it has a fixed size, so nothing
+     that comes or goes here moves a card. The opponent's hand hangs from the table's top edge behind their emblem, as in
+     Arena; it is inert (hit-tested as pointer-events: none), so it never takes a click meant for the emblem. Your facts,
+     ladder and pool slot sit in the band below your back row's cards, beside your emblem. -->
 {#snippet edge(seat: Seat)}
   {@const p = view[seat]}
-  <div class="edge" style:--edge={EDGE} style:--edge-h={edgeH(seat)}>
-    {@render emblem(seat)}
-    <div class="facts">
-      <span class="who">{p.hand.length} in hand</span>
-      {#if seat === view.active}<span class="who">{dropText(p.lands_played)}</span>{/if}
-    </div>
+  {@const facts = [`${p.hand.length} in hand`, ...(seat === view.active ? [dropText(p.lands_played)] : [])]}
+  <div class="edge" style:--edge={EDGE} style:--edge-h={fit.edges[seat]} style:--backs={BACKS}>
     {#if seat === "opponent"}
-      <div class="hand" style:--count={p.hand.length}>{#each p.hand as c (c.id)}{@render card(seat, c, { hand: true })}{/each}</div>
+      <div class="backs" inert style:--count={p.hand.length}>
+        {#each p.hand as c, i (c.id)}
+          <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
+        {/each}
+      </div>
+      {@render emblem(seat)}
+      <div class="facts">{#each facts as f}<span class="who">{f}</span>{/each}</div>
+      {@render pills(seat)}
     {:else}
-      <ol class="phases" aria-label="Steps of the turn">
-        {#each STEPS as s, i}<li class:now={i === step} class:done={i < step} title={s.bar}><span>{s.bar}</span></li>{/each}
-      </ol>
+      {@render pills(seat)}
+      {@render emblem(seat)}
+      <div class="status">
+        <div class="facts">{#each facts as f}<span class="who">{f}</span>{/each}</div>
+        <ol class="phases" aria-label="Steps of the turn">
+          {#each STEPS as s, i}<li class:now={i === step} class:done={i < step} title={s.bar}><span>{s.bar}</span></li>{/each}
+        </ol>
+      </div>
       <!-- One slot for both: the notice explains lands that came untapped, so tapping one again retires it. -->
       <div class="slot">
         <div class="pool" aria-label="Mana pool">{#each pool as id}<span>{poolSymbol(puzzle, find(view, id)!.card)}</span>{/each}</div>
         <span class="note">{pool.length ? "" : note}</span>
       </div>
     {/if}
-    {#if p.pool.length}<span class="pill mana">Mana: {p.pool.join(" ")}</span>{/if}
-    {#each p.command as effect (effect.id)}
-      {@const text = effect.text.filter(Boolean).join(" ")}
-      <span class="pill" title={text}>{text}</span>
-    {/each}
   </div>
+{/snippet}
+
+{#snippet pills(seat: Seat)}
+  {@const p = view[seat]}
+  {#if p.pool.length}<span class="pill mana">Mana: {p.pool.join(" ")}</span>{/if}
+  {#each p.command as effect (effect.id)}
+    {@const text = effect.text.filter(Boolean).join(" ")}
+    <span class="pill" title={text}>{text}</span>
+  {/each}
 {/snippet}
 
 {#snippet side(seat: Seat)}
@@ -446,7 +472,6 @@
     </div>
     {#if seat === "expert"}
       <div class="bottom">
-        {@render zones("expert")}
         <div class="hand" style:--count={p.hand.length}>
           {#each p.hand as c, i (c.id)}
             <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
@@ -462,7 +487,7 @@
   {@const who = seat === "expert" ? "Your" : "The opponent's"}
   <div class="zones {seat}">
     <div class="zone">
-      <div class="library"><span>{p.library_count}</span></div>
+      <div class="library"><img src={CARD_BACK} alt="" /><span>{p.library_count}</span></div>
       <span class="label">Library</span>
     </div>
     {#each ["graveyard", "exile"] as const as zone}
@@ -481,7 +506,7 @@
           aria-expanded={shown}
           onclick={() => toggle(key)}
         >
-          {#if img}<img src={img.src} alt="" />{:else if top?.hidden}<span class="facedown"></span>{:else if top}<span class="name">{top.name}</span>{/if}
+          {#if img}<img src={img.src} alt="" />{:else if top?.hidden}<img src={CARD_BACK} alt="" />{:else if top}<span class="name">{top.name}</span>{/if}
           <span class="n">{p[zone].length}</span>
         </button>
         <span class="label">{zone === "exile" ? "Exile" : "Graveyard"}</span>
@@ -545,6 +570,7 @@
           </div>
         {/if}
       </div>
+      {@render zones("expert")}
       <div class="go">
         {#if others.length}
           <details class="others">
@@ -656,9 +682,9 @@
   }
 
   /* The emblem's column: fixed in card widths by `fit`, with everything in it in em of a font 0.12 card widths tall,
-     so its contents scale with the cards and always fit the space `fit` counted. Each slot has a fixed height. The
-     emblem sits on the table's edge and its facts stack toward the centre line. */
+     so its contents scale with the cards and always fit the space `fit` counted. Each slot has a fixed size. */
   .edge {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -669,8 +695,9 @@
     line-height: 1.2;
     text-align: center;
   }
+  /* Your emblem at the column's bottom, so its badge rests on the hand row's top edge; pills above it. */
   .expert .edge {
-    flex-direction: column-reverse;
+    justify-content: flex-end;
   }
   .facts {
     flex: none;
@@ -678,6 +705,25 @@
     flex-direction: column;
     align-items: center;
     height: 2.4em;
+  }
+  /* The band under your back row's cards (BAND in `fit`, 2.5em): the facts and ladder end 0.6em left of the emblem
+     (8.4em across) and the pool slot starts 0.6em right of it, out of the column's flow and fixed in size, so the pool
+     or the notice appearing moves nothing. BAND_W in `fit` is twice the left group's reach. */
+  .status,
+  .slot {
+    position: absolute;
+    bottom: 0;
+    height: 2.5em;
+  }
+  .status {
+    right: calc(50% + 4.8em);
+    display: flex;
+    align-items: flex-end;
+    gap: 0.8em;
+  }
+  .status .facts {
+    align-items: flex-end;
+    width: 8em;
   }
   .who {
     color: #ffffffa8;
@@ -700,20 +746,18 @@
     -webkit-line-clamp: 3;
     line-clamp: 3;
   }
-  /* Above a hovered hand card, which lifts into the row above. */
+  /* A hovered hand card lifts over the slot and the emblem, as in Arena, so its name and cost stay readable. */
   .slot {
-    position: relative;
-    z-index: 6;
-    flex: none;
+    left: calc(50% + 4.8em);
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    height: 2.4em;
+    width: 9em;
+    text-align: left;
   }
   .pool {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
     gap: 0 0.5em;
     color: #ffd27a;
     font-weight: 700;
@@ -722,20 +766,29 @@
     color: #ffb4a8;
     font-size: 0.95em;
   }
-  /* The opponent's hidden hand on one line: past the column's width the backs overlap. */
-  .opponent .hand {
-    --w: calc(var(--wfield) * 0.22);
+  /* The opponent's hand: a fan of backs 0.7 card widths wide hanging from the table's top edge, only their lower
+     BACKS showing. Within the column's width, overlapping as they must, so the fan never covers a land's name. It
+     tilts and drops the other way from your hand's fan, since it hangs from the top. */
+  .backs {
+    --w: calc(var(--wfield) * 0.7);
     flex: none;
     display: flex;
+    align-items: flex-end;
     justify-content: center;
     width: 100%;
-    height: calc(var(--w) * 680 / 488);
+    height: calc(var(--wfield) * var(--backs));
+    overflow: clip;
   }
-  .opponent .hand > :global(* + *) {
+  .backs .fan {
+    rotate: calc(var(--o) * -2deg);
+    translate: 0 calc(var(--o) * var(--o) * -1px);
+  }
+  .backs .fan + .fan {
     margin-left: min(0.25em, calc((100% - var(--count) * var(--w)) / (var(--count) - 1)));
   }
 
-  /* A round emblem in a gold rim, CSS only, with the life total on a dark badge across its lower edge. */
+  /* A round emblem in a gold rim, CSS only, with the life total on a dark badge across its lower edge. Its font is
+     1.5 of the column's, so it is 8.4em of the column (about 1 card width) across. */
   .life {
     --seat: #2f6a5c;
     position: relative;
@@ -746,9 +799,13 @@
     border: 0;
     background: none;
     color: inherit;
+    font-size: 1.5em;
   }
+  /* Pulled up over the backs (OPP_EDGE in `fit` counts the overlap) and painted above them. */
   .opponent .life {
     --seat: #6a2f3c;
+    z-index: 1;
+    margin-top: -2em;
   }
   button.life {
     cursor: pointer;
@@ -855,12 +912,10 @@
     gap: var(--gap);
     min-height: calc(var(--w) * 680 / 488);
   }
+  /* Both back rows hang their cards from the row's top: yours so the band under them is clear for the facts. */
   .back {
     align-items: flex-start;
     padding: 2px 0;
-  }
-  .expert .back {
-    align-items: flex-end;
   }
   .front {
     justify-content: center;
@@ -952,17 +1007,16 @@
     rotate: 180deg;
   }
 
-  /* Your hand along the bottom, with your library and graveyard at the bottom left. */
+  /* Your hand along the bottom, alone in its row (your piles are in the rail), so it centres on `.main` and so on your
+     emblem. */
   .bottom {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 12px;
-    align-items: end;
+    display: flex;
+    justify-content: center;
     padding-top: 4px;
   }
   .expert .hand {
     /* Battlefield size, unless the row can't hold that many: never overlapped, since overlap would cover strips. */
-    --w: min(var(--wfield), calc((var(--width) - 12rem) / var(--count, 8) - 8px));
+    --w: min(var(--wfield), calc(var(--width) / var(--count, 8) - 8px));
     display: flex;
     justify-content: center;
     gap: 8px;
@@ -1012,7 +1066,7 @@
     translate: -50% 0;
   }
 
-  /* The rail at the right edge: the opponent's piles at the top, the stack, the phase button at the bottom. */
+  /* The rail at the right edge: the opponent's piles at the top, the stack, your piles above the phase button. */
   .rail {
     display: flex;
     flex-direction: column;
@@ -1028,10 +1082,8 @@
   .zones {
     position: relative;
     display: flex;
-    gap: 8px;
-  }
-  .opponent.zones {
     justify-content: flex-end;
+    gap: 8px;
   }
   .zone {
     display: flex;
@@ -1044,20 +1096,16 @@
     font-size: 10.5px;
   }
   .library,
-  .pile,
-  .facedown {
+  .pile {
     position: relative;
     width: 3.1rem;
     height: calc(3.1rem * 680 / 488);
     border-radius: 5px;
   }
-  .library,
-  .facedown {
-    display: block;
-    border: 2px solid #0008;
-    background: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px);
-  }
+  /* The gradient shows until the back loads. */
   .library {
+    overflow: hidden;
+    background: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px);
     box-shadow: 2px 2px 0 #161b25, 4px 4px 0 #10141b;
   }
   .library span,
@@ -1097,8 +1145,8 @@
     top: 30%;
     bottom: auto;
   }
-  .pile img,
-  .pile .facedown {
+  .library img,
+  .pile img {
     display: block;
     width: 100%;
     height: 100%;
@@ -1123,7 +1171,7 @@
   }
   .expert .zone-list {
     bottom: calc(100% + 6px);
-    left: 0;
+    right: 0;
   }
   .zone-head {
     display: flex;

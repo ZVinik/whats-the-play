@@ -115,6 +115,9 @@ export function autoOption(p: Puzzle, node: PuzzleNode, picked: Named[]): Option
 }
 
 const SCRYFALL = "https://cards.scryfall.io/";
+// Every hidden card shows this, the standard Magic back (the card_back_id the bulk data gives every card). It is a
+// constant, not puzzle data, so it needs no host check; imageFor stays null for hidden cards, so they open no preview.
+export const CARD_BACK = "https://backs.scryfall.io/large/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg";
 
 export function imageFor(p: Puzzle, card: ViewCard): { src: string; large: string } | null {
   const info = card.hidden || !card.name ? undefined : p.cards[card.name];

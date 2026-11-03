@@ -2,9 +2,10 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig, type Plugin } from "vitest/config";
 
 // The CSP is a build-only meta tag: Vite's dev server injects inline scripts, which this policy forbids.
-// img-src allows only Scryfall's image host, which CLAUDE.md's rule for card images depends on.
+// img-src allows only Scryfall's hosts, which CLAUDE.md's rule for card images depends on: card faces from
+// cards.scryfall.io and the one card back (interact.ts CARD_BACK) from backs.scryfall.io.
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://cards.scryfall.io; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://cards.scryfall.io https://backs.scryfall.io; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 const csp: Plugin = {
   name: "csp",

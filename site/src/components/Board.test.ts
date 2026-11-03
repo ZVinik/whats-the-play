@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { choose, start, type Walk } from "../lib/walk";
 import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
 import type { Puzzle } from "../lib/puzzle";
+import { CARD_BACK } from "../lib/interact";
 import Board from "./Board.svelte";
 
 let target: HTMLElement;
@@ -59,13 +60,40 @@ describe("Board", () => {
     expect(soldier.textContent).toContain("1/1");
   });
 
-  it("draws the opponent's hidden hand as two face-down boxes with no text and no image", () => {
+  it("draws the opponent's hidden hand as two card backs with no text", () => {
     render();
     for (const id of [21, 22]) {
+      const img = cardEl(id).querySelector("img")!;
       expect(cardEl(id).textContent?.trim()).toBe("");
-      expect(cardEl(id).querySelector("img")).toBeNull();
+      expect(img.getAttribute("src")).toBe(CARD_BACK);
+      expect(img.getAttribute("alt")).toBe("");
       expect(cardEl(id).classList.contains("hidden")).toBe(true);
     }
+  });
+
+  it("the opponent's hand is a fan of backs first in their emblem's column, under it and never taking a click", () => {
+    render();
+    const column = target.querySelector(".opponent .back .edge")!;
+    const strip = column.firstElementChild as HTMLElement;
+    expect(strip.classList.contains("backs")).toBe(true);
+    expect([...strip.querySelectorAll("[data-card]")].map((e) => e.getAttribute("data-card"))).toEqual(["21", "22"]);
+    expect(strip.compareDocumentPosition(column.querySelector(".life")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // inert hit-tests as pointer-events: none (HTML spec), so a click on the emblem over a back reaches the emblem.
+    expect(strip.hasAttribute("inert")).toBe(true);
+  });
+
+  it("shows the card back on both libraries and on a face-down graveyard top", () => {
+    render([], puzzle([node(0, "end", view({ expert: { graveyard: [hidden(40)] } }))]));
+    const backs = (sel: string) => [...target.querySelectorAll(`${sel} img`)].map((i) => [i.getAttribute("src"), i.getAttribute("alt")]);
+    expect(backs(".zones .library")).toEqual([[CARD_BACK, ""], [CARD_BACK, ""]]);
+    expect(backs('[aria-label="Your graveyard"]')).toEqual([[CARD_BACK, ""]]);
+  });
+
+  it("your zones sit in the rail above the phase button, so your hand row holds only the hand", () => {
+    render();
+    const classes = (el: Element) => [...el.children].map((e) => [...e.classList].filter((c) => !c.startsWith("svelte-")).join(" "));
+    expect(classes(target.querySelector(".rail")!)).toEqual(["zones opponent", "middle", "zones expert", "go"]);
+    expect(classes(target.querySelector(".expert .bottom")!)).toEqual(["hand"]);
   });
 
   it("lists the exiled Adventure card and a click on it casts it", () => {
@@ -762,5 +790,19 @@ describe("Board edges", () => {
     const five = cols(5, 0);
     expect(five).toBeCloseTo(four + 2 * (1 + 0.14));
     expect(cols(1, 5, true)).toBeCloseTo(five); // and the other way round
+  });
+
+  it("your facts band sits below your tallest back-row card, so a taller pile lowers the emblem and covers no strip", () => {
+    const rows = (copies: number) => {
+      const battlefield = Array.from({ length: copies }, (_, i) => land(i + 1, "Land 0"));
+      render([], puzzle([node(0, "end", view({ expert: { battlefield } }))], { cards: { "Land 0": { ...info("Land 0"), land: true } } }));
+      const n = Number(target.querySelector<HTMLElement>(".main")!.style.getPropertyValue("--rows"));
+      unmount(app);
+      target.remove();
+      return n;
+    };
+    const one = rows(1);
+    expect(rows(4)).toBeCloseTo(one + 3 * 0.11); // three more bottom strips; the band under them keeps its height
+    render([], edges(1, 0)); // for afterEach
   });
 });

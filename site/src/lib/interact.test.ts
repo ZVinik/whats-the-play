@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, node, puzzle, view } from "../test/fixture";
-import { attackOption, boardChoice, cardOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "./interact";
+import { attackOption, boardChoice, CARD_BACK, cardOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "./interact";
 import { SEATS, ZONES } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
@@ -92,6 +92,10 @@ describe("imageFor", () => {
     expect(imageFor(bad, card(1, "X"))).toBeNull();
     const badLarge = puzzle([root], { cards: { X: { ...info("X"), large: ["https://cards.scryfall.io.evil.example/x.jpg"] } } });
     expect(imageFor(badLarge, card(1, "X"))).toBeNull();
+  });
+
+  it("the card back is one fixed image on Scryfall's card-back host", () => {
+    expect(CARD_BACK.startsWith("https://backs.scryfall.io/")).toBe(true);
   });
 
   it("picks the back face of a transformed card", () => {

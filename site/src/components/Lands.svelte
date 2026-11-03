@@ -7,7 +7,7 @@
   import type { ViewCard } from "../lib/puzzle";
   import type { Seat } from "../lib/text";
 
-  // One side's back row: land piles on the left, the life emblem (`edge`) at the centre of the side's edge, and the
+  // One side's back row: land piles to the left, the life emblem (`edge`) at the centre of the side's edge, and the
   // other permanents that aren't creatures to its right, as in Arena. Board draws every card through its own snippets
   // (`card` for a pile, `place` for a permanent with its attachments), so clicks, drags, picks and glows stay in Board;
   // this component only places them. Board's `fit` counts this row as the emblem's column between two halves as wide as
@@ -40,10 +40,15 @@
     gap: calc(var(--w) * 0.14);
     min-height: calc(var(--w) * 680 / 488);
   }
+  /* Both halves pack toward the emblem, a gap from it on each side, so the row reads as one board; the outer ends stay
+     empty until a half is full (user, 2026-11-03). */
   .lands,
   .others {
     display: flex;
     align-items: inherit;
     gap: calc(var(--w) * 0.14);
+  }
+  .lands {
+    justify-content: flex-end;
   }
 </style>
