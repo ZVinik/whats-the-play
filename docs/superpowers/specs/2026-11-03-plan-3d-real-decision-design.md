@@ -75,7 +75,7 @@ They agree at the ends and on simple boards; she graded the two busiest boards (
 ## What the grade reads (Claude's proposal, from the user's reasons)
 
 - Choices that lead to different boards; orderings and payments that end the same don't count, nor do `uncompared` choices over sampled cards.
-- A land drop counts only when it changes what can be cast this turn (a land that matters next turn counts, weighted low).
+- Land drops add nothing of their own: a land that changes what can be cast this turn already shows as different spells cast (plan review, 2026-11-03: next-turn colours are a known blind spot, like timing).
 - An attack counts only when blocks can go more than one way (not HOB-017's safe attacks).
 - Different spells, or different targets, that leave different boards (HOB-011, HOB-001).
 - Several interacting decisions grade higher (HOB-003, HOB-009).

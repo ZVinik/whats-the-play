@@ -22,7 +22,7 @@
 
 ## Review Focus
 
-1. **A grade must never drop a good turn.** A turn whose only interest is an attack into possible blockers, or a target choice, with a single spell to cast, must not be predicted 1 (HOB-006 is that shape: one spell, a target choice, an attack). Test in Task 1: `test_one_spell_with_a_target_choice_is_not_dropped`.
+1. **A grade must never drop a good turn.** A turn whose only interest is an attack choice or a target choice, with a single spell to cast, must not be predicted 1 (HOB-006 is that shape: one spell, a target choice, an attack). Tests in Task 1: `test_one_spell_with_a_target_choice_is_not_dropped`, `test_one_removal_two_targets_is_not_dropped`.
 2. **Sampled and hidden cards never make a choice look real.** A discard or look-at-top over sampled cards adds no plan (they are `uncompared`). Test in Task 1: `test_choices_over_sampled_cards_add_no_plan`.
 3. **Same-name cards are already one option** (the helper merges by description), so `alike` must never group options that differ in state: a tapped and an untapped copy, a token and a card, different counters. Test in Task 1: `test_alike_requires_every_field`.
 4. **The fallback must not pin a turn whose lines differ in more than the counter.** Two outcomes that also differ in what attacked or in a different decision position stay `ambiguous`. Test in Task 4: `test_fallback_needs_a_single_divergence`.
@@ -42,34 +42,45 @@ Read first: the design doc (whole), docs/puzzle-format.md, `pipeline/src/wtp/puz
 
 **Interfaces:**
 - Produces:
-  - `alike_key(view: dict, card_id: int, oracle: OracleDb) -> tuple | None` — the near-identical key of a card in a view: oracle full `type_line`, `token`, `power`, `toughness`, sorted `keywords`, the oracle face texts with the card's own name normalised away (`matching.normalise`), `counters`, `damage`, `tapped`, `sick`, and the sorted names of cards attached to it. `None` when the card is hidden, sampled, or not in the oracle (then it is alike only to itself).
-  - `alike_groups(node: dict, oracle: OracleDb) -> list[list[int]]` — option `index` lists, each of 2+ options whose labels are equal once every card ID (`lines.label_ids`) is replaced by its `alike_key`, and which name different cards. Sorted, deterministic. Only non-`priority` nodes plus `cast` options (casting one of two alike creatures).
+  - `with_grade(puzzle: dict, g: Grade) -> dict` — the puzzle with `grade` and `grade_why` placed after `held_unpriced`, so `wtp grade` and `wtp puzzles` write identical bytes.
+  - `alike_key(view: dict, card_id: int, oracle: OracleDb) -> tuple | None` — the near-identical key of a card in a view. From the view: the side (`expert`/`opponent`) and zone it is in, `token`, `power`, `toughness`, `counters` (as sorted items), `damage`, `tapped`, `sick`, and the sorted names of cards attached to it. From the oracle (`OracleCard`): the full `type_line`, mana cost per face, colours (from the costs' symbols if the oracle has no colour field), sorted `keywords`, and the face texts with the card's own name normalised away (`matching.normalise`). `None` when the card is hidden, sampled, or not in the oracle (then it is alike only to itself). Every element is a string, int or bool, or a tuple of them, with `None` replaced by `""`, so keys compare and sort without `TypeError`.
+  - `alike_groups(node: dict, oracle: OracleDb) -> list[list[int]]` — lists of option `index` values (not array positions), each of 2+ options whose labels are equal once every card ID (`lines.label_ids`) is replaced by its `alike_key`, and which name different cards. Sorted, deterministic. Only card-choice nodes (`targets`, `discard`, `cost`, and other kinds whose labels name cards, but never `priority`, `attackers` or `payment`): the site compares a cast by name and an attack by its own details, so groups there would do nothing. The grade separately treats two alike cards in a `cast` as one item (below).
   - `class Grade(NamedTuple): grade: int; why: tuple[str, ...]; plans: int`
   - `grade_puzzle(puzzle: dict, oracle: OracleDb) -> Grade`
-  - CLI: `python -m wtp grade [--data-dir D] --puzzles DIR [--grades FILE]` (the oracle from `paths.oracle_file(data_dir)`, as `_puzzles` does) — writes `grade` and `grade_why` into each `DIR/*.json` (not `index.json`), rewrites `index.json` as `[{"id", "grade"}]`, prints one line per puzzle; with `--grades`, prints a table of predicted vs graded and `PASS`/`FAIL` for each of the design's calibration bars, exit code 0 either way.
+  - CLI: `python -m wtp grade [--data-dir D] --puzzles DIR [--grades FILE]` (the oracle from `paths.oracle_file(data_dir)`, as `_puzzles` does) — writes `grade` and `grade_why` into each `DIR/*.json` (not `index.json`), rewrites `index.json` as `[{"id", "grade"}]`, prints one line per puzzle; with `--grades`, prints a table of predicted vs graded and `PASS`/`FAIL` for each of the design's calibration bars (`FAIL (no data)` when a group is empty; the 1s bar is `caught * 2 >= ones` at both gates), exit code 0 either way.
 - `docs/grades/HOB.json` shape: `{"HOB-001": {"user": 4, "second": 2}, ...}`; `second` absent where she didn't grade; her ranges ("3 to 4") stored as the lower number with `"second_note": "3–4"`.
 
 **The grade, as built here (calibration at Gate 1 may change the constants only):**
 - Plan items, per option on the way from the root to an end:
   - `cast`: `("cast", face)`, the face name replaced by the alike class (its `alike_key`, or the name) so two alike creatures are one item.
   - `activate`: `("activate", card name, ability text)`.
-  - `attackers`: `("attack", sorted attacker names)` **only when contested**: some opponent creature at that node is untapped and could block one of the node's possible attackers (blocked only by `flying` → the blocker needs flying or reach; nothing else read). An uncontested attack adds no item: attacking an empty board is not a choice.
-  - `targets`, `discard`, `cost` with `cards`: `("choose", node kind, sorted names of the chosen cards or players)`, names via the alike class.
+  - `activate` is counted per activation, so activating once and three times are different plans: a plan is a multiset, held as a frozenset of `(item, count)` pairs.
+  - `attackers`: `("attack", sorted attacker names)` **only when the attack is a choice** (user, 2026-11-03), which is either:
+    - **contested**: some opponent creature at that node is untapped, could legally block one of the node's possible attackers, and could kill or trade with it (its power at least the attacker's toughness, or it has deathtouch). A `flying` attacker needs a blocker with flying or reach; a `menace` attacker needs two such blockers; a creature whose oracle text says it can't block is no blocker. Safe attacks (HOB-017) are not contested.
+    - **racing**: not contested, but the opponent controls a creature (tapped or not) and some possible attacker lacks `vigilance`: attacking means it can't block on their turn.
+    Otherwise the attack adds no item: with no opposing creatures, or only vigilance attackers, attacking is free. "No attack" adds no item either.
+  - `targets`, `discard`, `cost` with `cards`: `("choose", node kind, chosen entries)`, each entry tagged so mixed kinds sort: `(0, player string)`, `(1, card name)`, or `(2, alike_key)` when the card has one; entries sorted.
   - Any option whose label names a sampled or hidden card adds no item. `play_land`, `pass`, `payment`, `confirm`, `order`, `trigger_order` add none.
-- Features: `plans` = number of distinct plans; `spells` = number of maximal cast sets (sets of `cast`/`activate` items no other plan's set strictly contains); `contested` = some plan has an attack item; `chosen` = some node of kind `targets`/`discard`/`cost` has 2+ options giving different items.
-- Initial mapping (constants at the top of `grade.py`): `plans <= 3` → 1; otherwise 2, +1 if `spells >= 2`, +1 if `contested`, +1 if `chosen`, capped at 5. `why` lists each counted feature in words: `"3 plans"`, `"2 different spells to cast"`, `"an attack into possible blockers"`, `"a choice of target or card"`.
+- Features: `plans` = number of distinct plans; `spells` = number of maximal cast sets (sets of `cast`/`activate` items no other plan's set strictly contains); `contested` and `racing` as above, for any `attackers` node; `chosen` = some node of kind `targets`/`discard`/`cost` has 2+ options giving different items.
+- Initial mapping (constants at the top of `grade.py`): predicted 1 only when `plans <= 3 and not contested and not racing and not chosen` (a removal spell with two targets is 3 plans and a real decision); otherwise 2, +1 if `spells >= 2`, +1 if `contested or racing`, +1 if `chosen`, capped at 5. `why` lists each counted feature in words, in this fixed order: `"N plans"`, `"N different spells to cast"`, `"an attack into blockers that could kill or trade"` or `"attack or hold back to block"`, `"a choice of target or card"`. The review order sorts by grade, then `plans` (more first).
+- Land drops add no item (HOB-005, a 1, is only a land choice); a land that changes what can be cast already shows as different cast sets. Order and timing (a pump before or after blocks) are ignored too: 4b grades timing. Both are known blind spots, written in `grade.py`'s module docstring.
 
 - [ ] **Step 1: Write the failing tests** in `pipeline/tests/test_grade.py`, with a small synthetic puzzle builder (`_puzzle(nodes, expert_path)`, cards from a `TST` oracle like `test_puzzle.py`'s):
-  - `test_one_spell_and_a_land_choice_is_one_plan`: root offers two lands then one creature; `grade_puzzle(...)` is `Grade(1, ("2 plans",), 2)` (cast or not).
+  - `test_one_spell_and_a_land_choice_is_two_plans`: root offers two lands then one creature; `grade_puzzle(...)` is `Grade(1, ("2 plans",), 2)` (cast or not).
   - `test_two_spells_alone_are_still_one`: root offers Bear and Shock, mana for one, nothing else: `.plans == 3`, `.grade == 1` (HOB-010 and HOB-013 have this shape).
-  - `test_two_spells_and_a_contested_attack`: the same plus an attack into an untapped opposing creature: `.plans == 6`, `.grade == 4`, and `.why` holds `"2 different spells to cast"` and `"an attack into possible blockers"`.
-  - `test_uncontested_attack_adds_no_plan`: one creature, opponent has no untapped creature: `.plans` equals the same graph without the attackers node.
-  - `test_flyer_is_contested_only_by_flying_or_reach`: opponent's untapped creature without flying/reach vs an attacker with `flying` → uncontested; with `reach` → contested.
+  - `test_two_spells_and_a_contested_attack`: the same (Shock with a single legal target, so `chosen` stays false) plus an attack into an untapped opposing creature: `.plans == 6`, `.grade == 4`, and `.why` holds `"2 different spells to cast"` and `"an attack into possible blockers"`.
+  - `test_one_removal_two_targets_is_not_dropped`: one Shock, two different opposing creatures to target, nothing to attack with: `.plans == 3`, `.grade >= 2`.
+  - `test_repeated_activation_is_its_own_plan`: a pump activatable once or twice: `.plans == 3`.
+  - `test_free_attack_adds_no_plan`: one creature, the opponent controls no creature: `.plans` equals the same graph without the attackers node.
+  - `test_racing_attack_counts`: one creature without vigilance, the opponent's only creature tapped: `"attack or hold back to block"` in `.why`; with `vigilance` it adds no plan.
+  - `test_safe_attack_is_not_contested`: a 3/3 attacker, the opponent's untapped 1/1 (no deathtouch): not contested (racing instead); a 1/1 deathtouch blocker or a 3/3 blocker: `"an attack into blockers that could kill or trade"` in `.why`.
+  - `test_flyer_is_contested_only_by_flying_or_reach`: opponent's untapped 3/3 without flying/reach vs a 2/2 `flying` attacker → not contested; with `reach` → contested.
+  - `test_menace_needs_two_blockers`: a 2/2 `menace` attacker against one untapped opposing 3/3 → not contested; against two → contested. A creature whose oracle text has "can't block" is no blocker.
   - `test_one_spell_with_a_target_choice_is_not_dropped` (Review Focus 1): one spell, a targets node with two different opposing creatures, a contested attack → `.grade >= 2`.
   - `test_choices_over_sampled_cards_add_no_plan` (Review Focus 2): a discard node whose two options name `sampled` cards → same `.plans` as without it.
   - `test_alike_groups_cards_differing_only_in_name`: two different-named vanilla 2/2 Dwarf creatures in the oracle, a targets node naming each → `alike_groups(node, oracle) == [[0, 1]]`.
-  - `test_alike_requires_every_field` (Review Focus 3): parametrised over a token vs a card, tapped vs untapped, a +1/+1 counter, different `type_line` (Dwarf vs Elf), a keyword, an attached Aura → `[]`.
-  - `test_grade_is_deterministic`: the same puzzle graded twice, and with its option lists in another order, gives the same `Grade`.
+  - `test_alike_requires_every_field` (Review Focus 3): parametrised over a token vs a card, tapped vs untapped, a +1/+1 counter, different `type_line` (Dwarf vs Elf), a keyword, an attached Aura, a different mana cost ({1}{R} vs {3}{R}), a different colour, the other player's identical card, and the same card in another zone → `[]`.
+  - `test_why_and_groups_are_stable`: `why` is in the fixed order above whatever the graph's option order, and `alike_groups` on a node with three alike options listed out of order returns `[[0, 1, 2]]`.
 - [ ] **Step 2: Run them to verify they fail.** Run: `.venv/Scripts/python.exe -m pytest pipeline/tests/test_grade.py -v`. Expected: FAIL, `ModuleNotFoundError: wtp.grade`.
 - [ ] **Step 3: Implement `grade.py`** with the interfaces and rules above. `plans` is memoised per node ID (`functools.cache` on an inner function); a plan is a `frozenset` of items.
 - [ ] **Step 4: Run them to verify they pass.** Same command. Expected: PASS.
@@ -94,12 +105,12 @@ git commit -m "feat: grade pinned turns from their plans (wtp grade)"
 
 **Files:**
 - Modify: `pipeline/src/wtp/puzzle.py` (`build_puzzle`, ~line 99: add `alike` per node; it needs the untrimmed graph's views, which it already reads)
-- Modify: `pipeline/src/wtp/cli.py` (`_puzzles`, ~lines 560–574: call `grade_puzzle` after `add_held`, write `grade`/`grade_why`, and write `index.json` with `grade` by reading each written file's `grade`, or `null` for files without one)
+- Modify: `pipeline/src/wtp/cli.py` (`_puzzles`, ~lines 560–574: call `grade_puzzle` after `add_held` and write it with `with_grade`, and write `index.json` with `grade` by reading each written file's `grade`, or `null` for files without one)
 - Modify: `docs/puzzle-format.md` (document `grade`, `grade_why`, node `alike`, and the index's `grade`)
 - Test: `pipeline/tests/test_puzzle.py`, `pipeline/tests/test_cli.py`
 
 **Interfaces:**
-- Consumes: `alike_groups(node, oracle)`, `grade_puzzle(puzzle, oracle) -> Grade` (Task 1).
+- Consumes: `alike_groups(node, oracle)`, `grade_puzzle(puzzle, oracle) -> Grade`, `with_grade` (Task 1).
 - Produces: puzzle file fields `"grade": int`, `"grade_why": [str]` (top level, after `held_unpriced`), and on a node `"alike": [[optionIndex, ...], ...]`, left off when empty. Index entries `{"id": str, "grade": int | null}`.
 
 - [ ] **Step 1: Write the failing tests:** `test_build_puzzle_marks_alike_options` (a targets node over two alike cards gets `"alike": [[0, 1]]`; a node without gets no key) in `test_puzzle.py`; extend the existing `_puzzles` CLI test so written files carry `grade` and the index carries `grade`.
@@ -141,38 +152,41 @@ git commit -m "feat(site): near-identical picks compare as the same decision"
 
 **Files:**
 - Modify: `pipeline/src/wtp/lines.py` (`expert_line`, the `len(outcomes) > 1` branch, ~lines 248–262, where `settle` returns a string)
-- Modify: `pipeline/src/wtp/cli.py` (`expert-lines` subparser ~line 602: `--turns FILE`; `_expert_lines` ~line 352 uses it instead of `_sample_turns` when given; it must still write to `paths.expert_lines_dir`, so the gate's `--out`-style care below applies)
+- Modify: `pipeline/src/wtp/cli.py` (`expert-lines` subparser ~line 602: `--turns FILE` and `--out FILE`; `_expert_lines` ~line 352 uses `--turns` instead of `_sample_turns` when given, and writes rows to `--out` instead of `paths.expert_lines_dir(...)/SET.jsonl` when given; `_expert_turn` ~line 189, where the fresh-helper recheck runs only for `v.detail == "later_turns"`: run it for `counter_fallback` pins too, since they also rest on settle's result)
+- Modify: `pipeline/src/wtp/puzzle.py` (`build_puzzle`, ~line 99: `guessed`), `site/src/components/Comparison.svelte`, `site/src/lib/puzzle.ts`, `docs/puzzle-format.md`
 - Modify: `docs/roadmap.md` (tick the `expert-lines --turns` item under "From plan 3c")
 - Test: `pipeline/tests/test_lines.py`, `pipeline/tests/test_cli.py`
 
 Read first: `expert_line` (~lines 180–275), `outcome_differs` (`matching.py` ~line 410), the tests around `test_settled_ambiguity_is_pinned_with_detail` (`test_lines.py` ~line 382) and their fixtures (`two_counter_outcomes`, `attacks`).
 
-**The rule:** when `settle` returns a string (unsettled), pin instead of rejecting only if all of these hold:
+**The rule:** when `settle` returns the string `"several"` with no kills (`kills == ()`), pin instead of rejecting only if all of these hold. Any other string (`"none"`, `"mode_mismatch"`, `"too_many_outcomes"`, `"unattributed:…"`, `"final_turn@…"`, `"too_large@…"`, replay errors) or any kill means the evidence was missing or contradicts a line, so the turn stays `ambiguous`:
 - every pair of outcomes differs only within `{"counters", "power"}` (`outcome_differs`);
-- all found lines with those outcomes come from one graph (the same `hyp`), and have paths of equal length that differ from the first line's path at exactly one position, the same position for all;
+- taking the first found line of each outcome: all of them are from the same graph `g`, and their paths have equal length and differ from the first one's path at exactly one position, the same position for all;
 - the node at that position is not `priority` or `attackers`.
 
-Then pin the first found line (graph order) with `detail = "counter_fallback:" + <settle's string>`, add that position to `uncompared` (sorted, no duplicate), and narrow as the pinned branch does (`_narrow`). Otherwise the verdict stays `ambiguous` as today. `Verdict` is a frozen dataclass (`lines.py` ~line 32): set `uncompared` with `dataclasses.replace`.
+Then pin the first of those lines with `detail = "counter_fallback:several"`, passing `differs` and `kills` to `_verdict` as the `later_turns` pin does, add that position to `uncompared` (sorted, no duplicate), and narrow as the pinned branch does (`_narrow`). Otherwise the verdict stays `ambiguous` as today.
+
+**The expert's end board on such a puzzle shows the counter on the pinned line's creature, a guess.** So the puzzle file says so: `build_puzzle` copies a row's `counter_fallback` detail into a top-level `"guessed": ["counter_target"]`, and the site's end-state panel (`site/src/components/Comparison.svelte`, where `endSummary` is shown, ~line 18; add `guessed?: string[]` to `Puzzle` in `site/src/lib/puzzle.ts`) adds the line "Where the expert's +1/+1 counter went isn't recorded." Document `guessed` in docs/puzzle-format.md. `Verdict` is a frozen dataclass (`lines.py` ~line 32): set `uncompared` with `dataclasses.replace`.
 
 **Interfaces:**
 - Produces: rows with `reason: "pinned"`, `detail: "counter_fallback:<why>"`, and the counter decision's position in `uncompared`.
 - CLI: `--turns FILE`, a JSON object `{game_key: [turn, ...]}`.
 
-- [ ] **Step 1: Write the failing tests** in `test_lines.py`: `test_unsettled_counter_target_is_pinned_ungraded` (one graph, two outcomes differing in which creature has a +1/+1 counter, paths differing only at a `targets` node at position 2: `reason == "pinned"`, `detail == "counter_fallback:several"`, `2 in v.uncompared`, `v.path` is the first line's); `test_fallback_needs_a_single_divergence` (Review Focus 4: the same but paths also differ at an `attackers` position → `ambiguous`); `test_fallback_needs_counters_only` (outcomes also differ in `tapped` → `ambiguous`). Keep `test_unsettled_ambiguity_keeps_the_reason` passing unchanged: its two outcomes come from different block hypotheses. In `test_cli.py`: `test_expert_lines_turns_runs_only_those` (with the fake helper, a turns file naming one game and turn: exactly one row).
+- [ ] **Step 1: Write the failing tests** in `test_lines.py`: `test_unsettled_counter_target_is_pinned_ungraded` (one graph, two outcomes differing in which creature has a +1/+1 counter, paths differing only at a `targets` node at position 2: `reason == "pinned"`, `detail == "counter_fallback:several"`, `2 in v.uncompared`, `v.path` is the first line's); `test_fallback_needs_a_single_divergence` (Review Focus 4: the same but paths also differ at an `attackers` position → `ambiguous`); `test_fallback_needs_counters_only` (outcomes also differ in `tapped` → `ambiguous`). `test_fallback_needs_several_and_no_kills`: settle returning `"none"`, and `"several"` with a non-empty `kills`, both stay `ambiguous`. Keep `test_unsettled_ambiguity_keeps_the_reason` passing unchanged: it stays ambiguous because its paths, `(0, 0)` and `(0, 1, 0)`, differ in length. `test_puzzle.py`: `test_counter_fallback_marks_the_end_guessed`; `site`: a vitest that the end panel shows the line when `guessed` holds `counter_target`. In `test_cli.py`: `test_expert_lines_turns_runs_only_those` (with the fake helper, a turns file naming one game and turn: exactly one row, written to `--out`, and `paths.expert_lines_dir` untouched); `test_counter_fallback_pin_is_rechecked` (the fresh-helper recheck runs for a `counter_fallback` row).
 - [ ] **Step 2: Run to verify they fail.** Run: `.venv/Scripts/python.exe -m pytest pipeline/tests/test_lines.py pipeline/tests/test_cli.py -v`. Expected: FAIL on the new tests only.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the suite to verify it passes.**
-- [ ] **Step 5: Targeted re-run.** The three `ambiguous` rows in `data/expert-lines/HOB.jsonl` (`088b9853…` t3, `ed7b6262…` t4, `07faa424…` t6; full keys from the file) are the turns this can change. Run them with `--turns` and a scratch wrapper that points `paths.expert_lines_dir` outside `data/` (docs/workflow.md: it would overwrite `HOB.jsonl` otherwise). Expected: rows identical to the old ones except any that become `pinned` with `counter_fallback`. Record each in the ledger; for each new pin, `wtp show` it for the Limited check at the end.
+- [ ] **Step 5: Targeted re-run.** The three `ambiguous` rows in `data/expert-lines/HOB.jsonl` (`088b9853…` t3, `ed7b6262…` t4, `07faa424…` t6; full keys from the file) are the turns this can change. Run them with `--turns <file> --out <scratch file> --seed 1` (the seed the old rows used), never without `--out`. Expected: rows identical to the old ones except any that become `pinned` with `counter_fallback`. Record each in the ledger; for each new pin, `wtp show` it for the Limited check at the end.
 - [ ] **Step 6: Commit.**
 
 ```bash
-git add pipeline/src/wtp/lines.py pipeline/src/wtp/cli.py pipeline/tests/test_lines.py pipeline/tests/test_cli.py docs/roadmap.md
+git add pipeline/src/wtp/lines.py pipeline/src/wtp/cli.py pipeline/src/wtp/puzzle.py pipeline/tests/test_lines.py pipeline/tests/test_cli.py pipeline/tests/test_puzzle.py site/src docs/puzzle-format.md docs/roadmap.md
 git commit -m "feat: pin an unsettled counter target with it ungraded; expert-lines --turns"
 ```
 
 ### Gate 2: Fresh sample (3d's last gate, stop)
 
-- [ ] Run the all-candidates sample on a new seed, outside `data/expert-lines/HOB.jsonl` (wrapper as in Task 4, or copy the file first): `expert-lines --set HOB --sample 50 --seed 2 --jobs 6` (~27 min wall).
+- [ ] Run the all-candidates sample on a new seed: `expert-lines --set HOB --sample 50 --seed 2 --jobs 6 --out data/expert-lines/3d/seed2.jsonl` (~27 min wall), so `HOB.jsonl` keeps the seed-1 rows.
 - [ ] Build its puzzles: `wtp puzzles --set HOB --from <that rows file> --held-up`. New IDs continue from HOB-019 (the ID map in `data/puzzles/HOB-ids.json`); the site lists them, and does not show grades, so the user grades blind.
 - [ ] Report: yield (pinned of 50), how many are `counter_fallback`, each new puzzle's ID (not its grade).
 - [ ] **Stop.** The user plays and grades every new puzzle 1–5 on the same scale; add them to `docs/grades/HOB.json`, then run `wtp grade --grades` over all puzzles.
