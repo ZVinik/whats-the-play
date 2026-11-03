@@ -540,4 +540,32 @@ public class GraphTest extends ForgeTest {
         assertEquals(g.get("status").getAsString(), "complete", g.get("reason").toString());
         assertEquals(g.get("root_fired").toString(), "[{\"player\":\"expert\",\"card\":\"Phyrexian Arena\"}]");
     }
+
+    static final String DOOM_BLADE = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Swamp\"},"
+            + "{\"id\":2,\"name\":\"Swamp\"}],\"hand\":[{\"id\":3,\"name\":\"Doom Blade\"}]},"
+            + "\"opponent\":{\"battlefield\":[{\"id\":4,\"name\":\"Grizzly Bears\"}%s]}}";
+
+    static List<String> targetsOf(JsonObject g) {
+        List<String> out = new ArrayList<>();
+        for (JsonObject n : nodes(g)) {
+            for (JsonElement o : n.getAsJsonArray("options")) {
+                if (o.getAsJsonObject().has("targets")) out.add(o.getAsJsonObject().get("targets").toString());
+            }
+        }
+        return out;
+    }
+
+    @Test
+    public void aCastWithOneLegalTargetRecordsItOnItsEdge() {
+        JsonObject g = build(String.format(DOOM_BLADE, ""), 5000);
+        int bears = RunnerTest.id(nodes(g).get(0).getAsJsonObject("state"), "opponent", "battlefield", "Grizzly Bears");
+        // Doom Blade is an instant, so every priority node offers the cast.
+        assertEquals(new HashSet<>(targetsOf(g)), Set.of("[" + bears + "]"));
+    }
+
+    @Test
+    public void aCastWhoseTargetsWereAskedRecordsNone() {
+        String two = ",{\"id\":5,\"name\":\"Hill Giant\"}";
+        assertEquals(targetsOf(build(String.format(DOOM_BLADE, two), 5000)), List.of());
+    }
 }

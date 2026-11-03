@@ -8,6 +8,8 @@ import java.util.List;
 public final class Chooser {
     private final List<Integer> prefix;
     private final List<Integer> consumed = new ArrayList<>();
+    /** How many targets decisions were real choices (more than one option): a cast whose targets weren't among them was targeted by Forge alone. */
+    int targetsAsked;
 
     public Chooser(List<Integer> prefix) {
         this.prefix = List.copyOf(prefix);
@@ -17,6 +19,7 @@ public final class Chooser {
         if (c.options().isEmpty()) throw new IllegalArgumentException("no options for " + c.kind());
         // Decision 5: a forced choice is no node, so it takes no prefix entry either.
         if (c.options().size() == 1) return 0;
+        if (c.kind().equals("targets")) targetsAsked++;
         if (done()) throw new NeedChoice(c);
         int i = prefix.get(consumed.size());
         if (i < 0 || i >= c.options().size()) {

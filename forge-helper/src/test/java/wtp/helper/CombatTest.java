@@ -633,4 +633,65 @@ public class CombatTest extends ForgeTest {
             assertEquals(expert.get("life").getAsInt(), yes ? 19 : 18);
         }
     }
+
+    /** Every option of every node that carries a {@code blocks} key, as JSON text. */
+    static List<String> blocksOf(JsonObject graph) {
+        List<String> out = new ArrayList<>();
+        for (JsonObject n : GraphTest.nodes(graph)) {
+            for (JsonElement o : n.getAsJsonArray("options")) {
+                if (o.getAsJsonObject().has("blocks")) out.add(o.getAsJsonObject().get("blocks").toString());
+            }
+        }
+        return out;
+    }
+
+    @Test
+    public void anAttackTheAiBlocksRecordsTheBlockOnItsEdge() {
+        JsonObject g = GraphTest.build(attackBoard("Hill Giant", "Grizzly Bears"), 5000);
+        assertEquals(g.get("status").getAsString(), "complete", g.get("reason").toString());
+        JsonObject view = GraphTest.nodes(g).get(0).getAsJsonObject("state");
+        int bears = id(view, "expert", "battlefield", "Grizzly Bears");
+        int giant = id(view, "opponent", "battlefield", "Hill Giant");
+        assertEquals(blocksOf(g), List.of("{\"" + bears + "\":[" + giant + "]}"));
+    }
+
+    @Test
+    public void anOverrideIsRecordedAsDeclared() {
+        String board = String.format(GIANT_AND_SHOCK, "");
+        TurnRunner.AtChoice at = atBlocks(board, walk(board, "pass", "attack Hill Giant", "pass"));
+        int giant = id(at.view(), "expert", "battlefield", "Hill Giant");
+        int bears = id(at.view(), "opponent", "battlefield", "Grizzly Bears");
+        JsonObject g = GraphBuilder.build(pos(board), 1, 5000, override(at.blockKey(), giant, bears));
+        String declared = "{\"" + giant + "\":[" + bears + "]}";
+        assertTrue(blocksOf(g).contains(declared), blocksOf(g).toString());
+        assertFalse(blocksOf(GraphTest.build(board, 5000)).contains(declared), "the AI blocks differently");
+    }
+
+    @Test
+    public void anAttackNothingCanBlockRecordsEveryAttackerUnblocked() {
+        JsonObject g = GraphTest.build(attackBoard(null, "Grizzly Bears", "Hill Giant"), 5000);
+        JsonObject view = GraphTest.nodes(g).get(0).getAsJsonObject("state");
+        int bears = id(view, "expert", "battlefield", "Grizzly Bears");
+        int giant = id(view, "expert", "battlefield", "Hill Giant");
+        assertEquals(new HashSet<>(blocksOf(g)), Set.of("{\"" + bears + "\":[],\"" + giant + "\":[]}", "{\"" + bears + "\":[]}", "{\"" + giant + "\":[]}"));
+    }
+
+    /** A real second declaration inside one edge needs an extra combat with no choice between; the unit is pinned directly. */
+    @Test
+    public void twoDeclarationsInOneEdgeRejectTheRun() {
+        Games.Loaded l = Games.load(pos(TWO_ATTACKERS), 1);
+        TurnRunner.Firings f = new TurnRunner.Firings(l, new Chooser(List.of()));
+        f.recordBlocks = true;
+        forge.game.combat.Combat c = new forge.game.combat.Combat(l.expert());
+        f.declared(c, true);
+        f.declared(c, false);
+        assertEquals(f.problem(), null, "the provisional record of the same combat is replaced");
+        f.declared(c, true);
+        assertEquals(f.problem(), "two_block_declarations");
+    }
+
+    @Test
+    public void aPositionWithNoAttackRecordsNoBlocks() {
+        assertEquals(blocksOf(GraphTest.build(RunnerTest.BEARS, 5000)), List.of());
+    }
 }

@@ -231,7 +231,7 @@ public final class Combat {
         /** The blocks stop for a combat Forge asked no blocks for, or null. */
         TurnRunner.AtChoice unblockable(Chooser chooser) {
             return unasked == null ? null
-                    : new TurnRunner.AtChoice(unasked, unaskedKey, View.blockKey(l, unasked), unaskedFired, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
+                    : new TurnRunner.AtChoice(unasked, unaskedKey, View.blockKey(l, unasked), unaskedFired, null, null, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
                             chooser.consumed());
         }
 
@@ -248,10 +248,16 @@ public final class Combat {
             JsonObject override = overrides.get(View.blockKey(l, view));
             if (override != null) {
                 apply(override, l.game(), defender);
-                return;
+            } else {
+                MyRandom.setRandom(new Random(TurnRunner.nodeSeed(seed, fp)));
+                super.declareBlockers(defender, combat);
             }
-            MyRandom.setRandom(new Random(TurnRunner.nodeSeed(seed, fp)));
-            super.declareBlockers(defender, combat);
+            fired.declared(combat, false);
+        }
+
+        /** Whether this run records its block declarations (the blocks command's own stop is none). */
+        boolean declares() {
+            return stopAfter == null;
         }
     }
 }

@@ -58,11 +58,7 @@ public final class View {
             s.addProperty("name", si.getSpellAbility().getHostCard().getName());
             s.addProperty("controller", si.getActivatingPlayer() == l.expert() ? "expert" : "opponent");
             // Shock at the Bears and Shock at the Giant are different positions; sub-abilities target too.
-            JsonArray targets = new JsonArray();
-            for (SpellAbility sa = si.getSpellAbility(); sa != null; sa = sa.getSubAbility()) {
-                if (sa.getTargets() != null) sa.getTargets().forEach(t -> targets.add(ref(l, t)));
-            }
-            s.add("targets", targets);
+            s.add("targets", targets(l, si));
             stack.add(s);
         }
         v.add("stack", stack);
@@ -207,6 +203,15 @@ public final class View {
     }
 
     /** A card by ID, a player by role; anything else an effect remembers (a number, a name) as its text. */
+    /** A stack item's targets, sub-abilities included, as the stack view and an option's {@code targets} write them. */
+    static JsonArray targets(Games.Loaded l, SpellAbilityStackInstance si) {
+        JsonArray targets = new JsonArray();
+        for (SpellAbility sa = si.getSpellAbility(); sa != null; sa = sa.getSubAbility()) {
+            if (sa.getTargets() != null) sa.getTargets().forEach(t -> targets.add(ref(l, t)));
+        }
+        return targets;
+    }
+
     private static JsonElement ref(Games.Loaded l, Object o) {
         if (o instanceof Card c) return new JsonPrimitive(c.getId());
         if (o instanceof Player p) return new JsonPrimitive(p == l.expert() ? "expert" : "opponent");

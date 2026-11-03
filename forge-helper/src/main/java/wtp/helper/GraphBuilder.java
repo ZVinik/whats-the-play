@@ -46,6 +46,8 @@ public final class GraphBuilder {
     private JsonArray rootFired = new JsonArray();
     /** The firings of visit's run: the edge into the node it returns, whether that node is new or merged. */
     private JsonArray fired;
+    private JsonObject blocks;
+    private JsonArray targets;
 
     private GraphBuilder(Position p, long seed, int maxNodes, Map<String, JsonObject> blockOverrides) {
         this.p = p;
@@ -83,6 +85,12 @@ public final class GraphBuilder {
                 o.addProperty("index", i);
                 o.addProperty("child", child);
                 o.add("fired", fired);
+                // Neither is state, like fired: both stay out of the view and the fingerprint, so no node merges or splits
+                // differently. Their IDs are this run's own, which are the source node's view IDs, since the child run
+                // replays the source node's path plus one index from the same position and seed; the site may name them
+                // with cardName(sourceView, id).
+                if (blocks != null) o.add("blocks", blocks);
+                if (targets != null) o.add("targets", targets);
                 f.node.getAsJsonArray("options").add(o);
             }
         } catch (Stop s) {
@@ -125,6 +133,8 @@ public final class GraphBuilder {
         TurnRunner.AtChoice at = o instanceof TurnRunner.AtChoice c ? c : null;
         JsonObject view = at != null ? at.view() : ((TurnRunner.AtEnd) o).view();
         fired = at != null ? at.fired() : ((TurnRunner.AtEnd) o).fired();
+        blocks = at != null ? at.blocks() : ((TurnRunner.AtEnd) o).blocks();
+        targets = at != null ? at.targets() : ((TurnRunner.AtEnd) o).targets();
         String kind = at != null ? at.choice().kind() : "end";
         String fingerprint = View.fingerprint(view);
         // Kind is part of the key so a priority node can never stand in for an attack declaration.
