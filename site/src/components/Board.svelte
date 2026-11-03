@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { blocksStep, decisions, realBlocks } from "../lib/compare";
-  import { events } from "../lib/events";
+  import { steps } from "../lib/events";
   import { attackOption, autoOption, boardChoice, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
   import type { Option, ViewCard, ViewPlayer } from "../lib/puzzle";
@@ -28,13 +28,16 @@
     const attack = decisions(puzzle, walk.path).find((d) => d.kind === "attack");
     return attack && realBlocks(puzzle, walk.path) === false ? blocksStep(nodes, attack) : -1;
   });
+  // An attack's triggers go on the stack once attackers are declared, before blocks; any other step's fire after it.
   const log = $derived(
-    nodes.slice(1).flatMap((n, i) => [
-      ...events(nodes[i].state, n.state),
-      ...(i === simulated ? [SIMULATED] : []),
+    nodes.slice(1).flatMap((n, i) => {
       // Option indices skip numbers (see walk.ts), so the step is found by `index`.
-      ...(nodes[i].options.find((o) => o.index === walk.path[i])?.fired ?? []).map(firingText),
-    ]),
+      const o = nodes[i].options.find((o) => o.index === walk.path[i]);
+      const { attacks, combat, rest } = steps(nodes[i].state, n.state, o?.label.attackers);
+      const fired = (o?.fired ?? []).map(firingText);
+      const attack = !!o?.label.attackers?.length;
+      return [...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...rest, ...(attack ? [] : fired)];
+    }),
   );
 
   // A selection or menu belongs to the node it was made on, so each is stored with the path it was made at and

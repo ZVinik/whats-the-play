@@ -25,7 +25,7 @@ const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
 
 // The parts of one note for a card that stayed. The +1/+1 counter shift is taken out of the P/T change so a counter
 // isn't reported twice.
-function changes(before: View, after: View, b: ViewCard, a: ViewCard): string[] {
+function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking: boolean): string[] {
   const parts: string[] = [];
   let shift = 0;
   for (const k of [...new Set([...Object.keys(b.counters ?? {}), ...Object.keys(a.counters ?? {})])].sort()) {
@@ -43,13 +43,18 @@ function changes(before: View, after: View, b: ViewCard, a: ViewCard): string[] 
   if ((a.damage ?? 0) !== (b.damage ?? 0)) parts.push(a.damage ? `has ${a.damage} damage` : "is healed");
   const host = (v: View, c: ViewCard) => (c.attached_to == null ? null : cardName(v, c.attached_to));
   if (host(after, a) !== host(before, b)) parts.push(a.attached_to == null ? "is unattached" : `is attached to ${host(after, a)}`);
-  if (isCreature(a) && !!a.tapped !== !!b.tapped) parts.push(a.tapped ? "taps" : "untaps");
+  if (isCreature(a) && !!a.tapped !== !!b.tapped && !attacking) parts.push(a.tapped ? "taps" : "untaps");
   return parts;
 }
 
 // The two views may come from different runs (a merged node keeps the first path's view), so cards are matched by
 // description, never by ID. Notes state only what the views show and never guess a cause.
-export function events(before: View, after: View): string[] {
+export const events = (before: View, after: View): string[] => Object.values(steps(before, after)).flat();
+
+// A step's notes in Magic's order, in parts so the log can put an attack's triggers and the simulated-blocks label
+// between them. `attackers`, IDs in `before`, are the attack the step declared: one step can hold a whole combat, and
+// the end view no longer shows who attacked, so they read "attacks", never "taps".
+export function steps(before: View, after: View, attackers: number[] = []) {
   const [bs, as] = [entries(before), entries(after)];
   let left: Entry[] = [];
   let entered: Entry[] = [];
@@ -77,7 +82,8 @@ export function events(before: View, after: View): string[] {
     entered = entered.filter((e) => e !== to);
   }
 
-  const out = combatLines(after).filter((l) => !combatLines(before).includes(l));
+  const combat = combatLines(after).filter((l) => !combatLines(before).includes(l));
+  const out: string[] = [];
 
   const gone: [Entry, Entry | undefined][] = [
     ...moves.filter(([f]) => f.zone === "battlefield"),
@@ -98,7 +104,7 @@ export function events(before: View, after: View): string[] {
   for (const e of arrived) out.push(`${cap(cardName(after, e.card.id))} ${e.card.token ? "was created" : "entered the battlefield"}`);
 
   for (const [b, a] of stayed.filter(([b]) => b.zone === "battlefield")) {
-    const parts = changes(before, after, b.card, a.card);
+    const parts = changes(before, after, b.card, a.card, attackers.includes(b.card.id));
     if (parts.length) out.push(`${cap(cardName(after, a.card.id))} ${parts.join(", ")}`);
   }
 
@@ -125,5 +131,5 @@ export function events(before: View, after: View): string[] {
 
   for (const seat of SEATS)
     if (before[seat].life !== after[seat].life) out.push(`${seat === "expert" ? "You" : "The opponent"}: ${before[seat].life} → ${after[seat].life}`);
-  return out;
+  return { attacks: attackers.map((id) => `${cap(cardName(before, id))} attacks`), combat, rest: out };
 }

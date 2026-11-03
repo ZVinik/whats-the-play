@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, land, view } from "../test/fixture";
-import { events } from "./events";
+import { events, steps } from "./events";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!.state;
 
@@ -63,6 +63,20 @@ describe("events", () => {
       "Your Grizzly Bears gets +3/+3, gains Flying, has 2 damage, taps",
       "Your Pacifism is attached to your Grizzly Bears",
     ]);
+  });
+
+  it("a declared attacker attacks rather than taps, ahead of the blocks and the damage", () => {
+    const before = view({ expert: { battlefield: [card(1, "Giant", { power: 4, toughness: 4 }), card(2, "Grizzly Bears")] } });
+    const after = view({
+      expert: { battlefield: [card(1, "Giant", { power: 4, toughness: 4, tapped: true }), card(2, "Grizzly Bears", { tapped: true })] },
+      opponent: { life: 16 },
+      combat: [{ attacker: 1, blockers: [] }],
+    });
+    expect(steps(before, after, [1])).toEqual({
+      attacks: ["Your Giant attacks"],
+      combat: ["Your Giant unblocked"],
+      rest: ["Your Grizzly Bears taps", "The opponent: 20 → 16"],
+    });
   });
 
   it("does not report a land tapping", () => {

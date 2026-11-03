@@ -538,8 +538,9 @@ describe("Board log, simulated blocks", () => {
     const at = lines().indexOf(SIM);
     expect(at).toBeGreaterThan(0);
     expect(lines().filter((l) => l === SIM).length).toBe(1);
-    expect(lines().slice(at - 6, at + 1)).toContain("Your Giant blocked by the opponent's Grizzly Bears"); // the attack step's own lines come before it
-    expect(lines()[at + 1]).toContain("left the battlefield"); // the damage step follows
+    // The label follows the blocks it qualifies, and the combat's results follow it.
+    expect(lines().indexOf("Your Giant blocked by the opponent's Grizzly Bears")).toBeLessThan(at);
+    expect(lines().findIndex((l) => l.includes("left the battlefield"))).toBeGreaterThan(at);
   });
 
   it("is absent on the expert's own line", () => {
@@ -555,6 +556,19 @@ describe("Board log, fired triggers", () => {
     render([0], p);
     const lines = [...target.querySelectorAll(".log li")].map((li) => li.textContent);
     expect(lines.at(-1)).toBe("Your Nighthowl Pursuer's trigger");
+  });
+
+  it("lists an attack's triggers right after the attackers, before the blocks and the damage", () => {
+    const p = structuredClone(fixture);
+    const attack = { index: 2, label: { attackers: [4, 8] }, child: 14, fired: [{ player: "expert" as const, card: "Nighthowl Pursuer" }] };
+    p.nodes.find((n) => n.id === 45)!.options.push(attack);
+    render([1, 1, 2, 0, 0], p);
+    const lines = [...target.querySelectorAll(".log li")].map((li) => li.textContent!);
+    const trigger = lines.indexOf("Your Nighthowl Pursuer's trigger");
+    expect(lines.slice(trigger - 2, trigger).every((l) => l.endsWith(" attacks"))).toBe(true);
+    expect(lines.some((l) => / taps$/.test(l) || l.includes(", taps"))).toBe(false);
+    expect(lines.findIndex((l) => l.includes("blocked by"))).toBeGreaterThan(trigger);
+    expect(lines.findIndex((l) => l.startsWith("Blocks simulated"))).toBeGreaterThan(trigger);
   });
 });
 
