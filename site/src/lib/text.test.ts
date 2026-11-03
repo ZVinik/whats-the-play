@@ -9,6 +9,12 @@ const root = at(0);
 const rv = root.state;
 
 describe("cardName", () => {
+  it("names a token without Forge's ' Token' suffix, and a card with that ending as it is", () => {
+    const v = view({ expert: { battlefield: [card(1, "Goblin Army Token", { token: true }), card(2, "Token", { token: false })] } });
+    expect(cardName(v, 1)).toBe("your Goblin Army");
+    expect(cardName(v, 2)).toBe("your Token");
+  });
+
   it("names players, whose card it is, hidden cards and unknown IDs", () => {
     expect(cardName(rv, "expert")).toBe("you");
     expect(cardName(rv, "opponent")).toBe("the opponent");

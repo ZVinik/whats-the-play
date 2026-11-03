@@ -25,17 +25,20 @@ export function find(view: View, id: Id): Found | undefined {
   return typeof id === "number" ? byId.get(id) : undefined;
 }
 
+// Forge names an unnamed token "<Type> Token"; the card on the table is just the type, so one token is named one way
+// everywhere (cardKey builds on this, so both sides of a comparison strip alike).
+const NO_TOKEN = / Token$/;
+
 // An unknown ID stays visible as #id, so a bad label is noticed rather than hidden.
 export function cardName(view: View, id: Id): string {
   if (id === "expert") return "you";
   if (id === "opponent") return "the opponent";
   const f = find(view, id);
   if (!f) return `#${id}`;
-  return f.card.hidden || !f.card.name ? "a hidden card" : `${f.seat === "expert" ? "your" : "the opponent's"} ${f.card.name}`;
+  return f.card.hidden || !f.card.name ? "a hidden card" : `${f.seat === "expert" ? "your" : "the opponent's"} ${f.card.token ? f.card.name.replace(NO_TOKEN, "") : f.card.name}`;
 }
 
-// Forge names an unnamed token "<Type> Token"; the card on the table is just the type.
-export const firingText = (f: Firing) => `${f.player === "expert" ? "Your" : "The opponent's"} ${f.card.replace(/ Token$/, "")}'s trigger`;
+export const firingText = (f: Firing) => `${f.player === "expert" ? "Your" : "The opponent's"} ${f.card.replace(NO_TOKEN, "")}'s trigger`;
 
 const plain = (view: View, id: Id) => find(view, id)?.card.name ?? cardName(view, id);
 

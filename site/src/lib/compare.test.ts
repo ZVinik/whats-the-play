@@ -306,7 +306,7 @@ describe("sacrifices, guessed plays and the end board", () => {
   it("leaves a Treasure sacrifice ungraded as payment but grades a Food sacrifice", () => {
     expect(sacrifice([1])[1].details).toEqual([]);
     const [p, food] = sacrifice([2]);
-    expect(food.details).toEqual(["Sacrifice your Food Token"]);
+    expect(food.details).toEqual(["Sacrifice your Food"]);
     expect(compare(p, [0, 1]).rows[0].status).toBe("different"); // the expert sacrificed the Bears
   });
 
