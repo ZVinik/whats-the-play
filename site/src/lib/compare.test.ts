@@ -537,8 +537,8 @@ describe("plan 4a final fix B1", () => {
     const orders = (a: string[], b: string[]) =>
       [[0, { order: a.map((text) => ({ text })) }, 1], [1, { order: b.map((text) => ({ text })) }, 1]] as [number, Label, number][];
     const mk = (a: string[], b: string[]) => puzzle([node(0, "trigger_order", view(), orders(a, b)), node(1, "priority", view())], { expert_path: [0] });
-    expect(compare(mk(["Apothecary", "Apothecary"], ["Apothecary", "Apothecary"]), [0]).rows[0]).toMatchObject({ status: "same", counted: false, note: "" });
-    expect(compare(mk(["A", "B"], ["B", "A"]), [0]).rows[0].counted).toBe(true);
+    expect(compare(mk(["Lakeshore Apothecary (40): gain 1", "Lakeshore Apothecary (3): gain 1"], ["Lakeshore Apothecary (3): gain 1", "Lakeshore Apothecary (40): gain 1"]), [0]).rows[0]).toMatchObject({ status: "same", counted: false, note: "" });
+    expect(compare(mk(["Apothecary (40): gain 1", "Bear (3): draw"], ["Bear (3): draw", "Apothecary (40): gain 1"]), [0]).rows[0].counted).toBe(true);
   });
 
   describe("a sourceless choice", () => {

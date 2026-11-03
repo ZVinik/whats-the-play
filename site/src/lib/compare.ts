@@ -111,7 +111,8 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
       return;
     }
     if (n.kind === "trigger_order") {
-      const same = new Set(n.options.map((o) => JSON.stringify(((o.label.order as { text: string }[] | undefined) ?? []).map((t) => t.text))));
+      // Real order texts embed the card ID ("Name (40): ..."); the ID is dropped so two copies of one card read as the same trigger.
+      const same = new Set(n.options.map((o) => JSON.stringify(((o.label.order as { text: string }[] | undefined) ?? []).map((t) => t.text.replace(/ \(\d+\)/, "")))));
       const d = start("choice", "Trigger order");
       d.inert = same.size === 1;
       d.outcome = outcomeFrom(nodes, i, (x) => x.kind === "priority" && !x.state.stack.length);
