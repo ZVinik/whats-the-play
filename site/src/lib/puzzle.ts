@@ -1,0 +1,100 @@
+// Types mirror docs/puzzle-format.md (format 1). The site holds no rules: it only reads these shapes.
+
+export type ViewCard = {
+  id: number;
+  name?: string; // absent on a hidden card
+  hidden?: boolean;
+  tapped?: boolean;
+  sick?: boolean;
+  counters?: Record<string, number>;
+  attached_to?: number | null;
+  damage?: number;
+  power?: number | null;
+  toughness?: number | null;
+  token?: boolean;
+  keywords?: string[];
+  abilities?: string[]; // kept only on cards with no CardInfo entry
+  sampled?: boolean;
+  on_adventure?: boolean;
+  until_leaves?: number;
+};
+
+export type CommandEffect = { id: number; name: string; text: string[]; affects: (number | string)[] };
+
+export type ViewPlayer = {
+  life: number;
+  lands_played: number;
+  pool: string[];
+  hand: ViewCard[];
+  battlefield: ViewCard[];
+  graveyard: ViewCard[];
+  exile: ViewCard[];
+  library_count: number;
+  library: ViewCard[]; // only cards some option label of the node names
+  command: CommandEffect[];
+};
+
+export type StackItem = { name: string; controller: "expert" | "opponent"; targets: (number | string)[] };
+
+export type View = {
+  turn: number;
+  phase: string;
+  active: "expert" | "opponent";
+  expert: ViewPlayer;
+  opponent: ViewPlayer;
+  stack: StackItem[];
+  combat: { attacker: number; blockers: number[] }[];
+};
+
+// Labels differ by node kind (forge-helper/README.md), so the shape is read where it is used.
+export type Label = { action?: string; card?: number; face?: string; attackers?: number[]; [key: string]: unknown };
+
+export type Firing = { player: "expert" | "opponent"; card: string; token?: boolean }; // a trigger that fired after a choice
+
+// `blocks`: the opponent's declaration made on this edge (every attacker a key, [] = unblocked); `targets`: the cast's own
+// targets when Forge chose them without a targets node. Both use the source node's view IDs.
+export type Option = { index: number; label: Label; child: number; fired?: Firing[]; blocks?: Record<string, number[]>; targets?: (number | string)[] };
+
+export type PuzzleNode = {
+  id: number;
+  kind: string;
+  phase?: string;
+  state: View;
+  options: Option[];
+  held?: string[];
+  held_unpriced?: string[];
+  source?: Firing; // the trigger a resolution choice belongs to
+};
+
+export type CardInfo = {
+  names: string[];
+  faces: string[];
+  large: string[];
+  land?: boolean; // the face shown is a land (the view has no types)
+  power: string[];
+  toughness: string[];
+  // Optional: files written before these were added lack them.
+  keywords?: string[]; // as printed, so the site can show only granted ones
+  mana?: string[]; // mana ability lines of every face, e.g. "{T}: Add {G}."
+  costs?: string[]; // per face
+  instant?: boolean[]; // per face: castable at instant speed (Instant type or Flash)
+};
+
+export type Puzzle = {
+  format: 1;
+  id: string;
+  seed: number;
+  root: number;
+  expert_path: number[];
+  uncompared: number[];
+  held_up: string[] | null;
+  held_detail: string;
+  held_unpriced: string[];
+  cards: Record<string, CardInfo>;
+  nodes: PuzzleNode[];
+};
+
+export function loadPuzzle(json: unknown): Puzzle {
+  if ((json as { format?: unknown } | null)?.format !== 1) throw new Error("unsupported puzzle format");
+  return json as Puzzle;
+}

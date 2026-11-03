@@ -150,3 +150,51 @@ def test_a_dies_trigger_that_adds_mana_counts():
     assert makes_mana_on_trigger(card("Whenever a creature you control leaves, add {G}."))
     assert not makes_mana_on_trigger(card("When this creature enters, add {B}."))
     assert not makes_mana_on_trigger(card("When this creature dies, draw a card."))
+
+
+def test_card_keeps_images_and_power(tmp_path):
+    def entry(name, layout="normal", **extra):
+        return {"name": name, "layout": layout, "type_line": "Creature", "oracle_text": "", **extra}
+
+    def img(side):
+        return {"normal": f"https://cards.scryfall.io/normal/{side}/x.jpg",
+                "large": f"https://cards.scryfall.io/large/{side}/x.jpg"}  # fmt: skip
+
+    cards = [
+        entry("One", image_uris=img("front"), power="2", toughness="3"),
+        entry("Flip // Flop", "transform", card_faces=[
+            {"name": "Flip", "image_uris": img("front"), "power": "1", "toughness": "1"},
+            {"name": "Flop", "image_uris": img("back"), "power": "4", "toughness": "4"}]),
+        entry("Hero // Quest", "adventure", image_uris=img("front"), card_faces=[
+            {"name": "Hero", "power": "2", "toughness": "2"}, {"name": "Quest"}]),
+        entry("Bare"),
+    ]  # fmt: skip
+    db = OracleDb.from_jsonl_gz(write_oracle_jsonl(tmp_path / "o.jsonl.gz", cards))
+
+    def get(name: str) -> OracleCard:
+        card = db.get(name)
+        assert card is not None, name
+        return card
+
+    one, flip, hero, bare = map(get, ("One", "Flip", "Hero", "Bare"))
+    assert one.images == ("https://cards.scryfall.io/normal/front/x.jpg",)
+    assert one.large_images == ("https://cards.scryfall.io/large/front/x.jpg",)
+    assert (one.face_power, one.face_toughness) == (("2",), ("3",))
+    assert flip.images == tuple(
+        f"https://cards.scryfall.io/normal/{s}/x.jpg" for s in ("front", "back")
+    )
+    assert flip.face_power == ("1", "4")
+    assert len(hero.images) == 1 and hero.face_power == ("2", None)
+    assert bare.images == bare.large_images == () and bare.face_power == (None,)
+
+
+def test_face_mana_costs_per_face_else_the_entrys(tmp_path):
+    cards = [
+        {"name": "Hero // Quest", "layout": "adventure", "mana_cost": "{1}{G} // {G}",
+         "card_faces": [{"name": "Hero", "mana_cost": "{1}{G}"},
+                        {"name": "Quest", "mana_cost": "{G}"}]},
+        {"name": "Plain", "layout": "normal", "mana_cost": "{2}"},
+    ]  # fmt: skip
+    db = OracleDb.from_jsonl_gz(write_oracle_jsonl(tmp_path / "o.jsonl.gz", cards))
+    assert db.get("Hero").face_mana_costs == ("{1}{G}", "{G}")  # type: ignore[union-attr]
+    assert db.get("Plain").face_mana_costs == ("{2}",)  # type: ignore[union-attr]

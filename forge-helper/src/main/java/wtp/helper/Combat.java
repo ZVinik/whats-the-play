@@ -188,7 +188,7 @@ public final class Combat {
 
     /**
      * The opponent's controller: Forge's AI, except at the block declaration. There the run stops if asked
-     * to (the blocks command), applies the override keyed by the position, or lets the AI block with the
+     * to (the blocks command), applies the override keyed by the position's View.blockKey, or lets the AI block with the
      * random stream reseeded from the position, so the same position always gets the same blocks.
      */
     static class Opponent extends PlayerControllerAi {
@@ -231,26 +231,33 @@ public final class Combat {
         /** The blocks stop for a combat Forge asked no blocks for, or null. */
         TurnRunner.AtChoice unblockable(Chooser chooser) {
             return unasked == null ? null
-                    : new TurnRunner.AtChoice(unasked, unaskedKey, unaskedFired, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
+                    : new TurnRunner.AtChoice(unasked, unaskedKey, View.blockKey(l, unasked), unaskedFired, null, null, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
                             chooser.consumed());
         }
 
         @Override
         public void declareBlockers(Player defender, forge.game.combat.Combat combat) {
             unasked = null;
-            String fp = View.fingerprint(View.of(l));
+            JsonObject view = View.of(l);
+            String fp = View.fingerprint(view);
             if (stopAfter != null && stopAfter.done()) {
                 List<Choice.Option> options = new ArrayList<>();
                 legalBlocks(l.game(), defender).forEach(b -> options.add(new Choice.Option(label(b))));
                 throw new NeedChoice(new Choice("blocks", "opponent", options));
             }
-            JsonObject override = overrides.get(fp);
+            JsonObject override = overrides.get(View.blockKey(l, view));
             if (override != null) {
                 apply(override, l.game(), defender);
-                return;
+            } else {
+                MyRandom.setRandom(new Random(TurnRunner.nodeSeed(seed, fp)));
+                super.declareBlockers(defender, combat);
             }
-            MyRandom.setRandom(new Random(TurnRunner.nodeSeed(seed, fp)));
-            super.declareBlockers(defender, combat);
+            fired.declared(combat, false);
+        }
+
+        /** Whether this run records its block declarations (the blocks command's own stop is none). */
+        boolean declares() {
+            return stopAfter == null;
         }
     }
 }

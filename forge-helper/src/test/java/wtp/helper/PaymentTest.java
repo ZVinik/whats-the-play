@@ -95,6 +95,23 @@ public class PaymentTest extends ForgeTest {
         named(zone(end, "expert", "hand"), "Grizzly Bears");
     }
 
+    /**
+     * Colour, not just amount: two Forests make enough mana for Shock but not {R}. The site and pipeline have no
+     * colour logic of their own, so this is the only place an off-colour payment is ruled out. Bears in hand keeps a
+     * priority choice at the root, so the absence of a Shock option is observable.
+     */
+    @Test
+    public void offColorManaCannotPay() {
+        String hand = BEARS_IN_HAND + ",{\"id\":2,\"name\":\"Shock\"}";
+        TurnRunner.AtChoice forests = atChoice(run(battlefield(hand, "Forest", "Forest")));
+        int shock = RunnerTest.id(forests.view(), "expert", "hand", "Shock");
+        for (Choice.Option o : forests.choice().options()) {
+            JsonObject l = o.label();
+            assertFalse(l.has("card") && l.get("card").getAsInt() == shock, l.toString());
+        }
+        optionFor(atChoice(run(battlefield(hand, "Forest", "Mountain"))), "Shock", "hand");
+    }
+
     @Test
     public void manaCreatureCountsAsSource() {
         String json = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":100,\"name\":\"Forest\"},"

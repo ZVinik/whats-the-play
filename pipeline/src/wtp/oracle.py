@@ -24,6 +24,21 @@ class OracleCard:
     faces: tuple[str, ...]
     # Per face, in `faces` order: a cast names its face, so the text it carries is that face's.
     face_texts: tuple[str, ...] = ()
+    # Scryfall's `normal` and `large` images, one per face when the faces have their own (transform,
+    # modal DFC), else the one top-level image (adventure, split, flip). The site shows these.
+    images: tuple[str, ...] = ()
+    large_images: tuple[str, ...] = ()
+    face_power: tuple[str | None, ...] = ()
+    face_toughness: tuple[str | None, ...] = ()
+    # Per face, unlike `mana_cost` (the front face's, which the tapped-out filters read).
+    face_mana_costs: tuple[str, ...] = ()
+
+
+def _images(entry: dict, faces: list[dict], size: str) -> tuple[str, ...]:
+    if faces != [entry] and all("image_uris" in f for f in faces):
+        return tuple(f["image_uris"].get(size, "") for f in faces)
+    uri = entry.get("image_uris", {}).get(size)
+    return (uri,) if uri else ()
 
 
 def _card(entry: dict) -> OracleCard:
@@ -39,6 +54,11 @@ def _card(entry: dict) -> OracleCard:
         layout=entry.get("layout", "normal"),
         faces=tuple(f.get("name", entry["name"]) for f in faces),
         face_texts=tuple(f.get("oracle_text", "") for f in faces),
+        images=_images(entry, faces, "normal"),
+        large_images=_images(entry, faces, "large"),
+        face_power=tuple(f.get("power") for f in faces),
+        face_toughness=tuple(f.get("toughness") for f in faces),
+        face_mana_costs=tuple(f.get("mana_cost", "") for f in faces),
     )
 
 

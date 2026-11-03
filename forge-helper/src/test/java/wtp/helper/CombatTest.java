@@ -85,14 +85,14 @@ public class CombatTest extends ForgeTest {
         return c;
     }
 
-    static Map<String, JsonObject> override(String fingerprint, int attacker, int... blockers) {
+    static Map<String, JsonObject> override(String blockKey, int attacker, int... blockers) {
         JsonArray bs = new JsonArray();
         for (int b : blockers) bs.add(b);
         JsonObject blocks = new JsonObject();
         blocks.add(String.valueOf(attacker), bs);
         JsonObject o = new JsonObject();
         o.add("blocks", blocks);
-        return Map.of(fingerprint, o);
+        return Map.of(blockKey, o);
     }
 
     @Test
@@ -287,11 +287,91 @@ public class CombatTest extends ForgeTest {
         TurnRunner.AtChoice at = atBlocks(board, path);
         int giant = id(at.view(), "expert", "battlefield", "Hill Giant");
         int bears = id(at.view(), "opponent", "battlefield", "Grizzly Bears");
-        Map<String, JsonObject> o = override(View.fingerprint(at.view()), giant, bears);
+        Map<String, JsonObject> o = override(at.blockKey(), giant, bears);
         TurnRunner.AtChoice after = atChoice(TurnRunner.run(pos(board), 1, path, o));
         assertEquals(after.view().get("phase").getAsString(), "COMBAT_DECLARE_BLOCKERS");
         assertEquals(after.view().getAsJsonArray("combat").toString(),
                 "[{\"attacker\":" + giant + ",\"blockers\":[" + bears + "]}]");
+    }
+
+    static JsonObject stepRequest(String json, List<Integer> path, Map<String, JsonObject> overrides) {
+        JsonObject r = request(json, path);
+        r.addProperty("cmd", "step");
+        if (overrides != null) {
+            JsonObject o = new JsonObject();
+            overrides.forEach(o::add);
+            r.add("block_overrides", o);
+        }
+        return r;
+    }
+
+    @Test
+    public void stepHonoursBlockOverrides() {
+        String board = String.format(GIANT_AND_SHOCK, "");
+        List<Integer> path = walk(board, "pass", "attack Hill Giant", "pass");
+        TurnRunner.AtChoice at = atBlocks(board, path);
+        int giant = id(at.view(), "expert", "battlefield", "Hill Giant");
+        int bears = id(at.view(), "opponent", "battlefield", "Grizzly Bears");
+        JsonObject with = ServeTest.serve(stepRequest(board, path, override(at.blockKey(), giant, bears)).toString()).get(0);
+        assertTrue(with.get("ok").getAsBoolean(), with.toString());
+        assertEquals(with.get("phase").getAsString(), "COMBAT_DECLARE_BLOCKERS");
+        assertEquals(with.getAsJsonObject("state").getAsJsonArray("combat").toString(),
+                "[{\"attacker\":" + giant + ",\"blockers\":[" + bears + "]}]");
+        // The AI makes a different block (or none), so the pairing above came from the override.
+        JsonObject without = ServeTest.serve(stepRequest(board, path, null).toString()).get(0);
+        assertTrue(without.get("ok").getAsBoolean(), without.toString());
+        assertFalse(without.getAsJsonObject("state").getAsJsonArray("combat").equals(with.getAsJsonObject("state").getAsJsonArray("combat")));
+    }
+
+    /** Mountain and Forest both pay for the Sword; the taps differ, so the fingerprints do. */
+    static final String SWORD = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"},"
+            + "{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Hill Giant\"}],\"hand\":[{\"id\":4,\"name\":\"Short Sword\"}]},"
+            + "\"opponent\":{\"battlefield\":[{\"id\":5,\"name\":\"Grizzly Bears\"}]}}";
+
+    @Test
+    public void blockKeyIgnoresWhichLandIsTapped() {
+        List<TurnRunner.AtChoice> reached = new ArrayList<>();
+        for (int pay = 0; pay < 2; pay++) {
+            List<Integer> path = new ArrayList<>(walk(SWORD, "cast Short Sword"));
+            TurnRunner.AtChoice payment = atChoice(TurnRunner.run(pos(SWORD), 1, path));
+            assertEquals(payment.choice().kind(), "payment");
+            path.add(pay);
+            // Every later choice takes its first option, until the attack is declared with the Giant.
+            while (true) {
+                TurnRunner.AtChoice c = atChoice(TurnRunner.run(pos(SWORD), 1, path));
+                List<String> seen = new ArrayList<>();
+                c.choice().options().forEach(o -> seen.add(text(c.view(), o.label())));
+                if (seen.contains("attack Hill Giant")) { path.add(seen.indexOf("attack Hill Giant")); break; }
+                path.add(seen.contains("pass") ? seen.indexOf("pass") : 0);
+            }
+            reached.add(atBlocks(SWORD, path));
+        }
+        TurnRunner.AtChoice a = reached.get(0), b = reached.get(1);
+        assertFalse(View.fingerprint(a.view()).equals(View.fingerprint(b.view())), "the taps must differ");
+        assertEquals(a.blockKey(), b.blockKey());
+        int giant = id(a.view(), "expert", "battlefield", "Hill Giant");
+        int bears = id(a.view(), "opponent", "battlefield", "Grizzly Bears");
+        Map<String, JsonObject> o = override(a.blockKey(), giant, bears);
+        for (TurnRunner.AtChoice at : reached) {
+            // The Giant kills a blocking Bears; the AI would not make that block.
+            // Main 2 offers the Sword's equip, so the run stops at a choice, not the end.
+            JsonObject after = atChoice(TurnRunner.run(pos(SWORD), 1, at.path(), o)).view();
+            named(zone(after, "opponent", "graveyard"), "Grizzly Bears");
+        }
+    }
+
+    @Test
+    public void blockKeyKeepsCreatureLandAndOpponentTaps() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Dryad Arbor\",\"tapped\":%b},"
+                + "{\"id\":2,\"name\":\"Mountain\",\"tapped\":%b}]},\"opponent\":{\"battlefield\":[{\"id\":3,\"name\":\"Forest\",\"tapped\":%b}]}}";
+        java.util.function.Function<String, String> key = b -> {
+            Games.Loaded l = Games.load(pos(b), 1);
+            return View.blockKey(l, View.of(l));
+        };
+        String base = key.apply(String.format(board, false, false, false));
+        assertEquals(key.apply(String.format(board, false, true, false)), base);
+        assertFalse(key.apply(String.format(board, true, false, false)).equals(base), "a tapped land creature can't block or attack");
+        assertFalse(key.apply(String.format(board, false, false, true)).equals(base), "the opponent's taps pay block costs");
     }
 
     @Test
@@ -301,7 +381,7 @@ public class CombatTest extends ForgeTest {
         TurnRunner.AtChoice at = atBlocks(board, path);
         int giant = id(at.view(), "expert", "battlefield", "Hill Giant");
         int bears = id(at.view(), "opponent", "battlefield", "Grizzly Bears");
-        Map<String, JsonObject> o = override(View.fingerprint(at.view()), giant, bears);
+        Map<String, JsonObject> o = override(at.blockKey(), giant, bears);
         assertEquals(TurnRunner.run(pos(board), 1, path, o), new TurnRunner.Rejected("bad_block_override"));
     }
 
@@ -351,7 +431,7 @@ public class CombatTest extends ForgeTest {
         int wurm = id(at.view(), "expert", "battlefield", "Craw Wurm");
         List<Integer> bears = new ArrayList<>();
         zone(at.view(), "opponent", "battlefield").forEach(e -> bears.add(e.getAsJsonObject().get("id").getAsInt()));
-        Map<String, JsonObject> o = override(View.fingerprint(at.view()), wurm, bears.get(0), bears.get(1));
+        Map<String, JsonObject> o = override(at.blockKey(), wurm, bears.get(0), bears.get(1));
         TurnRunner.AtChoice c = atChoice(TurnRunner.run(pos(WURM), 1, path, o));
         assertEquals(c.choice().kind(), "damage");
         // Under Forge 2.0.15's default (current) rules there is no damage assignment order: any split of the 6.
@@ -384,7 +464,7 @@ public class CombatTest extends ForgeTest {
         TurnRunner.AtChoice at = atBlocks(board, path);
         int maw = id(at.view(), "expert", "battlefield", "Colossal Dreadmaw");
         int bears = id(at.view(), "opponent", "battlefield", "Grizzly Bears");
-        Map<String, JsonObject> o = override(View.fingerprint(at.view()), maw, bears);
+        Map<String, JsonObject> o = override(at.blockKey(), maw, bears);
         TurnRunner.AtChoice c = atChoice(TurnRunner.run(pos(board), 1, path, o));
         assertEquals(c.choice().kind(), "damage");
         Set<String> want = new HashSet<>();
@@ -410,7 +490,7 @@ public class CombatTest extends ForgeTest {
                 + giant + "\":[" + bears + "]}}").getAsJsonObject();
         assertTrue(labels(at.choice()).contains(cross.toString()), labels(at.choice()).toString());
         assertFalse(labels(at.choice()).contains("{\"blocks\":{}}"), "the Protector must be blocked");
-        TurnRunner.AtChoice after = atChoice(TurnRunner.run(pos(LURE), 1, path, Map.of(View.fingerprint(at.view()), cross)));
+        TurnRunner.AtChoice after = atChoice(TurnRunner.run(pos(LURE), 1, path, Map.of(at.blockKey(), cross)));
         assertEquals(after.view().get("phase").getAsString(), "COMBAT_DECLARE_BLOCKERS");
         assertEquals(after.view().getAsJsonArray("combat").toString(), "[{\"attacker\":" + protector + ",\"blockers\":["
                 + elves + "]},{\"attacker\":" + giant + ",\"blockers\":[" + bears + "]}]");
@@ -552,5 +632,66 @@ public class CombatTest extends ForgeTest {
             JsonObject expert = w.get(w.size() - 1).getAsJsonObject("state").getAsJsonObject("expert");
             assertEquals(expert.get("life").getAsInt(), yes ? 19 : 18);
         }
+    }
+
+    /** Every option of every node that carries a {@code blocks} key, as JSON text. */
+    static List<String> blocksOf(JsonObject graph) {
+        List<String> out = new ArrayList<>();
+        for (JsonObject n : GraphTest.nodes(graph)) {
+            for (JsonElement o : n.getAsJsonArray("options")) {
+                if (o.getAsJsonObject().has("blocks")) out.add(o.getAsJsonObject().get("blocks").toString());
+            }
+        }
+        return out;
+    }
+
+    @Test
+    public void anAttackTheAiBlocksRecordsTheBlockOnItsEdge() {
+        JsonObject g = GraphTest.build(attackBoard("Hill Giant", "Grizzly Bears"), 5000);
+        assertEquals(g.get("status").getAsString(), "complete", g.get("reason").toString());
+        JsonObject view = GraphTest.nodes(g).get(0).getAsJsonObject("state");
+        int bears = id(view, "expert", "battlefield", "Grizzly Bears");
+        int giant = id(view, "opponent", "battlefield", "Hill Giant");
+        assertEquals(blocksOf(g), List.of("{\"" + bears + "\":[" + giant + "]}"));
+    }
+
+    @Test
+    public void anOverrideIsRecordedAsDeclared() {
+        String board = String.format(GIANT_AND_SHOCK, "");
+        TurnRunner.AtChoice at = atBlocks(board, walk(board, "pass", "attack Hill Giant", "pass"));
+        int giant = id(at.view(), "expert", "battlefield", "Hill Giant");
+        int bears = id(at.view(), "opponent", "battlefield", "Grizzly Bears");
+        JsonObject g = GraphBuilder.build(pos(board), 1, 5000, override(at.blockKey(), giant, bears));
+        String declared = "{\"" + giant + "\":[" + bears + "]}";
+        assertTrue(blocksOf(g).contains(declared), blocksOf(g).toString());
+        assertFalse(blocksOf(GraphTest.build(board, 5000)).contains(declared), "the AI blocks differently");
+    }
+
+    @Test
+    public void anAttackNothingCanBlockRecordsEveryAttackerUnblocked() {
+        JsonObject g = GraphTest.build(attackBoard(null, "Grizzly Bears", "Hill Giant"), 5000);
+        JsonObject view = GraphTest.nodes(g).get(0).getAsJsonObject("state");
+        int bears = id(view, "expert", "battlefield", "Grizzly Bears");
+        int giant = id(view, "expert", "battlefield", "Hill Giant");
+        assertEquals(new HashSet<>(blocksOf(g)), Set.of("{\"" + bears + "\":[],\"" + giant + "\":[]}", "{\"" + bears + "\":[]}", "{\"" + giant + "\":[]}"));
+    }
+
+    /** A real second declaration inside one edge needs an extra combat with no choice between; the unit is pinned directly. */
+    @Test
+    public void twoDeclarationsInOneEdgeRejectTheRun() {
+        Games.Loaded l = Games.load(pos(TWO_ATTACKERS), 1);
+        TurnRunner.Firings f = new TurnRunner.Firings(l, new Chooser(List.of()));
+        f.recordBlocks = true;
+        forge.game.combat.Combat c = new forge.game.combat.Combat(l.expert());
+        f.declared(c, true);
+        f.declared(c, false);
+        assertEquals(f.problem(), null, "the provisional record of the same combat is replaced");
+        f.declared(c, true);
+        assertEquals(f.problem(), "two_block_declarations");
+    }
+
+    @Test
+    public void aPositionWithNoAttackRecordsNoBlocks() {
+        assertEquals(blocksOf(GraphTest.build(RunnerTest.BEARS, 5000)), List.of());
     }
 }

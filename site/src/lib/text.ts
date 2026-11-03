@@ -1,0 +1,250 @@
+import type { Firing, Label, Option, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
+
+// The site holds no rules: this only words what the puzzle file says. Display and comparison read the same
+// words, so a change here changes what counts as "the same play" (see cardKey and describeKey).
+
+export const ZONES = ["hand", "battlefield", "graveyard", "exile", "library"] as const;
+export const SEATS = ["expert", "opponent"] as const;
+export type Seat = (typeof SEATS)[number];
+export type Zone = (typeof ZONES)[number];
+type Id = number | string;
+type Found = { card: ViewCard; seat: Seat; zone: Zone };
+
+export const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+// IDs are unique within one view only, so every lookup goes through the view it came from.
+const indexes = new WeakMap<View, Map<number, Found>>();
+
+export function find(view: View, id: Id): Found | undefined {
+  let byId = indexes.get(view);
+  if (!byId) {
+    byId = new Map();
+    for (const seat of SEATS) for (const zone of ZONES) for (const card of view[seat][zone]) byId.set(card.id, { card, seat, zone });
+    indexes.set(view, byId);
+  }
+  return typeof id === "number" ? byId.get(id) : undefined;
+}
+
+// Forge names an unnamed token "<Type> Token"; the card on the table is just the type, so one token is named one way
+// everywhere (cardKey builds on this, so both sides of a comparison strip alike).
+const NO_TOKEN = / Token$/;
+
+// An unknown ID stays visible as #id, so a bad label is noticed rather than hidden.
+export function cardName(view: View, id: Id): string {
+  if (id === "expert") return "you";
+  if (id === "opponent") return "the opponent";
+  const f = find(view, id);
+  if (!f) return `#${id}`;
+  return f.card.hidden || !f.card.name ? "a hidden card" : `${f.seat === "expert" ? "your" : "the opponent's"} ${f.card.token ? f.card.name.replace(NO_TOKEN, "") : f.card.name}`;
+}
+
+export const firingText = (f: Firing) => `${f.player === "expert" ? "Your" : "The opponent's"} ${f.card.replace(NO_TOKEN, "")}'s trigger`;
+
+const plain = (view: View, id: Id) => find(view, id)?.card.name ?? cardName(view, id);
+
+export function printedPT(p: Puzzle, card: ViewCard): [string, string] | null {
+  const info = card.name ? p.cards[card.name] : undefined;
+  const face = info ? info.names.indexOf(card.name!) : -1;
+  return info && face >= 0 && info.power[face] ? [info.power[face], info.toughness[face]] : null;
+}
+
+// The view gives every non-creature power 0 and toughness 0 (never null), so "has a power" can't mean "is a creature".
+export const isCreature = (c: ViewCard) => (c.power ?? 0) !== 0 || (c.toughness ?? 0) !== 0;
+
+// Forge's counter kinds (P1P1, M1M1, LORE) as printed. cardKey uses this too, so both sides of a comparison change alike.
+function counterName(kind: string): string {
+  const pt = /^([PM])(\d+)\1(\d+)$/.exec(kind);
+  const sign = pt?.[1] === "P" ? "+" : "-";
+  return pt ? `${sign}${pt[2]}/${sign}${pt[3]}` : kind.toLowerCase();
+}
+
+export const counterText = (kind: string, n: number) => (n === 1 ? `${counterName(kind)} counter` : `${n} ${counterName(kind)} counters`);
+
+// Forge-internal keywords that are no printed ability of the card.
+const HIDDEN = new Set(["Chapter", "ETBReplacement", "AlternateAdditionalCost"]);
+
+// Keywords whose argument is a mana cost; any other `Name:N` (Annihilator:2, Toxic:1, Crew:2) takes a plain number.
+const COST_KEYWORDS = new Set([
+  "Equip", "Flashback", "Ward", "Kicker", "Multikicker", "Cycling", "Madness", "Plot", "Buyback", "Echo", "Evoke", "Morph",
+  "Disguise", "Ninjutsu", "Unearth", "Dash", "Bestow", "Embalm", "Eternalize", "Blitz", "Disturb", "Foretell", "Reconfigure",
+  "Offspring", "Escape", "Prowl", "Mutate", "Emerge", "Surge", "Spectacle", "Replicate", "Entwine", "Transmute", "Megamorph",
+  "Outlast", "Scavenge", "Encore", "Craft",
+]);
+
+const symbols = (cost: string) => cost.split(" ").map((s) => `{${s}}`).join("");
+
+// A Forge keyword ("Equip:1", "TypeCycling:Halfling:4") as printed, or null when it is never shown.
+export function keywordText(raw: string, cardName: string): string | null {
+  const [head, ...args] = raw.split(":");
+  if (HIDDEN.has(head)) return null;
+  const arg = args.join(":");
+  const quality = (a: string) => (a === "CARDNAME" ? cardName : a.toLowerCase());
+  const text =
+    head === "TypeCycling" && args.length === 2 ? `${args[0]}cycling ${symbols(args[1])}`
+    : head === "Enchant" && arg ? `Enchant ${arg.toLowerCase()}`
+    : (head === "Protection" || head === "Hexproof") && arg ? `${head} from ${quality(arg)}`
+    : COST_KEYWORDS.has(head) && /^[\dWUBRGCX/ ]+$/.test(arg) ? `${head} ${symbols(arg)}`
+    : /^\d+$/.test(arg) ? `${head} ${arg}`
+    : head;
+  return text.replaceAll("CARDNAME", cardName);
+}
+
+// The keywords on a card that its printing lacks (granted ones). The oracle names a keyword by Forge's name
+// (TypeCycling) or as shown (Halflingcycling), so either matches. A token, or a file written before the oracle listed
+// keywords, has nothing to compare with and shows them all.
+export function grantedKeywords(p: Puzzle, card: ViewCard): string[] {
+  const printed = new Set((card.name ? p.cards[card.name]?.keywords : undefined)?.map((k) => k.toLowerCase()));
+  return (card.keywords ?? []).flatMap((raw) => {
+    const text = keywordText(raw, card.name ?? "");
+    const names = [raw.split(":")[0], text?.split(" ")[0]].map((n) => n?.toLowerCase());
+    return text && !names.some((n) => n && printed.has(n)) ? [text] : [];
+  });
+}
+
+const wrap = (base: string, bits: string[]) => (bits.length ? `${base} (${bits.join(", ")})` : base);
+
+// What a card keeps for the whole turn; cardText and cardKey both start from it.
+function lasting(view: View, c: ViewCard): string[] {
+  const counters = Object.entries(c.counters ?? {})
+    .filter(([, n]) => n > 0)
+    .sort()
+    .map(([k, n]) => counterText(k, n));
+  const attached = SEATS.flatMap((s) => ZONES.flatMap((z) => view[s][z])).filter((x) => x.attached_to === c.id);
+  return [...counters, ...attached.map((x) => `attached: ${cardName(view, x.id)}`).sort()];
+}
+
+// Also lists keywords the card doesn't print: the view can't tell them from printed ones, and attack matching
+// (Task 6a) relies on seeing a granted Flying.
+export function cardText(p: Puzzle, view: View, id: Id): string {
+  const base = cardName(view, id);
+  const c = find(view, id)?.card;
+  if (!c || c.hidden) return base;
+  const printed = printedPT(p, c);
+  const differs = isCreature(c) && (!printed || printed[0] !== String(c.power) || printed[1] !== String(c.toughness));
+  return wrap(base, [
+    ...(c.tapped ? ["tapped"] : []),
+    ...lasting(view, c),
+    ...(c.damage ? [`${c.damage} damage`] : []),
+    ...(differs ? [`${c.power}/${c.toughness}`] : []),
+    ...(c.keywords ?? []).flatMap((k) => keywordText(k, c.name ?? "") ?? []),
+  ]);
+}
+
+// Tapped, damage, P/T and keywords change within a turn (a pump before or after combat), so keying on them would
+// grade timing, which 4a never grades.
+export function cardKey(view: View, id: Id): string {
+  const c = find(view, id)?.card;
+  return !c || c.hidden ? cardName(view, id) : wrap(cardName(view, id), lasting(view, c));
+}
+
+// Every step of a turn in order: `bar` labels the board's phase bar, `arena` names the step in the comparison, as
+// Arena does. The patterns match Forge's names (COMBAT_DECLARE_ATTACKERS) and the fixture's shorter ones; End combat
+// comes before End so COMBAT_END is never read as the end step.
+export const STEPS = [
+  ["Untap", "Untap", /UNTAP/],
+  ["Upkeep", "Upkeep", /UPKEEP/],
+  ["Draw", "Draw", /DRAW/],
+  ["Main 1", "Main 1", /MAIN1/],
+  ["Begin combat", "Beginning of combat", /BEGIN_COMBAT|COMBAT_BEGIN/],
+  ["Attackers", "Declare attackers", /DECLARE_ATTACKERS/],
+  ["Blockers", "Declare blockers", /DECLARE_BLOCKERS/],
+  ["Damage", "Combat damage", /DAMAGE/],
+  ["End combat", "End of combat", /COMBAT_END|END_COMBAT/],
+  ["Main 2", "Main 2", /MAIN2/],
+  ["End", "End step", /END_OF_TURN/],
+  ["Cleanup", "Cleanup", /CLEANUP/],
+].map(([bar, arena, re]) => ({ bar: bar as string, arena: arena as string, re: re as RegExp }));
+
+export const phaseStep = (phase: string) => STEPS.findIndex((s) => s.re.test(phase));
+
+type Ref = (view: View, id: Id) => string;
+
+// Forge's step names (COMBAT_DECLARE_BLOCKERS) and the fixture's shorter ones both match once COMBAT_ is stripped.
+const NEXT_STEP: Record<string, string> = {
+  DECLARE_ATTACKERS: "blocks",
+  DECLARE_BLOCKERS: "damage",
+  FIRST_STRIKE_DAMAGE: "damage",
+  DAMAGE: "main 2",
+  END: "main 2",
+};
+
+function pass(v: View): string {
+  if (v.stack.length) return `Resolve ${v.stack[v.stack.length - 1].name}`;
+  if (v.phase === "MAIN1") return "Go to combat";
+  if (v.phase === "MAIN2") return "End turn";
+  const next = NEXT_STEP[v.phase.replace(/^COMBAT_/, "")];
+  return next ? `Go to ${next}` : "Continue";
+}
+
+const asId = (k: string): Id => (/^\d+$/.test(k) ? Number(k) : k);
+
+// Labels differ by node kind (forge-helper/README.md), so the shape is read by which key is present.
+// `n` is the node the label belongs to: a cost node's cards are sacrificed and a discard node's discarded. `asked`
+// puts a yes/no answer beside its question, for text read away from the panel that asks it.
+function render(label: Label, v: View, ref: Ref, n?: PuzzleNode, asked = false): string {
+  const l = label as Record<string, any>;
+  const names = (ids: Id[]) => ids.map((id) => ref(v, id)).join(", ");
+  switch (l.action) {
+    case "pass":
+      return pass(v);
+    case "cast":
+      return `Cast ${l.face ?? plain(v, l.card)}`;
+    case "play_land":
+      return `Play ${plain(v, l.card)}`;
+    case "activate":
+      return `Activate ${plain(v, l.card)}: ${l.ability}`;
+  }
+  if (l.targets) return `Target ${names(l.targets)}`;
+  if (l.modes) return `Choose: ${l.modes.join("; ")}`;
+  if (l.use) return `Pay with ${names(l.use.map((u: { card: number }) => u.card))}${l.float ? ` (float ${l.float.join(", ")})` : ""}`;
+  if (l.attackers) return l.attackers.length ? `Attack with ${names(l.attackers)}` : "No attack";
+  if (l.assign) return Object.entries(l.assign).map(([id, n]) => `${n} to ${ref(v, asId(id))}`).join(", ");
+  if (l.cards) return l.cards.length ? `${{ cost: "Sacrifice", discard: "Discard" }[n?.kind ?? ""] ?? "Choose"} ${names(l.cards)}` : "Choose nothing";
+  const piles = ["top", "bottom", "graveyard"].filter((k) => k in l);
+  if (piles.length) return piles.map((k, i) => `${i ? k : cap(k)}: ${names(l[k]) || "none"}`).join("; ");
+  if ("yes" in l) return `${asked && n ? `${prompt(n)} ` : ""}${l.yes ? "Yes" : "No"}`;
+  if ("n" in l) return String(l.n);
+  if ("type" in l) return `Choose ${l.type}`;
+  if (l.face && l.cost) return `Pay ${l.cost}`;
+  if (l.order) return `Order: ${l.order.map((t: { text: string }) => t.text).join(", ")}`;
+  if ("counter" in l) return String(l.counter);
+  return Object.entries(l).map(([k, x]) => `${k}: ${typeof x === "object" ? JSON.stringify(x) : x}`).join(", ");
+}
+
+// describe takes the puzzle only because cardText needs it for the printed P/T.
+export const describe = (o: Option, n: PuzzleNode, p: Puzzle, asked = false) => render(o.label, n.state, (v, id) => cardText(p, v, id), n, asked);
+
+export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state, cardKey, n);
+
+// A trigger's targets are chosen before it reaches the stack, so its choice names it by the node's `source` (the
+// pipeline's firing); a spell's choice names the stack top; anything else gets a generic question.
+export function prompt(n: PuzzleNode): string {
+  const v = n.state;
+  const top = v.stack.at(-1)?.name;
+  const src = n.source && `${n.source.player === "expert" ? "Your" : "The opponent's"} ${n.source.card}'s trigger`;
+  const from = src ?? top;
+  const of = (ask: string) => (from ? `${from}: ${ask}` : cap(ask));
+  switch (n.kind) {
+    case "targets":
+      return of("choose targets");
+    case "confirm":
+      return of("pay the cost?");
+    case "cost":
+      return "Sacrifice which?";
+    case "modes":
+      return "Choose modes";
+    case "trigger_order":
+      return "Order triggers";
+    case "attackers":
+      return "Choose attackers";
+    case "payment":
+      return "Choose how to pay";
+    case "damage": {
+      const blocker = Number(Object.keys((n.options[0]?.label.assign as object) ?? {})[0]);
+      const attacker = v.combat.find((c) => c.blockers.includes(blocker))?.attacker;
+      return attacker === undefined ? "Assign damage" : `Assign ${plain(v, attacker)}'s damage`;
+    }
+    default:
+      return `Choose (${n.kind})`;
+  }
+}

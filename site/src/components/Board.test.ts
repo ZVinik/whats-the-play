@@ -1,0 +1,882 @@
+import "../test/resize"; // before Board mounts: bind:clientWidth needs ResizeObserver
+import { flushSync, mount, unmount } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { choose, start, type Walk } from "../lib/walk";
+import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
+import type { Option, Puzzle, PuzzleNode, ViewCard } from "../lib/puzzle";
+import { CARD_BACK } from "../lib/interact";
+import Board from "./Board.svelte";
+
+let target: HTMLElement;
+let app: object;
+afterEach(() => {
+  unmount(app);
+  target.remove();
+});
+
+// The Board owns the walk through a bound prop; the getter/setter pair lets a test read what the Board did to it.
+// A reactive map holds it, as a parent's $state would, so the board redraws when the walk moves.
+function render(path: number[] = [], puzzle: Puzzle = fixture) {
+  const held = new SvelteMap([["walk", path.reduce(choose, start(puzzle))]]);
+  target = document.body.appendChild(document.createElement("div"));
+  app = mount(Board, {
+    target,
+    props: {
+      get walk() {
+        return held.get("walk")!;
+      },
+      set walk(w: Walk) {
+        held.set("walk", w);
+      },
+      onlock: () => {},
+    },
+  });
+  flushSync(); // bind:this (the table a menu is placed against) is set by an effect
+  return { get walk() { return held.get("walk")!; } };
+}
+
+const click = (el: Element | null) => {
+  (el as HTMLElement).click();
+  flushSync();
+};
+const button = (text: string) => [...target.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) ?? null;
+const cardEl = (id: number) => target.querySelector(`[data-card="${id}"]`)!;
+
+describe("Board", () => {
+  it("shows a card with an image from Scryfall", () => {
+    render();
+    const img = cardEl(3).querySelector("img")!;
+    expect(img.src.startsWith("https://cards.scryfall.io/")).toBe(true);
+  });
+
+  it("shows a text card with rules text for a token missing from cards", () => {
+    const { Soldier, ...cards } = fixture.cards;
+    // Node 17: the Adventure creature's trigger has resolved and the Soldier (60) is on the battlefield.
+    render([0, 2, 0, 0, 0, 0, 0], { ...fixture, cards });
+    const soldier = cardEl(60);
+    expect(soldier.querySelector("img")).toBeNull();
+    expect(soldier.textContent).toContain("Soldier");
+    expect(soldier.textContent).toContain("1/1");
+  });
+
+  it("draws the opponent's hidden hand as two card backs with no text", () => {
+    render();
+    for (const id of [21, 22]) {
+      const img = cardEl(id).querySelector("img")!;
+      expect(cardEl(id).textContent?.trim()).toBe("");
+      expect(img.getAttribute("src")).toBe(CARD_BACK);
+      expect(img.getAttribute("alt")).toBe("");
+      expect(cardEl(id).classList.contains("hidden")).toBe(true);
+    }
+  });
+
+  it("the opponent's hand is a fan of backs first in their emblem's column, under it and never taking a click", () => {
+    render();
+    const column = target.querySelector(".opponent .back .edge")!;
+    const strip = column.firstElementChild as HTMLElement;
+    expect(strip.classList.contains("backs")).toBe(true);
+    expect([...strip.querySelectorAll("[data-card]")].map((e) => e.getAttribute("data-card"))).toEqual(["21", "22"]);
+    expect(strip.compareDocumentPosition(column.querySelector(".life")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // inert hit-tests as pointer-events: none (HTML spec), so a click on the emblem over a back reaches the emblem.
+    expect(strip.hasAttribute("inert")).toBe(true);
+  });
+
+  it("shows the card back on both libraries and on a face-down graveyard top", () => {
+    render([], puzzle([node(0, "end", view({ expert: { graveyard: [hidden(40)] } }))]));
+    const backs = (sel: string) => [...target.querySelectorAll(`${sel} img`)].map((i) => [i.getAttribute("src"), i.getAttribute("alt")]);
+    expect(backs(".zones .library")).toEqual([[CARD_BACK, ""], [CARD_BACK, ""]]);
+    expect(backs('[aria-label="Your graveyard"]')).toEqual([[CARD_BACK, ""]]);
+  });
+
+  it("your zones sit in the rail above the phase button, so your hand row holds only the hand", () => {
+    render();
+    const classes = (el: Element) => [...el.children].map((e) => [...e.classList].filter((c) => !c.startsWith("svelte-")).join(" "));
+    expect(classes(target.querySelector(".rail")!)).toEqual(["zones opponent", "middle", "zones expert", "go"]);
+    expect(classes(target.querySelector(".expert .bottom")!)).toEqual(["hand"]);
+  });
+
+  it("lists the exiled Adventure card and a click on it casts it", () => {
+    const r = render();
+    click(target.querySelector('[aria-label="Your exile"]'));
+    click(cardEl(9).querySelector("button"));
+    expect(r.walk.path).toEqual([2]);
+  });
+
+  it("rotates the tapped opponent creature and marks the summoning-sick one", () => {
+    render();
+    expect(cardEl(23).classList.contains("tapped")).toBe(true);
+    expect(cardEl(20).classList.contains("tapped")).toBe(false);
+    expect(cardEl(7).textContent).toContain("summoning sick");
+    expect(cardEl(4).textContent).not.toContain("summoning sick");
+  });
+
+  it("shows Shock on the stack and offers to resolve it", () => {
+    render([0, 2]);
+    expect(target.querySelector(".stack")!.textContent).toContain("Shock");
+    expect(button("Resolve Shock")).not.toBeNull();
+  });
+
+  it("says the opponent can't respond", () => {
+    render();
+    expect(target.textContent).toContain(
+      "The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.",
+    );
+  });
+
+  it("names the choice in the prompt", () => {
+    render([0]);
+    expect(target.textContent).toContain("Choose targets");
+  });
+
+  it("the phase button takes the pass option", () => {
+    const r = render([0, 2]);
+    click(button("Resolve Shock"));
+    expect(r.walk.path).toEqual([0, 2, 0]);
+  });
+
+  it("on an attackers node, Attack waits for a selection that matches an option", () => {
+    const r = render([4]);
+    expect((button("Attack") as HTMLButtonElement).disabled).toBe(true);
+    click(cardEl(8).querySelector("button"));
+    expect((button("Attack") as HTMLButtonElement).disabled).toBe(true);
+    click(cardEl(8).querySelector("button"));
+    click(cardEl(4).querySelector("button"));
+    expect((button("Attack") as HTMLButtonElement).disabled).toBe(false);
+    click(button("Attack"));
+    expect(r.walk.path).toEqual([4, 1]);
+  });
+
+  it("undo from after the attack asks first; declining changes nothing, confirming flags blocks", () => {
+    const r = render([1, 0, 2, 0, 0, 0, 0, 0, 0, 2]);
+    click(button("Undo"));
+    expect(target.textContent).toContain("You've seen the blocks. Going back will flag this attempt.");
+    click(button("Cancel"));
+    expect(r.walk.path.length).toBe(10);
+    expect(r.walk.explored.size).toBe(0);
+    click(button("Undo"));
+    click(button("Go back"));
+    expect(r.walk.path.length).toBe(9);
+    expect([...r.walk.explored]).toEqual(["blocks"]);
+    expect(target.textContent).not.toContain("Going back will flag");
+  });
+
+  it("undo within the main phase needs no confirmation", () => {
+    const r = render([1]);
+    click(button("Undo"));
+    expect(r.walk.path).toEqual([]);
+  });
+
+  it("lists what happened under the board", () => {
+    render([1]);
+    expect(target.querySelector(".log")!.textContent).toContain("Mountain");
+  });
+
+  // Per-test puzzles: the shared fixture has no blockers with attachments, animated lands or marked lands.
+  const small = (state: Parameters<typeof view>[0], options: Parameters<typeof node>[3] = []) =>
+    puzzle([node(0, "priority", view(state), options), node(1, "priority", view(state))], {
+      cards: { Mountain: { ...info("Mountain"), land: true }, "Grizzly Bears": info("Grizzly Bears"), Aura: info("Aura") },
+    });
+
+  it("draws and lets you click an Aura on a blocker", () => {
+    const p = small(
+      {
+        expert: { battlefield: [card(4, "Grizzly Bears")] },
+        opponent: { battlefield: [card(20, "Grizzly Bears"), card(70, "Aura", { power: 0, toughness: 0, attached_to: 20 })] },
+        combat: [{ attacker: 4, blockers: [20] }],
+      },
+      [[0, { action: "activate", card: 70, ability: "x" }, 1]],
+    );
+    const r = render([], p);
+    expect(target.querySelectorAll('[data-card="70"]').length).toBe(1);
+    expect(cardEl(70).closest(".blocker")).not.toBeNull();
+    click(cardEl(70).querySelector("button"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("draws an animated land in combat with its fight, once", () => {
+    const creature = (id: number) => card(id, "Mountain", { power: 2, toughness: 2 });
+    render([], small({
+      expert: { battlefield: [creature(11)] },
+      opponent: { battlefield: [creature(22)] },
+      combat: [{ attacker: 11, blockers: [22] }],
+    }));
+    expect(cardEl(11).closest(".attacking")).not.toBeNull();
+    expect(target.querySelectorAll('[data-card="22"]').length).toBe(1);
+    expect(cardEl(22).closest(".blocker")).not.toBeNull();
+  });
+
+  it("shows a land with no P/T or sickness, and it is no attacker", () => {
+    // No CardInfo, so the card is drawn as text, which is where a 0/0 would show.
+    const p = puzzle([node(0, "attackers", view({ expert: { battlefield: [land(1, "Forest", { sick: true })] } }), [[0, { attackers: [] }, 1]]), node(1, "priority", view())]);
+    render([], p);
+    expect(cardEl(1).textContent).not.toContain("0/0");
+    expect(cardEl(1).textContent).not.toContain("summoning sick");
+    expect(cardEl(1).querySelector("button")).toBeNull();
+  });
+
+  it("shows the land drop for the active player only", () => {
+    render();
+    expect(target.querySelector(".expert")!.textContent).toContain("No land played");
+    expect(target.querySelector(".opponent")!.textContent).not.toContain("land");
+  });
+
+  it("puts a loose non-creature permanent in the back row and an animated land in the front row", () => {
+    render([], small({
+      expert: { battlefield: [land(1), card(11, "Mountain", { power: 2, toughness: 2 }), card(30, "Aura", { power: 0, toughness: 0 })] },
+    }));
+    expect(cardEl(30).closest(".back")).not.toBeNull();
+    expect(cardEl(11).closest(".front")).not.toBeNull();
+    expect(cardEl(11).closest(".back")).toBeNull();
+  });
+
+  it("marks an attacking creature, and only it", () => {
+    render([], small({ expert: { battlefield: [card(4, "Grizzly Bears", { tapped: true }), card(5, "Grizzly Bears")] }, combat: [{ attacker: 4, blockers: [] }] }));
+    expect(cardEl(4).closest(".attacking")).not.toBeNull();
+    expect(cardEl(5).closest(".attacking")).toBeNull();
+  });
+
+  it("draws each blocker in its own row, in the column opposite its attacker", () => {
+    render([], small({
+      expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Grizzly Bears"), card(6, "Grizzly Bears")] },
+      opponent: { battlefield: [card(20, "Grizzly Bears"), card(21, "Grizzly Bears")] },
+      combat: [{ attacker: 4, blockers: [] }, { attacker: 5, blockers: [20] }],
+    }));
+    const column = (id: number, seat: string) => [...target.querySelectorAll(`.${seat} .front .fight`)].indexOf(cardEl(id).closest(".fight")!);
+    expect(cardEl(20).closest(".opponent")).not.toBeNull();
+    expect(column(20, "opponent")).toBe(1);
+    expect(column(5, "expert")).toBe(1);
+    expect(target.querySelectorAll(".opponent .front .fight").length).toBe(2);
+    expect(cardEl(6).closest(".fight")).toBeNull();
+  });
+
+  it("marks summoning sickness on the active player's creatures only", () => {
+    render([], small({
+      expert: { battlefield: [card(4, "Grizzly Bears", { sick: true })] },
+      opponent: { battlefield: [card(20, "Grizzly Bears", { sick: true })] },
+    }));
+    expect(cardEl(4).textContent).toContain("summoning sick");
+    expect(cardEl(20).textContent).not.toContain("summoning sick");
+  });
+
+  it("piles only identical lands: a land with a counter stands alone", () => {
+    render([], small({ expert: { battlefield: [land(1), land(2), land(3, "Mountain", { counters: { charge: 1 } })] } }));
+    expect(target.querySelectorAll(".expert .lands [data-card]").length).toBe(2);
+    expect(cardEl(3).textContent).toContain("charge counter");
+  });
+});
+
+// Per-test puzzles whose first node is a choice (or a priority node) over the given board.
+describe("Board choices", () => {
+  const kinds = (kind: string, state: Parameters<typeof view>[0], options: Parameters<typeof node>[3]) =>
+    puzzle([node(0, kind, view(state), options), node(1, "priority", view(state)), node(2, "priority", view(state))], {
+      cards: { Mountain: { ...info("Mountain"), land: true }, "Grizzly Bears": info("Grizzly Bears"), Shock: info("Shock"), Elk: info("Elk") },
+    });
+  const bearsAB = [card(4, "Grizzly Bears"), card(5, "Grizzly Bears"), card(6, "Elk")];
+  const choices = () => target.querySelectorAll(".choices button");
+  const drag = (id: number, zone = ".expert .front") => {
+    cardEl(id).querySelector("button")!.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    target.querySelector(zone)!.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
+    flushSync();
+  };
+
+  it("takes a target by a click on the permanent: no target buttons, and what can't be chosen is dimmed", () => {
+    const r = render([0]);
+    expect(choices().length).toBe(0);
+    expect(cardEl(20).classList.contains("tgt")).toBe(true);
+    expect(cardEl(7).classList.contains("dim")).toBe(true);
+    expect(cardEl(7).querySelector("button")).toBeNull();
+    click(cardEl(20).querySelector("button"));
+    expect(r.walk.path).toEqual([0, 2]);
+  });
+
+  it("takes a player target by the life circle", () => {
+    const p = kinds("targets", { expert: { battlefield: bearsAB } }, [[0, { targets: ["opponent"] }, 1], [1, { targets: ["expert"] }, 2]]);
+    const r = render([], p);
+    expect(target.querySelector(".expert .life")!.classList.contains("tgt")).toBe(true);
+    click(target.querySelector(".opponent button.life"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("lets Bears B stand for the option that names Bears A", () => {
+    const r = render([], kinds("targets", { expert: { battlefield: bearsAB } }, [[0, { targets: [4] }, 1]]));
+    expect(cardEl(6).classList.contains("dim")).toBe(true);
+    click(cardEl(5).querySelector("button"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("two targets: the picks in click order choose the option, with no menu", () => {
+    const p = kinds("targets", { expert: { battlefield: bearsAB } }, [[0, { targets: [4, 6] }, 1], [1, { targets: [6, 4] }, 2]]);
+    const r = render([], p);
+    click(cardEl(6).querySelector("button"));
+    expect(r.walk.path).toEqual([]);
+    expect((button("Confirm (1 chosen)") as HTMLButtonElement).disabled).toBe(true);
+    click(cardEl(4).querySelector("button"));
+    expect(r.walk.path).toEqual([1]);
+    expect(target.querySelector(".menu")).toBeNull();
+  });
+
+  it("a click on a picked card removes it", () => {
+    const p = kinds("targets", { expert: { battlefield: bearsAB } }, [[0, { targets: [4, 6] }, 1]]);
+    const r = render([], p);
+    click(cardEl(6).querySelector("button"));
+    expect(cardEl(6).classList.contains("selected")).toBe(true);
+    click(cardEl(6).querySelector("button"));
+    expect(cardEl(6).classList.contains("selected")).toBe(false);
+    expect(r.walk.path).toEqual([]);
+  });
+
+  it("a longer option keeps the shorter one behind Confirm", () => {
+    const p = kinds("targets", { expert: { battlefield: bearsAB } }, [[0, { targets: [4] }, 1], [1, { targets: [4, 6] }, 2]]);
+    const r = render([], p);
+    click(cardEl(4).querySelector("button"));
+    expect(r.walk.path).toEqual([]);
+    click(button("Confirm (1 chosen)"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("a true tie opens a menu of the options' texts", () => {
+    const p = kinds("targets", { expert: { battlefield: bearsAB } }, [[0, { targets: [4, 6] }, 1], [1, { targets: [4, 6] }, 2]]);
+    const r = render([], p);
+    click(cardEl(4).querySelector("button"));
+    click(cardEl(6).querySelector("button"));
+    expect(r.walk.path).toEqual([]);
+    click(button("Confirm (2 chosen)"));
+    expect(target.querySelectorAll(".menu button").length).toBe(3);
+  });
+
+  it("an option naming nothing is a panel button", () => {
+    const r = render([], kinds("targets", { expert: { battlefield: bearsAB } }, [[0, { targets: [] }, 1], [1, { targets: [4] }, 2]]));
+    click(button("Done – no target"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("a cost naming nothing reads Choose nothing", () => {
+    const r = render([], kinds("cost", { expert: { battlefield: bearsAB } }, [[0, { cards: [] }, 1], [1, { cards: [4] }, 2]]));
+    click(button("Choose nothing"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("two picks from one pile, which shows how many are picked", () => {
+    const p = kinds("cost", { expert: { battlefield: [land(11), land(12), land(13)] } }, [[0, { cards: [11, 12] }, 1]]);
+    const r = render([], p);
+    // The pile's top is its newest land, 13.
+    click(cardEl(13).querySelector("button"));
+    expect(cardEl(13).textContent).toContain("1 picked");
+    expect(r.walk.path).toEqual([]);
+    click(cardEl(13).querySelector("button"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("opens a graveyard that holds a target by itself, and a click there takes it", () => {
+    const p = kinds("targets", { expert: { battlefield: bearsAB, graveyard: [card(30, "Shock", { power: 0, toughness: 0 })] } }, [[0, { targets: [30] }, 1]]);
+    const r = render([], p);
+    expect(target.querySelector('[aria-label="Your graveyard"]')!.classList.contains("tgt")).toBe(true);
+    click(cardEl(30).querySelector("button"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("keeps the list for a node that names a hidden card", () => {
+    const r = render([], kinds("targets", { opponent: { hand: [hidden(21)] } }, [[0, { targets: [21] }, 1]]));
+    expect(choices().length).toBe(1);
+    click(button("Target a hidden card"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("lights the pile of a castable graveyard card (Flashback) and casts from it", () => {
+    const shock = card(30, "Shock", { power: 0, toughness: 0 });
+    const p = kinds("priority", { expert: { graveyard: [shock] } }, [[0, { action: "cast", card: 30, face: "Shock" }, 1]]);
+    const r = render([], p);
+    expect(target.querySelector('[aria-label="Your graveyard"]')!.classList.contains("tgt")).toBe(true);
+    expect(target.querySelector('[aria-label="Your exile"]')!.classList.contains("tgt")).toBe(false);
+    click(target.querySelector('[aria-label="Your graveyard"]'));
+    click(cardEl(30).querySelector("button"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("dragging Shock onto the battlefield casts it", () => {
+    const r = render();
+    drag(3);
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("dragging a land plays it", () => {
+    const r = render();
+    drag(2, ".opponent .front");
+    expect(r.walk.path).toEqual([1]);
+  });
+
+  it("a drop never takes an activate", () => {
+    const p = kinds("priority", { expert: { hand: [card(31, "Elk")] } }, [[0, { action: "activate", card: 31, ability: "cycle" }, 1]]);
+    const r = render([], p);
+    drag(31);
+    expect(r.walk.path).toEqual([]);
+  });
+
+  it("several casts of one dragged card open a menu", () => {
+    const two = kinds("priority", { expert: { hand: [card(31, "Elk")] } }, [
+      [0, { action: "cast", card: 31, face: "Elk" }, 1],
+      [1, { action: "cast", card: 31, face: "Elk Visit" }, 2],
+    ]);
+    const r = render([], two);
+    drag(31);
+    expect(r.walk.path).toEqual([]);
+    expect(target.querySelectorAll(".menu button").length).toBe(3);
+  });
+});
+
+describe("Board mana", () => {
+  const tapped = (id: number) => cardEl(id).classList.contains("tapped");
+  const hover = (id: number) => {
+    cardEl(id).dispatchEvent(new MouseEvent("mouseenter"));
+    flushSync();
+  };
+
+  it("a click on an untapped land taps it into the pool, under the life total; a second click untaps it", () => {
+    render([], manaPuzzle);
+    click(cardEl(5).querySelector("button"));
+    expect(tapped(5)).toBe(true);
+    expect(target.querySelector(".expert .pool")!.textContent).toContain("{B/R}");
+    click(cardEl(5).querySelector("button"));
+    expect(tapped(5)).toBe(false);
+    expect(target.querySelector(".expert .pool")!.textContent).toBe("");
+  });
+
+  it("the pool and the notice keep their space by the emblem while empty, so tapping a land moves nothing", () => {
+    render([], manaPuzzle);
+    for (const slot of [".pool", ".note"]) {
+      expect(target.querySelector(`.expert .edge ${slot}`)!.textContent).toBe("");
+    }
+  });
+
+  it("a land the view shows tapped can't be tapped again", () => {
+    render([0, 0, 0], manaPuzzle);
+    expect(cardEl(1).querySelector("button")).toBeNull();
+  });
+
+  it("taps a pile of identical lands one land at a time, from the top", () => {
+    render([], manaPuzzle);
+    click(cardEl(2).querySelector("button"));
+    expect(target.querySelectorAll(".expert .pool span").length).toBe(1);
+    expect(tapped(2)).toBe(true);
+    expect(tapped(1)).toBe(false);
+  });
+
+  it("a payment node is never a list: the site takes the payment after the target", () => {
+    const r = render([0], manaPuzzle);
+    click(cardEl(20).querySelector("button"));
+    expect(r.walk.path).toEqual([0, 0, 0]);
+    expect(r.walk.auto).toEqual([2]);
+  });
+
+  it("a payment node reached by a path shows no list", () => {
+    render([0, 0], manaPuzzle);
+    expect(target.textContent).not.toContain("Pay with");
+    expect(target.querySelector(".choice")).toBeNull();
+  });
+
+  it("hovering Shock glows the one Mountain it will tap, and the pile stays whole", () => {
+    render([], manaPuzzle);
+    const count = () => target.querySelectorAll("[data-card]").length;
+    const before = count();
+    hover(10);
+    expect(count()).toBe(before);
+    expect(target.querySelectorAll(".gold").length).toBe(1);
+    expect(cardEl(2).classList.contains("gold")).toBe(true);
+    expect(target.querySelectorAll(".copy.lit").length).toBe(0);
+  });
+
+  it("a pile of three where the cast taps two lights its face and one copy", () => {
+    const lands = [1, 2, 3].map((id) => land(id, "Mountain"));
+    const hand = [card(10, "Twin", { power: 0, toughness: 0 })];
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { hand, battlefield: lands } }), [[0, { action: "cast", card: 10, face: "Twin" }, 1]]),
+        node(1, "priority", view({ expert: { battlefield: [land(1, "Mountain", { tapped: true }), land(2, "Mountain", { tapped: true }), lands[2]] } })),
+      ],
+      { cards: { Mountain: { ...info("Mountain"), land: true, mana: ["{T}: Add {R}."] }, Twin: { ...info("Twin"), costs: ["{R}{R}"] } } },
+    );
+    render([], p);
+    const badge = () => target.querySelector(".count")!;
+    expect(badge().textContent).toBe("x3");
+    hover(10);
+    expect(target.querySelectorAll(".gold").length).toBe(1);
+    expect(target.querySelectorAll(".copy.lit").length).toBe(1);
+    expect(badge().textContent).toBe("2 of 3");
+    expect(badge().classList.contains("glowing")).toBe(true);
+    cardEl(10).dispatchEvent(new MouseEvent("mouseleave"));
+    flushSync();
+    expect(badge().textContent).toBe("x3");
+  });
+
+  it("a hover never resizes the board", () => {
+    render([], manaPuzzle);
+    const fit = () => target.querySelector<HTMLElement>(".main")!.getAttribute("style");
+    const before = fit();
+    hover(10);
+    expect(fit()).toBe(before);
+  });
+
+  it("the preview closes when a drag starts and does not open during one", () => {
+    render([], manaPuzzle);
+    hover(10);
+    expect(target.querySelector(".preview")).not.toBeNull();
+    cardEl(10).querySelector("button")!.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    flushSync();
+    expect(target.querySelector(".preview")).toBeNull();
+    hover(11);
+    expect(target.querySelector(".preview")).toBeNull();
+  });
+
+  it("the preview opens on the side of the table away from the hovered card", () => {
+    render([], manaPuzzle);
+    const at = (el: Element, x: number, width: number) =>
+      vi.spyOn(el, "getBoundingClientRect").mockReturnValue(new DOMRect(x, 0, width, 100));
+    at(target.querySelector(".table")!, 0, 1000);
+    at(cardEl(10), 800, 100);
+    hover(10);
+    expect(target.querySelector(".preview")!.classList.contains("left")).toBe(true);
+    cardEl(10).dispatchEvent(new MouseEvent("mouseleave"));
+    at(cardEl(10), 100, 100);
+    hover(10);
+    expect(target.querySelector(".preview")!.classList.contains("left")).toBe(false);
+  });
+
+  it("sizes cards from the board's measured width, not a container query", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+    render([], manaPuzzle);
+    expect(target.querySelector<HTMLElement>(".main")!.style.getPropertyValue("--width")).toBe("1000px");
+    width.mockRestore();
+  });
+
+  it("with a land already tapped, the preview glows only what is still to tap", () => {
+    render([], manaPuzzle);
+    click(cardEl(5).querySelector("button"));
+    hover(10);
+    expect(target.querySelectorAll(".gold").length).toBe(0);
+  });
+
+  it("a hover on a card with nothing to cast glows nothing", () => {
+    render([], manaPuzzle);
+    hover(3);
+    expect(target.querySelectorAll(".gold").length).toBe(0);
+  });
+
+  it("an over-tapped pool outlines Shock red with a tooltip, and a click does nothing", () => {
+    const r = render([], manaPuzzle);
+    click(cardEl(2).querySelector("button"));
+    click(cardEl(1).querySelector("button"));
+    expect(cardEl(10).classList.contains("bad")).toBe(true);
+    expect(cardEl(10).querySelector("button")!.title).toBe("Your tapped mana can't pay for this. Click a tapped land to untap it.");
+    click(cardEl(10).querySelector("button"));
+    expect(r.walk.path).toEqual([]);
+  });
+
+  it("a pool the spells can use outlines nothing", () => {
+    render([], manaPuzzle);
+    click(cardEl(2).querySelector("button"));
+    expect(target.querySelectorAll(".bad").length).toBe(0);
+  });
+
+  // A mana creature: the Elf (sick or not) taps for {G}; its other ability is an activate option.
+  const elves = (sick: boolean, activate: boolean): Puzzle =>
+    puzzle(
+      [
+        node(0, "priority", view({ expert: { battlefield: [card(31, "Elf", { sick })] } }), activate ? [[0, { action: "activate", card: 31, ability: "{1}: Draw" }, 1]] : []),
+        node(1, "priority", view()),
+      ],
+      { cards: { Elf: { ...info("Elf", "1", "1"), mana: ["{T}: Add {G}."] } } },
+    );
+
+  it("a permanent with its own activate option opens a menu with Tap for mana beside it", () => {
+    const r = render([], elves(false, true));
+    click(cardEl(31).querySelector("button"));
+    expect(r.walk.path).toEqual([]);
+    click(button("Tap for mana"));
+    expect(tapped(31)).toBe(true);
+    expect(target.querySelector(".menu")).toBeNull();
+  });
+
+  it("a summoning-sick creature can't be tapped for mana", () => {
+    render([], elves(true, false));
+    expect(cardEl(31).querySelector("button")).toBeNull();
+  });
+
+  // Mountain 2 is the top of the Mountains' pile; option 0 names Mountain 1, which it stands in for.
+  it.each([[2, 0], [3, 1]])("tapping land %i then casting Cub records payment option %i as the auto step", (land, index) => {
+    const r = render([], manaPuzzle);
+    click(cardEl(land).querySelector("button"));
+    click(cardEl(12).querySelector("button"));
+    expect(r.walk.path).toEqual([2, index]);
+    expect(r.walk.auto).toEqual([1]);
+  });
+});
+
+describe("Board log, simulated blocks", () => {
+  const SIM = "Blocks simulated by Forge's AI: the real opponent never faced this board";
+  const noShock = structuredClone(fixture);
+  noShock.nodes.find((n) => n.id === 45)!.options.push({ index: 2, label: { attackers: [4, 8] }, child: 14, blocks: { 4: [], 8: [20] } });
+  const lines = () => [...target.querySelectorAll(".log li")].map((li) => li.textContent);
+
+  it("says so once, right after the attack step, when the user's board at blocks was never the real one", () => {
+    render([1, 1, 2, 0, 0], noShock);
+    const at = lines().indexOf(SIM);
+    expect(at).toBeGreaterThan(0);
+    expect(lines().filter((l) => l === SIM).length).toBe(1);
+    // The label follows the blocks it qualifies, and the combat's results follow it.
+    expect(lines().indexOf("Your Giant blocked by the opponent's Grizzly Bears")).toBeGreaterThan(-1);
+    expect(lines().indexOf("Your Giant blocked by the opponent's Grizzly Bears")).toBeLessThan(at);
+    expect(lines().filter((l) => l.includes("unblocked") || l.includes("blocked by")).length).toBe(2); // said once each
+    expect(lines().findIndex((l) => l.includes("left the battlefield"))).toBeGreaterThan(at);
+  });
+
+  it("is absent on the expert's own line", () => {
+    render(fixture.expert_path);
+    expect(lines()).not.toContain(SIM);
+  });
+});
+
+describe("Board log, fired triggers", () => {
+  it("lists each trigger the taken option fired right after that step's events", () => {
+    const p = structuredClone(fixture);
+    p.nodes.find((n) => n.id === 0)!.options.find((o) => o.index === 0)!.fired = [{ player: "expert", card: "Nighthowl Pursuer" }];
+    render([0], p);
+    const lines = [...target.querySelectorAll(".log li")].map((li) => li.textContent);
+    expect(lines.at(-1)).toBe("Your Nighthowl Pursuer's trigger");
+  });
+
+  it("lists an attack's triggers right after the attackers, before the blocks and the damage", () => {
+    const p = structuredClone(fixture);
+    const attack = { index: 2, label: { attackers: [4, 8] }, child: 14, blocks: { 4: [], 8: [20] }, fired: [{ player: "expert" as const, card: "Nighthowl Pursuer" }] };
+    p.nodes.find((n) => n.id === 45)!.options.push(attack);
+    render([1, 1, 2, 0, 0], p);
+    const lines = [...target.querySelectorAll(".log li")].map((li) => li.textContent!);
+    const trigger = lines.indexOf("Your Nighthowl Pursuer's trigger");
+    expect(lines.slice(trigger - 2, trigger).every((l) => l.endsWith(" attacks"))).toBe(true);
+    expect(lines.some((l) => / taps$/.test(l) || l.includes(", taps"))).toBe(false);
+    expect(lines.findIndex((l) => l.includes("blocked by"))).toBeGreaterThan(trigger);
+    expect(lines.findIndex((l) => l.startsWith("Blocks simulated"))).toBeGreaterThan(trigger);
+  });
+});
+
+describe("Board log, a cast", () => {
+  const lines = () => [...target.querySelectorAll(".log li")].map((li) => li.textContent);
+  // Shock (3) resolves in its own edge, so the next view has it in the graveyard.
+  const shock = (extra: PuzzleNode[], opt: Partial<Option>, label: Option["label"] = { action: "cast", card: 3 }) => {
+    const spell = card(3, "Shock", { power: 0, toughness: 0 });
+    const opponent = { battlefield: [card(20, "Grizzly Bears")] };
+    return puzzle([
+      { ...node(0, "priority", view({ expert: { hand: [spell] }, opponent }), []), options: [{ index: 0, label, child: extra[0]?.id ?? 1, ...opt }] },
+      ...extra,
+      node(1, "end", view({ expert: { graveyard: [spell] }, opponent })),
+    ]);
+  };
+
+  it("says what was cast and on what, from the option's own targets, never a discard", () => {
+    render([0], shock([], { targets: [20] }));
+    expect(lines()).toEqual(["You cast Shock on the opponent's Grizzly Bears"]);
+  });
+
+  it("takes the targets from the next targets node on the path when the option has none", () => {
+    const pick = node(2, "targets", view({ opponent: { battlefield: [card(20, "Grizzly Bears")] } }), [[0, { targets: ["opponent"] }, 1], [1, { targets: [20] }, 1]]);
+    render([0, 1], shock([pick], {}));
+    expect(lines()[0]).toBe("You cast Shock on the opponent's Grizzly Bears");
+  });
+
+  it("is just 'You cast X' without targets, and names an Adventure face", () => {
+    render([0], shock([], {}));
+    expect(lines()).toEqual(["You cast Shock"]);
+    unmount(app);
+    target.remove();
+    render([0], shock([], {}, { action: "cast", card: 3, face: "Shock Face" }));
+    expect(lines()).toEqual(["You cast Shock Face"]);
+  });
+});
+
+describe("Board log, an effect ending", () => {
+  it("reads a pump wearing off on the step into the end node as ending", () => {
+    const at = (power: number) => view({ expert: { battlefield: [card(1, "Attercop", { power, toughness: power })] } });
+    render([0], puzzle([node(0, "priority", at(3), [[0, { action: "pass" }, 1]]), node(1, "end", at(2))]));
+    expect([...target.querySelectorAll(".log li")].map((li) => li.textContent)).toEqual(["Your Attercop's +1/+1 ends"]);
+  });
+});
+
+// jsdom has no Web Animations and no matchMedia: the stubs record each FLIP and say whether motion is reduced.
+describe("Board motion", () => {
+  let calls: { el: Element; frames: Keyframe[] }[] = [];
+  let reduced = false;
+  beforeEach(() => {
+    calls = [];
+    reduced = false;
+    Element.prototype.animate = vi.fn(function (this: Element, frames: Keyframe[]) {
+      calls.push({ el: this, frames });
+      return {} as Animation;
+    }) as unknown as Element["animate"];
+    window.matchMedia = vi.fn((q: string) => ({ matches: reduced && q.includes("reduce") })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).animate;
+    delete (window as Partial<Window>).matchMedia;
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const press = async (el: Element | null) => {
+    click(el);
+    await settle();
+  };
+
+  it("playing a Mountain slides it onto the top of its pile", async () => {
+    render();
+    await press(cardEl(1).querySelector("button"));
+    expect(calls.length).toBe(1);
+    expect(calls[0].el.getAttribute("data-card")).toBe("1");
+    expect(calls[0].el.closest(".lands")).not.toBeNull();
+    expect(calls[0].frames[0].transform).not.toBe("none");
+  });
+
+  it("Shock animates nothing at its targets node, then slides to its stack card", async () => {
+    render();
+    await press(cardEl(3).querySelector("button"));
+    expect(calls.length).toBe(0);
+    await press(cardEl(20).querySelector("button"));
+    expect(calls.length).toBe(1);
+    expect(calls[0].el.matches(".stack-card")).toBe(true);
+    expect(calls[0].el.getAttribute("data-name")).toBe("Shock");
+  });
+
+  it("Fae Adventurer slides to its stack card", async () => {
+    render();
+    click(target.querySelector('[aria-label="Your exile"]'));
+    await press(cardEl(9).querySelector("button"));
+    expect(calls.length).toBe(1);
+    expect(calls[0].el.getAttribute("data-name")).toBe("Fae Adventurer");
+  });
+
+  it("passing to resolve your creature spell slides it from the stack to the battlefield", async () => {
+    render([2]);
+    await press(button("Resolve Fae Adventurer"));
+    expect(calls.length).toBe(1);
+    expect(calls[0].el.getAttribute("data-card")).toBe("9");
+  });
+
+  it("resolving Shock animates nothing", async () => {
+    render([0, 2]);
+    await press(button("Resolve Shock"));
+    expect(calls.length).toBe(0);
+  });
+
+  it("a trigger of a permanent already in play resolving animates nothing", async () => {
+    const board = view({ expert: { battlefield: [card(4, "Grizzly Bears")] }, stack: [{ name: "Grizzly Bears", controller: "expert", targets: [] }] });
+    const after = view({ expert: { battlefield: [card(4, "Grizzly Bears")] } });
+    render([], puzzle([node(0, "priority", board, [[0, { action: "pass" }, 1]]), node(1, "priority", after)], { cards: { "Grizzly Bears": info("Grizzly Bears") } }));
+    await press(button("Resolve Grizzly Bears"));
+    expect(calls.length).toBe(0);
+  });
+
+  it("a cast card a choice node still shows in hand waits for its stack card", async () => {
+    const p = structuredClone(fixture);
+    p.nodes.find((n) => n.id === 1)!.state.expert.hand.push(card(3, "Shock", { power: 0, toughness: 0 }));
+    render([], p);
+    await press(cardEl(3).querySelector("button"));
+    expect(calls.length).toBe(0);
+    await press(target.querySelector('.opponent [data-card="20"] button'));
+    expect(calls.length).toBe(1);
+    expect(calls[0].el.matches(".stack-card")).toBe(true);
+  });
+
+  it("Undo animates nothing, and drops a move still pending", async () => {
+    const r = render();
+    await press(cardEl(3).querySelector("button"));
+    await press(button("Undo"));
+    expect(r.walk.path).toEqual([]);
+    await press(button("Go to combat"));
+    expect(calls.length).toBe(0);
+  });
+
+  it("an unpayable cast leaves no departure for the next move to animate", async () => {
+    const bear = (id: number) => card(id, "Bear");
+    const lands = [land(1, "Mountain"), land(2, "Forest")];
+    const at = (hand: ViewCard[], phase = "MAIN1") => view({ phase, expert: { hand, battlefield: [...lands, bear(9)] } });
+    const cards = {
+      Bear: { ...info("Bear"), costs: ["{1}"], instant: [false], mana: [] },
+      Mountain: { ...info("Mountain"), land: true, mana: ["{T}: Add {R}."] },
+      Forest: { ...info("Forest"), land: true, mana: ["{T}: Add {G}."] },
+    };
+    render([], puzzle([
+      node(0, "priority", at([bear(5)]), [[0, { action: "cast", card: 5, face: "Bear" }, 2], [1, { action: "pass" }, 1]]),
+      node(1, "priority", at([bear(5)], "BEGIN_COMBAT"), []),
+      node(2, "priority", at([]), []),
+    ], { cards }));
+    click(cardEl(1).querySelector("button"));
+    click(cardEl(2).querySelector("button"));
+    await press(cardEl(5).querySelector("button")); // two lands tapped for a {1} spell
+    expect(target.querySelector(".log li")).toBeNull(); // rejected: nothing happened
+    await press(button("Go to combat"));
+    expect(calls.length).toBe(0);
+  });
+
+  it("reduced motion animates nothing", async () => {
+    reduced = true;
+    render();
+    await press(cardEl(1).querySelector("button"));
+    expect(calls.length).toBe(0);
+  });
+});
+
+describe("Board edges", () => {
+  // Each land its own pile, one card wide; a Relic is a back-row permanent that is neither land nor creature.
+  const edges = (lands: number, relics: number) => {
+    const names = Array.from({ length: lands }, (_, i) => `Land ${i}`);
+    const cards = Object.fromEntries([...names.map((n) => [n, { ...info(n), land: true }]), ["Relic", info("Relic")]]);
+    const battlefield = [...names.map((n, i) => land(i + 1, n)), ...Array.from({ length: relics }, (_, i) => land(50 + i, "Relic"))];
+    return puzzle([node(0, "end", view({ expert: { battlefield } }))], { cards });
+  };
+  const cols = (lands: number, relics: number, last = false) => {
+    render([], edges(lands, relics));
+    const n = Number(target.querySelector<HTMLElement>(".main")!.style.getPropertyValue("--cols"));
+    if (!last) {
+      unmount(app);
+      target.remove();
+    }
+    return n;
+  };
+
+  it("the life emblem sits in the back row's centre column, between the lands and the rest, never in their flow", () => {
+    render([], edges(2, 1));
+    for (const seat of ["expert", "opponent"]) {
+      const life = target.querySelector(`.${seat} .back .life`)!;
+      const column = life.closest(".edge")!;
+      expect(life.closest(".lands, .others, .bottom")).toBeNull();
+      expect([...column.parentElement!.children].map((e) => e.className.split(" ")[0])).toEqual(["lands", "edge", "others"]);
+    }
+  });
+
+  it("a row counts both halves as wide as its wider half, so a wide land row shrinks cards and never pushes the emblem", () => {
+    const four = cols(4, 0);
+    expect(cols(4, 3)).toBeCloseTo(four); // the Relics fit in the half the lands already claim
+    const five = cols(5, 0);
+    expect(five).toBeCloseTo(four + 2 * (1 + 0.14));
+    expect(cols(1, 5, true)).toBeCloseTo(five); // and the other way round
+  });
+
+  it("both halves of each back row pack toward the emblem: lands to its left end, the rest from its right", () => {
+    render([], edges(2, 1));
+    for (const seat of ["expert", "opponent"]) {
+      const pack = (half: string) => target.querySelector(`.${seat} .back .${half}`)!.getAttribute("data-pack");
+      expect([pack("lands"), pack("others")]).toEqual(["end", "start"]);
+    }
+  });
+
+  it("your facts band sits below your tallest back-row card, so a taller pile lowers the emblem and covers no strip", () => {
+    const rows = (copies: number) => {
+      const battlefield = Array.from({ length: copies }, (_, i) => land(i + 1, "Land 0"));
+      render([], puzzle([node(0, "end", view({ expert: { battlefield } }))], { cards: { "Land 0": { ...info("Land 0"), land: true } } }));
+      const n = Number(target.querySelector<HTMLElement>(".main")!.style.getPropertyValue("--rows"));
+      unmount(app);
+      target.remove();
+      return n;
+    };
+    const one = rows(1);
+    expect(rows(4)).toBeCloseTo(one + 3 * 0.11); // three more bottom strips; the band under them keeps its height
+    render([], edges(1, 0)); // for afterEach
+  });
+});

@@ -66,6 +66,7 @@ public final class Main {
             // The assignments' IDs are this view's, so the reply reads on its own.
             r.add("state", at.view());
             r.addProperty("fingerprint", View.fingerprint(at.view()));
+            r.addProperty("block_key", at.blockKey());
             JsonArray assignments = new JsonArray();
             at.choice().options().forEach(opt -> assignments.add(opt.label()));
             r.add("assignments", assignments);
@@ -90,7 +91,7 @@ public final class Main {
             long seed = req.get("seed").getAsLong();
             String noMana = noMana(req);
             TurnRunner.Outcome o = req.has("allow") ? TurnRunner.replay(p, seed, path, allow(req.get("allow")), noMana)
-                    : TurnRunner.run(p, seed, path);
+                    : TurnRunner.run(p, seed, path, blockOverrides(req));
             JsonObject r = new JsonObject();
             if (o instanceof TurnRunner.AtChoice at) {
                 r.addProperty("kind", at.choice().kind());
@@ -186,7 +187,7 @@ public final class Main {
         }
     }
 
-    /** {@code block_overrides}: position fingerprint to {"blocks":{attackerId:[blockerIds]}}; absent is none. */
+    /** {@code block_overrides}: the position's View.blockKey to {"blocks":{attackerId:[blockerIds]}}; absent is none. */
     static Map<String, JsonObject> blockOverrides(JsonObject req) {
         Map<String, JsonObject> out = new HashMap<>();
         if (!req.has("block_overrides")) return out;

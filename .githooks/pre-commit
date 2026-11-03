@@ -34,3 +34,12 @@ fi
 if git diff --cached --name-only | grep -q '^tools/graph-explorer/'; then
   node --test "tools/graph-explorer/*.test.mjs"
 fi
+
+# The site (Svelte, Vite, Vitest) needs its dependencies installed; its check is svelte-check plus the tests.
+if git diff --cached --name-only | grep -q '^site/'; then
+  if [ ! -d site/node_modules ]; then
+    echo "pre-commit: run npm --prefix site ci first" >&2
+    exit 1
+  fi
+  npm --prefix site run check
+fi

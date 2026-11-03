@@ -58,11 +58,7 @@ public final class View {
             s.addProperty("name", si.getSpellAbility().getHostCard().getName());
             s.addProperty("controller", si.getActivatingPlayer() == l.expert() ? "expert" : "opponent");
             // Shock at the Bears and Shock at the Giant are different positions; sub-abilities target too.
-            JsonArray targets = new JsonArray();
-            for (SpellAbility sa = si.getSpellAbility(); sa != null; sa = sa.getSubAbility()) {
-                if (sa.getTargets() != null) sa.getTargets().forEach(t -> targets.add(ref(l, t)));
-            }
-            s.add("targets", targets);
+            s.add("targets", targets(l, si));
             stack.add(s);
         }
         v.add("stack", stack);
@@ -207,6 +203,15 @@ public final class View {
     }
 
     /** A card by ID, a player by role; anything else an effect remembers (a number, a name) as its text. */
+    /** A stack item's targets, sub-abilities included, as the stack view and an option's {@code targets} write them. */
+    static JsonArray targets(Games.Loaded l, SpellAbilityStackInstance si) {
+        JsonArray targets = new JsonArray();
+        for (SpellAbility sa = si.getSpellAbility(); sa != null; sa = sa.getSubAbility()) {
+            if (sa.getTargets() != null) sa.getTargets().forEach(t -> targets.add(ref(l, t)));
+        }
+        return targets;
+    }
+
     private static JsonElement ref(Games.Loaded l, Object o) {
         if (o instanceof Card c) return new JsonPrimitive(c.getId());
         if (o instanceof Player p) return new JsonPrimitive(p == l.expert() ? "expert" : "opponent");
@@ -421,13 +426,33 @@ public final class View {
                 }
             });
         }
+        return fingerprint(withoutTaps(view, untapping));
+    }
+
+    /**
+     * The key real blocks are looked up by: the fingerprint with {@code tapped} cleared on the active player's
+     * (the expert's) lands that are not creatures. Which of those lands the expert left untapped can't change
+     * how the real opponent blocked, since the opponent can't respond this turn, so paying with either of two
+     * lands reaches the same blocks. Kept: a land creature's tap (tapped, it can't attack or block) and the
+     * opponent's taps (they pay block costs). The AI's seed keeps the plain fingerprint, so its blocks elsewhere
+     * don't move.
+     */
+    static String blockKey(Games.Loaded l, JsonObject view) {
+        Set<Integer> lands = new HashSet<>();
+        l.active().getCardsIn(ZoneType.Battlefield).forEach(c -> {
+            if (c.isLand() && !c.isCreature()) lands.add(c.getId());
+        });
+        return fingerprint(withoutTaps(view, lands));
+    }
+
+    private static JsonObject withoutTaps(JsonObject view, Set<Integer> ids) {
         JsonObject v = view.deepCopy();
         for (String who : new String[] {"expert", "opponent"}) {
             v.getAsJsonObject(who).getAsJsonArray("battlefield").forEach(e -> {
-                if (untapping.contains(e.getAsJsonObject().get("id").getAsInt())) e.getAsJsonObject().remove("tapped");
+                if (ids.contains(e.getAsJsonObject().get("id").getAsInt())) e.getAsJsonObject().remove("tapped");
             });
         }
-        return fingerprint(v);
+        return v;
     }
 
     /** Keywords that make Untap choose which permanents untap (Untap.doUntap), so none can be assumed to. */

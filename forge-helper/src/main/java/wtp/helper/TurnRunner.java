@@ -4,8 +4,10 @@ package wtp.helper;
 import com.google.common.eventbus.Subscribe;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import forge.game.card.Card;
 import forge.game.card.CardView;
 import forge.game.event.GameEventSpellAbilityCast;
+import forge.game.event.GameEventTurnPhase;
 import forge.game.phase.PhaseHandler;
 import forge.game.phase.PhaseType;
 import forge.util.MyRandom;
@@ -32,13 +34,17 @@ public final class TurnRunner {
 
     /**
      * {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. {@code mergeKey} is
-     * View.mergeKey there: history.py merges a turn's roots by it. {@code fired}: the triggers that fired after the
+     * View.mergeKey there: history.py merges a turn's roots by it. {@code blockKey}: View.blockKey, set only
+     * for a blocks choice (null elsewhere). {@code fired}: the triggers that fired after the
      * path's last choice (Firings).
      */
-    public record AtChoice(JsonObject view, String mergeKey, JsonArray fired, Choice choice, List<Integer> path) implements Outcome {
+    public record AtChoice(JsonObject view, String mergeKey, String blockKey, JsonArray fired, JsonObject blocks, JsonArray targets, Choice choice,
+            List<Integer> path) implements Outcome {
         static AtChoice of(Games.Loaded l, Firings fired, Choice choice, List<Integer> path) {
             JsonObject view = View.of(l);
-            return new AtChoice(view, View.mergeKey(l, view), fired.since(path.size()), choice, path);
+            int tag = path.size();
+            return new AtChoice(view, View.mergeKey(l, view), choice.kind().equals("blocks") ? View.blockKey(l, view) : null, fired.since(tag),
+                    fired.blocksSince(tag), fired.targetsSince(tag), choice, path);
         }
     }
 
@@ -47,7 +53,7 @@ public final class TurnRunner {
      * lands that will untap share it; the active player's taps, the mana they left up, still split ends.
      * {@code game} is the live game there, which export reads.
      */
-    public record AtEnd(JsonObject view, String mergeKey, JsonArray fired, Games.Loaded game) implements Outcome {}
+    public record AtEnd(JsonObject view, String mergeKey, JsonArray fired, JsonObject blocks, JsonArray targets, Games.Loaded game) implements Outcome {}
 
     /**
      * The triggers put on the stack during a run, each tagged with how many path choices had been applied, in the
@@ -66,11 +72,24 @@ public final class TurnRunner {
     static final class Firings {
         private record Firing(int tag, JsonObject label) {}
 
+        /** The expert's own cast (not a trigger) with the targets Forge chose without asking, null if a targets decision was asked. */
+        private record Cast(int tag, JsonArray targets) {}
+
+        /** The opponent's block declaration; provisional until declareBlockers runs, as Forge skips it when nothing can block. */
+        private record Declaration(int tag, JsonObject blocks, boolean provisional) {}
+
         private final Games.Loaded l;
         private final Chooser chooser;
         private final List<Firing> all = new ArrayList<>();
         /** Set when an event could not be read. Guava's bus would log and swallow the exception, dropping a firing. */
         private boolean unread;
+        private final List<Cast> casts = new ArrayList<>();
+        private final List<Declaration> declarations = new ArrayList<>();
+        private int askedSeen;
+        /** Whether to record blocks: not for the blocks command, whose own stop is no declaration. */
+        boolean recordBlocks;
+        /** A second declaration in one segment (an extra combat): which blocks belong to which edge isn't guessed at. */
+        private boolean twoDeclarations;
 
         Firings(Games.Loaded l, Chooser chooser) {
             this.l = l;
@@ -82,7 +101,14 @@ public final class TurnRunner {
         @Subscribe
         public void onCast(GameEventSpellAbilityCast e) {
             try {
-                if (!e.si().isTrigger()) return;
+                boolean asked = chooser.targetsAsked > askedSeen;
+                askedSeen = chooser.targetsAsked;
+                if (!e.si().isTrigger()) {
+                    if (e.si().getActivatingPlayer().getId() == l.expert().getId()) {
+                        casts.add(new Cast(chooser.consumed().size(), asked ? null : View.targets(l, l.game().getStack().iterator().next())));
+                    }
+                    return;
+                }
                 CardView host = e.si().getSourceCard();
                 JsonObject f = new JsonObject();
                 f.addProperty("player", e.si().getActivatingPlayer().getId() == l.expert().getId() ? "expert" : "opponent");
@@ -92,6 +118,49 @@ public final class TurnRunner {
             } catch (RuntimeException ex) {
                 unread = true;
             }
+        }
+
+        @Subscribe
+        public void onPhase(GameEventTurnPhase e) {
+            forge.game.combat.Combat c = l.game().getCombat();
+            if (recordBlocks && e.phase() == PhaseType.COMBAT_DECLARE_BLOCKERS && c != null && !c.getAttackers().isEmpty()) {
+                declared(c, true);
+            }
+        }
+
+        /** Records the blocks of {@code c} as they stand: each attacker's blocker IDs, an empty list for an unblocked one. */
+        void declared(forge.game.combat.Combat c, boolean provisional) {
+            if (!recordBlocks) return;
+            JsonObject blocks = new JsonObject();
+            for (Card a : c.getAttackers()) {
+                JsonArray bs = new JsonArray();
+                c.getBlockers(a).forEach(b -> bs.add(b.getId()));
+                blocks.add(String.valueOf(a.getId()), bs);
+            }
+            int tag = chooser.consumed().size();
+            Declaration last = declarations.isEmpty() ? null : declarations.get(declarations.size() - 1);
+            if (last != null && last.tag == tag) {
+                if (last.provisional && !provisional) declarations.remove(declarations.size() - 1);
+                else twoDeclarations = true;
+            }
+            declarations.add(new Declaration(tag, blocks, provisional));
+        }
+
+        /** Why the run can't be trusted, or null. */
+        String problem() {
+            return unread ? "firing_unread" : twoDeclarations ? "two_block_declarations" : null;
+        }
+
+        /** The declaration made after the path's first {@code tag} choices, or null. */
+        JsonObject blocksSince(int tag) {
+            for (Declaration d : declarations) if (d.tag == tag) return d.blocks.deepCopy();
+            return null;
+        }
+
+        /** The one cast's unasked targets after the first {@code tag} choices; null for none, an asked cast, or more than one cast. */
+        JsonArray targetsSince(int tag) {
+            List<Cast> here = casts.stream().filter(c -> c.tag == tag).toList();
+            return here.size() == 1 && here.get(0).targets != null && !here.get(0).targets.isEmpty() ? here.get(0).targets.deepCopy() : null;
         }
 
         JsonArray since(int tag) {
@@ -168,11 +237,14 @@ public final class TurnRunner {
         PhaseHandler ph = l.game().getPhaseHandler();
         if (ph.is(PhaseType.MAIN1)) ph.onStackResolved();
         Firings fired = new Firings(l, chooser);
-        if (l.opponent().getController() instanceof Combat.Opponent o) o.fired = fired;
+        if (l.opponent().getController() instanceof Combat.Opponent o) {
+            o.fired = fired;
+            fired.recordBlocks = o.declares();
+        }
         Outcome out = steps(l, chooser, seed, prefixLength, fired);
         // A dropped firing would show a trigger 17Lands logged as unfired and kill the real line, so a run with
         // one rejects instead.
-        return fired.unread ? new Rejected("firing_unread") : out;
+        return fired.problem() != null ? new Rejected(fired.problem()) : out;
     }
 
     private static Outcome steps(Games.Loaded l, Chooser chooser, long seed, int prefixLength, Firings fired) {
@@ -184,7 +256,8 @@ public final class TurnRunner {
                     if (chooser.consumed().size() < prefixLength) {
                         throw new BadRequest("path continues past the end of the turn");
                     }
-                    return new AtEnd(view, View.mergeKey(l, view), fired.since(prefixLength), l);
+                    return new AtEnd(view, View.mergeKey(l, view), fired.since(prefixLength), fired.blocksSince(prefixLength),
+                            fired.targetsSince(prefixLength), l);
                 }
                 // Reseeding from the position at each step, not from the path, gives the opponent the same
                 // reply wherever a step starts from the same position. Within a step the stream still follows

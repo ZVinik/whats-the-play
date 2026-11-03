@@ -1,0 +1,271 @@
+<script lang="ts">
+  import { CARD_BACK, imageFor } from "../lib/interact";
+  import type { Puzzle, ViewCard } from "../lib/puzzle";
+  import { counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
+
+  type Props = {
+    puzzle: Puzzle;
+    card: ViewCard;
+    count?: number; // a pile of identical lands
+    tag?: string; // why an exiled card is there
+    selected?: boolean;
+    tgt?: boolean; // a choice on the board can take this card
+    dim?: boolean; // a choice is open and this card is not an answer
+    gold?: number; // how many of a pile the hovered or dragged spell will tap, counted from the top
+    bad?: string; // why the pool can't pay for this card, shown as its tooltip
+    chosen?: number; // how many of a pile are picked
+    draggable?: boolean;
+    ondragstart?: (e: DragEvent) => void;
+    ondragend?: () => void;
+    onclick?: (e: MouseEvent) => void;
+    onhover?: (large: string | null, el: HTMLElement) => void; // the Board draws the preview, outside any rotation
+    onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
+  };
+  let { puzzle, card, count = 1, tag, selected = false, tgt = false, dim = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
+
+  const image = $derived(imageFor(puzzle, card));
+  const creature = $derived(isCreature(card));
+  // The image already prints the base P/T; only a changed value (a counter, a pump) needs a badge.
+  const printed = $derived(printedPT(puzzle, card));
+  const changed = $derived(
+    creature && (!printed || printed[0] !== String(card.power) || printed[1] !== String(card.toughness)),
+  );
+  const granted = $derived(grantedKeywords(puzzle, card));
+  const counters = $derived(Object.entries(card.counters ?? {}).filter(([, n]) => n > 0));
+  // The copies under a pile's top card: deepest first, so each paints under the one after it.
+  const under = $derived(Array.from({ length: count - 1 }, (_, i) => count - 1 - i));
+</script>
+
+{#snippet marks()}
+  <span class="marks">
+    {#if image && changed}<span class="mark pt">{card.power}/{card.toughness}</span>{/if}
+    {#each counters as [kind, n]}<span class="mark">{counterText(kind, n)}</span>{/each}
+    {#if card.damage}<span class="mark hurt">{card.damage} damage</span>{/if}
+    {#if card.sick && creature}<span class="mark">summoning sick</span>{/if}
+    {#if granted.length}<span class="mark">{granted.join(", ")}</span>{/if}
+    {#if card.sampled}<span class="mark">simulated</span>{/if}
+    {#if tag}<span class="mark">{tag}</span>{/if}
+  </span>
+{/snippet}
+
+{#snippet face()}
+  {#if card.hidden}
+    <img class="back" src={CARD_BACK} alt="" />
+  {:else if image}
+    <img src={image.src} alt={card.name} />
+    {@render marks()}
+  {:else}
+    <span class="text">
+      <strong>{card.name}</strong>
+      {#if creature}<span>{card.power}/{card.toughness}</span>{/if}
+      {#each card.abilities ?? [] as line}<span>{line}</span>{/each}
+      {@render marks()}
+    </span>
+  {/if}
+{/snippet}
+
+<!-- The box takes the card's footprint, rotated when tapped; .turn turns inside it, so neighbours never overlap a
+     tapped card. Each copy under a pile's top card sits a few pixels left and exactly one bottom strip lower, so every
+     artist and © line shows; tapped, the same offsets turn with the pile, and the strips show along its side. -->
+<div
+  class="card"
+  class:tapped={card.tapped}
+  class:hidden={card.hidden}
+  class:selected
+  class:tgt
+  class:dim
+  class:gold={gold > 0}
+  class:bad={!!bad}
+  class:clickable={!!onclick && !card.hidden}
+  style:--n={count - 1}
+  data-card={card.id}
+  data-name={card.name}
+  role="presentation"
+  onmouseenter={(e) => {
+    onhover?.(image?.large ?? null, e.currentTarget);
+    onaim?.(true);
+  }}
+  onmouseleave={(e) => {
+    onhover?.(null, e.currentTarget);
+    onaim?.(false);
+  }}
+>
+  <div class="turn">
+    {#each under as depth (depth)}
+      <span class="copy" class:lit={depth < gold} style:--i={depth}>{#if image}<img src={image.src} alt="" />{/if}</span>
+    {/each}
+    {#if onclick && !card.hidden}
+      <button type="button" class="face" title={bad} {draggable} {ondragstart} {ondragend} {onclick}>{@render face()}</button>
+    {:else}
+      <div class="face">{@render face()}</div>
+    {/if}
+  </div>
+  {#if count > 1}<span class="count" class:glowing={gold > 0}>{gold > 0 ? `${gold} of ${count}` : `x${count}`}</span>{/if}
+  {#if chosen}<span class="count picked">{chosen} picked</span>{/if}
+</div>
+
+<style>
+  /* --w (the card's width) comes from where the card sits: hand, battlefield, stack. Board's fit arithmetic
+     (FRAME, STRIP, SHIFT) mirrors --h, --step and --dx: change them together. */
+  .card {
+    --h: calc(var(--w, 6rem) * 680 / 488);
+    --step: calc(var(--w, 6rem) * 0.11);
+    --dx: 5px;
+    --tall: calc(var(--h) + var(--n) * var(--step));
+    --wide: calc(var(--w, 6rem) + var(--n) * var(--dx));
+    position: relative;
+    flex: none;
+    width: var(--wide);
+    height: var(--tall);
+  }
+  .tapped {
+    width: var(--tall);
+    height: var(--wide);
+  }
+  .turn {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--wide);
+    height: var(--tall);
+    translate: -50% -50%;
+    transition: rotate 0.25s;
+  }
+  .tapped .turn {
+    rotate: 90deg;
+  }
+  .face,
+  .copy {
+    position: absolute;
+    width: var(--w, 6rem);
+    height: var(--h);
+    padding: 0;
+    border: 0;
+    border-radius: 4.5% / 3.2%;
+    background: #000;
+    box-shadow: 0 0 0 1px #000, 0 4px 10px #000a;
+    overflow: hidden;
+  }
+  .face {
+    top: 0;
+    left: calc(var(--n) * var(--dx));
+    display: block;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    transition: box-shadow 0.2s, filter 0.25s;
+  }
+  .copy {
+    top: calc(var(--i) * var(--step));
+    left: calc((var(--n) - var(--i)) * var(--dx));
+  }
+  .tapped .face,
+  .tapped .copy {
+    filter: brightness(0.72) saturate(0.8);
+  }
+  button.face {
+    cursor: pointer;
+  }
+  .clickable:hover button.face:not(:disabled) {
+    box-shadow: 0 0 0 2px #ffd27a, 0 0 16px #ffbf4799;
+  }
+  .tgt .face {
+    box-shadow: 0 0 0 2px var(--tgt), 0 0 18px var(--tgt);
+  }
+  .gold .face {
+    box-shadow: 0 0 0 2px var(--gold);
+  }
+  /* Only a thin ring, no blur: a blur would haze the deeper copies' artist lines. */
+  .copy.lit {
+    box-shadow: 0 0 0 2px var(--gold);
+  }
+  .count.glowing {
+    background: var(--gold);
+    color: #15171c;
+  }
+  .bad .face,
+  .bad:hover button.face {
+    box-shadow: 0 0 0 3px #e5484d, 0 0 14px #e5484d99;
+  }
+  .dim .face {
+    filter: brightness(0.45) saturate(0.6);
+  }
+  .selected .face,
+  .selected:hover .face {
+    box-shadow: 0 0 0 3px var(--atk), 0 0 22px var(--atk);
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  /* Shown until the back loads. */
+  .back {
+    background: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px);
+  }
+  .text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    height: 100%;
+    padding: 0.35rem;
+    border: 2px solid #3a4150;
+    border-radius: inherit;
+    background: #e9e4d4;
+    color: #111;
+    font-size: 0.68rem;
+    line-height: 1.25;
+  }
+  /* Over the art, never the bottom strip: the box stops well above the artist and © line. */
+  .marks {
+    position: absolute;
+    top: 12%;
+    left: 4%;
+    right: 4%;
+    bottom: 14%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .text .marks {
+    position: static;
+    margin-top: auto;
+  }
+  .mark {
+    max-width: 100%;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: #000c;
+    color: #fff;
+    font-size: 9.5px;
+    line-height: 14px;
+  }
+  .mark.pt {
+    background: #1f8f4a;
+    font-weight: 700;
+  }
+  .mark.hurt {
+    background: #8e2a1f;
+  }
+  /* On the pile's top left corner, over the frame and name, never the art's marks or the bottom strip. */
+  .count {
+    position: absolute;
+    left: -7px;
+    top: -9px;
+    z-index: 2;
+    padding: 1px 6px 0;
+    border: 1px solid var(--gold);
+    border-radius: 99px;
+    background: #15171c;
+    box-shadow: 0 2px 6px #000c;
+    color: #f3e3bd;
+    font: 700 13px/1.1 var(--display);
+  }
+  .picked {
+    left: auto;
+    right: -7px;
+  }
+</style>

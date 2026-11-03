@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What's the Play? — mockup v3</title>
+<style>
+  :root { --atk:#ff5a3c; --tgt:#6fc3ff; --ok:#38b26a; --diff:#e0a52c; --miss:#d9534f; --gold:#c8a45a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#0b0d11; color:#e8e8e8; font:14px/1.4 system-ui, sans-serif; }
+  .wrap { max-width:1240px; margin:0 auto; padding:12px 14px 30px; }
+  .topbar { display:flex; align-items:center; gap:10px; margin-bottom:8px; min-height:36px; }
+  .topbar h1 { font-size:16px; margin:0 12px 0 0; }
+  .pill { padding:3px 10px; border-radius:99px; background:#222731; font-size:12px; color:#bcc3cf; }
+  .tbtn { padding:6px 12px; border-radius:7px; border:1px solid #39404d; background:#1d222b; color:#e8e8e8; font-size:13px; cursor:pointer; }
+  .tbtn:hover { background:#262c37; }
+  .tbtn.lock { background:#2a7a4c; border-color:#2a7a4c; }
+  .tbtn.on { background:#2f5fbf; border-color:#2f5fbf; }
+  .spacer { flex:1; }
+
+  #table { position:relative; height:820px; border-radius:16px; overflow:hidden; user-select:none;
+    background: radial-gradient(ellipse 70% 55% at 50% 50%, #2d5446 0%, #1c3530 45%, #10191b 100%);
+    box-shadow: inset 0 0 120px rgba(0,0,0,.65); }
+  #table::before { content:""; position:absolute; left:4%; right:4%; top:410px; height:2px;
+    background:linear-gradient(90deg, transparent, #c8a45a99, transparent); }
+  .zone { position:absolute; display:flex; align-items:center; gap:10px; }
+  #opp-hand { top:-34px; left:50%; transform:translateX(-50%); gap:4px; }
+  .back { width:58px; height:80px; border-radius:6px; border:2px solid #0008;
+    background: repeating-linear-gradient(45deg,#5a3a1e,#5a3a1e 5px,#6b4626 5px,#6b4626 10px); }
+  #opp-lands { top:70px; left:36px; }
+  #opp-bf { top:232px; left:50%; transform:translateX(-50%); min-height:124px; }
+  #you-bf { top:462px; left:50%; transform:translateX(-50%); min-height:124px; }
+  #you-lands { top:612px; left:36px; }
+  #hand { bottom:-70px; left:50%; transform:translateX(-50%); gap:0; z-index:30; }
+  #stack { right:26px; top:230px; flex-direction:column; align-items:flex-end; gap:0; z-index:40; }
+  #opp-gy, #you-gy { width:64px; height:84px; }
+  #opp-gy { top:70px; right:120px; } #you-gy { top:612px; right:120px; }
+  #opp-gy .card, #you-gy .card { position:absolute; left:0; top:0; }
+  .zlabel { position:absolute; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:#ffffff66; }
+  .library { position:absolute; width:64px; height:84px; border-radius:6px; border:2px solid #0008;
+    background: repeating-linear-gradient(45deg,#5a3a1e,#5a3a1e 5px,#6b4626 5px,#6b4626 10px);
+    box-shadow: 3px 3px 0 #2a1a0c, 6px 6px 0 #1d1208; display:flex; align-items:flex-end; justify-content:center;
+    font-size:11px; color:#fff; padding-bottom:3px; }
+
+  .avatar { position:absolute; left:50%; transform:translateX(-50%); width:92px; height:92px; border-radius:50%;
+    background: radial-gradient(circle at 50% 35%, #4a5262, #1a1d24); border:3px solid var(--gold);
+    box-shadow:0 0 0 4px #0006, 0 6px 18px #000a; display:flex; align-items:center; justify-content:center;
+    font-size:30px; font-weight:800; text-shadow:0 2px 4px #000; transition:transform .25s; }
+  .avatar.hit { animation: hit .5s; }
+  @keyframes hit { 30% { transform:translateX(-50%) scale(1.15); box-shadow:0 0 30px var(--atk); } }
+  #opp-av { top:58px; } #you-av { top:610px; }
+  .avlabel { position:absolute; left:50%; transform:translateX(-50%); font-size:11px; color:#ffffffaa; }
+  #mana { position:absolute; left:50%; transform:translateX(-50%); top:708px; display:flex; gap:6px; }
+  .pip { display:flex; align-items:center; gap:3px; font-size:12px; font-weight:700; padding:2px 7px; border-radius:99px; background:#000a; }
+  .pip i { width:12px; height:12px; border-radius:50%; display:inline-block; }
+
+  /* cards */
+  .card { width:88px; height:116px; position:relative; flex:none; touch-action:none; }
+  /* card frame: colored border like the printed frame, parchment name bar + P/T box with serif lettering */
+  .face { position:absolute; inset:0; border-radius:7px; overflow:hidden; background:var(--frame,#2a2a2a);
+    border:3px solid var(--frame,#2a2a2a); box-shadow:0 0 0 1px #000, 0 4px 10px #000a;
+    transition: transform .38s cubic-bezier(.2,.8,.2,1), box-shadow .2s, filter .3s; }
+  .c-G { --frame:linear-gradient(#3d6b45,#24432b); --bar:linear-gradient(#e8e3c4,#c8c09a); }
+  .c-U { --frame:linear-gradient(#2f5f95,#1c3a5f); --bar:linear-gradient(#e2e9ef,#b9c8d6); }
+  .c-R { --frame:linear-gradient(#9a3b28,#5e2216); --bar:linear-gradient(#f1dfcf,#d3b49c); }
+  .c-B { --frame:linear-gradient(#3a3536,#1d1a1b); --bar:linear-gradient(#ddd6d3,#b4aaa6); }
+  .face .art { position:absolute; left:0; right:0; top:15px; bottom:0; width:100%; height:calc(100% - 15px);
+    object-fit:cover; object-position:center 30%; display:block; border-radius:2px; }
+  .face .full { display:none; width:100%; height:100%; }
+  .face .nm { position:absolute; top:0; left:0; right:0; height:17px; z-index:2; padding:1px 5px 0;
+    font:700 9.5px/15px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif; color:#111;
+    background:var(--bar,#ddd); border:1px solid #0009; border-radius:6px / 8px;
+    box-shadow:inset 0 1px 0 #fff8, 0 1px 2px #0008; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .face .pt { position:absolute; right:2px; bottom:2px; z-index:2; padding:0 6px; color:#111;
+    font:700 12.5px/17px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+    background:var(--bar,#ddd); border:1px solid #000b; border-radius:5px; box-shadow:inset 0 1px 0 #fff8, 0 1px 3px #000a; }
+  .face .pt.buff { color:#0b7d33; }
+  .card.land { width:66px; height:88px; }
+  .card.land .pt { display:none; }
+  .card.land .nm { font-size:8.5px; height:15px; line-height:13px; }
+  .card.land .art { top:13px; height:calc(100% - 13px); }
+  .you-land { cursor:pointer; }
+  .card.will-tap .face { box-shadow:0 0 0 3px #ffd27a, 0 0 20px #ffbf47; }
+  .card.floating .face { box-shadow:0 0 0 3px #8be28b, 0 0 16px #5fd35f; }
+  .card.cant .face { box-shadow:0 0 0 3px var(--miss), 0 0 24px var(--miss) !important; }
+  .card.tapped .face { transform:rotate(90deg) scale(.86); filter:brightness(.55) saturate(.7); }
+  .card.tapped.floating .face { filter:brightness(.85); }
+  .card.sick .face { filter:saturate(.75); }
+  .card.attacking .face { transform:translateY(-30px); box-shadow:0 0 0 3px var(--atk), 0 0 22px var(--atk); }
+  .card.targetable .face { box-shadow:0 0 0 3px var(--tgt), 0 0 18px var(--tgt); cursor:pointer; }
+  .card.can-attack .face { box-shadow:0 0 0 2px #ffb199aa; cursor:pointer; }
+  .pile { display:flex; position:relative; margin-right:8px; }
+  .pile .card + .card { margin-left:-50px; }
+  .pile .count { position:absolute; left:-9px; top:-9px; background:#111; border:1px solid var(--gold); border-radius:4px;
+    font-size:11px; padding:0 4px; z-index:5; }
+
+  #hand .card { width:128px; height:178px; margin:0 -18px; cursor:grab; }
+  #hand .face { transform: rotate(var(--r,0deg)) translateY(var(--y,0px)); }
+  #hand .face .full, #stack .face .full { display:block; }
+  #hand .face .art, #hand .face .nm, #hand .face .pt,
+  #stack .face .art, #stack .face .nm, #stack .face .pt { display:none; }
+  #hand .card:hover { z-index:5; }
+  #hand .card:hover .face { transform: translateY(-86px) scale(1.18); box-shadow:0 10px 30px #000; }
+  #hand.locked .card { cursor:default; }
+  .card.dragging { z-index:100 !important; }
+  .card.dragging .face { transform: scale(1.05) !important; box-shadow:0 18px 40px #000 !important; }
+  #stack .card { width:210px; height:293px; }
+  #stack .card + .card { margin-top:-230px; margin-right:26px; }
+  #stack .face { box-shadow:0 0 0 2px #9fd4ff, 0 0 40px #4fa8ffaa; }
+
+  /* chrome */
+  #phases { position:absolute; right:22px; top:396px; display:flex; gap:3px; z-index:20; }
+  .ph { font-size:10px; padding:3px 6px; border-radius:4px; background:#0009; color:#ffffff66; }
+  .ph.done { color:#ffffff33; }
+  .ph.now { background:var(--gold); color:#111; font-weight:700; }
+  .ph.stop { background:#5a2222; color:#ffb3a6; }
+  #go { position:absolute; right:30px; bottom:150px; z-index:35; padding:12px 26px; border-radius:22px; border:0;
+    font-size:15px; font-weight:800; color:#1b1306; background:linear-gradient(#ffd27a,#e59a2c); cursor:pointer;
+    box-shadow:0 0 0 3px #0007, 0 6px 18px #000; }
+  #go.atk { background:linear-gradient(#ff8a6a,#d8442a); color:#fff; }
+  #go:disabled { filter:grayscale(1) brightness(.6); cursor:default; }
+  #go.lockin, .tbtn.lock.ready { background:linear-gradient(#6fe39a,#23955a); color:#fff; animation:pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 3px #0007, 0 0 26px 6px #3fd47f; } }
+  .tbtn.lock { font-size:14px; font-weight:700; padding:8px 16px; }
+  #pool { position:absolute; left:50%; transform:translateX(-50%); top:736px; font-size:11px; color:#9fe39f; }
+  #hint { position:absolute; left:50%; top:378px; transform:translateX(-50%); z-index:25; padding:6px 14px;
+    border-radius:99px; background:#000b; font-size:13px; color:#d6e4ff; white-space:nowrap; transition:color .2s; }
+  #hint.err { color:#ffb3a6; }
+  #preview { position:absolute; left:18px; top:250px; width:250px; z-index:60; pointer-events:none; display:none;
+    border-radius:12px; box-shadow:0 10px 40px #000; }
+  #arrows { position:absolute; inset:0; pointer-events:none; z-index:45; overflow:visible; }
+  #arrows path { fill:none; stroke:var(--tgt); stroke-width:6; stroke-linecap:round; filter:drop-shadow(0 0 6px var(--tgt));
+    stroke-dasharray:1200; stroke-dashoffset:1200; animation: draw .45s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset:0; } }
+
+  /* compare */
+  #compare { margin-top:14px; display:none; border-radius:12px; overflow:hidden; border:1px solid #2a303b; background:#151920; }
+  .cmp { display:grid; grid-template-columns:130px 1fr 1fr; }
+  .cmp > div { padding:10px 12px; border-bottom:1px solid #242a33; }
+  .cmp .h { font-size:11px; text-transform:uppercase; letter-spacing:.07em; color:#8d96a5; background:#11151b; }
+  .cmp .phn { font-weight:700; color:#e5cf9c; font-size:13px; }
+  .lane { display:flex; flex-wrap:wrap; gap:8px; align-items:center; border-left:4px solid transparent; min-height:64px; }
+  .lane.same { border-left-color:var(--ok); } .lane.diff { border-left-color:var(--diff); } .lane.miss { border-left-color:var(--miss); }
+  .act { display:flex; align-items:center; gap:6px; background:#1e232c; border-radius:8px; padding:4px 8px 4px 4px; font-size:12.5px; }
+  .act img { width:40px; height:54px; object-fit:cover; border-radius:4px; }
+  .act .arrow { color:var(--tgt); font-weight:700; }
+  .none { color:#6d7686; font-size:12px; }
+  .fact { grid-column:2 / 4; font-size:12.5px; color:#aeb6c4; background:#12161c; }
+  .fact b { color:var(--diff); }
+  .legend { display:flex; gap:16px; padding:8px 12px; font-size:12px; color:#8d96a5; }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:middle; }
+  /* v5: full card images on the battlefield (Arena feel, MTGO information) */
+  .card { width:100px; height:140px; }
+  .card.land { width:72px; height:100px; }
+  .pile .card + .card { margin-left:-52px; }
+  .face { border:0; background:#000; border-radius:5px; }
+  .face .full { display:block; border-radius:5px; }
+  .face .art, .face .nm { display:none !important; }
+  .face .pt { display:none; }
+  .face .pt.buff { display:block; right:4px; bottom:6px; color:#fff; background:#1f8f4a; border-color:#0c4; font-size:12px; }
+  .card.tapped .face { filter:brightness(.7) saturate(.8); }
+  .foot { margin-top:10px; font-size:12px; color:#7d8696; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1>What's the Play?</h1>
+    <span class="pill">HOB Premier Draft · Puzzle 12 · Turn 6, your turn</span>
+    <span class="pill" id="modepill">Your move</span>
+    <span class="spacer"></span>
+    <span id="playctl">
+      <button class="tbtn" id="undo">Undo</button>
+      <button class="tbtn" id="reset">Reset</button>
+      <button class="tbtn lock" id="lock">Lock in my play</button>
+    </span>
+    <span id="revealctl" style="display:none">
+      <button class="tbtn on" id="show-expert">▶ Expert's turn</button>
+      <button class="tbtn" id="show-you">▶ Your turn</button>
+      <button class="tbtn" id="again">Try again</button>
+    </span>
+  </div>
+
+  <div id="table">
+    <div class="zone" id="opp-hand"><div class="back"></div><div class="back"></div><div class="back"></div><div class="back"></div></div>
+    <div class="zone" id="opp-lands"></div>
+    <div class="avatar" id="opp-av">12</div><div class="avlabel" style="top:154px">Opponent · 4 in hand</div>
+    <div class="library" style="top:70px;right:36px">26</div>
+    <div class="zone" id="opp-gy"></div><div class="zlabel" style="top:158px;right:128px">Graveyard</div>
+    <div class="zone" id="opp-bf"></div>
+
+    <div id="hint"></div>
+    <div id="phases"></div>
+
+    <div class="zone" id="you-bf"></div>
+    <div class="zone" id="you-lands"></div>
+    <div class="avatar" id="you-av">13</div>
+    <div id="mana"></div>
+    <div id="pool"></div>
+    <div class="library" style="top:612px;right:36px">27</div>
+    <div class="zone" id="you-gy"></div><div class="zlabel" style="top:700px;right:128px">Graveyard</div>
+
+    <div class="zone" id="stack"></div>
+    <div class="zone" id="hand"></div>
+    <button id="go">To Combat</button>
+    <img id="preview" alt="">
+    <svg id="arrows"><defs><marker id="head" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6fc3ff" style="animation:none;stroke:none;filter:none"/></marker></defs></svg>
+  </div>
+
+  <div id="compare"></div>
+  <div class="foot">Mockup only. Real HOB cards and art from Scryfall. The rules here are hand-scripted for these few cards (colored mana, one land per turn, summoning sickness, Quarrel, deathtouch, Attercop's landfall); the real app would use a rules engine. Click your lands to tap them for mana (click again to untap unspent mana); drag a card up to cast it — the lands it will use light up gold. Hover a card on the battlefield to read it. Esc cancels targeting.</div>
+</div>
+
+<script>
+const SC = "https://cards.scryfall.io/";
+const im = (p) => ({ art: SC + "art_crop/front/" + p, full: SC + "normal/front/" + p });
+const DEF = {
+  Attercop:   { name:"Attercop", type:"creature", p:2, t:1, cost:"{1}{G}", kw:["deathtouch","reach"], landfall:true, ...im("8/1/81263d5d-e402-4813-9458-161112da27ab.jpg?1785497157") },
+  Harper:     { name:"Elvenking's Harper", type:"creature", p:2, t:2, cost:"{1}{U}", ...im("9/c/9c50656d-c74a-4e90-9ef7-afa237682516.jpg?1785497043") },
+  Spider:     { name:"Old Fat Spider", type:"creature", p:6, t:7, cost:"{4}{G}{G}", ...im("e/0/e0c0f842-40fe-4776-a988-a35216bcfd47.jpg?1785236709") },
+  Wanderers:  { name:"Boughside Wanderers", type:"creature", p:4, t:4, cost:"{4}{G}{G}", ...im("7/1/71bec005-2925-4944-be16-2cc5eb30f5d6.jpg?1785497158") },
+  Quarrel:    { name:"Quarrel", type:"instant", cost:"{1}{G}", targets:["mine","theirs"], ...im("5/9/5900a0b4-aa89-4019-94c9-7e9ea3b4792e.jpg?1785496166") },
+  Confusticate:{ name:"Confusticate and Bebother", type:"instant", cost:"{2}{U}", modal:true, ...im("9/d/9de48690-e5ae-495a-addf-305f1db7ec21.jpg?1785496428") },
+  Dori:       { name:"Dori, Bearer of Friends", type:"creature", p:3, t:2, cost:"{2}{R}", kw:["trample"], ...im("d/2/d2f60ad0-c887-4585-85f8-afcf72fb80d0.jpg?1785323237") },
+  Sentries:   { name:"Front Porch Sentries", type:"creature", p:2, t:2, cost:"{1}{B}", ...im("0/7/07bfc803-e11b-47ab-9f25-0ace7e174200.jpg?1785496282") },
+  Flunkies:   { name:"Goblin-town Flunkies", type:"creature", p:1, t:1, cost:"{1}{R}", ...im("c/c/ccff7382-8609-494c-aeee-cd1436456dd0.jpg?1785497117") },
+  Forest:     { name:"Forest", type:"land", color:"G", ...im("c/3/c3e84b42-5423-4d4d-b8fc-cfbb2c53a4ca.jpg?1785323365") },
+  Island:     { name:"Island", type:"land", color:"U", ...im("c/6/c6aa89a8-3584-4906-b9a9-41ef2f021f8e.jpg?1785323353") },
+  Mountain:   { name:"Mountain", type:"land", color:"R", ...im("c/4/c49d378e-9549-4320-b3c6-1aeb216d1e98.jpg?1785323363") },
+  Swamp:      { name:"Swamp", type:"land", color:"B", ...im("4/0/4031e5e4-e573-4130-8d20-4a606edef0a0.jpg?1785323357") },
+};
+// [id, def, owner, zone, tapped]
+const START = [
+  ["o-m1","Mountain","opp","bf",1],["o-m2","Mountain","opp","bf",1],["o-s1","Swamp","opp","bf",1],["o-s2","Swamp","opp","bf",1],["o-s3","Swamp","opp","bf",1],
+  ["o-dori","Dori","opp","bf",1],["o-sent","Sentries","opp","bf",0],["o-flk","Flunkies","opp","bf",1],
+  ["y-f1","Forest","you","bf",0],["y-f2","Forest","you","bf",0],["y-f3","Forest","you","bf",0],["y-i1","Island","you","bf",0],["y-i2","Island","you","bf",0],
+  ["y-atr","Attercop","you","bf",0],["y-hrp","Harper","you","bf",0],
+  ["h-f","Forest","you","hand",0],["h-qrl","Quarrel","you","hand",0],["h-cnf","Confusticate","you","hand",0],["h-spd","Spider","you","hand",0],["h-wnd","Wanderers","you","hand",0],
+];
+const EXPERT = [
+  { ph:"Main 1", t:"land", id:"h-f" },
+  { ph:"Main 1", t:"cast", id:"h-qrl", targets:["y-atr","o-dori"] },
+  { ph:"Main 1", t:"phase", to:5 },
+  { ph:"Attackers", t:"attack", ids:["y-atr"] },
+];
+const EXPERT_FACTS = {
+  "Main 1": "Expert played the Forest first (Attercop became 3/2 from landfall), then cast Quarrel from Attercop onto Dori. Deathtouch means any damage kills.",
+  "Attackers": "Expert attacked with Attercop only. Opponent has Front Porch Sentries untapped, so the comparison stops here.",
+  "End": "Expert left 4 lands untapped with Confusticate and Bebother in hand.",
+};
+const PH = ["Untap","Upkeep","Draw","Main 1","Begin combat","Attackers","Blockers","Damage","Main 2","End"];
+
+const $ = (id) => document.getElementById(id);
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+let st, seq = 0, line = [], mode = "play", run = 0;
+const els = {}, piles = {};
+
+function freshState() {
+  seq = 0;
+  const cards = {};
+  for (const [id, key, owner, zone, tapped] of START)
+    cards[id] = { ...DEF[key], id, key, owner, zone, tapped: !!tapped, sick:false, mod:0, dmg:0, attacking:false, seq: ++seq };
+  return { cards, phase:3, landPlayed:false, life:{ you:13, opp:12 }, done:false, stop:null, targeting:null };
+}
+const all = () => Object.values(st.cards);
+const cards = (owner, zone) => all().filter(c => c.owner === owner && c.zone === zone);
+const pow = (c) => c.p + c.mod, tough = (c) => c.t + c.mod;
+const parse = (cost) => [...(cost || "").matchAll(/\{(\w)\}/g)].map(m => m[1]);
+const label = (c) => c.name;
+
+/* ---------- element building / rendering (FLIP for smooth movement) ---------- */
+function makeEl(c) {
+  const el = document.createElement("div");
+  const col = c.color || parse(c.cost).find(s => isNaN(s)) || "";
+  el.className = "card" + (c.type === "land" ? " land" : "") + (col ? " c-" + col : "") + (c.type === "land" && c.owner === "you" ? " you-land" : "");
+  el.dataset.id = c.id;
+  el.innerHTML = `<div class="face"><img class="art" src="${c.art}" draggable="false"><img class="full" src="${c.full}" draggable="false">
+    <div class="nm">${c.name}</div>${c.type === "creature" ? '<div class="pt"></div>' : ""}</div>`;
+  return el;
+}
+function pile(owner, name) {
+  const k = owner + name;
+  if (!piles[k]) {
+    const p = document.createElement("div"); p.className = "pile";
+    p.innerHTML = '<span class="count"></span>';
+    $(owner + "-lands").appendChild(p); piles[k] = p;
+  }
+  return piles[k];
+}
+function containerFor(c) {
+  if (c.zone === "hand") return $("hand");
+  if (c.zone === "stack") return $("stack");
+  if (c.zone === "gy") return $(c.owner + "-gy");
+  if (c.type === "land") return pile(c.owner, c.name);
+  return $(c.owner + "-bf");
+}
+function render(anim = true) {
+  const first = {};
+  for (const id in els) { first[id] = els[id].getBoundingClientRect(); els[id].style.transform = ""; }
+  for (const c of all().sort((a, b) => a.seq - b.seq)) {
+    const el = els[c.id] || (els[c.id] = makeEl(c));
+    el.classList.toggle("tapped", c.tapped);
+    el.classList.toggle("sick", c.sick);
+    el.classList.toggle("attacking", c.attacking);
+    el.classList.toggle("floating", !!c.floating);
+    const pt = el.querySelector(".pt");
+    if (pt) { pt.textContent = pow(c) + "/" + tough(c); pt.classList.toggle("buff", c.mod > 0); }
+    containerFor(c).appendChild(el);
+  }
+  for (const p of Object.values(piles)) {
+    const n = p.querySelectorAll(".card").length;
+    const cnt = p.querySelector(".count"); cnt.textContent = "x" + n; cnt.style.display = n > 1 ? "" : "none";
+  }
+  const hand = [...$("hand").children], mid = (hand.length - 1) / 2;
+  hand.forEach((el, i) => { el.style.setProperty("--r", (i - mid) * 4 + "deg"); el.style.setProperty("--y", Math.pow(i - mid, 2) * 4 + "px"); });
+  if (anim) for (const id in els) {
+    const a = first[id], el = els[id]; if (!a || !a.width) continue;
+    const b = el.getBoundingClientRect(); if (!b.width) continue;
+    const dx = a.left - b.left, dy = a.top - b.top, sx = a.width / b.width, sy = a.height / b.height;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < .01) continue;
+    el.animate([{ transformOrigin:"top left", transform:`translate(${dx}px,${dy}px) scale(${sx},${sy})` },
+                { transformOrigin:"top left", transform:"none" }], { duration:560, easing:"cubic-bezier(.2,.8,.2,1)" });
+  }
+  renderChrome();
+}
+function renderChrome() {
+  $("opp-av").textContent = st.life.opp; $("you-av").textContent = st.life.you;
+  $("phases").innerHTML = PH.map((p, i) => {
+    const cls = st.stop && i === st.phase ? "stop" : i === st.phase ? "now" : i < st.phase ? "done" : "";
+    return `<span class="ph ${cls}">${p}</span>`;
+  }).join("");
+  const untapped = cards("you", "bf").filter(c => c.type === "land" && !c.tapped);
+  const col = { G:"#3fa35a", U:"#3f7fd0" }, by = {};
+  untapped.forEach(l => by[l.color] = (by[l.color] || 0) + 1);
+  $("mana").innerHTML = Object.entries(by).map(([k, n]) => `<span class="pip"><i style="background:${col[k] || "#999"}"></i>${n}</span>`).join("") || '<span class="pip">no untapped lands</span>';
+  const fl = {}; cards("you", "bf").filter(c => c.floating).forEach(l => fl[l.color] = (fl[l.color] || 0) + 1);
+  $("pool").textContent = Object.keys(fl).length ? "Mana pool: " + Object.entries(fl).map(([k, n]) => `${n}${k}`).join(" ") : "";
+  const go = $("go");
+  go.style.display = mode === "play" ? "" : "none";
+  go.className = st.done ? "lockin" : st.phase === 5 ? "atk" : "";
+  go.disabled = !!st.targeting;
+  go.textContent = st.done ? "Lock in my play ✓" : st.phase === 3 ? "To Combat" : st.phase === 5 ? (all().some(c => c.attacking) ? "Attack" : "No attacks") : st.phase === 8 ? "End turn" : "Next";
+  $("lock").classList.toggle("ready", !!st.done);
+  for (const c of all()) {
+    const el = els[c.id]; if (!el) continue;
+    el.classList.toggle("can-attack", mode === "play" && st.phase === 5 && !st.done && canAttack(c) && !c.attacking);
+    el.classList.toggle("targetable", !!st.targeting && legalTarget(c));
+  }
+  $("hand").classList.toggle("locked", mode !== "play");
+  setHint();
+}
+function setHint(msg, err) {
+  const h = $("hint");
+  h.classList.toggle("err", !!err);
+  if (msg) { h.textContent = msg; return; }
+  if (mode === "reveal") { h.textContent = st.replayMsg || "Pick whose turn to replay above."; return; }
+  if (st.stop) { h.textContent = st.stop; return; }
+  if (st.targeting) { const need = st.targeting.need[st.targeting.chosen.length];
+    h.textContent = need === "mine" ? "Quarrel: choose target creature you control" : "Quarrel: choose target creature an opponent controls"; return; }
+  h.textContent = st.phase === 3 ? "Main phase · drag a card up from your hand to play it"
+    : st.phase === 5 ? "Declare attackers · click your creatures"
+    : st.phase === 8 ? "Second main phase · cast spells or end the turn"
+    : "Turn over · press Lock in my play";
+}
+let flashT;
+function flash(msg) { clearTimeout(flashT); setHint(msg, true); flashT = setTimeout(() => setHint(), 2200); return false; }
+
+/* ---------- scripted rules for this mockup ---------- */
+function canAttack(c) { return c.owner === "you" && c.zone === "bf" && c.type === "creature" && !c.sick && !c.tapped; }
+function legalTarget(c) {
+  const t = st.targeting; if (!t || c.zone !== "bf" || c.type !== "creature") return false;
+  const need = t.need[t.chosen.length];
+  return need === "mine" ? c.owner === "you" : c.owner === "opp";
+}
+// Mana you tapped by hand (floating in your pool) is spent first; the rest is auto-tapped.
+function payFor(cost, exclude) {
+  const syms = parse(cost), use = [];
+  const pool = cards("you", "bf").filter(c => c.type === "land" && (c.floating || !c.tapped))
+    .sort((a, b) => (b.floating ? 1 : 0) - (a.floating ? 1 : 0));
+  for (const s of syms.filter(s => isNaN(s))) {
+    const i = pool.findIndex(l => l.color === s); if (i < 0) return null; use.push(pool.splice(i, 1)[0]);
+  }
+  const gen = syms.filter(s => !isNaN(s)).reduce((a, b) => a + +b, 0);
+  const demand = {}; cards("you", "hand").filter(h => h.id !== exclude).forEach(h => parse(h.cost).forEach(s => { if (isNaN(s)) demand[s] = (demand[s] || 0) + 1; }));
+  pool.sort((a, b) => ((b.floating ? 1 : 0) - (a.floating ? 1 : 0)) || ((demand[a.color] || 0) - (demand[b.color] || 0)));
+  if (pool.length < gen) return null;
+  return use.concat(pool.slice(0, gen));
+}
+function emptyPool() { cards("you", "bf").forEach(c => { c.floating = false; }); }
+function toggleLand(c) {
+  if (!c.tapped) { c.tapped = true; c.floating = true; }
+  else if (c.floating) { c.tapped = false; c.floating = false; }
+  else return flash(c.name + " is already tapped");
+  render();
+}
+function move(c, zone) { c.zone = zone; c.seq = ++seq; }
+function die(c) { c.attacking = false; c.tapped = false; c.mod = 0; c.dmg = 0; move(c, "gy"); }
+function doLand(id) {
+  move(st.cards[id], "bf"); st.landPlayed = true;
+  cards("you", "bf").filter(c => c.landfall).forEach(c => c.mod += 1);
+}
+function startCast(id, paidIds) {
+  const c = st.cards[id], lands = paidIds ? paidIds.map(p => st.cards[p]) : payFor(c.cost, id);
+  if (!lands) return null;
+  lands.forEach(l => { l.tapped = true; l.floating = false; }); move(c, "stack"); return lands;
+}
+function resolve(id, targets) {
+  const c = st.cards[id];
+  if (c.type === "creature") { move(c, "bf"); c.sick = true; return; }
+  if (c.key === "Quarrel") {
+    const [src, dst] = targets.map(t => st.cards[t]);
+    if (src.zone === "bf" && dst.zone === "bf") {
+      dst.dmg += pow(src);
+      if ((src.kw || []).includes("deathtouch") || dst.dmg >= tough(dst)) die(dst);
+    }
+  }
+  move(c, "gy");
+}
+function doAttack(ids) {
+  ids.forEach(id => { st.cards[id].attacking = true; });
+  emptyPool();
+  if (!ids.length) { st.phase = 8; return; }
+  const blockers = cards("opp", "bf").filter(c => c.type === "creature" && !c.tapped);
+  if (blockers.length) {
+    st.phase = 6; st.done = true;
+    st.stop = "Opponent can block now · phase 1 stops here · press Lock in my play";
+  } else {
+    const dmg = ids.reduce((a, id) => a + pow(st.cards[id]), 0);
+    st.life.opp -= dmg; $("opp-av").classList.remove("hit"); void $("opp-av").offsetWidth; $("opp-av").classList.add("hit");
+    st.phase = 8;
+  }
+}
+function applyNow(a) {
+  if (a.t === "land") doLand(a.id);
+  else if (a.t === "cast") { startCast(a.id, a.paid); resolve(a.id, a.targets || []); }
+  else if (a.t === "phase") { emptyPool(); st.phase = a.to; }
+  else if (a.t === "attack") doAttack(a.ids);
+  else if (a.t === "end") { st.phase = 9; st.done = true; }
+}
+function rec(a) { line.push({ ph: PH[st.phase], ...a }); }
+
+/* ---------- arrows ---------- */
+function center(id) {
+  const t = $("table").getBoundingClientRect(), r = els[id].getBoundingClientRect();
+  return [r.left - t.left + r.width / 2, r.top - t.top + r.height / 2];
+}
+function arrow(fromId, toId) {
+  const [x1, y1] = center(fromId), [x2, y2] = center(toId);
+  const mx = (x1 + x2) / 2, my = Math.min(y1, y2) - 120;
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  p.setAttribute("d", `M${x1},${y1} Q${mx},${my} ${x2},${y2}`);
+  p.setAttribute("marker-end", "url(#head)");
+  $("arrows").appendChild(p);
+}
+function clearArrows() { $("arrows").querySelectorAll("path:not(marker path)").forEach(p => p.remove()); }
+
+/* ---------- interaction ---------- */
+function tryPlay(id) {
+  const c = st.cards[id], main = st.phase === 3 || st.phase === 8;
+  if (st.done) return flash("The turn is over · Lock in to see the expert's play");
+  if (c.type === "land") {
+    if (!main) return flash("Lands can only be played in a main phase");
+    if (st.landPlayed) return flash("You've already played a land this turn");
+    doLand(id); rec({ t:"land", id }); render(); return true;
+  }
+  if (c.type === "creature" && !main) return flash(c.name + " can only be cast in a main phase");
+  if (c.modal) return flash("Confusticate: nothing on the stack to counter. Draw mode isn't in this mockup.");
+  const plan = payFor(c.cost, id);
+  if (!plan) return flash(`Not enough of the right mana for ${c.name} ${c.cost.replace(/[{}]/g, "")}`);
+  const wasFloating = plan.filter(l => l.floating).map(l => l.id);
+  const paid = startCast(id, plan.map(l => l.id)), paidIds = paid.map(l => l.id); render();
+  if (c.targets) { st.targeting = { id, need:c.targets, chosen:[], paid, wasFloating }; renderChrome(); }
+  else setTimeout(() => { resolve(id, []); rec({ t:"cast", id, paid:paidIds }); render(); }, 700);
+  return true;
+}
+function chooseTarget(id) {
+  const t = st.targeting; t.chosen.push(id); arrow(t.id, id);
+  if (t.chosen.length < t.need.length) { renderChrome(); return; }
+  st.targeting = null; renderChrome();
+  setTimeout(() => { clearArrows(); resolve(t.id, t.chosen); rec({ t:"cast", id:t.id, targets:t.chosen, paid:t.paid.map(l => l.id) }); render(); }, 900);
+}
+function cancelTargeting() {
+  const t = st.targeting; if (!t) return;
+  t.paid.forEach(l => { const f = t.wasFloating.includes(l.id); l.tapped = f; l.floating = f; });
+  move(st.cards[t.id], "hand"); st.targeting = null; clearArrows(); render();
+}
+function clearWillTap() { document.querySelectorAll(".will-tap, .cant").forEach(e => e.classList.remove("will-tap", "cant")); }
+function isLifted(el) { return el.getBoundingClientRect().bottom < $("hand").getBoundingClientRect().top + 60; }
+
+let drag = null;
+$("hand").addEventListener("pointerdown", e => {
+  if (mode !== "play" || st.targeting) return;
+  const el = e.target.closest(".card"); if (!el) return;
+  const c = st.cards[el.dataset.id];
+  drag = { el, id: el.dataset.id, x: e.clientX, y: e.clientY, plan: c.type === "land" ? [] : payFor(c.cost, c.id) };
+  el.setPointerCapture(e.pointerId); el.classList.add("dragging"); $("preview").style.display = "none";
+});
+window.addEventListener("pointermove", e => {
+  if (!drag) return;
+  drag.el.style.transform = `translate(${e.clientX - drag.x}px, ${e.clientY - drag.y}px)`;
+  // as soon as the card moves at all, light up the lands that would pay for it (or flag it red if unaffordable)
+  if (!drag.lit && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 2) {
+    drag.lit = true;
+    if (drag.plan) drag.plan.forEach(l => els[l.id].classList.add("will-tap"));
+    else drag.el.classList.add("cant");
+  }
+});
+window.addEventListener("pointerup", e => {
+  if (!drag) return;
+  const { el, id } = drag; drag = null; el.classList.remove("dragging"); clearWillTap(); dragEnded = Date.now();
+  if (isLifted(el) && tryPlay(id)) return;
+  el.animate([{ transform: el.style.transform }, { transform: "none" }], { duration: 300, easing: "cubic-bezier(.2,.8,.2,1)" });
+  el.style.transform = "";
+});
+let dragEnded = 0;
+$("table").addEventListener("click", e => {
+  const el = e.target.closest(".card"); if (!el || mode !== "play" || Date.now() - dragEnded < 150) return;
+  const c = st.cards[el.dataset.id];
+  if (st.targeting) { if (legalTarget(c)) chooseTarget(c.id); return; }
+  if (c.type === "land" && c.owner === "you" && c.zone === "bf" && !st.done) { toggleLand(c); return; }
+  if (st.phase === 5 && !st.done && canAttack(c)) { c.attacking = !c.attacking; render(); }
+});
+window.addEventListener("keydown", e => { if (e.key === "Escape") cancelTargeting(); });
+$("table").addEventListener("mouseover", e => {
+  const el = e.target.closest(".card"); const pv = $("preview");
+  if (!el || drag || el.parentElement.id === "hand" || el.parentElement.id === "stack") { pv.style.display = "none"; return; }
+  pv.src = st.cards[el.dataset.id].full; pv.style.display = "block";
+});
+$("table").addEventListener("mouseleave", () => $("preview").style.display = "none");
+
+$("go").onclick = () => {
+  if (st.done) return $("lock").onclick();
+  if (st.phase === 3) { emptyPool(); st.phase = 5; rec({ t:"phase", to:5 }); render(); return; }
+  if (st.phase === 5) {
+    const ids = all().filter(c => c.attacking).map(c => c.id);
+    rec({ t:"attack", ids }); doAttack(ids); render(); return;
+  }
+  if (st.phase === 8) { rec({ t:"end" }); emptyPool(); st.phase = 9; st.done = true; st.stop = "Turn over · press Lock in my play"; render(); }
+};
+$("undo").onclick = () => {
+  if (st.targeting) return cancelTargeting();
+  if (!line.length) return;
+  line.pop(); const keep = line; resetBoard(); keep.forEach(applyNow); line = keep; render();
+};
+$("reset").onclick = () => { line = []; resetBoard(); render(); };
+$("lock").onclick = () => { if (st.targeting) cancelTargeting(); mode = "reveal"; $("playctl").style.display = "none"; $("revealctl").style.display = ""; buildCompare(); replay(EXPERT, "expert"); };
+$("show-expert").onclick = () => replay(EXPERT, "expert");
+$("show-you").onclick = () => replay(line, "you");
+$("again").onclick = () => { mode = "play"; line = []; $("playctl").style.display = ""; $("revealctl").style.display = "none"; $("compare").style.display = "none"; $("modepill").textContent = "Your move"; resetBoard(); render(); };
+
+function resetBoard() { st = freshState(); clearArrows(); render(false); }
+
+/* ---------- reveal: replay a line on the same board ---------- */
+async function replay(actions, who) {
+  const me = ++run;
+  $("show-expert").classList.toggle("on", who === "expert"); $("show-you").classList.toggle("on", who === "you");
+  $("modepill").textContent = who === "expert" ? "Replaying the expert's turn" : "Replaying your turn";
+  st = freshState(); clearArrows(); st.replayMsg = "Starting position"; render(false);
+  await wait(700);
+  for (const a of actions) {
+    if (me !== run) return;
+    st.replayMsg = describe(a, who); renderChrome();
+    if (a.t === "land") { doLand(a.id); render(); }
+    else if (a.t === "cast") {
+      startCast(a.id); render(); await wait(750); if (me !== run) return;
+      if (a.targets) { for (const t of a.targets) { arrow(a.id, t); await wait(350); } await wait(700); clearArrows(); }
+      if (me !== run) return;
+      resolve(a.id, a.targets || []); render();
+    }
+    else if (a.t === "phase") { st.phase = a.to; render(); }
+    else if (a.t === "attack") { if (a.ids.length) { a.ids.forEach(id => st.cards[id].attacking = true); render(); await wait(500); } doAttack(a.ids); render(); }
+    else if (a.t === "end") { st.phase = 9; render(); }
+    await wait(1000);
+  }
+  if (me !== run) return;
+  st.replayMsg = (who === "expert" ? "Expert's turn" : "Your turn") + " · end of the line" + (st.stop ? " (opponent would block next)" : "");
+  renderChrome();
+}
+function nm(id) { return DEF[START.find(s => s[0] === id)[1]].name; }
+function describe(a, who) {
+  const w = who === "expert" ? "Expert" : "You";
+  if (a.t === "land") return `${w}: play ${nm(a.id)}`;
+  if (a.t === "cast") return `${w}: cast ${nm(a.id)}` + (a.targets ? " → " + a.targets.map(nm).join(" → ") : "");
+  if (a.t === "phase") return `${w}: go to combat`;
+  if (a.t === "attack") return a.ids.length ? `${w}: attack with ${a.ids.map(nm).join(", ")}` : `${w}: no attack`;
+  if (a.t === "end") return `${w}: end turn`;
+  return "";
+}
+
+/* ---------- comparison panel ---------- */
+function chips(actions) {
+  const out = actions.filter(a => a.t !== "phase").map(a => {
+    const key = START.find(s => s[0] === (a.id || a.ids?.[0]))?.[1];
+    const img = key ? `<img src="${DEF[key].art}">` : "";
+    let txt = describe(a, "x").replace(/^x: /, "");
+    if (a.t === "cast" && a.targets) txt = `cast ${nm(a.id)} <span class="arrow">→</span> ${a.targets.map(nm).join(' <span class="arrow">→</span> ')}`;
+    return `<div class="act">${img}<span>${txt}</span></div>`;
+  });
+  return out.join("") || '<span class="none">nothing</span>';
+}
+function sig(actions) { return JSON.stringify(actions.filter(a => a.t !== "phase").map(a => [a.t, a.id ? nm(a.id) : "", (a.targets || []).join(), (a.ids || []).join()])); }
+function buildCompare() {
+  const phases = ["Main 1", "Attackers", "Main 2", "End"];
+  let html = `<div class="cmp"><div class="h">Phase</div><div class="h">Your play</div><div class="h">Expert's play</div>`;
+  for (const p of phases) {
+    const mine = line.filter(a => a.ph === p && a.t !== "phase"), theirs = EXPERT.filter(a => a.ph === p && a.t !== "phase");
+    if (!mine.length && !theirs.length && !EXPERT_FACTS[p]) continue;
+    const cls = sig(mine) === sig(theirs) ? "same" : theirs.length ? "diff" : "miss";
+    html += `<div class="phn">${p}</div><div class="lane ${cls}">${chips(mine)}</div><div class="lane ${cls === "miss" ? "" : cls}">${chips(theirs)}</div>`;
+    if (EXPERT_FACTS[p]) html += `<div></div><div class="fact">${cls === "same" ? "" : "<b>Difference.</b> "}${EXPERT_FACTS[p]}</div>`;
+  }
+  html += `</div><div class="legend"><span><span class="sw" style="background:var(--ok)"></span>same as expert</span><span><span class="sw" style="background:var(--diff)"></span>different</span><span><span class="sw" style="background:var(--miss)"></span>expert didn't do this</span><span>Use ▶ above to replay either turn on the board.</span></div>`;
+  $("compare").innerHTML = html; $("compare").style.display = "block";
+}
+
+resetBoard();
+</script>
+</body>
+</html>

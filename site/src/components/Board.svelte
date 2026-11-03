@@ -1,0 +1,1376 @@
+<script lang="ts">
+  import { tick, type Snippet } from "svelte";
+  import { blocksStep, decisions, realBlocks } from "../lib/compare";
+  import { steps } from "../lib/events";
+  import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
+  import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
+  import type { Option, ViewCard, ViewPlayer } from "../lib/puzzle";
+  import { cardName, cardText, describe, find, firingText, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
+  import { choose, chooseAuto, current, nodesOf, type Walk } from "../lib/walk";
+  import Card from "./Card.svelte";
+  import ChoicePanel from "./ChoicePanel.svelte";
+  import Controls from "./Controls.svelte";
+  import Lands, { type Extra } from "./Lands.svelte";
+
+  // `children` is the page title: App passes it in so the top bar is one row, with the controls inside the
+  // fieldset that Lock in disables.
+  let { walk = $bindable(), onlock, children }: { walk: Walk; onlock: () => void; children?: Snippet } = $props();
+
+  const SIMULATED = "Blocks simulated by Forge's AI: the real opponent never faced this board";
+
+  const puzzle = $derived(walk.puzzle);
+  const node = $derived(current(walk));
+  const view = $derived(node.state);
+  const nodes = $derived(nodesOf(puzzle, walk.path));
+  // Combat lines can't carry the label (a no-blocks declaration adds none), so it is a line of its own after the step
+  // into blocks, computed once per path.
+  const simulated = $derived.by(() => {
+    const attack = decisions(puzzle, walk.path).find((d) => d.kind === "attack");
+    return attack && realBlocks(puzzle, walk.path) === false ? blocksStep(nodes, attack) : -1;
+  });
+  // A cast's targets are the option's own, else those chosen at the next targets node on the path. They are read from the
+  // option on the path: an instant's repeat on every priority node that offers the cast.
+  function cast(i: number, o?: Option): string[] {
+    if (o?.label.action !== "cast") return [];
+    const next = nodes[i + 1];
+    const chosen = next?.kind === "targets" ? next.options.find((x) => x.index === walk.path[i + 1])?.label.targets as (number | string)[] | undefined : undefined;
+    const [ids, v] = o.targets ? [o.targets, nodes[i].state] : [chosen ?? [], next?.state ?? nodes[i].state];
+    const on = ids.map((id) => cardName(v, id)).join(", ");
+    return [`You cast ${o.label.face ?? find(nodes[i].state, o.label.card!)?.card.name}${on ? ` on ${on}` : ""}`];
+  }
+  // An attack's triggers go on the stack once attackers are declared, before blocks; any other step's fire after it.
+  const log = $derived(
+    nodes.slice(1).flatMap((n, i) => {
+      // Option indices skip numbers (see walk.ts), so the step is found by `index`.
+      const o = nodes[i].options.find((o) => o.index === walk.path[i]);
+      const { attacks, combat, rest } = steps(nodes[i].state, n.state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, ending: n.kind === "end" });
+      const fired = (o?.fired ?? []).map(firingText);
+      const attack = !!o?.label.attackers?.length;
+      return [...cast(i, o), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...rest, ...(attack ? [] : fired)];
+    }),
+  );
+
+  // A selection or menu belongs to the node it was made on, so each is stored with the path it was made at and
+  // reads as empty once the walk has moved. An effect that cleared them would race a click made right after mount.
+  type Menu = { options: Option[]; x: number; y: number; above: boolean; tap?: number }; // `tap`: a card that also taps for mana
+  type Picked = number | string; // a card ID, or "expert" / "opponent" for a life circle
+  let picked = $state({ at: "", ids: [] as Picked[], menu: null as Menu | null });
+  const here = $derived(walk.path.join());
+  const selected = $derived(picked.at === here ? picked.ids : []);
+  const menu = $derived(picked.at === here ? picked.menu : null);
+  let open: string[] = $state([]);
+  // The dragged hand card lives here, not in dataTransfer: a drop reads the options of the node it lands on.
+  let dragging: number | null = $state(null);
+  let table: HTMLElement | undefined = $state();
+  // The board's width, measured: as a size container (100cqi), Chromium lost the layout of every card inside it when a
+  // hover split a land pile.
+  let width = $state(0);
+  let tableH = $state(0);
+  // Kept with its path like `picked`: mouseleave never fires on a card that leaves the DOM (cast, played), so a
+  // preview from an earlier node must read as gone.
+  let hovered = $state<{ at: string; src: string; left: boolean } | null>(null);
+  const preview = $derived(hovered?.at === here ? hovered : null);
+
+  // The lands the user tapped by hand (card IDs), kept with the priority node they were tapped at, and not with `here`:
+  // the cast's own targets nodes must keep them. `cast` says a spell was taken from that node, after which the pool lives
+  // only along that cast's choices, so an Undo back to the node finds the lands untapped.
+  let tapped = $state({ at: "", ids: [] as number[], cast: false });
+  let notice = $state({ at: "", text: "" });
+  const pool = $derived.by(() => {
+    const base = tapped.at ? tapped.at.split(",").length : 0;
+    const along = walk.path.slice(0, base).join() === tapped.at && nodes.slice(base + 1).every((n) => n.kind !== "priority");
+    return (tapped.cast ? along && walk.path.length > base : here === tapped.at) ? tapped.ids : [];
+  });
+  const note = $derived(notice.at === here ? notice.text : "");
+
+  // A spell or ability is the one move that spends the pool; any other priority option untaps it. The payment node a
+  // cast reaches is never shown: the site takes autoPay's pick and marks the step, so Undo takes it back with the cast.
+  function take(o: Option, from?: Box) {
+    const held = pool; // marking the cast below makes `pool` read empty until the walk moves
+    const priority = node.kind === "priority";
+    const spending = priority && spends(o);
+    if (priority && held.length && spending) {
+      if (!payable(puzzle, node, o, held)) return;
+      tapped = { ...tapped, cast: true };
+    }
+    depart(o, from); // after the guard: a rejected click must leave no departure for a later move to animate
+    let w = choose(walk, o.index);
+    for (let n = current(w); n.kind === "payment"; n = current(w)) w = chooseAuto(w, (autoPay(puzzle, n, held) ?? autoPay(puzzle, n, []))!.index);
+    const untap = priority && held.length > 0 && !spending;
+    if (untap) tapped = { at: "", ids: [], cast: false }; // else an Undo to this node would tap them again
+    notice = untap ? { at: w.path.join(), text: "Unspent mana: lands untapped" } : { at: "", text: "" };
+    walk = w;
+    if (move) move.at ??= w.path;
+    land();
+  }
+
+  // Card motion. A card the user plays or casts slides from where it left (the hand card, or the drop point) to where
+  // it lands, and a permanent spell of theirs that resolves slides from its stack card to the battlefield. The move
+  // waits through the cast's own choices (targets), where the card shows nowhere, and lands at the first board that
+  // shows it. `at` is the path the move set out on: an Undo or Reset leaves it, which drops the move. Web Animations
+  // set no style attribute and inject no style element, so the CSP holds.
+  type Box = Pick<DOMRect, "left" | "top" | "width" | "height">;
+  // `before`: on a resolution, your permanents of that name already in play. Triggers and abilities go on the stack too,
+  // under their source's name, so only a permanent that wasn't there before the pass is the spell that resolved.
+  type Move = { id?: number; name: string; from: Box; at?: number[]; before?: number[] };
+  let move: Move | null = null; // nothing renders from it, so it isn't state
+
+  function depart(o: Option, drop?: Box) {
+    const l = o.label;
+    if (node.kind !== "priority" || !table) return;
+    if ((l.action === "cast" || l.action === "play_land") && l.card != null) {
+      const el = table.querySelector(`[data-card="${l.card}"]`);
+      const name = l.face ?? find(view, l.card)?.card.name;
+      if (el && name) move = { id: l.card, name, from: drop ?? el.getBoundingClientRect() };
+    } else if (l.action === "pass" && view.stack.at(-1)?.controller === "expert") {
+      const el = [...table.querySelectorAll(".stack-card")].at(-1);
+      const name = view.stack.at(-1)!.name;
+      const before = view.expert.battlefield.filter((c) => c.name === name).map((c) => c.id);
+      if (el) move = { name, from: el.getBoundingClientRect(), before };
+    }
+  }
+
+  // Found first by ID, anywhere but the hand (a choice node may still show the card there); failing that, by name, on
+  // the stack and then the newest on your battlefield, since a merged node can give the card another ID. A resolving
+  // spell has no ID and looks only for a new permanent on your battlefield.
+  async function land() {
+    await tick();
+    const m = move;
+    if (!m?.at || !table) return;
+    const on = walk.path;
+    if (on.length < m.at.length || m.at.some((x, i) => on[i] !== x)) return void (move = null);
+    const named = (sel: string) => [...table!.querySelectorAll(sel)].filter((e) => e.getAttribute("data-name") === m.name);
+    const field = named(".expert .back [data-name], .expert .front [data-name]")
+      .filter((e) => !m.before?.includes(Number(e.getAttribute("data-card"))))
+      .sort((a, b) => Number(b.getAttribute("data-card")) - Number(a.getAttribute("data-card")));
+    const found = [...table.querySelectorAll(`[data-card="${m.id}"]`)].find((e) => !e.closest(".hand"));
+    const el = m.id != null ? (found ?? named(".stack-card").at(-1) ?? field[0]) : field[0];
+    if (!el) {
+      if (node.kind === "priority") move = null;
+      return;
+    }
+    move = null;
+    if (typeof el.animate !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const to = el.getBoundingClientRect();
+    const dx = m.from.left + m.from.width / 2 - (to.left + to.width / 2);
+    const dy = m.from.top + m.from.height / 2 - (to.top + to.height / 2);
+    const scale = to.width ? m.from.width / to.width : 1;
+    el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${scale})` }, { transform: "none" }], { duration: 350, easing: "ease-out" });
+  }
+  const step = $derived(phaseStep(view.phase));
+  const isLand = (c: ViewCard) => !!c.name && !!puzzle.cards[c.name]?.land;
+
+  const pass = $derived(passOption(node));
+  const attack = $derived(node.kind === "attackers" ? attackOption(puzzle, node, selected as number[]) : undefined);
+  const noAttack = $derived(node.kind === "attackers" ? attackOption(puzzle, node, []) : undefined);
+  const others = $derived(node.kind === "priority" ? otherOptions(puzzle, node) : []);
+  // A choice the board can show is answered by clicking cards and life circles; any other keeps the panel's list.
+  const board = $derived(boardChoice(node));
+  const sel = $derived(board ? selectable(puzzle, node) : new Set<Picked>());
+  const matches = $derived(board ? choiceOptions(puzzle, node, selected) : []);
+  const items = $derived.by(() => {
+    if (["priority", "attackers", "end", "payment"].includes(node.kind)) return [];
+    if (!board) return node.options.map((o) => ({ text: describe(o, node, puzzle), run: () => take(o) }));
+    const none = choiceOptions(puzzle, node, [])[0];
+    return [
+      ...(none ? [{ text: node.kind === "targets" ? "Done – no target" : "Choose nothing", run: () => take(none) }] : []),
+      ...(selected.length ? [{ text: `Confirm (${selected.length} chosen)`, disabled: !matches.length, run: confirm }] : []),
+    ];
+  });
+  const hint = $derived(
+    node.kind === "priority" ? `${STEPS[step]?.bar ?? "Your turn"} · your move`
+    : node.kind === "end" ? "The turn is over · lock in your play"
+    : node.kind === "attackers" ? "Choose attackers · click your creatures"
+    : prompt(node),
+  );
+
+  // A menu opens by the card, placed in the table's coordinates: below a card in the top half, above one lower down.
+  function anchor(e: MouseEvent): Pick<Menu, "x" | "y" | "above"> {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const t = table?.getBoundingClientRect() ?? { left: 0, top: 0, height: 0 };
+    const above = r.top + r.height / 2 - t.top > t.height / 2;
+    return { x: r.left + r.width / 2 - t.left, y: (above ? r.top : r.bottom) - t.top, above };
+  }
+
+  function choosePick(group: Picked[]) {
+    const next = group.find((id) => !selected.includes(id));
+    const ids = next === undefined ? selected.filter((id) => !group.includes(id)) : [...selected, next];
+    const auto = autoOption(puzzle, node, ids);
+    if (auto) take(auto);
+    else picked = { at: here, ids, menu: null };
+  }
+
+  const confirm = (e: MouseEvent) =>
+    matches.length === 1 ? take(matches[0]) : (picked = { at: here, ids: selected, menu: { options: matches, ...anchor(e) } });
+
+  // A card is clickable when a click can do something: toggle an attacker, take its only option, or open a menu of its options.
+  function pick(seat: Seat, c: ViewCard, group: Picked[] = [c.id]): ((e: MouseEvent) => void) | undefined {
+    if (node.kind === "attackers")
+      return seat === "expert" && isCreature(c)
+        ? () => (picked = { at: here, menu: null, ids: selected.includes(c.id) ? selected.filter((id) => id !== c.id) : [...selected, c.id] })
+        : undefined;
+    if (board) return sel.has(c.id) ? () => choosePick(group) : undefined;
+    const options = cardOptions(puzzle, node, c.id);
+    const mana = node.kind === "priority" && seat === "expert" && view.expert.battlefield.some((x) => x.id === c.id) && tappable(puzzle, c);
+    if (!options.length) return mana ? () => tapLand(group[0] as number) : undefined;
+    return (e) =>
+      options.length === 1 && !mana ? take(options[0]) : (picked = { at: here, ids: [], menu: { options, ...anchor(e), tap: mana ? (group[0] as number) : undefined } });
+  }
+
+  // A second click on a tapped land untaps it. Identical lands in a pile are interchangeable, so the pile's first stands in.
+  function tapLand(id: number) {
+    tapped = { at: here, cast: false, ids: pool.includes(id) ? pool.filter((x) => x !== id) : [...pool, id] };
+    picked = { at: here, ids: [], menu: null };
+  }
+
+  // Lands the hovered or dragged card would tap beyond the pool, and the card the pool can't pay for.
+  let aimed = $state<{ at: string; id: number } | null>(null);
+  const spenders = (id: number) => (node.kind === "priority" ? cardOptions(puzzle, node, id).filter(spends) : []);
+  const glow = $derived.by(() => {
+    const id = dragging ?? (aimed?.at === here ? aimed.id : null);
+    const o = id === null ? undefined : spenders(id).find((x) => payable(puzzle, node, x, pool));
+    return new Set(o ? payPreview(puzzle, node, o, pool) : []);
+  });
+  const badTip = "Your tapped mana can't pay for this. Click a tapped land to untap it.";
+  const unpayable = (id: number) => {
+    const own = pool.length ? spenders(id) : [];
+    return own.length > 0 && !own.some((o) => payable(puzzle, node, o, pool));
+  };
+
+  const frozen = () => !!table?.closest("fieldset[disabled]");
+
+  // Only a hand card with a cast or a land play can be dragged; an activate stays a click.
+  const drag = (c: ViewCard) =>
+    node.kind === "priority" && castOptions(puzzle, node, c.id).length
+      ? {
+          draggable: true,
+          ondragstart: (e: DragEvent) => {
+            if (frozen()) return e.preventDefault();
+            dragging = c.id;
+            hovered = null;
+            e.dataTransfer?.setData("text/plain", "card");
+          },
+          ondragend: () => (dragging = null),
+        }
+      : {};
+
+  const dropzone = {
+    ondragover: (e: DragEvent) => dragging !== null && e.preventDefault(),
+    ondrop: (e: DragEvent) => {
+      e.preventDefault();
+      const id = dragging;
+      dragging = null;
+      const options = id === null || frozen() ? [] : castOptions(puzzle, node, id);
+      // The slide starts where the card was dropped, so it never snaps back to the hand first.
+      const r = id === null ? undefined : table?.querySelector(`[data-card="${id}"]`)?.getBoundingClientRect();
+      const box = r && { left: e.clientX - r.width / 2, top: e.clientY - r.height / 2, width: r.width, height: r.height };
+      if (options.length === 1) return take(options[0], box);
+      if (!options.length) return;
+      const t = table!.getBoundingClientRect();
+      const [x, y] = [(e.clientX || 0) - t.left, (e.clientY || 0) - t.top];
+      picked = { at: here, ids: [], menu: { options, x, y, above: y > t.height / 2 } };
+    },
+  };
+
+  // A drag closes the preview and keeps it shut: it would cover the board under the pointer. `left` is for narrow
+  // windows, where the preview sits over the table: it opens on the half away from the hovered card, as in Arena.
+  function hover(large: string | null, el: HTMLElement) {
+    const [c, t] = [el.getBoundingClientRect(), table!.getBoundingClientRect()];
+    const left = c.left + c.width / 2 > t.left + t.width / 2;
+    hovered = large && dragging === null ? { at: here, src: large, left } : null;
+  }
+
+  const toggle = (key: string) => (open = open.includes(key) ? open.filter((k) => k !== key) : [key]);
+  const exileTag = (c: ViewCard) =>
+    c.on_adventure ? "on an adventure" : c.until_leaves != null ? `until ${cardName(view, c.until_leaves)} leaves` : undefined;
+
+  // The back row holds what isn't a creature: lands, piled by name and state, then the rest. A land that hosts an
+  // attachment stays a single card so the attachment can tuck under it. A card attached to a host in the other seat's
+  // row has nothing to tuck under, so it is drawn on its own. Creatures (animated lands too) face the centre line; those
+  // in combat are drawn in their fight's column instead, so a blocker sits opposite its attacker.
+  function layout(p: ViewPlayer) {
+    const ids = new Set(p.battlefield.map((c) => c.id));
+    const hosts = new Set(p.battlefield.map((c) => c.attached_to));
+    const fighting = new Set(view.combat.flatMap((c) => [c.attacker, ...c.blockers]));
+    const loose = p.battlefield.filter((c) => c.attached_to == null || !ids.has(c.attached_to));
+    const back = loose.filter((c) => !isCreature(c) && !fighting.has(c.id));
+    const piled = (c: ViewCard) => isLand(c) && c.attached_to == null && !hosts.has(c.id);
+    const piles = new Map<string, { card: ViewCard; ids: number[] }>();
+    for (const c of back.filter(piled)) {
+      // cardText holds everything that sets a land apart (tapped, counters, damage); options match on it too.
+      const key = cardText(puzzle, view, c.id) + (pool.includes(c.id) ? "|pool" : "");
+      // The newest copy is the pile's top (ids[0]), so a land just played lands on top, where its slide shows.
+      piles.set(key, { card: c, ids: [c.id, ...(piles.get(key)?.ids ?? [])] });
+    }
+    const front = loose.filter((c) => isCreature(c) && !fighting.has(c.id));
+    return { lands: [...piles.values()], others: back.filter((c) => !piled(c)), front };
+  }
+  // Piles never key on the hover or drag glow: a glow that moved or resized the board would end the hover under the
+  // pointer and loop (in Chromium it once dropped the whole board). Only the user's own actions may change the layout.
+  const lays = $derived({ expert: layout(view.expert), opponent: layout(view.opponent) });
+  const byId = (id: number) => SEATS.flatMap((s) => view[s].battlefield.map((c) => ({ c, s }))).find((x) => x.c.id === id);
+  const attachedTo = (s: Seat, id: number) => view[s].battlefield.filter((x) => x.attached_to === id);
+  const dropText = (n: number) => (n ? `${n} land${n > 1 ? "s" : ""} played` : "No land played");
+
+  // The fit: one card width for the whole battlefield, from the widest row and the tallest pair of rows, so a bigger
+  // board shrinks every card rather than clipping or scrolling. Widths and heights are in card widths; FRAME, STRIP
+  // and SHIFT mirror Card.svelte's --h, --step and --dx (5px on a card about 88px wide), GAP the rows' gap and
+  // FORWARD the room attackers step into (only while there is combat), both in Board's CSS below. Change them together.
+  // HAND is your hand's row with its fan room. EDGE is the life emblem's column at the centre of each back row, and
+  // `edges` its height per seat, which Board's CSS draws from (--edge, --edge-h): everything in it is sized in em of a
+  // font that is 0.12 card widths (an emblem about 1 card width across), so it scales with the cards and always fits.
+  // EDGE + 2 GAP puts each half's inner card 1 card width from the centre, as in Arena.
+  // - Your column ends BAND below your tallest back-row card (the cards hang from the row's top), with the emblem at its
+  //   bottom, its top about halfway up a card. The band holds your facts and step ladder left of the emblem and the pool
+  //   slot right of it, wider than the column: BAND_W is their span, centred.
+  // - The opponent's column is the strip of their hand's backs (BACKS of it visible), the emblem pulled up over it, and
+  //   two lines of facts: OPP_EDGE after the strip.
+  // PILL is one more pill (a floating pool, an effect), three lines at most.
+  const FRAME = 680 / 488, STRIP = 0.11, SHIFT = 0.06, GAP = 0.14, FORWARD = 0.3, TUCK = 0.2, HAND = FRAME + 0.2;
+  const EDGE = 1.72, BAND = 0.3, BAND_W = 5.8, BACKS = 0.5, OPP_EDGE = 0.98, PILL = 0.45;
+  const turned = (c: ViewCard) => !!c.tapped || pool.includes(c.id);
+  const across = (c: ViewCard, n = 1) => (turned(c) ? FRAME + STRIP * (n - 1) : 1 + SHIFT * (n - 1));
+  const down = (c: ViewCard, n = 1) => (turned(c) ? 1 + SHIFT * (n - 1) : FRAME + STRIP * (n - 1));
+  const row = (ws: number[]) => ws.reduce((a, b) => a + b, 0) + GAP * Math.max(0, ws.length - 1);
+  // A fight's column is as wide as its attacker or its blockers side by side, the same on both sides of the line.
+  const fights = $derived(
+    view.combat.map((f) => {
+      const width = (ids: number[]) => row(ids.flatMap((id) => byId(id) ?? []).map((x) => across(x.c)));
+      return { ...f, span: Math.max(1, width([f.attacker]), width(f.blockers)) };
+    }),
+  );
+  const fit = $derived.by(() => {
+    const sides = SEATS.map((s) => {
+      const { lands, others, front } = lays[s];
+      const tuck = (c: ViewCard) => TUCK * attachedTo(s, c.id).length;
+      const fronts = row(front.map((c) => across(c)));
+      // Both halves are as wide as the wider, so the column stays at the centre and a wide half shrinks the cards.
+      const halves = 2 * Math.max(row(lands.map((p) => across(p.card, p.ids.length))), row(others.map((c) => across(c)))) + EDGE + 2 * GAP;
+      const backW = Math.max(halves, s === "expert" ? BAND_W : 0);
+      const frontW = fights.length ? 2 * fronts + row(fights.map((f) => f.span)) + 2 * GAP : fronts;
+      const tall = Math.max(FRAME, ...lands.map((p) => down(p.card, p.ids.length)), ...others.map((c) => down(c) + tuck(c)));
+      const pills = PILL * ((view[s].pool.length ? 1 : 0) + view[s].command.length);
+      const edge = (s === "expert" ? tall + BAND : BACKS + OPP_EDGE) + pills;
+      const backH = Math.max(tall, edge);
+      const fighters = view.combat.flatMap((f) => [f.attacker, ...f.blockers]).flatMap((id) => byId(id) ?? []).filter((x) => x.s === s).map((x) => x.c);
+      const frontH = Math.max(FRAME, ...[...front, ...fighters].map((c) => down(c) + tuck(c))) + (fights.length ? FORWARD : 0);
+      return { width: Math.max(backW, frontW), height: backH + frontH, edge };
+    });
+    // A little slack, so rounding never squeezes a fight column and breaks its line-up with the other side.
+    return {
+      cols: Math.max(1, ...sides.map((x) => x.width)) + 0.1,
+      rows: sides.reduce((a, x) => a + x.height, HAND),
+      edges: Object.fromEntries(SEATS.map((s, i) => [s, sides[i].edge])) as Record<Seat, number>,
+    };
+  });
+</script>
+
+<!-- `group` is a pile of identical lands: a click picks its next unpicked one. Summoning sickness only matters to the
+     player whose turn it is, so only their creatures show it. -->
+{#snippet card(seat: Seat, c: ViewCard, extra: Extra = {})}
+  {@const group = extra.group ?? [c.id]}
+  {@const n = group.filter((id) => selected.includes(id)).length}
+  <Card
+    {puzzle}
+    card={c.hidden ? c : { ...c, tapped: c.tapped || pool.includes(c.id), sick: c.sick && seat === view.active }}
+    gold={group.filter((id) => glow.has(id)).length}
+    bad={unpayable(c.id) ? badTip : undefined}
+    onaim={(on) => (aimed = on ? { at: here, id: c.id } : null)}
+    count={group.length}
+    tag={extra.tag}
+    selected={n > 0}
+    chosen={group.length > 1 ? n : 0}
+    tgt={board && sel.has(c.id)}
+    dim={board && !sel.has(c.id)}
+    onclick={pick(seat, c, group)}
+    onhover={hover}
+    {...extra.hand && seat === "expert" ? drag(c) : {}}
+  />
+{/snippet}
+
+<!-- A host on top with its Auras and Equipment tucked under it, each showing its bottom strip below the host. -->
+{#snippet host(seat: Seat, c: ViewCard, role: "" | "attacking" | "blocker" = "")}
+  {@const attached = attachedTo(seat, c.id)}
+  <div class="host {role}" style:--k={attached.length}>
+    {#each attached.toReversed() as a, i (a.id)}
+      <div class="attachment" style:--j={attached.length - i}>{@render card(seat, a)}</div>
+    {/each}
+    <div class="top">{@render card(seat, c)}</div>
+  </div>
+{/snippet}
+
+{#snippet place(seat: Seat, c: ViewCard)}{@render host(seat, c)}{/snippet}
+
+{#snippet emblem(seat: Seat)}
+  {@const p = view[seat]}
+  {@const label = `${seat === "expert" ? "Your" : "The opponent's"} life: ${p.life}`}
+  {#if board && sel.has(seat)}
+    <button type="button" class="life tgt" class:selected={selected.includes(seat)} aria-label={label} onclick={() => choosePick([seat])}>
+      <span class="disc"></span><span class="num">{p.life}</span>
+    </button>
+  {:else}
+    <div class="life" class:dim={board} role="img" aria-label={label}><span class="disc"></span><span class="num">{p.life}</span></div>
+  {/if}
+{/snippet}
+
+<!-- The life emblem's column at the centre of each side's edge, in the back row between the lands and the other
+     permanents. The column's size is fixed by `fit` (--edge, --edge-h) and each slot in it has a fixed size, so nothing
+     that comes or goes here moves a card. The opponent's hand hangs from the table's top edge behind their emblem, as in
+     Arena; it is inert (hit-tested as pointer-events: none), so it never takes a click meant for the emblem. Your facts,
+     ladder and pool slot sit in the band below your back row's cards, beside your emblem. -->
+{#snippet edge(seat: Seat)}
+  {@const p = view[seat]}
+  {@const facts = [`${p.hand.length} in hand`, ...(seat === view.active ? [dropText(p.lands_played)] : [])]}
+  <div class="edge" style:--edge={EDGE} style:--edge-h={fit.edges[seat]} style:--backs={BACKS}>
+    {#if seat === "opponent"}
+      <div class="backs" inert style:--count={p.hand.length}>
+        {#each p.hand as c, i (c.id)}
+          <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
+        {/each}
+      </div>
+      {@render emblem(seat)}
+      <div class="facts">{#each facts as f}<span class="who">{f}</span>{/each}</div>
+      {@render pills(seat)}
+    {:else}
+      {@render pills(seat)}
+      {@render emblem(seat)}
+      <div class="status">
+        <div class="facts">{#each facts as f}<span class="who">{f}</span>{/each}</div>
+        <ol class="phases" aria-label="Steps of the turn">
+          {#each STEPS as s, i}<li class:now={i === step} class:done={i < step} title={s.bar}><span>{s.bar}</span></li>{/each}
+        </ol>
+      </div>
+      <!-- One slot for both: the notice explains lands that came untapped, so tapping one again retires it. -->
+      <div class="slot">
+        <div class="pool" aria-label="Mana pool">{#each pool as id}<span>{poolSymbol(puzzle, find(view, id)!.card)}</span>{/each}</div>
+        <span class="note">{pool.length ? "" : note}</span>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet pills(seat: Seat)}
+  {@const p = view[seat]}
+  {#if p.pool.length}<span class="pill mana">Mana: {p.pool.join(" ")}</span>{/if}
+  {#each p.command as effect (effect.id)}
+    {@const text = effect.text.filter(Boolean).join(" ")}
+    <span class="pill" title={text}>{text}</span>
+  {/each}
+{/snippet}
+
+{#snippet side(seat: Seat)}
+  {@const lay = lays[seat]}
+  {@const p = view[seat]}
+  <section class="side {seat}" aria-label={seat === "expert" ? "Your side" : "The opponent's side"}>
+    <div class="back" {...dropzone}><Lands {seat} piles={lay.lands} others={lay.others} {card} {place} {edge} /></div>
+    <div class="front" class:combat={fights.length > 0} {...dropzone}>
+      {#if fights.length}
+        <div class="rest">{#each lay.front as c (c.id)}{@render place(seat, c)}{/each}</div>
+        <div class="fights">
+          {#each fights as f (f.attacker)}
+            <div class="fight" style:--span={f.span}>
+              {#each [f.attacker, ...f.blockers] as id (id)}
+                {@const x = byId(id)}
+                {#if x && x.s === seat}{@render host(seat, x.c, id === f.attacker ? "attacking" : "blocker")}{/if}
+              {/each}
+            </div>
+          {/each}
+        </div>
+      {:else}
+        {#each lay.front as c (c.id)}{@render place(seat, c)}{/each}
+      {/if}
+    </div>
+    {#if seat === "expert"}
+      <div class="bottom">
+        <div class="hand" style:--count={p.hand.length}>
+          {#each p.hand as c, i (c.id)}
+            <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+  </section>
+{/snippet}
+
+{#snippet zones(seat: Seat)}
+  {@const p = view[seat]}
+  {@const who = seat === "expert" ? "Your" : "The opponent's"}
+  <div class="zones {seat}">
+    <div class="zone">
+      <div class="library"><img src={CARD_BACK} alt="" /><span>{p.library_count}</span></div>
+      <span class="label">Library</span>
+    </div>
+    {#each ["graveyard", "exile"] as const as zone}
+      {@const top = p[zone].at(-1)}
+      {@const key = `${seat}-${zone}`}
+      {@const holds = p[zone].some((c) => (board ? sel.has(c.id) : cardOptions(puzzle, node, c.id).length > 0))}
+      {@const shown = open.includes(key) || (board && holds)}
+      {@const img = top && imageFor(puzzle, top)}
+      <div class="zone">
+        <button
+          type="button"
+          class="pile"
+          class:empty={!top}
+          class:tgt={holds}
+          aria-label="{who} {zone}"
+          aria-expanded={shown}
+          onclick={() => toggle(key)}
+        >
+          {#if img}<img src={img.src} alt="" />{:else if top?.hidden}<img src={CARD_BACK} alt="" />{:else if top}<span class="name">{top.name}</span>{/if}
+          <span class="n">{p[zone].length}</span>
+        </button>
+        <span class="label">{zone === "exile" ? "Exile" : "Graveyard"}</span>
+      </div>
+      {#if shown}
+        <div class="zone-list popover">
+          <div class="zone-head">
+            <strong>{who} {zone}</strong>
+            <button type="button" class="btn" onclick={() => toggle(key)}>Close</button>
+          </div>
+          <div class="zone-cards">
+            {#each p[zone] as c (c.id)}{@render card(seat, c, { tag: zone === "exile" ? exileTag(c) : undefined })}{:else}<span class="none">Empty</span>{/each}
+          </div>
+        </div>
+      {/if}
+    {/each}
+  </div>
+{/snippet}
+
+<header class="topbar">
+  {@render children?.()}
+  <span class="pill">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
+  <p class="notice">
+    The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.
+  </p>
+  <Controls bind:walk {node} {onlock} />
+</header>
+
+<div class="arena" style:--table-h="{tableH}px">
+  <div class="table" bind:this={table} bind:clientHeight={tableH}>
+    <div class="main" bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows={fit.rows}>
+      {@render side("opponent")}
+      <div class="centre">
+        <span class="hint">{hint}</span>
+        {#if items.length}<div class="choice"><ChoicePanel {items} /></div>{/if}
+      </div>
+      {@render side("expert")}
+    </div>
+
+    <aside class="rail">
+      {@render zones("opponent")}
+      <div class="middle">
+        {#if view.stack.length}
+          <div class="stack" aria-label="The stack">
+            <div class="stack-cards" style:--n={view.stack.length - 1}>
+              {#each view.stack as item, i}
+                {@const img = imageFor(puzzle, { id: -1, name: item.name })}
+                <div class="stack-card" data-name={item.name} style:--d={view.stack.length - 1 - i}>
+                  {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
+                </div>
+              {/each}
+            </div>
+            <ol class="stack-text">
+              {#each view.stack.toReversed() as item}
+                <li>
+                  {item.name} ({item.controller === "expert" ? "yours" : "opponent's"}){#if item.targets.length}
+                    targeting {item.targets.map((t) => cardName(view, t)).join(", ")}{/if}
+                </li>
+              {/each}
+            </ol>
+          </div>
+        {/if}
+      </div>
+      {@render zones("expert")}
+      <div class="go">
+        {#if others.length}
+          <details class="others">
+            <summary class="btn">Other actions</summary>
+            <div class="popover">
+              {#each others as o (o.index)}<button type="button" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>{/each}
+            </div>
+          </details>
+        {/if}
+        {#if node.kind === "attackers"}
+          <button type="button" class="go-btn attack" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
+          <button type="button" class="sub" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
+        {:else if pass}
+          <button type="button" class="go-btn" onclick={() => take(pass)}>{describe(pass, node, puzzle)}</button>
+        {/if}
+      </div>
+    </aside>
+
+    {#if menu}
+      <div class="menu popover" class:above={menu.above} style:left="{menu.x}px" style:top="{menu.y}px">
+        {#each menu.options as o (o.index)}<button type="button" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>{/each}
+        {#if menu.tap !== undefined}<button type="button" onclick={() => tapLand(menu.tap!)}>Tap for mana</button>{/if}
+        <button type="button" class="close" onclick={() => (picked = { at: here, ids: selected, menu: null })}>Close</button>
+      </div>
+    {/if}
+  </div>
+
+  <section class="log" aria-label="What happened">
+    <h2>What happened</h2>
+    {#if log.length}
+      <ol>{#each log as line}<li>{line}</li>{/each}</ol>
+    {:else}
+      <p class="none">Nothing yet. Your plays show up here.</p>
+    {/if}
+  </section>
+  {#if preview}<img class="preview" class:left={preview.left} src={preview.src} alt="" />{/if}
+</div>
+
+
+<style>
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 6px 14px;
+    min-height: 40px;
+    margin-bottom: 4px;
+  }
+  .notice {
+    flex: 1;
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .arena {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 18rem;
+    gap: 12px;
+    align-items: start;
+  }
+  @media (max-width: 1200px) {
+    .arena {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* The playmat: slate lit warm at the centre, darker toward a vignette, with a faint line where the halves meet. */
+  .table {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 9.5rem;
+    gap: 0 12px;
+    padding: 6px 14px 8px;
+    border-radius: 14px;
+    background:
+      radial-gradient(ellipse 50% 34% at 46% 50%, #d9a55c26, transparent 72%),
+      radial-gradient(ellipse 125% 95% at 50% 50%, transparent 52%, #000000b0 100%),
+      repeating-linear-gradient(118deg, #ffffff04 0 1px, transparent 1px 7px),
+      repeating-linear-gradient(28deg, #00000012 0 2px, transparent 2px 11px),
+      linear-gradient(165deg, #2d3238, #1f2328 55%, #25282d);
+    box-shadow: inset 0 0 0 1px #ffffff0f, inset 0 0 90px #000c, 0 18px 50px #000;
+    user-select: none;
+  }
+  /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest row
+     (--cols) and the viewport's height against its rows (--rows: the four rows and your hand), both in card widths from
+     `fit`. 8.25rem is the rest of the height at 1600x1000: the page's top bar, the table's padding, the centre line
+     and the hand's fan room. */
+  .main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .side {
+    --w: max(2.5rem, min(9.5rem, calc(var(--width) / var(--cols)), calc((100vh - 8.25rem) / var(--rows))));
+    --gap: calc(var(--w) * 0.14);
+    --wfield: var(--w);
+    display: flex;
+    flex-direction: column;
+  }
+  .expert .front {
+    order: 1;
+  }
+  .expert .back {
+    order: 2;
+  }
+  .expert .bottom {
+    order: 3;
+  }
+
+  /* The emblem's column: fixed in card widths by `fit`, with everything in it in em of a font 0.12 card widths tall,
+     so its contents scale with the cards and always fit the space `fit` counted. Each slot has a fixed size. */
+  .edge {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3em;
+    width: calc(var(--w) * var(--edge));
+    height: calc(var(--w) * var(--edge-h));
+    font-size: calc(var(--w) * 0.12);
+    line-height: 1.2;
+    text-align: center;
+  }
+  /* Your emblem at the column's bottom, so its badge rests on the hand row's top edge; pills above it. */
+  .expert .edge {
+    justify-content: flex-end;
+  }
+  .facts {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 2.4em;
+  }
+  /* The band under your back row's cards (BAND in `fit`, 2.5em): the facts and ladder end 0.6em left of the emblem
+     (8.4em across) and the pool slot starts 0.6em right of it, out of the column's flow and fixed in size, so the pool
+     or the notice appearing moves nothing. BAND_W in `fit` is twice the left group's reach. */
+  .status,
+  .slot {
+    position: absolute;
+    bottom: 0;
+    height: 2.5em;
+  }
+  .status {
+    right: calc(50% + 4.8em);
+    display: flex;
+    align-items: flex-end;
+    gap: 0.8em;
+  }
+  .status .facts {
+    align-items: flex-end;
+    width: 8em;
+  }
+  .who {
+    color: #ffffffa8;
+    font-size: 0.95em;
+    white-space: nowrap;
+  }
+  .mana {
+    color: #9fe39f;
+  }
+  .edge .pill {
+    display: -webkit-box;
+    flex: none;
+    max-width: 100%;
+    padding: 0.15em 0.5em;
+    border-radius: 0.8em;
+    font-size: 0.85em;
+    white-space: normal;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  /* A hovered hand card lifts over the slot and the emblem, as in Arena, so its name and cost stay readable. */
+  .slot {
+    left: calc(50% + 4.8em);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    width: 9em;
+    text-align: left;
+  }
+  .pool {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5em;
+    color: #ffd27a;
+    font-weight: 700;
+  }
+  .note {
+    color: #ffb4a8;
+    font-size: 0.95em;
+  }
+  /* The opponent's hand: a fan of backs 0.7 card widths wide hanging from the table's top edge, only their lower
+     BACKS showing. Within the column's width, overlapping as they must, so the fan never covers a land's name. It
+     tilts and drops the other way from your hand's fan, since it hangs from the top. */
+  .backs {
+    --w: calc(var(--wfield) * 0.7);
+    flex: none;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    width: 100%;
+    height: calc(var(--wfield) * var(--backs));
+    overflow: clip;
+  }
+  .backs .fan {
+    rotate: calc(var(--o) * -2deg);
+    translate: 0 calc(var(--o) * var(--o) * -1px);
+  }
+  .backs .fan + .fan {
+    margin-left: min(0.25em, calc((100% - var(--count) * var(--w)) / (var(--count) - 1)));
+  }
+
+  /* A round emblem in a gold rim, CSS only, with the life total on a dark badge across its lower edge. Its font is
+     1.5 of the column's, so it is 8.4em of the column (about 1 card width) across. */
+  .life {
+    --seat: #2f6a5c;
+    position: relative;
+    flex: none;
+    width: 5.6em;
+    height: 5.4em;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: 1.5em;
+  }
+  /* Pulled up over the backs (OPP_EDGE in `fit` counts the overlap) and painted above them. */
+  .opponent .life {
+    --seat: #6a2f3c;
+    z-index: 1;
+    margin-top: -2em;
+  }
+  button.life {
+    cursor: pointer;
+  }
+  .disc {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    width: 4.6em;
+    height: 4.6em;
+    translate: -50% 0;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 50% 36%, #ffffff30 0, transparent 34%),
+      repeating-conic-gradient(#ffffff0a 0 6deg, transparent 6deg 12deg),
+      radial-gradient(circle at 50% 50%, var(--seat) 0%, #181b21 74%);
+    box-shadow:
+      0 0 0 2px #2a2112,
+      0 0 0 4px var(--gold),
+      0 0 0 5px #00000099,
+      inset 0 0 0 5px #0d0f13,
+      inset 0 0 0 6px #c8a45a55,
+      0 8px 20px #000c;
+    transition: box-shadow 0.2s, filter 0.2s;
+  }
+  .num {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    min-width: 1.85em;
+    padding: 0.03em 0.4em 0;
+    translate: -50% 0;
+    border: 0.06em solid #8c7442;
+    border-radius: 99px;
+    background: linear-gradient(#24272e, #0e1013);
+    box-shadow: 0 3px 10px #000c;
+    color: #f6ecd6;
+    font: 700 2em/1.15 var(--display);
+    text-align: center;
+  }
+  .life.tgt .disc {
+    box-shadow: 0 0 0 2px #0d2134, 0 0 0 4px var(--tgt), 0 0 26px 4px var(--tgt), inset 0 0 0 5px #0d0f13;
+  }
+  .life.selected .disc {
+    box-shadow: 0 0 0 2px #2b0d08, 0 0 0 4px var(--atk), 0 0 26px 4px var(--atk), inset 0 0 0 5px #0d0f13;
+  }
+  .life.dim {
+    filter: brightness(0.5);
+  }
+
+  /* The steps of the turn as a small ladder by your emblem: a diamond each, the current one lit and named above. */
+  .phases {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: flex-end;
+    gap: 0.35em;
+    height: 2.1em;
+    margin: 0;
+    padding: 0 0 0.1em;
+    list-style: none;
+  }
+  .phases li::before {
+    content: "";
+    display: block;
+    width: 0.5em;
+    height: 0.5em;
+    rotate: 45deg;
+    background: #ffffff38;
+    box-shadow: 0 0 0 1px #0008;
+  }
+  .phases .done::before {
+    background: #c8a45a66;
+  }
+  .phases .now::before {
+    background: #e7c57c;
+  }
+  .phases li span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .phases .now span {
+    top: 0;
+    left: 50%;
+    width: auto;
+    height: auto;
+    translate: -50% 0;
+    clip-path: none;
+    padding: 0.05em 0.7em 0;
+    border-radius: 99px;
+    background: linear-gradient(#e7c57c, #b88d3c);
+    color: #1d1405;
+    font: 700 1.1em/1.2 var(--display);
+    white-space: nowrap;
+  }
+
+  /* The rows: cards hang from each side's outer edge and step toward the centre line. */
+  .back,
+  .front {
+    display: flex;
+    gap: var(--gap);
+    min-height: calc(var(--w) * 680 / 488);
+  }
+  /* Both back rows hang their cards from the row's top: yours so the band under them is clear for the facts. */
+  .back {
+    align-items: flex-start;
+    padding: 2px 0;
+  }
+  .front {
+    justify-content: center;
+  }
+  .opponent .front {
+    align-items: flex-start;
+  }
+  .expert .front {
+    align-items: flex-end;
+  }
+  .opponent .front.combat {
+    padding-bottom: calc(var(--w) * 0.3);
+  }
+  .expert .front.combat {
+    padding-top: calc(var(--w) * 0.3);
+  }
+  /* In combat each fight is a column of the same width on both sides of the line, so a blocker sits opposite its
+     attacker; the creatures not in combat wait to the left. */
+  .front.combat {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .rest,
+  .fights {
+    display: flex;
+    gap: var(--gap);
+    align-items: inherit;
+  }
+  .rest {
+    justify-content: flex-end;
+  }
+  .opponent .rest,
+  .opponent .fights,
+  .opponent .fight {
+    align-items: flex-start;
+  }
+  .expert .rest,
+  .expert .fights,
+  .expert .fight {
+    align-items: flex-end;
+  }
+  .fight {
+    flex: none;
+    display: flex;
+    justify-content: center;
+    gap: var(--gap);
+    width: calc(var(--span) * var(--w));
+  }
+  .host {
+    position: relative;
+    padding-bottom: calc(var(--k) * var(--w) * 0.2);
+  }
+  .top {
+    position: relative;
+    z-index: 1;
+  }
+  .attachment {
+    position: absolute;
+    left: 0;
+    top: calc(var(--j) * var(--w) * 0.2);
+  }
+  /* An attacker steps forward into the row's spare room toward the line, under a red chevron that points the way. */
+  .attacking {
+    --toward: -1;
+  }
+  .opponent .attacking {
+    --toward: 1;
+  }
+  .attacking {
+    translate: 0 calc(var(--toward) * var(--w) * 0.3);
+  }
+  .attacking::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    z-index: 2;
+    width: 1.7rem;
+    height: 0.65rem;
+    translate: -50% 0;
+    background: linear-gradient(#ff8a5c, #d23a1e);
+    clip-path: polygon(50% 0, 100% 70%, 100% 100%, 50% 30%, 0 100%, 0 70%);
+    filter: drop-shadow(0 0 4px #ff5a3c);
+  }
+  .expert .attacking::before {
+    top: -0.85rem;
+  }
+  .opponent .attacking::before {
+    bottom: -0.85rem;
+    rotate: 180deg;
+  }
+
+  /* Your hand along the bottom, alone in its row (your piles are in the rail), so it centres on `.main` and so on your
+     emblem. */
+  .bottom {
+    display: flex;
+    justify-content: center;
+    padding-top: 4px;
+  }
+  .expert .hand {
+    /* Battlefield size, unless the row can't hold that many: never overlapped, since overlap would cover strips. */
+    --w: min(var(--wfield), calc(var(--width) / var(--count, 8) - 8px));
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    padding: 0.4rem 0 1.1rem;
+  }
+  /* The fan: each card tilts by its distance from the middle and drops a little at the ends. */
+  .fan {
+    rotate: calc(var(--o) * 2deg);
+    translate: 0 calc(var(--o) * var(--o) * 1px);
+    transition: translate 0.2s;
+  }
+  .fan:hover {
+    z-index: 5;
+    translate: 0 -1.2rem;
+  }
+
+  .centre {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 0;
+  }
+  .centre::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, #c8a45a59 20%, #c8a45a59 80%, transparent);
+  }
+  .hint {
+    position: relative;
+    padding: 4px 14px;
+    border: 1px solid #ffffff14;
+    border-radius: 99px;
+    background: #0b0d10e0;
+    color: #d6e4ff;
+    font-size: 13px;
+  }
+  .choice {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    z-index: 60;
+    translate: -50% 0;
+  }
+
+  /* The rail at the right edge: the opponent's piles at the top, the stack, your piles above the phase button. */
+  .rail {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 6px;
+  }
+  .middle {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .zones {
+    position: relative;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .zone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .label {
+    color: #ffffff80;
+    font-size: 10.5px;
+  }
+  .library,
+  .pile {
+    position: relative;
+    width: 3.1rem;
+    height: calc(3.1rem * 680 / 488);
+    border-radius: 5px;
+  }
+  /* The gradient shows until the back loads. */
+  .library {
+    overflow: hidden;
+    background: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px);
+    box-shadow: 2px 2px 0 #161b25, 4px 4px 0 #10141b;
+  }
+  .library span,
+  .pile .n {
+    position: absolute;
+    left: 50%;
+    bottom: 4px;
+    translate: -50% 0;
+    padding: 0 6px;
+    border-radius: 99px;
+    background: #000c;
+    color: #fff;
+    font-size: 11px;
+  }
+  .pile {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: #000;
+    box-shadow: 0 0 0 1px #000, 0 4px 10px #000a;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .pile.tgt {
+    box-shadow: 0 0 0 2px var(--tgt), 0 0 16px var(--tgt);
+  }
+  .pile.empty {
+    background: transparent;
+    box-shadow: none;
+    border: 1px dashed #ffffff40;
+  }
+  .pile:hover:not(:disabled) {
+    box-shadow: 0 0 0 2px #ffd27a;
+  }
+  /* The count sits on the art; the card's bottom strip stays clear. */
+  .pile .n {
+    top: 30%;
+    bottom: auto;
+  }
+  .library img,
+  .pile img {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .name {
+    display: block;
+    padding: 4px;
+    color: #ddd;
+    font-size: 10px;
+    text-align: left;
+  }
+  .zone-list {
+    --w: 6rem;
+    position: absolute;
+    z-index: 70;
+    width: max-content;
+    max-width: min(44rem, 80vw);
+  }
+  .opponent .zone-list {
+    top: calc(100% + 6px);
+    right: 0;
+  }
+  .expert .zone-list {
+    bottom: calc(100% + 6px);
+    right: 0;
+  }
+  .zone-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .zone-head strong {
+    font: 700 17px/1.2 var(--display);
+  }
+  .zone-head .btn {
+    padding: 3px 10px;
+    border: 1px solid #39404d;
+    background: var(--raised);
+    text-align: center;
+  }
+  .zone-cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    max-height: 70vh;
+    padding: 4px;
+    overflow-y: auto;
+  }
+  .none {
+    color: var(--muted);
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  /* Newest on top and highest; each older card lower and behind, its bottom strip showing. */
+  .stack-cards {
+    --w: 8.5rem;
+    --h: calc(var(--w) * 680 / 488);
+    --step: 1.4rem;
+    position: relative;
+    width: var(--w);
+    height: calc(var(--h) + var(--n) * var(--step));
+  }
+  .stack-card {
+    position: absolute;
+    left: 0;
+    top: calc(var(--d) * var(--step));
+    width: 100%;
+    height: var(--h);
+    border-radius: 4.5% / 3.2%;
+    background: #222;
+    box-shadow: 0 0 0 2px #9fd4ff, 0 0 30px #4fa8ff88;
+    overflow: hidden;
+  }
+  .stack-card img {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .stack-text {
+    margin: 0;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: #000a;
+    font-size: 12px;
+    list-style: none;
+  }
+
+  /* The phase button: Arena's place at the bottom right, in the display face. */
+  .go {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding-bottom: 6px;
+  }
+  .go-btn {
+    padding: 10px 14px 8px;
+    border: 0;
+    border-radius: 99px;
+    background: linear-gradient(#ffcf7a, #e8922b 55%, #c9701c);
+    box-shadow: 0 0 0 2px #3a2208, 0 0 0 3.5px #f5c46c99, 0 8px 22px #000;
+    color: #241503;
+    font: 700 1.45rem/1.05 var(--display);
+    text-shadow: 0 1px 0 #ffe2a666;
+    cursor: pointer;
+  }
+  .go-btn:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+  .go-btn.attack {
+    background: linear-gradient(#ff9a72, #de4a2c 55%, #b5321a);
+    box-shadow: 0 0 0 2px #3a0e06, 0 0 0 3.5px #ff9a7299, 0 8px 22px #000;
+    color: #fff4ec;
+    text-shadow: 0 1px 2px #0008;
+  }
+  .go-btn:disabled {
+    filter: grayscale(1) brightness(0.6);
+    cursor: default;
+  }
+  .sub {
+    padding: 2px;
+    border: 0;
+    background: none;
+    color: #ffffffb0;
+    font-size: 13px;
+    text-decoration: underline #ffffff40;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .sub:hover:not(:disabled) {
+    color: #fff;
+  }
+  .others summary {
+    list-style: none;
+    text-align: center;
+  }
+  .others summary::-webkit-details-marker {
+    display: none;
+  }
+  .others .popover {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 6px);
+    z-index: 70;
+    width: max-content;
+    max-width: 22rem;
+  }
+
+  .menu {
+    position: absolute;
+    z-index: 75;
+    translate: -50% 6px;
+    max-width: 22rem;
+  }
+  .menu.above {
+    translate: -50% calc(-100% - 6px);
+  }
+  .menu .close {
+    color: var(--muted);
+  }
+
+  .log {
+    max-height: 80vh;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    font-size: 12.5px;
+    overflow-y: auto;
+  }
+  .log h2 {
+    margin: 0 0 6px;
+    color: #e5cf9c;
+    font: 700 18px/1.2 var(--display);
+  }
+  .log ol {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding-left: 1.2rem;
+  }
+
+  /* Upright and whole, over the bottom of the log column at its width: the column is beside the table, so the preview
+     never covers a card. Below 1200px the column drops under the table, so the preview sits over the table instead,
+     centred on its height and on the half away from the hovered card (user, 2026-11-03): a log column beside the board
+     there would shrink the cards by a third. Out of flow either way, so it never moves the board. */
+  .preview {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 100;
+    width: 18rem;
+    border-radius: 4.5% / 3.2%;
+    box-shadow: 0 10px 40px #000;
+    pointer-events: none;
+  }
+  @media (max-width: 1200px) {
+    .preview {
+      top: calc(var(--table-h) / 2);
+      bottom: auto;
+      right: 1.5rem;
+      transform: translateY(-50%);
+    }
+    .preview.left {
+      right: auto;
+      left: 1.5rem;
+    }
+  }
+</style>

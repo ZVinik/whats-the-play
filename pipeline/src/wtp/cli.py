@@ -33,11 +33,12 @@ from wtp.forge import (
     missing_cards,
     without_envelope,
 )
-from wtp.history import Held, Rebuilt, rebuild_game, settle_mana, settle_outcomes
+from wtp.history import Held, Rebuilt, _play_text, rebuild_game, settle_mana, settle_outcomes
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
 from wtp.position import VERIFIED_LAYOUTS, rebuilt_gaps
+from wtp.puzzle import PuzzleError, add_held, build_puzzle
 from wtp.replay import Game, iter_games, previous_turn
 from wtp.viewer import describe, sample_turns
 from wtp.worktree import remove_worktree
@@ -491,6 +492,91 @@ def _graph(args: argparse.Namespace) -> int:
     return 0 if graph["status"] == "complete" else 1
 
 
+def _write_lf(path: Path, value: object) -> None:
+    # Bytes, so Windows doesn't turn the repo's LF into CRLF.
+    path.write_bytes((json.dumps(value) + "\n").encode())
+
+
+def _price_ends(helper, row: dict, graph: dict) -> dict[int, tuple[list[str], list[str]] | None]:
+    """The plays held up at each end node, or None where the helper's answer can't be trusted.
+    A dead helper propagates: the caller skips the puzzle rather than ship it half priced."""
+    ov = row["block_overrides"] or None
+    held: dict[int, tuple[list[str], list[str]] | None] = {}
+    for end in (n for n in graph["nodes"] if n["kind"] == "end"):
+        try:
+            r = helper.request(
+                "step", position=row["position"], seed=row["seed"], path=end["path"],
+                held_up=True, **({"block_overrides": ov} if ov else {}),
+            )  # fmt: skip
+        except HelperError as e:
+            if e.code == "helper_died":
+                raise
+            held[end["id"]] = None
+            continue
+        h = r["held_up"]
+        if r["fingerprint"] != end["fingerprint"] or isinstance(h, str):
+            held[end["id"]] = None
+        else:
+            held[end["id"]] = (
+                sorted(_play_text(p) for p in h["plays"]),
+                sorted(_play_text(p) for p in h["unpriced"]),
+            )
+    return held
+
+
+def _puzzles(args: argparse.Namespace) -> int:
+    rows = [json.loads(line) for line in args.rows.read_text("utf-8").splitlines() if line.strip()]
+    rows = sorted(
+        (r for r in rows if r["reason"] == "pinned"), key=lambda r: (r["game_key"], r["turn"])
+    )
+    ids_file = paths.puzzles_dir(args.data_dir) / f"{args.set}-ids.json"
+    # The game-key map stays under data/: published files must not link a puzzle to a game.
+    ids: dict[str, str] = json.loads(ids_file.read_text("utf-8")) if ids_file.exists() else {}
+    oracle = OracleDb.from_jsonl_gz(paths.oracle_file(args.data_dir))
+    args.out.mkdir(parents=True, exist_ok=True)
+    rows = rows[: args.limit]
+    # Numbered from the highest, so IDs never change or get reused. All are assigned and saved
+    # before any build: a crash mid-run must not leave written files whose IDs the map forgot.
+    for row in rows:
+        key = f"{row['game_key']}:{row['turn']}"
+        if key not in ids:
+            top = max((int(i.rsplit("-", 1)[1]) for i in ids.values()), default=0)
+            ids[key] = f"{args.set}-{top + 1:03d}"
+    ids_file.parent.mkdir(parents=True, exist_ok=True)
+    _write_lf(ids_file, ids)
+    for row in rows:
+        pid = ids[f"{row['game_key']}:{row['turn']}"]
+        try:
+            graph = build_graph(
+                row["position"],
+                row["seed"],
+                args.max_nodes,
+                block_overrides=row["block_overrides"] or None,
+                verify=False,
+                helper_factory=ForgeHelper,
+            )
+            # The node count is a cheap check that this graph is the one the row pinned.
+            if graph["status"] != "complete" or len(graph["nodes"]) != row["nodes"]:
+                raise PuzzleError(f"graph changed ({graph['status']}, {len(graph['nodes'])} nodes)")
+            puzzle = build_puzzle(row, graph, oracle, pid)
+            note = ""
+            if args.held_up:
+                with ForgeHelper() as helper:
+                    held = _price_ends(helper, row, graph)
+                add_held(puzzle, graph, held)
+                unknown = sum(v is None for v in held.values())
+                note = f", {len(held) - unknown} ends priced, {unknown} unknown"
+        except (HelperError, PuzzleError) as e:
+            print(f"{pid}: skipped: {e}", file=sys.stderr)
+            continue
+        _write_lf(args.out / f"{pid}.json", puzzle)
+        size = (args.out / f"{pid}.json").stat().st_size / 1024
+        print(f"{pid}: {len(puzzle['nodes'])} nodes, {size:.0f} KB{note}")
+    written = sorted(p.stem for p in args.out.glob("*.json") if p.name != "index.json")
+    _write_lf(args.out / "index.json", [{"id": i} for i in written])
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="wtp")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -548,6 +634,22 @@ def main(argv: list[str] | None = None) -> int:
         "--no-verify", dest="verify", action="store_false", help="skip the second-process check"
     )
     graph.set_defaults(run=_graph)
+    puzzles = sub.add_parser("puzzles", help="write puzzle files for the site from pinned rows")
+    puzzles.add_argument("--set", required=True, help="17Lands set code")
+    puzzles.add_argument("--data-dir", type=Path, default=None, help="defaults to the repo's data/")
+    puzzles.add_argument("--from", dest="rows", type=Path, required=True, help="expert-lines rows")
+    puzzles.add_argument(
+        "--out",
+        type=Path,
+        default=paths.repo_root() / "site" / "public" / "puzzles",
+        help="where the site reads puzzles",
+    )
+    puzzles.add_argument("--max-nodes", type=int, default=1000, help="as expert-lines")
+    puzzles.add_argument("--limit", type=int, default=None, help="build only the first N rows")
+    puzzles.add_argument(
+        "--held-up", action="store_true", help="price the plays held up at each end (starts Forge)"
+    )
+    puzzles.set_defaults(run=_puzzles)
     rm = sub.add_parser("remove-worktree", help="remove a git worktree, refusing if it holds links")
     rm.add_argument("path", type=Path)
     rm.set_defaults(run=lambda a: remove_worktree(a.path))

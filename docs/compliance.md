@@ -22,6 +22,7 @@ Sources: https://scryfall.com/docs/api, https://scryfall.com/docs/api/images
 - "You may not simply repackage, republish, or proxy Scryfall data."
 - "Do not cover, crop, or clip off the copyright or artist name on card images." Users "should be able to identify the artist and source of the image somehow."
 - Don't use the data or images in a way that implies Scryfall endorsed you, or that the cards come from a game other than Magic: The Gathering.
+- **Card back (user, 2026-11-03):** hidden cards (the opponent's hand, libraries) show the standard Magic card back from `backs.scryfall.io`, the image behind every card's `card_back_id` in the bulk data. It is Wizards art used under the Fan Content Policy like the card faces, has no artist or copyright line to keep visible, and is never used as the site's own branding. Checked against the terms above on 2026-11-03.
 - API endpoints have hard rate limits. "Your User-Agent header must be accurate to your usage context." Bulk data files are the intended way to get card data in volume.
 
 ## 17Lands

@@ -5,7 +5,9 @@ Forge's AI blocks however it likes, but 17Lands records which attackers were blo
 the graph with the AI's blocks only locates the block declarations (the checkpoints of lines that
 agree with the record); `blocks` lists what the opponent could declare at each; and the graphs
 rebuilt with the recorded-consistent blocks as overrides decide the turn. A turn is used only if all
-of that leaves exactly one outcome (spec, Puzzle selection 3)."""
+of that leaves exactly one outcome (spec, Puzzle selection 3). The pinned graph then keeps the
+recorded blocks only at the expert's own declaration: every other one gets the AI's, because the
+real opponent never faced those boards (the site labels them simulated)."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -75,7 +77,7 @@ _BEFORE_MAIN = frozenset({"UNTAP", "UPKEEP", "DRAW"})
 _ID_FIELDS = ("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "order")
 
 
-def _label_ids(label: dict) -> set[int]:
+def label_ids(label: dict) -> set[int]:
     ids: set[int] = set()
 
     def walk(v: Any) -> None:
@@ -110,7 +112,7 @@ def _uncompared(graph: dict, path: tuple[int, ...]) -> tuple[int, ...]:
             for c in side.get(zone, ())
             if c.get("sampled") or c.get("hidden")
         }
-        if any(_label_ids(o["label"]) & guessed for o in node["options"]):
+        if any(label_ids(o["label"]) & guessed for o in node["options"]):
             out.append(i)
         node = nodes[next(o["child"] for o in node["options"] if o["index"] == index)]
     return tuple(out)
@@ -153,6 +155,37 @@ def _stopped(graph: dict) -> Verdict | None:
     return _verdict(why, graph)
 
 
+def _narrow(
+    helper: Helper,
+    position: dict,
+    seed: int,
+    max_nodes: int,
+    line: Line,
+    graph: dict,
+    hyp: dict,
+    block_key: dict[tuple[int, ...], str],
+    rec: Recorded,
+    lk: Lookups,
+) -> tuple[dict, dict] | Verdict:
+    """Rebuild the graph with the recorded blocks at the pinned line's declaration only. Option
+    indices depend on the position alone and nothing before the checkpoint sees an override, so
+    the path survives; the match checks it anyway. `uncompared` may change, since a merged node's
+    view comes from the first path found."""
+    if not hyp:
+        return graph, hyp
+    key = block_key[line.checkpoint or ()]
+    one = {key: hyp[key]}
+    if hyp == one:
+        return graph, hyp
+    g = _graph(helper, position, seed, max_nodes, block_overrides=one)
+    if stop := _stopped(g):
+        return stop
+    kept = match_lines(g, rec, lk).lines
+    if any(ln.path == line.path and ln.outcome == line.outcome for ln in kept):
+        return g, one
+    return _verdict("blocks_rebuild", g)
+
+
 def expert_line(
     helper: Helper,
     position: dict,
@@ -175,6 +208,7 @@ def expert_line(
     # Only ends on lines that can count may label the turn: on an attacking turn the AI's blocks
     # are a guess, so only the override graphs' overridden lines count, as for `found`.
     pruned = not rec.attackers and bool(first.unfired)
+    block_key: dict[tuple[int, ...], str] = {}
     found: list[tuple[Line, dict, dict]] = []  # line, its graph, that graph's overrides
     if not rec.attackers:
         found = [(ln, ai, {}) for ln in first.lines]
@@ -182,7 +216,6 @@ def expert_line(
         if not first.checkpoints:
             return _verdict("no_match", ai)
         options: dict[str, list[dict]] = {}
-        fingerprint: dict[tuple[int, ...], str] = {}
         for cp in first.checkpoints:
             try:
                 reply = helper.request("blocks", position=position, seed=seed, path=list(cp))
@@ -191,8 +224,9 @@ def expert_line(
                 if e.code == "helper_died":
                     raise
                 return _verdict(f"blocks:{e.code}", ai)
-            fp = fingerprint[cp] = reply["fingerprint"]
-            # Two lines reaching one declaration share it: same position, same assignments.
+            fp = block_key[cp] = reply["block_key"]
+            # Lines reaching one declaration, or differing only in which lands are tapped, share
+            # its key: same assignments.
             names = card_names(reply["state"])
             options.setdefault(
                 fp, [a for a in reply["assignments"] if blocks_consistent(a, names, rec)]
@@ -203,7 +237,7 @@ def expert_line(
         n = max(map(len, options.values()))
         if n > MAX_HYPOTHESES:
             return _verdict("too_many_block_hypotheses", ai)
-        # A line passes one block declaration, so pairing the k-th choices across fingerprints
+        # A line passes one block declaration, so pairing the k-th choices across block keys
         # tests every choice for every line in `n` graphs instead of their product.
         for k in range(n):
             hyp = {fp: a[k] if k < len(a) else a[0] for fp, a in options.items()}
@@ -212,8 +246,8 @@ def expert_line(
                 return stop
             m = match_lines(g, rec, lk)
             # A line whose checkpoint is unknown or got no override was blocked by the AI.
-            found += [(ln, g, hyp) for ln in m.lines if fingerprint.get(ln.checkpoint or ()) in hyp]
-            pruned = pruned or any(fingerprint.get(cp or ()) in hyp for cp in m.unfired)
+            found += [(ln, g, hyp) for ln in m.lines if block_key.get(ln.checkpoint or ()) in hyp]
+            pruned = pruned or any(block_key.get(cp or ()) in hyp for cp in m.unfired)
     outcomes = list(dict.fromkeys(ln.outcome for ln, _, _ in found))
     if not outcomes:
         return _verdict("trigger_unfired" if pruned else "no_match", ai, pruned=pruned)
@@ -228,6 +262,14 @@ def expert_line(
                 "ambiguous", ai, pruned=pruned, detail=detail, differs=differs, kills=kills
             )
         ln, g, hyp = next(f for f in found if f[0].outcome == settled)
+        narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+        if isinstance(narrowed, Verdict):
+            return narrowed
+        g, hyp = narrowed
         return _verdict("pinned", g, ln, hyp, pruned, "later_turns", differs, kills)
     ln, g, hyp = found[0]
+    narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+    if isinstance(narrowed, Verdict):
+        return narrowed
+    g, hyp = narrowed
     return _verdict("pinned", g, ln, hyp, pruned)
