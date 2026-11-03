@@ -94,6 +94,18 @@ git add pipeline/src/wtp/grade.py pipeline/src/wtp/cli.py pipeline/tests/test_gr
 git commit -m "feat: grade pinned turns from their plans (wtp grade)"
 ```
 
+### Amendment 1 (Gate 1, 2026-11-03, approved by the user)
+
+Gate 1 as built failed two bars (1s: 1 of 3; medians 4 vs 4). Measured causes and the changes (ledger, Gate 1):
+
+- **A1. A discard in the cleanup step adds no item.** A `discard` node whose `phase` is `"CLEANUP"` (discarding to hand size) gives no item and never sets `chosen`. Discards a card causes (any other phase: HOB-004's and HOB-009's) still count. Why: HOB-005 and HOB-008, both graded 1, are 1s except for the end-of-turn discard to seven (HOB-005: 10 plans with it, 2 without); the design's measurement counted no discards. Test: `test_cleanup_discard_adds_no_plan` (a cleanup discard over two known cards: same `.plans` and `.grade` as without the node; the same node in `MAIN2` sets `chosen`).
+- **A2. Only creatures are creatures.** Contested and racing read only opposing battlefield cards that are creatures: the oracle `type_line` contains `Creature`; a token not in the oracle counts if its toughness is at least 1. Not every card with a `power` field: lands carry power 0 in views, so "the opponent controls a creature" held with only lands. **Racing also needs an opposing creature that could attack next turn**: one without `defender` and whose text has no "can't attack" (holding back to block a 0/4 wall changes nothing). Tests: `test_lands_are_not_creatures` (the opponent controls only an untapped land, or a Treasure token: the attack adds no item); `test_defender_does_not_make_racing` (the opponent's only creature has defender: no item). Changes no grade on the 19.
+- **A3. An attacker that can't be blocked is never contested.** Only the bare sentence: the attacker's own face text, normalised (`matching.normalise`, so its name is `~`), has `~ can't be blocked.` at the start of a line or sentence. "Can't be blocked this turn", "except by", "as long as ...", and "other creatures you control can't be blocked" stay as today. Such an attacker has no blockers; it can still be racing. Why: Bilbo, Luckwearer (HOB-007, HOB-019) was read as attacking into blockers. Test: `test_unblockable_attacker_is_not_contested` (with a TST card; plus a conditional "As long as you control an artifact, ~ can't be blocked." attacker that stays contested).
+- **A4. Constants: a contested attack weighs +2, a racing one +1** (`CONTESTED_WEIGHT = 2`, `RACING_WEIGHT = 1`; spells and choice stay +1, cap 5). Provisional: on the 19 with A1–A3 it is the setting nearest the plan that passes all three bars (3+ median 5 vs 2s 4; no attack on the 19 is racing, so racing's weight is untested), and one puzzle moving would flip it, so Gate 2's blind grades are its real test. `test_two_spells_and_a_contested_attack` becomes `(6, 5)`; new `test_attack_weights` pins both below the cap: one spell plus a contested attack is 4, plus a racing attack is 3.
+- **Docstring blind spots** (one line each, no code): an opposing vehicle with a crew, a manland, flash creatures and tricks can block though not creatures or not on the board; a discard payoff can make a cleanup discard the play; evasion or "can't block" granted this turn (view keywords from a pump) is not read from text.
+
+Review Focus 1 still holds: A1 removes only cleanup discards, and A2–A3 only narrow when an attack counts. Reviewed 2026-11-03 by a technical and a Limited reviewer; their findings are folded in above.
+
 ### Gate 1: Calibration on the 19 (stop)
 
 - [ ] Run: `.venv/Scripts/python.exe -m wtp grade --puzzles site/public/puzzles --grades docs/grades/HOB.json`. (Writes `grade` into the 19 local, gitignored puzzle files: harmless.)
