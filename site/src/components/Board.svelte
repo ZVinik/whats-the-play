@@ -10,6 +10,7 @@
   import Card from "./Card.svelte";
   import ChoicePanel from "./ChoicePanel.svelte";
   import Controls from "./Controls.svelte";
+  import Lands, { type Extra } from "./Lands.svelte";
 
   // `children` is the page title: App passes it in so the top bar is one row, with the controls inside the
   // fieldset that Lock in disables.
@@ -228,7 +229,7 @@
 </script>
 
 <!-- `group` is a pile of identical lands: a click picks its next unpicked one. -->
-{#snippet card(seat: Seat, c: ViewCard, extra: { group?: number[]; tag?: string; hand?: boolean } = {})}
+{#snippet card(seat: Seat, c: ViewCard, extra: Extra = {})}
   {@const group = extra.group ?? [c.id]}
   {@const n = group.filter((id) => selected.includes(id)).length}
   <Card
@@ -269,7 +270,7 @@
       {/each}
     </div>
     <div class="back" {...dropzone}>
-      <div class="lands">{#each lay.lands as pile (pile.card.id)}{@render card(seat, pile.card, { group: pile.ids })}{/each}</div>
+      <Lands {seat} piles={lay.lands} {card} />
       <div class="player">
         {#if board && sel.has(seat)}
           <button type="button" class="life tgt" class:selected={selected.includes(seat)} onclick={() => choosePick([seat])}>{p.life}</button>
@@ -493,17 +494,6 @@
     align-items: center;
     gap: 12px;
     min-height: 6rem;
-  }
-  .lands {
-    --w: 4rem;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 14px 16px;
-    padding: 8px 0 0 8px;
-  }
-  .expert .lands {
-    align-items: flex-end;
   }
   .player {
     display: flex;
