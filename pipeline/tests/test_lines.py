@@ -488,7 +488,8 @@ def counter_end(on: str, **kw) -> dict:
 def counter_target_graph(first_kind: str = "priority", second_end: dict | None = None) -> dict:
     """Two lines to the same end but for where the counter went. Their paths, (0, 0, 0) and
     (0, 0, 1), differ at position 2, a `targets` node. With `first_kind` "attackers" the root's
-    two options lead to separate targets nodes, so the paths (0, 0) and (1, 1) differ twice."""
+    two options lead to separate targets nodes, so the paths (0, 0) and (1, 0) differ at position 0,
+    the attackers root."""
     g = Graph()
     g.nodes[0]["kind"] = first_kind
     ends = (counter_end("Hawk"), second_end or counter_end("Owl"))
@@ -505,6 +506,19 @@ def counter_target_graph(first_kind: str = "priority", second_end: dict | None =
     return done(g)
 
 
+def two_target_graph() -> dict:
+    """Paths (0, 0, 0) and (0, 1, 1) differ at positions 1 and 2, both `targets` nodes: the counter
+    went where it did by two choices, not one."""
+    g = Graph()
+    a = g.opt(0, PASS, g.node(kind="targets"))
+    target = lambda n: {"action": "target", "targets": [n]}  # noqa: E731
+    for first, ends in ((5, ("Hawk", "Hawk")), (6, ("Hawk", "Owl"))):
+        b = g.opt(a, target(first), g.node(kind="targets"))
+        for second, on in zip((5, 6), ends, strict=True):
+            g.opt(b, target(second), g.end(counter_end(on)))
+    return done(g)
+
+
 def run_unsettled(lk, graph: dict, settle=lambda o: ("several", ())):
     return expert_line(Helper(graph), POSITION, rec(counter_end("Hawk")), lk, 7, 100, settle)
 
@@ -518,6 +532,11 @@ def test_unsettled_counter_target_is_pinned_ungraded(lk):
 
 def test_fallback_needs_a_single_divergence(lk):
     v = run_unsettled(lk, counter_target_graph("attackers"))
+    assert (v.reason, v.detail) == ("ambiguous", "later_turns:several")
+
+
+def test_fallback_needs_a_single_divergence_among_targets(lk):
+    v = run_unsettled(lk, two_target_graph())
     assert (v.reason, v.detail) == ("ambiguous", "later_turns:several")
 
 

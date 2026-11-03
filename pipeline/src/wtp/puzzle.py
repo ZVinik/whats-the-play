@@ -140,7 +140,7 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
         # The pinned line's counter went on a creature the record couldn't name (lines.py).
         **(
             {"guessed": ["counter_target"]}
-            if str(row.get("detail")).startswith("counter_fallback")
+            if (row.get("detail") or "").startswith("counter_fallback")
             else {}
         ),
         "cards": cards,
