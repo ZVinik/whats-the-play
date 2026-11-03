@@ -440,21 +440,50 @@ describe("Board mana", () => {
     expect(target.querySelector(".choice")).toBeNull();
   });
 
-  it("hovering Shock glows the one Mountain it will tap", () => {
+  it("hovering Shock glows the one Mountain it will tap, and the pile stays whole", () => {
     render([], manaPuzzle);
+    const count = () => target.querySelectorAll("[data-card]").length;
+    const before = count();
     hover(10);
-    expect(cardEl(1).classList.contains("gold")).toBe(true);
+    expect(count()).toBe(before);
     expect(target.querySelectorAll(".gold").length).toBe(1);
+    expect(cardEl(2).classList.contains("gold")).toBe(true);
+    expect(target.querySelectorAll(".copy.lit").length).toBe(0);
   });
 
-  it("a hover never resizes the board, though the glow splits a pile", () => {
+  it("a pile of three where the cast taps two lights its face and one copy", () => {
+    const lands = [1, 2, 3].map((id) => land(id, "Mountain"));
+    const hand = [card(10, "Twin", { power: 0, toughness: 0 })];
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { hand, battlefield: lands } }), [[0, { action: "cast", card: 10, face: "Twin" }, 1]]),
+        node(1, "priority", view({ expert: { battlefield: [land(1, "Mountain", { tapped: true }), land(2, "Mountain", { tapped: true }), lands[2]] } })),
+      ],
+      { cards: { Mountain: { ...info("Mountain"), land: true, mana: ["{T}: Add {R}."] }, Twin: { ...info("Twin"), costs: ["{R}{R}"] } } },
+    );
+    render([], p);
+    hover(10);
+    expect(target.querySelectorAll(".gold").length).toBe(1);
+    expect(target.querySelectorAll(".copy.lit").length).toBe(1);
+  });
+
+  it("a hover never resizes the board", () => {
     render([], manaPuzzle);
     const fit = () => target.querySelector<HTMLElement>(".main")!.getAttribute("style");
     const before = fit();
     hover(10);
-    expect(cardEl(1).classList.contains("gold")).toBe(true);
-    expect(cardEl(2).classList.contains("gold")).toBe(false);
     expect(fit()).toBe(before);
+  });
+
+  it("the preview closes when a drag starts and does not open during one", () => {
+    render([], manaPuzzle);
+    hover(10);
+    expect(target.querySelector(".preview")).not.toBeNull();
+    cardEl(10).querySelector("button")!.dispatchEvent(new Event("dragstart", { bubbles: true }));
+    flushSync();
+    expect(target.querySelector(".preview")).toBeNull();
+    hover(11);
+    expect(target.querySelector(".preview")).toBeNull();
   });
 
   it("sizes cards from the board's measured width, not a container query", () => {

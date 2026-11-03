@@ -57,7 +57,7 @@
   let width = $state(0);
   // Kept with its path like `picked`: mouseleave never fires on a card that leaves the DOM (cast, played), so a
   // preview from an earlier node must read as gone.
-  let hovered = $state<{ at: string; src: string; left: boolean } | null>(null);
+  let hovered = $state<{ at: string; src: string } | null>(null);
   const preview = $derived(hovered?.at === here ? hovered : null);
 
   // The lands the user tapped by hand (card IDs), kept with the priority node they were tapped at, and not with `here`:
@@ -236,6 +236,7 @@
           ondragstart: (e: DragEvent) => {
             if (frozen()) return e.preventDefault();
             dragging = c.id;
+            hovered = null;
             e.dataTransfer?.setData("text/plain", "card");
           },
           ondragend: () => (dragging = null),
@@ -260,10 +261,10 @@
     },
   };
 
-  // The preview goes on the side of the screen away from the card, so it never covers what is being read.
-  function hover(large: string | null, el: HTMLElement) {
-    const r = el.getBoundingClientRect();
-    hovered = large ? { at: here, src: large, left: r.left + r.width / 2 > innerWidth / 2 } : null;
+  // The preview always sits over the log column, never the table, and a drag closes it and keeps it shut: either would
+  // cover or move the board under the pointer.
+  function hover(large: string | null) {
+    hovered = large && dragging === null ? { at: here, src: large } : null;
   }
 
   const toggle = (key: string) => (open = open.includes(key) ? open.filter((k) => k !== key) : [key]);
@@ -274,7 +275,7 @@
   // attachment stays a single card so the attachment can tuck under it. A card attached to a host in the other seat's
   // row has nothing to tuck under, so it is drawn on its own. Creatures (animated lands too) face the centre line; those
   // in combat are drawn in their fight's column instead, so a blocker sits opposite its attacker.
-  function layout(p: ViewPlayer, lit: Set<number>) {
+  function layout(p: ViewPlayer) {
     const ids = new Set(p.battlefield.map((c) => c.id));
     const hosts = new Set(p.battlefield.map((c) => c.attached_to));
     const fighting = new Set(view.combat.flatMap((c) => [c.attacker, ...c.blockers]));
@@ -284,17 +285,16 @@
     const piles = new Map<string, { card: ViewCard; ids: number[] }>();
     for (const c of back.filter(piled)) {
       // cardText holds everything that sets a land apart (tapped, counters, damage); options match on it too.
-      const key = cardText(puzzle, view, c.id) + (pool.includes(c.id) ? "|pool" : lit.has(c.id) ? "|glow" : "");
+      const key = cardText(puzzle, view, c.id) + (pool.includes(c.id) ? "|pool" : "");
       // The newest copy is the pile's top (ids[0]), so a land just played lands on top, where its slide shows.
       piles.set(key, { card: c, ids: [c.id, ...(piles.get(key)?.ids ?? [])] });
     }
     const front = loose.filter((c) => isCreature(c) && !fighting.has(c.id));
     return { lands: [...piles.values()], others: back.filter((c) => !piled(c)), front };
   }
-  const lays = $derived({ expert: layout(view.expert, glow), opponent: layout(view.opponent, glow) });
-  // The fit reads the piles without the hover's glow: a glow that resized the board would move the hovered card from
-  // under the pointer, end the hover, and loop (at some window heights Chromium then dropped the whole board).
-  const still = $derived({ expert: layout(view.expert, new Set()), opponent: layout(view.opponent, new Set()) });
+  // Piles never key on the hover or drag glow: a glow that moved or resized the board would end the hover under the
+  // pointer and loop (in Chromium it once dropped the whole board). Only the user's own actions may change the layout.
+  const lays = $derived({ expert: layout(view.expert), opponent: layout(view.opponent) });
   const byId = (id: number) => SEATS.flatMap((s) => view[s].battlefield.map((c) => ({ c, s }))).find((x) => x.c.id === id);
   const attachedTo = (s: Seat, id: number) => view[s].battlefield.filter((x) => x.attached_to === id);
   const dropText = (n: number) => (n ? `${n} land${n > 1 ? "s" : ""} played` : "No land played");
@@ -318,7 +318,7 @@
   );
   const fit = $derived.by(() => {
     const sides = SEATS.map((s) => {
-      const { lands, others, front } = still[s];
+      const { lands, others, front } = lays[s];
       const tuck = (c: ViewCard) => TUCK * attachedTo(s, c.id).length;
       const fronts = row(front.map((c) => across(c)));
       const backW = row(lands.map((p) => across(p.card, p.ids.length))) + EDGE + row(others.map((c) => across(c))) + 2 * GAP;
@@ -341,7 +341,7 @@
   <Card
     {puzzle}
     card={c.hidden ? c : { ...c, tapped: c.tapped || pool.includes(c.id), sick: c.sick && seat === view.active }}
-    gold={group.some((id) => glow.has(id))}
+    gold={group.filter((id) => glow.has(id)).length}
     bad={unpayable(c.id) ? badTip : undefined}
     onaim={(on) => (aimed = on ? { at: here, id: c.id } : null)}
     count={group.length}
@@ -565,9 +565,9 @@
       <p class="none">Nothing yet. Your plays show up here.</p>
     {/if}
   </section>
+  {#if preview}<img class="preview" src={preview.src} alt="" />{/if}
 </div>
 
-{#if preview}<img class="preview" class:left={preview.left} src={preview.src} alt="" />{/if}
 
 <style>
   .topbar {
@@ -585,8 +585,9 @@
     line-height: 1.3;
   }
   .arena {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 15rem;
+    grid-template-columns: minmax(0, 1fr) 18rem;
     gap: 12px;
     align-items: start;
   }
@@ -1233,20 +1234,21 @@
     padding-left: 1.2rem;
   }
 
-  /* Upright and whole, fixed on the screen's far side from the card. */
+  /* Upright and whole, over the bottom of the log column at its width: the column is beside the table, so the preview
+     never covers a card. Below 1200px the column drops under the table and nothing beside it is free, so it is hidden. */
   .preview {
-    position: fixed;
-    top: 50%;
-    right: 16px;
+    position: absolute;
+    right: 0;
+    bottom: 0;
     z-index: 100;
-    height: min(26.5rem, 90vh);
+    width: 18rem;
     border-radius: 4.5% / 3.2%;
     box-shadow: 0 10px 40px #000;
-    translate: 0 -50%;
     pointer-events: none;
   }
-  .preview.left {
-    left: 16px;
-    right: auto;
+  @media (max-width: 1200px) {
+    .preview {
+      display: none;
+    }
   }
 </style>

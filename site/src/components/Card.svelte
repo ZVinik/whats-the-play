@@ -11,17 +11,17 @@
     selected?: boolean;
     tgt?: boolean; // a choice on the board can take this card
     dim?: boolean; // a choice is open and this card is not an answer
-    gold?: boolean; // a land the hovered or dragged spell will tap
+    gold?: number; // how many of a pile the hovered or dragged spell will tap, counted from the top
     bad?: string; // why the pool can't pay for this card, shown as its tooltip
     chosen?: number; // how many of a pile are picked
     draggable?: boolean;
     ondragstart?: (e: DragEvent) => void;
     ondragend?: () => void;
     onclick?: (e: MouseEvent) => void;
-    onhover?: (large: string | null, el: HTMLElement) => void; // the Board draws the preview, outside any rotation
+    onhover?: (large: string | null) => void; // the Board draws the preview, outside any rotation
     onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
   };
-  let { puzzle, card, count = 1, tag, selected = false, tgt = false, dim = false, gold = false, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
+  let { puzzle, card, count = 1, tag, selected = false, tgt = false, dim = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
 
   const image = $derived(imageFor(puzzle, card));
   const creature = $derived(isCreature(card));
@@ -74,7 +74,7 @@
   class:selected
   class:tgt
   class:dim
-  class:gold
+  class:gold={gold > 0}
   class:bad={!!bad}
   class:clickable={!!onclick && !card.hidden}
   style:--n={count - 1}
@@ -82,17 +82,17 @@
   data-name={card.name}
   role="presentation"
   onmouseenter={(e) => {
-    onhover?.(image?.large ?? null, e.currentTarget);
+    onhover?.(image?.large ?? null);
     onaim?.(true);
   }}
   onmouseleave={(e) => {
-    onhover?.(null, e.currentTarget);
+    onhover?.(null);
     onaim?.(false);
   }}
 >
   <div class="turn">
     {#each under as depth (depth)}
-      <span class="copy" style:--i={depth}>{#if image}<img src={image.src} alt="" />{/if}</span>
+      <span class="copy" class:lit={depth < gold} style:--i={depth}>{#if image}<img src={image.src} alt="" />{/if}</span>
     {/each}
     {#if onclick && !card.hidden}
       <button type="button" class="face" title={bad} {draggable} {ondragstart} {ondragend} {onclick}>{@render face()}</button>
@@ -100,7 +100,7 @@
       <div class="face">{@render face()}</div>
     {/if}
   </div>
-  {#if count > 1}<span class="count">x{count}</span>{/if}
+  {#if count > 1}<span class="count" class:glowing={gold > 0}>{gold > 0 ? `${gold} of ${count}` : `x${count}`}</span>{/if}
   {#if chosen}<span class="count picked">{chosen} picked</span>{/if}
 </div>
 
@@ -173,7 +173,15 @@
     box-shadow: 0 0 0 2px var(--tgt), 0 0 18px var(--tgt);
   }
   .gold .face {
-    box-shadow: 0 0 0 2px var(--gold), 0 0 18px var(--gold);
+    box-shadow: 0 0 0 2px var(--gold);
+  }
+  /* Only a thin ring, no blur: a blur would haze the deeper copies' artist lines. */
+  .copy.lit {
+    box-shadow: 0 0 0 2px var(--gold);
+  }
+  .count.glowing {
+    background: var(--gold);
+    color: #15171c;
   }
   .bad .face,
   .bad:hover button.face {
