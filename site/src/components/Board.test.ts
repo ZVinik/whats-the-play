@@ -462,9 +462,16 @@ describe("Board mana", () => {
       { cards: { Mountain: { ...info("Mountain"), land: true, mana: ["{T}: Add {R}."] }, Twin: { ...info("Twin"), costs: ["{R}{R}"] } } },
     );
     render([], p);
+    const badge = () => target.querySelector(".count")!;
+    expect(badge().textContent).toBe("x3");
     hover(10);
     expect(target.querySelectorAll(".gold").length).toBe(1);
     expect(target.querySelectorAll(".copy.lit").length).toBe(1);
+    expect(badge().textContent).toBe("2 of 3");
+    expect(badge().classList.contains("glowing")).toBe(true);
+    cardEl(10).dispatchEvent(new MouseEvent("mouseleave"));
+    flushSync();
+    expect(badge().textContent).toBe("x3");
   });
 
   it("a hover never resizes the board", () => {
