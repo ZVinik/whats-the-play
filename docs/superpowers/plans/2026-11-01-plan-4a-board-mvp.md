@@ -905,3 +905,45 @@ User rulings (2026-11-02):
 - [ ] **Step 5: Commit.** Message: `fix(site): life totals fixed at the centre of the board's edges`.
 
 **Gate B resumes** after Task 15: the user plays on, at least 5 puzzles in all.
+
+### Amendment after Gate B's third look (2026-11-03): Task 16
+
+The user's look at HOB-003 after Task 15, in a window about 1115 CSS px wide, found three things. Lands and equipment sit out at the table's edges and don't read as part of the user's board. The hand isn't centred on the life total. The opponent's hand doesn't look like Arena's. The reference is a screenshot from an Arena stream the user sent (not committed: it shows a streamer's webcam and chat names). Measured on it, in battlefield card widths (w, about 95 px there):
+- Your life emblem is about 1.4 w across. It sits lower than the back row, between it and the hand: its top is level with about the middle of the back-row cards and its badge rests on the hand's top edge.
+- The back row packs toward the centre. Lands end about 1 w left of the board's centre and other permanents start right of the emblem, a clear gap from it. The outer ends are empty unless the row is full.
+- Your hand is centred on your emblem.
+- The opponent's hand is a fan of card backs at the table's top edge, each about 0.7 w wide, tilted like your hand's fan, the top part cut off by the edge, centred behind their emblem, which overlaps them.
+
+Controller fix before this amendment (user ruling 2026-11-03, d055bbd): below 1200 px, where the log column drops under the table, the hover preview opens over the table on the half away from the hovered card, centred on the table's height. Keeping the column beside the board there shrank HOB-003's cards from 106 to 70 px at 1115×838. This replaces Task 14's "hidden below 1200 px" ruling. The stability check's "preview over the table" test applies only at widths of 1200 px and above.
+
+### Task 16: Back row packed around the emblem, hand centred on it, the opponent's hand as in Arena
+
+**Files:**
+- `site/src/components/Lands.svelte`: `.row`, `.lands` and `.others` (~33–48; the halves pack toward the centre).
+- `site/src/components/Board.svelte`:
+  - `fit` and its comment (~305–345; `EDGE`, `EDGE_H`, `edgeH`, `backW`, `backH`, `HAND`);
+  - the `edge` snippet (~397–423) and `emblem` (~382–395);
+  - `side` (~425–458; `.bottom` and the hand);
+  - CSS: `.edge`, `.expert .edge`, `.facts`, `.slot` (~655–725), `.opponent .hand` (~726–736), `.life` (~738 on), `.bottom`, `.expert .hand`, `.fan`, `.fan:hover` (~956–985).
+- `site/src/components/Card.svelte`: the `.back` style (`.hidden`), only if the opponent's backs need it.
+- Tests: `Board.test.ts` (Task 15's emblem, slot and `fit` tests, ~400–480).
+- Reference: the measurements above, and `docs/mockups/arena/board-and-stack.png` for the emblem and the hand.
+
+**Interfaces:**
+- **Back row:** lands right-aligned against the centre column, other permanents left-aligned against it (`justify-content: flex-end` / `flex-start`). The centre column stays reserved and `fit` keeps `2 × max(lands, others) + EDGE + 2 × GAP`, so both emblems stay at `.main`'s centre within 2 px.
+- **Your emblem sits lower:** its badge rests on the hand row's top edge and its top sits about halfway up the back-row cards. The facts, step ladder, pool slot and pills stay in the centre column above it, or move beside it, whichever fits. Nothing moves when the pool or notice appears (Task 15's rule). The emblem may extend below the back row only into space `fit` counts (`HAND` or the column's height), never over a card's artist/© strip.
+- **The hand is centred on your emblem** (within 2 px): `.bottom` becomes `1fr auto 1fr` (zones in the first column, the hand in the middle; the third column is empty or balances the zones), so the zones never push the hand.
+- **The opponent's hand:** a fan of CSS card backs at the table's top edge, each about 0.7 w wide, tilted by distance from the middle like `.fan`, the top cut off by `.table`'s top edge (`overflow: clip` on the strip that holds them), centred on the opponent's emblem and drawn behind it. "N in hand" stays as text. The backs are CSS, not an image: the CSP allows images only from cards.scryfall.io. `fit` counts the strip's visible height.
+- **Your life emblem paints above your hand,** a hovered (lifted) card included (Task 15 review minor). Life targets (`button.life.tgt`) keep working.
+
+- [ ] **Step 1: Write the failing tests** where jsdom can show them:
+  - `.lands` packs to the end and `.others` to the start (class or style hook the test can read);
+  - `.bottom` has the zones and the hand in separate grid areas, with the hand in the middle one;
+  - the opponent's hand renders one back per hidden card inside a clipping strip, before their emblem in paint order (or with a lower z-index);
+  - Task 15's tests still pass, rewritten where they assume the old column.
+- [ ] **Step 2: Run them and confirm they fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run them and confirm they pass,** then the visual check: HOB-003, HOB-008, HOB-012 and HOB-017 at 1600×1000, at scale 1.5, and at 1115×838 scale 1.5 (the user's window), beside the measurements above. The controller runs the stability check, which also requires both `.life` centres and the hand's centre within 2 px of `.main`'s centre on all 19 puzzles.
+- [ ] **Step 5: Commit.** Message: `fix(site): the back row packs around the life emblem, and the hands centre on it`.
+
+**Gate B resumes** after Task 16: the user plays on, at least 5 puzzles in all.
