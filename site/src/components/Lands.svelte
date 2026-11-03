@@ -24,9 +24,9 @@
 </script>
 
 <div class="row">
-  <div class="lands">{#each piles as pile (pile.card.id)}{@render card(seat, pile.card, { group: pile.ids })}{/each}</div>
+  <div class="lands" data-pack="end">{#each piles as pile (pile.card.id)}{@render card(seat, pile.card, { group: pile.ids })}{/each}</div>
   {@render edge(seat)}
-  <div class="others">{#each others as c (c.id)}{@render place(seat, c)}{/each}</div>
+  <div class="others" data-pack="start">{#each others as c (c.id)}{@render place(seat, c)}{/each}</div>
 </div>
 
 <style>
@@ -41,14 +41,17 @@
     min-height: calc(var(--w) * 680 / 488);
   }
   /* Both halves pack toward the emblem, a gap from it on each side, so the row reads as one board; the outer ends stay
-     empty until a half is full (user, 2026-11-03). */
+     empty until a half is full (user, 2026-11-03). The packing is read from data-pack, which a test can see. */
   .lands,
   .others {
     display: flex;
     align-items: inherit;
     gap: calc(var(--w) * 0.14);
   }
-  .lands {
+  [data-pack="end"] {
     justify-content: flex-end;
+  }
+  [data-pack="start"] {
+    justify-content: flex-start;
   }
 </style>

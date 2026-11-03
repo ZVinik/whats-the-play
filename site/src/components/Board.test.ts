@@ -792,6 +792,14 @@ describe("Board edges", () => {
     expect(cols(1, 5, true)).toBeCloseTo(five); // and the other way round
   });
 
+  it("both halves of each back row pack toward the emblem: lands to its left end, the rest from its right", () => {
+    render([], edges(2, 1));
+    for (const seat of ["expert", "opponent"]) {
+      const pack = (half: string) => target.querySelector(`.${seat} .back .${half}`)!.getAttribute("data-pack");
+      expect([pack("lands"), pack("others")]).toEqual(["end", "start"]);
+    }
+  });
+
   it("your facts band sits below your tallest back-row card, so a taller pile lowers the emblem and covers no strip", () => {
     const rows = (copies: number) => {
       const battlefield = Array.from({ length: copies }, (_, i) => land(i + 1, "Land 0"));
