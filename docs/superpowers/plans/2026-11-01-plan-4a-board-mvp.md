@@ -693,7 +693,7 @@ Further constraints for Tasks 11–12 (on top of Global Constraints):
     - `compare(...).blocksReal` matches each case.
   - `Board.test.ts`: after walking the simulated case, the log has the "Blocks simulated" line once, right after the attack step. The expert's path has none.
   - `App.test.ts`: the pill reads "(blocks simulated)" on the simulated case.
-- [ ] **Step 2: Run them and confirm they fail.** `.venv/Scripts/python.exe -m pytest pipeline/tests/test_lines.py -q`; `npm --prefix site exec vitest run`.
+- [ ] **Step 2: Run them and confirm they fail.** `.venv/Scripts/python.exe -m pytest pipeline/tests/test_lines.py -q`; `npx vitest run` from `site/`.
 - [ ] **Step 3: Implement,** and add the pipeline-notes line.
 - [ ] **Step 4: Run every test.** `.venv/Scripts/python.exe -m pytest pipeline/tests -q`, `npm --prefix site run check` (svelte-check, then vitest).
 - [ ] **Step 5: Commit.** Message: `fix(lines): real blocks only at the expert's own declaration; site labels simulated blocks`.
