@@ -141,7 +141,11 @@ describe("App choices on the board", () => {
 
 describe("App mana", () => {
   beforeEach(() => vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => manaPuzzle })));
-  const tapped = (id: number) => target.querySelector(`[data-card="${id}"]`)!.classList.contains("tapped");
+  // Mountains 1 and 2 pile together with the newest, 2, on top, so an untapped Mountain 1 is drawn as that pile. Piles
+  // split by tapped state, so the top shows a hidden card's state, and a click on it taps a Mountain that stands in.
+  const land = (id: number) => target.querySelector(`[data-card="${id}"]`) ?? (id === 1 ? target.querySelector('[data-card="2"]') : null);
+  const tapped = (id: number) => land(id)!.classList.contains("tapped");
+  const tapLand = (id: number) => click(land(id)!.querySelector("button"));
 
   it("Shock, then its target, pays by itself with the basic Mountain", async () => {
     await render("#/p/TST-001");
@@ -155,7 +159,7 @@ describe("App mana", () => {
 
   it("a land tapped first pays instead", async () => {
     await render("#/p/TST-001");
-    click(cardButton(5));
+    tapLand(5);
     click(cardButton(10));
     expect(tapped(5)).toBe(true); // held through the targets node
     click(cardButton(20));
@@ -200,7 +204,7 @@ describe("App mana", () => {
 
   it.each(options)("tapping $lands then casting $spell takes payment option $id", async ({ spell, lands }) => {
     await render("#/p/TST-001");
-    for (const id of lands) click(cardButton(id));
+    for (const id of lands) tapLand(id);
     click(cardButton(spell));
     if (spell === 10) click(cardButton(20));
     expect(button("Resolve " + (spell === 10 ? "Shock" : "Cub"))).not.toBeNull();

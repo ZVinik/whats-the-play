@@ -1,5 +1,6 @@
 import { flushSync, mount, unmount } from "svelte";
-import { afterEach, describe, expect, it } from "vitest";
+import { SvelteMap } from "svelte/reactivity";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { choose, start, type Walk } from "../lib/walk";
 import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
 import type { Puzzle } from "../lib/puzzle";
@@ -13,23 +14,24 @@ afterEach(() => {
 });
 
 // The Board owns the walk through a bound prop; the getter/setter pair lets a test read what the Board did to it.
+// A reactive map holds it, as a parent's $state would, so the board redraws when the walk moves.
 function render(path: number[] = [], puzzle: Puzzle = fixture) {
-  let walk: Walk = path.reduce(choose, start(puzzle));
+  const held = new SvelteMap([["walk", path.reduce(choose, start(puzzle))]]);
   target = document.body.appendChild(document.createElement("div"));
   app = mount(Board, {
     target,
     props: {
       get walk() {
-        return walk;
+        return held.get("walk")!;
       },
       set walk(w: Walk) {
-        walk = w;
+        held.set("walk", w);
       },
       onlock: () => {},
     },
   });
   flushSync(); // bind:this (the table a menu is placed against) is set by an effect
-  return { get walk() { return walk; } };
+  return { get walk() { return held.get("walk")!; } };
 }
 
 const click = (el: Element | null) => {
@@ -329,10 +331,11 @@ describe("Board choices", () => {
   it("two picks from one pile, which shows how many are picked", () => {
     const p = kinds("cost", { expert: { battlefield: [land(11), land(12), land(13)] } }, [[0, { cards: [11, 12] }, 1]]);
     const r = render([], p);
-    click(cardEl(11).querySelector("button"));
-    expect(cardEl(11).textContent).toContain("1 picked");
+    // The pile's top is its newest land, 13.
+    click(cardEl(13).querySelector("button"));
+    expect(cardEl(13).textContent).toContain("1 picked");
     expect(r.walk.path).toEqual([]);
-    click(cardEl(11).querySelector("button"));
+    click(cardEl(13).querySelector("button"));
     expect(r.walk.path).toEqual([0]);
   });
 
@@ -415,12 +418,12 @@ describe("Board mana", () => {
     expect(cardEl(1).querySelector("button")).toBeNull();
   });
 
-  it("taps a pile of identical lands one land at a time", () => {
+  it("taps a pile of identical lands one land at a time, from the top", () => {
     render([], manaPuzzle);
-    click(cardEl(1).querySelector("button"));
+    click(cardEl(2).querySelector("button"));
     expect(target.querySelectorAll(".expert .pool span").length).toBe(1);
-    expect(tapped(1)).toBe(true);
-    expect(tapped(2)).toBe(false);
+    expect(tapped(2)).toBe(true);
+    expect(tapped(1)).toBe(false);
   });
 
   it("a payment node is never a list: the site takes the payment after the target", () => {
@@ -458,8 +461,8 @@ describe("Board mana", () => {
 
   it("an over-tapped pool outlines Shock red with a tooltip, and a click does nothing", () => {
     const r = render([], manaPuzzle);
-    click(cardEl(1).querySelector("button"));
     click(cardEl(2).querySelector("button"));
+    click(cardEl(1).querySelector("button"));
     expect(cardEl(10).classList.contains("bad")).toBe(true);
     expect(cardEl(10).querySelector("button")!.title).toBe("Your tapped mana can't pay for this. Click a tapped land to untap it.");
     click(cardEl(10).querySelector("button"));
@@ -468,7 +471,7 @@ describe("Board mana", () => {
 
   it("a pool the spells can use outlines nothing", () => {
     render([], manaPuzzle);
-    click(cardEl(1).querySelector("button"));
+    click(cardEl(2).querySelector("button"));
     expect(target.querySelectorAll(".bad").length).toBe(0);
   });
 
@@ -496,7 +499,8 @@ describe("Board mana", () => {
     expect(cardEl(31).querySelector("button")).toBeNull();
   });
 
-  it.each([[1, 0], [3, 1]])("tapping land %i then casting Cub records payment option %i as the auto step", (land, index) => {
+  // Mountain 2 is the top of the Mountains' pile; option 0 names Mountain 1, which it stands in for.
+  it.each([[2, 0], [3, 1]])("tapping land %i then casting Cub records payment option %i as the auto step", (land, index) => {
     const r = render([], manaPuzzle);
     click(cardEl(land).querySelector("button"));
     click(cardEl(12).querySelector("button"));
@@ -533,5 +537,85 @@ describe("Board log, fired triggers", () => {
     render([0], p);
     const lines = [...target.querySelectorAll(".log li")].map((li) => li.textContent);
     expect(lines.at(-1)).toBe("Your Nighthowl Pursuer's trigger");
+  });
+});
+
+// jsdom has no Web Animations and no matchMedia: the stubs record each FLIP and say whether motion is reduced.
+describe("Board motion", () => {
+  let calls: { el: Element; frames: Keyframe[] }[] = [];
+  let reduced = false;
+  beforeEach(() => {
+    calls = [];
+    reduced = false;
+    Element.prototype.animate = vi.fn(function (this: Element, frames: Keyframe[]) {
+      calls.push({ el: this, frames });
+      return {} as Animation;
+    }) as unknown as Element["animate"];
+    window.matchMedia = vi.fn((q: string) => ({ matches: reduced && q.includes("reduce") })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).animate;
+    delete (window as Partial<Window>).matchMedia;
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const press = async (el: Element | null) => {
+    click(el);
+    await settle();
+  };
+
+  it("playing a Mountain slides it onto the top of its pile", async () => {
+    render();
+    await press(cardEl(1).querySelector("button"));
+    expect(calls.length).toBe(1);
+    expect(calls[0].el.getAttribute("data-card")).toBe("1");
+    expect(calls[0].el.closest(".lands")).not.toBeNull();
+    expect(calls[0].frames[0].transform).not.toBe("none");
+  });
+
+  it("Shock animates nothing at its targets node, then slides to its stack card", async () => {
+    render();
+    await press(cardEl(3).querySelector("button"));
+    expect(calls.length).toBe(0);
+    await press(cardEl(20).querySelector("button"));
+    expect(calls.length).toBe(1);
+    expect(calls[0].el.matches(".stack-card")).toBe(true);
+    expect(calls[0].el.getAttribute("data-name")).toBe("Shock");
+  });
+
+  it("Fae Adventurer slides to its stack card", async () => {
+    render();
+    click(target.querySelector('[aria-label="Your exile"]'));
+    await press(cardEl(9).querySelector("button"));
+    expect(calls.length).toBe(1);
+    expect(calls[0].el.getAttribute("data-name")).toBe("Fae Adventurer");
+  });
+
+  it("passing to resolve your creature spell slides it from the stack to the battlefield", async () => {
+    render([2]);
+    await press(button("Resolve Fae Adventurer"));
+    expect(calls.length).toBe(1);
+    expect(calls[0].el.getAttribute("data-card")).toBe("9");
+  });
+
+  it("resolving Shock animates nothing", async () => {
+    render([0, 2]);
+    await press(button("Resolve Shock"));
+    expect(calls.length).toBe(0);
+  });
+
+  it("Undo animates nothing, and drops a move still pending", async () => {
+    const r = render();
+    await press(cardEl(3).querySelector("button"));
+    await press(button("Undo"));
+    expect(r.walk.path).toEqual([]);
+    await press(button("Go to combat"));
+    expect(calls.length).toBe(0);
+  });
+
+  it("reduced motion animates nothing", async () => {
+    reduced = true;
+    render();
+    await press(cardEl(1).querySelector("button"));
+    expect(calls.length).toBe(0);
   });
 });

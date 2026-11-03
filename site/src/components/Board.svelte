@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { blocksStep, decisions, realBlocks } from "../lib/compare";
   import { events } from "../lib/events";
   import { attackOption, autoOption, boardChoice, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
@@ -68,7 +68,8 @@
 
   // A spell or ability is the one move that spends the pool; any other priority option untaps it. The payment node a
   // cast reaches is never shown: the site takes autoPay's pick and marks the step, so Undo takes it back with the cast.
-  function take(o: Option) {
+  function take(o: Option, from?: Box) {
+    depart(o, from);
     const held = pool; // marking the cast below makes `pool` read empty until the walk moves
     const priority = node.kind === "priority";
     const spending = priority && spends(o);
@@ -82,6 +83,54 @@
     if (untap) tapped = { at: "", ids: [], cast: false }; // else an Undo to this node would tap them again
     notice = untap ? { at: w.path.join(), text: "Unspent mana: lands untapped" } : { at: "", text: "" };
     walk = w;
+    if (move) move.at ??= w.path;
+    land();
+  }
+
+  // Card motion. A card the user plays or casts slides from where it left (the hand card, or the drop point) to where
+  // it lands, and a permanent spell of theirs that resolves slides from its stack card to the battlefield. The move
+  // waits through the cast's own choices (targets), where the card shows nowhere, and lands at the first board that
+  // shows it. `at` is the path the move set out on: an Undo or Reset leaves it, which drops the move. Web Animations
+  // set no style attribute and inject no style element, so the CSP holds.
+  type Box = Pick<DOMRect, "left" | "top" | "width" | "height">;
+  type Move = { id?: number; name: string; from: Box; at?: number[] };
+  let move: Move | null = null; // nothing renders from it, so it isn't state
+
+  function depart(o: Option, drop?: Box) {
+    const l = o.label;
+    if (node.kind !== "priority" || !table) return;
+    if ((l.action === "cast" || l.action === "play_land") && l.card != null) {
+      const el = table.querySelector(`[data-card="${l.card}"]`);
+      const name = l.face ?? find(view, l.card)?.card.name;
+      if (el && name) move = { id: l.card, name, from: drop ?? el.getBoundingClientRect() };
+    } else if (l.action === "pass" && view.stack.at(-1)?.controller === "expert") {
+      const el = [...table.querySelectorAll(".stack-card")].at(-1);
+      if (el) move = { name: view.stack.at(-1)!.name, from: el.getBoundingClientRect() };
+    }
+  }
+
+  // Found first by ID; failing that, by name, on the stack and then the newest on your battlefield, since a merged node
+  // can give the card another ID. A resolving spell has no ID and looks only on the battlefield.
+  async function land() {
+    await tick();
+    const m = move;
+    if (!m?.at || !table) return;
+    const on = walk.path;
+    if (on.length < m.at.length || m.at.some((x, i) => on[i] !== x)) return void (move = null);
+    const named = (sel: string) => [...table!.querySelectorAll(sel)].filter((e) => e.getAttribute("data-name") === m.name);
+    const field = named(".expert .back [data-name], .expert .front [data-name]").sort((a, b) => Number(b.getAttribute("data-card")) - Number(a.getAttribute("data-card")));
+    const el = m.id != null ? (table.querySelector(`[data-card="${m.id}"]`) ?? named(".stack-card").at(-1) ?? field[0]) : field[0];
+    if (!el) {
+      if (node.kind === "priority") move = null;
+      return;
+    }
+    move = null;
+    if (typeof el.animate !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const to = el.getBoundingClientRect();
+    const dx = m.from.left + m.from.width / 2 - (to.left + to.width / 2);
+    const dy = m.from.top + m.from.height / 2 - (to.top + to.height / 2);
+    const scale = to.width ? m.from.width / to.width : 1;
+    el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${scale})` }, { transform: "none" }], { duration: 350, easing: "ease-out" });
   }
   const step = $derived(phaseStep(view.phase));
   const isLand = (c: ViewCard) => !!c.name && !!puzzle.cards[c.name]?.land;
@@ -186,7 +235,10 @@
       const id = dragging;
       dragging = null;
       const options = id === null || frozen() ? [] : castOptions(puzzle, node, id);
-      if (options.length === 1) return take(options[0]);
+      // The slide starts where the card was dropped, so it never snaps back to the hand first.
+      const r = id === null ? undefined : table?.querySelector(`[data-card="${id}"]`)?.getBoundingClientRect();
+      const box = r && { left: e.clientX - r.width / 2, top: e.clientY - r.height / 2, width: r.width, height: r.height };
+      if (options.length === 1) return take(options[0], box);
       if (!options.length) return;
       const t = table!.getBoundingClientRect();
       const [x, y] = [(e.clientX || 0) - t.left, (e.clientY || 0) - t.top];
@@ -219,7 +271,8 @@
     for (const c of back.filter(piled)) {
       // cardText holds everything that sets a land apart (tapped, counters, damage); options match on it too.
       const key = cardText(puzzle, view, c.id) + (pool.includes(c.id) ? "|pool" : glow.has(c.id) ? "|glow" : "");
-      piles.set(key, { card: piles.get(key)?.card ?? c, ids: [...(piles.get(key)?.ids ?? []), c.id] });
+      // The newest copy is the pile's top (ids[0]), so a land just played lands on top, where its slide shows.
+      piles.set(key, { card: c, ids: [c.id, ...(piles.get(key)?.ids ?? [])] });
     }
     const front = loose.filter((c) => isCreature(c) && !fighting.has(c.id));
     return { lands: [...piles.values()], others: back.filter((c) => !piled(c)), front };
@@ -444,7 +497,7 @@
             <div class="stack-cards" style:--n={view.stack.length - 1}>
               {#each view.stack as item, i}
                 {@const img = imageFor(puzzle, { id: -1, name: item.name })}
-                <div class="stack-card" style:--d={view.stack.length - 1 - i}>
+                <div class="stack-card" data-name={item.name} style:--d={view.stack.length - 1 - i}>
                   {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
                 </div>
               {/each}
