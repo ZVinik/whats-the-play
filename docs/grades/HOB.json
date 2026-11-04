@@ -65,5 +65,87 @@
  },
  "HOB-019": {
   "user": 2
+ },
+ "HOB-020": {
+  "user": 2
+ },
+ "HOB-021": {
+  "user": 3
+ },
+ "HOB-022": {
+  "user": 3
+ },
+ "HOB-023": {
+  "user": 2,
+  "user_note": "2 or 3. Bug: Desolation Prowler should be activatable after attacks"
+ },
+ "HOB-024": {
+  "user": 2
+ },
+ "HOB-025": {
+  "user": 2,
+  "user_note": "Bug: scry top/bottom not compared; we kept different cards on top and it was marked same"
+ },
+ "HOB-026": {
+  "user": 2,
+  "user_note": "Disagrees with the expert"
+ },
+ "HOB-027": {
+  "user": 2
+ },
+ "HOB-028": {
+  "user": 1,
+  "user_note": "Gathering of Darkness has no targets; nobody would cast Stir Up Trouble here"
+ },
+ "HOB-029": {
+  "user": 2,
+  "user_note": "UI: a spell on an adventure needs to be more obvious"
+ },
+ "HOB-030": {
+  "user": 3
+ },
+ "HOB-031": {
+  "user": 2,
+  "user_note": "Bug: Bard's Company labelled a 4/3, unclear why"
+ },
+ "HOB-032": {
+  "user": 2
+ },
+ "HOB-033": {
+  "user": 3
+ },
+ "HOB-034": {
+  "user": 1,
+  "user_note": "Only one option"
+ },
+ "HOB-035": {
+  "user": 1
+ },
+ "HOB-036": {
+  "user": 3,
+  "user_note": "Binary choice, but a really interesting one"
+ },
+ "HOB-037": {
+  "user": 2
+ },
+ "HOB-038": {
+  "user": 1
+ },
+ "HOB-039": {
+  "user": 1
+ },
+ "HOB-040": {
+  "user": 4
+ },
+ "HOB-041": {
+  "user": 1
+ },
+ "HOB-042": {
+  "user": 1,
+  "user_note": "1.5: obvious binary choice"
+ },
+ "HOB-043": {
+  "user": 1,
+  "user_note": "1.5: obvious binary choice"
  }
 }
