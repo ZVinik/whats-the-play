@@ -1,6 +1,10 @@
+from dataclasses import replace
+
 from conftest import qualifying_row, write_replay
 from wtp.matching import (
     _TRIGGER,
+    SLOT_ORDER,
+    SLOTS,
     EndState,
     Line,
     Progress,
@@ -15,6 +19,8 @@ from wtp.matching import (
     normalise,
     outcome,
     outcome_differs,
+    path_plays,
+    play_slots,
     pruned_field,
     recorded_turn,
 )
@@ -618,3 +624,259 @@ def test_pruned_field_names_the_list_only_when_the_record_does():
     assert pruned_field(cast(7, "Bounce"), "expert", "opponent", r) == "other_spells"
     # A face in no list could be a creature or a spell, so no field is claimed.
     assert pruned_field(cast(9, "Hawk"), "expert", "expert", r) == "-"
+
+
+# --- timing: play_slots and path_plays ---
+
+END = view()
+OWL_ENTERS = normalise("When CARDNAME enters, draw a card.", "Owl")
+PUMP = normalise("CARDNAME gets +1/+1 until end of turn.", "Pump Bear")
+OWL_LOG, GAIN_LOG = ("Owl", OWL_ENTERS), ("Pridemate", GAIN)
+CREATURE, TAPPER_PLAY = ("list", 1, 0), ("list", 3, 0)
+ATTACKS = "COMBAT_DECLARE_ATTACKERS"
+OWL = cast(2, "Owl")
+
+
+def S(label, fired=(), phase="MAIN1", kind="priority", state=START):
+    """One edge of a chain: its label and firings, then the node it leads to."""
+    return label, fired, phase, kind, state
+
+
+def chain(g: Graph, steps, at=0, end=END) -> int:
+    """Appends the edges from node `at`; the last leads to an end on `end`, or to a plain node
+    if `end` is None (so the chain can be continued)."""
+    for i, (label, fired, phase, kind, state) in enumerate(steps):
+        last = i == len(steps) - 1
+        child = g.end(end) if last and end is not None else g.node(kind, phase, state)
+        at = g.opt(at, label, child, fired)
+    return at
+
+
+def slots(g: Graph, r: Recorded, lk, outcomes=None, counts=lambda cp: True, **kw):
+    outs = outcomes or frozenset({outcome(END, lk)})
+    return play_slots(g.dict(), r, lk, outs, counts, **kw)
+
+
+def owl_rec(log=(OWL_LOG, GAIN_LOG), triggers=(GAIN, OWL_ENTERS)) -> Recorded:
+    return rec(END, creatures=("Owl",), triggers=tuple(sorted(triggers)), log=log)
+
+
+def test_slots_from_phases():
+    assert SLOT_ORDER == (
+        "main1", "before_blocks", "blocks", "first_strike", "after_damage", "main2", "end"
+    )  # fmt: skip
+    assert SLOTS == {
+        "MAIN1": "main1",
+        "COMBAT_BEGIN": "before_blocks",
+        "COMBAT_DECLARE_ATTACKERS": "before_blocks",
+        "COMBAT_DECLARE_BLOCKERS": "blocks",
+        "COMBAT_FIRST_STRIKE_DAMAGE": "first_strike",
+        "COMBAT_DAMAGE": "after_damage",
+        "COMBAT_END": "after_damage",
+        "MAIN2": "main2",
+        "END_OF_TURN": "end",
+    }
+    assert set(SLOTS.values()) == set(SLOT_ORDER)
+
+
+def test_unattacked_creature_is_unproven(lk):
+    g = Graph()
+    chain(g, [S(cast(2, "Bear")), S(PASS, phase="MAIN2"), S(PASS)])
+    chain(g, [S(PASS, phase="MAIN2"), S(cast(2, "Bear")), S(PASS)])
+    assert slots(g, rec(END, creatures=("Bear",)), lk) == {CREATURE: {"main1", "main2"}}
+
+
+def test_attacker_cast_first_is_proven(lk):
+    out = view(bf=(FOREST, FOREST2, HAWK, card(2, "Bear")))
+    g = Graph()
+    att = chain(g, [S(cast(2, "Bear")), S(PASS, phase=ATTACKS, kind="attackers", state=out)],
+                end=None)  # fmt: skip
+    chain(g, [S(attack(2), phase=ATTACKS), S(PASS, phase="MAIN2"), S(PASS)], at=att)
+    # Cast after combat, the Bear can't have attacked.
+    chain(g, [S(PASS, phase=ATTACKS, kind="attackers"), S(attack(), phase="MAIN2"),
+              S(cast(2, "Bear")), S(PASS)])  # fmt: skip
+    r = rec(END, creatures=("Bear",), attackers=("Bear",))
+    assert slots(g, r, lk) == {CREATURE: {"main1"}}
+
+
+def test_removal_before_blocks_gives_two_slots(lk):
+    g = Graph()
+    chain(g, [S(cast(10, "Tapper")), S(PASS, phase=ATTACKS, kind="attackers"),
+              S(attack(5), phase=ATTACKS), S(PASS, phase="MAIN2"), S(PASS)])  # fmt: skip
+    chain(g, [S(PASS, phase=ATTACKS, kind="attackers"), S(attack(5), phase=ATTACKS),
+              S(cast(10, "Tapper"), phase=ATTACKS), S(PASS, phase="MAIN2"), S(PASS)])  # fmt: skip
+    r = rec(END, attackers=("Hawk",), spells=("Tapper",))
+    assert slots(g, r, lk) == {TAPPER_PLAY: {"main1", "before_blocks"}}
+
+
+def two_bears() -> Graph:
+    g = Graph()
+    a = chain(g, [S(cast(2, "Bear"))], end=None)
+    chain(g, [S(cast(6, "Bear")), S(PASS, phase="MAIN2"), S(PASS)], at=a)
+    chain(g, [S(PASS, phase="MAIN2"), S(cast(6, "Bear")), S(PASS)], at=a)
+    return g
+
+
+SECOND = ("list", 1, 1)
+
+
+def test_two_copies_are_two_plays(lk):
+    r = rec(END, creatures=("Bear", "Bear"))
+    assert slots(two_bears(), r, lk) == {CREATURE: {"main1"}, SECOND: {"main1", "main2"}}
+
+
+def test_path_plays_keys_match(lk):
+    g, r = two_bears(), rec(END, creatures=("Bear", "Bear"))
+    both = path_plays(g.dict(), (0, 0, 0, 0), r, lk)
+    late = path_plays(g.dict(), (0, 1, 0, 0), r, lk)
+    assert both == [(CREATURE, "main1"), (SECOND, "main1"), None, None]
+    assert late == [(CREATURE, "main1"), None, (SECOND, "main2"), None]
+    proven = slots(g, r, lk)
+    assert all(slot in proven[play] for line in (both, late) for play, slot in filter(None, line))
+
+
+def test_activation_key(lk):
+    ability = "{2}{G}: This creature gets +1/+1 until end of turn."
+    g = Graph(view(bf=(FOREST, FOREST2, HAWK, card(7, "Pump Bear"))))
+    chain(g, [S(activate(7, ability)), S(PASS)])
+    r = rec(END, activations=(PUMP,))
+    assert slots(g, r, lk) == {("act", PUMP, 0): {"main1"}}
+    assert path_plays(g.dict(), (0, 0), r, lk) == [(("act", PUMP, 0), "main1"), None]
+    # Uncounted, an activation is keyed by its card and ability: every use is one play.
+    assert slots(g, rec(END), lk) == {("act", "Pump Bear", ability): {"main1"}}
+
+
+def tapper_checkpoints() -> Graph:
+    g = Graph(view(hand=[card(10, "Tapper")]))
+    a = g.opt(0, PASS, g.node("attackers", ATTACKS))
+    da = g.opt(a, attack(5), g.node(phase=ATTACKS))
+    end = g.end(START)
+    t = g.opt(da, cast(10, "Tapper"), g.node("targets", ATTACKS))
+    s = g.opt(t, {"targets": [21]}, g.node(phase=ATTACKS))
+    s2 = g.opt(s, PASS, g.node(phase=ATTACKS))
+    g.opt(g.opt(s2, PASS, g.node(phase="MAIN2")), PASS, end)
+    m2 = g.opt(da, PASS, g.node(phase="MAIN2"))
+    g.opt(m2, cast(10, "Tapper"), end)
+    return g
+
+
+def test_counts_filters_checkpoints(lk):
+    r = rec(START, attackers=("Hawk",), spells=("Tapper",))
+    outs = frozenset({outcome(START, lk)})
+
+    def timed(counts):
+        return play_slots(tapper_checkpoints().dict(), r, lk, outs, counts)
+
+    assert timed(lambda cp: True) == {TAPPER_PLAY: {"before_blocks", "main2"}}
+    assert timed(lambda cp: cp == (0, 0, 1)) == {TAPPER_PLAY: {"main2"}}
+    assert timed(lambda cp: cp == (0, 0, 0, 0, 0, 0)) == {TAPPER_PLAY: {"before_blocks"}}
+
+
+def test_outcomes_union(lk):
+    g = Graph()
+    chain(g, [S(cast(2, "Bear")), S(PASS)], end=UNTAPPED_END)
+    chain(g, [S(PASS, phase="MAIN2"), S(cast(2, "Bear")), S(PASS)], end=TAPPED_END)
+    r = rec(UNTAPPED_END, creatures=("Bear",))
+    untapped, tapped = outcome(UNTAPPED_END, lk), outcome(TAPPED_END, lk)
+    assert slots(g, r, lk, frozenset({untapped, tapped})) == {CREATURE: {"main1", "main2"}}
+    assert slots(g, r, lk, frozenset({untapped})) == {CREATURE: {"main1"}}
+
+
+def test_unfired_ends_count(lk):
+    g = Graph()
+    chain(g, [S(cast(2, "Bear")), S(PASS)])
+    r = rec(END, creatures=("Bear",), triggers=(GAIN,))
+    assert match_lines(g.dict(), r, lk).lines == ()
+    assert slots(g, r, lk) == {CREATURE: {"main1"}}
+
+
+def late_owl() -> Graph:
+    """The HOB-009 shape: cast in main 1, the enters trigger comes before the combat-damage
+    firing; cast in main 2, after it."""
+    g = Graph()
+    chain(g, [S(OWL), S(PASS, [firing("Owl")], "COMBAT_DAMAGE"),
+              S(PASS, [firing()], "MAIN2"), S(PASS)])  # fmt: skip
+    chain(g, [S(PASS, [firing()], "MAIN2"), S(OWL, phase="MAIN2"), S(PASS, [firing("Owl")])])
+    return g
+
+
+def test_log_order_prunes_late_cast(lk):
+    assert slots(late_owl(), owl_rec(), lk) == {CREATURE: {"main1"}}
+    assert slots(late_owl(), owl_rec(), lk, ordered=False) == {CREATURE: {"main1", "main2"}}
+    assert slots(late_owl(), owl_rec(log=None), lk) == {CREATURE: {"main1", "main2"}}
+
+
+def test_split_simultaneous_firings_are_unordered(lk):
+    # Pridemate's firing sits on the trigger_order edge and Owl's on the targets edge, the
+    # reverse of the log, but both are one decision's simultaneous triggers.
+    g = Graph()
+    chain(g, [S(OWL), S(PASS, kind="trigger_order"), S({"order": []}, [firing()], kind="targets"),
+              S({"targets": [21]}, [firing("Owl")]), S(PASS)])  # fmt: skip
+    assert slots(g, owl_rec(), lk) == {CREATURE: {"main1"}}
+
+
+def test_card_with_two_texts_is_skipped(lk):
+    # One Lynx firing credits both its texts, and the log has Pridemate between them.
+    g = Graph()
+    chain(g, [S(cast(2, "Twin Lynx")), S(PASS, [firing("Twin Lynx")]), S(PASS, [firing()]),
+              S(PASS)])  # fmt: skip
+    log = (("Twin Lynx", LYNX_ENTERS), GAIN_LOG, ("Twin Lynx", LYNX_ATTACKS))
+    triggers = tuple(sorted((GAIN, LYNX_ENTERS, LYNX_ATTACKS)))
+    r = replace(rec(END, creatures=("Twin Lynx",), triggers=triggers), log=log)
+    assert slots(g, r, lk) == {CREATURE: {"main1"}}
+
+
+def test_shared_text_is_skipped(lk, tmp_path):
+    # Owl's enters trigger and Twin Lynx's attack trigger both end in "draw a card.".
+    row = qualifying_row(
+        user_turn_3_eot_user_creatures_in_play="10|85|84", user_turn_3_user_abilities="316"
+    )
+    (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    r = recorded_turn(game, 3, lk)
+    assert r.triggers == (DRAW,)
+    assert r.log == ()
+
+
+def test_repeated_texts(lk):
+    # Log (Owl, Pridemate, Owl): Owl, Pridemate, Owl fits, and Pridemate, Owl, Owl does not.
+    g = Graph()
+    chain(g, [S(OWL), S(PASS, [firing("Owl")]), S(PASS, [firing()]), S(PASS, [firing("Owl")]),
+              S(PASS)])  # fmt: skip
+    chain(g, [S(PASS, [firing()], "MAIN2"), S(OWL, phase="MAIN2"), S(PASS, [firing("Owl")]),
+              S(PASS, [firing("Owl")]), S(PASS)])  # fmt: skip
+    r = owl_rec(log=(OWL_LOG, GAIN_LOG, OWL_LOG), triggers=(GAIN, OWL_ENTERS, OWL_ENTERS))
+    assert slots(g, r, lk) == {CREATURE: {"main1"}}
+
+
+def test_delayed_trigger_orders_where_it_fires(lk):
+    # The Owl text is set up in main 1 but fires at the end step, after Pridemate's.
+    g = Graph()
+    chain(g, [S(OWL), S(PASS, [firing()], "END_OF_TURN"), S(PASS, [firing("Owl")]), S(PASS)])
+    r = owl_rec(log=(GAIN_LOG, OWL_LOG))
+    assert slots(g, r, lk) == {CREATURE: {"main1"}}
+
+
+def test_root_fired_seeds_seen(lk):
+    # Pridemate fired before the first decision and is logged again after the Owl text. Its
+    # second credit is no new event, or the log's last entry would contradict the Owl text.
+    g = Graph(root_fired=[firing()])
+    chain(g, [S(OWL), S(PASS, [firing("Owl")]), S(PASS, [firing()]), S(PASS)])
+    r = owl_rec(log=(GAIN_LOG, OWL_LOG, GAIN_LOG), triggers=(GAIN, GAIN, OWL_ENTERS))
+    assert slots(g, r, lk) == {CREATURE: {"main1"}}
+
+
+def test_order_filter_removing_everything_proves_nothing(lk):
+    g = Graph()
+    chain(g, [S(PASS, [firing()], "MAIN2"), S(OWL, phase="MAIN2"), S(PASS, [firing("Owl")])])
+    assert slots(g, owl_rec(), lk) == {}
+    assert slots(g, owl_rec(), lk, ordered=False) == {CREATURE: {"main2"}}
+
+
+def test_recorded_log_keeps_order(lk, tmp_path):
+    # Pridemate's trigger, Pump Bear's pump, Pridemate's trigger again.
+    row = qualifying_row(
+        user_turn_3_eot_user_creatures_in_play="83|21", user_turn_3_user_abilities="315|310|315"
+    )
+    (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    r = recorded_turn(game, 3, lk)
+    assert r.log == (("Pridemate", GAIN), ("Pump Bear", PUMP), ("Pridemate", GAIN))

@@ -19,6 +19,7 @@ block declarations are two hypotheses to test, not one.
 
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -84,6 +85,11 @@ class Recorded:
     with the same `None`: a text logged k times is required k times, except a multi-target one,
     required once (`recorded_turn` decides; everything else only reads).
 
+    `log` is the active player's logged ability texts (triggers and activations) as `(owner card
+    name, normalised text)` in game-log order, duplicates kept: the only order evidence 17Lands
+    has, used for timing only (`play_slots`), never for pinning. A text that more than one card
+    could own is left out, since it orders nothing. `None` means no order evidence.
+
     `rejected` names why the record can't be replayed at all (`ambiguous_activation`: a logged
     text is both an activation and a trigger). It lives here, not as an exception, so every
     walker given the record reports it as its reason."""
@@ -102,6 +108,7 @@ class Recorded:
     rejected: str | None = None
     triggers: Names | None = None
     other_triggers: Names | None = None
+    log: tuple[tuple[str, str], ...] | None = None
 
 
 class Permanent(NamedTuple):
@@ -249,29 +256,18 @@ def _player_names(game: Game, side: Side, n: int, player: Side, lk: Lookups) -> 
     return sorted({m for i in _cards_of(game, side, n, player) if (m := lk.cards.name(i))})
 
 
-def logged_activations(
+def _classified(
     game: Game, side: Side, n: int, player: Side, lk: Lookups
-) -> list[tuple[str, list[str]]]:
-    """`player`'s logged activations on turn `(side, n)`: each normalised text with the names of
-    the cards it could belong to. abilities.csv has no card column, and a trigger's text can sit
-    inside another card's ability, so a logged text counts only if it equals a whole ability."""
-    names = _player_names(game, side, n, player, lk)
-    out = []
-    for text in lk.ability_texts(getattr(game.turns[(side, n)], f"{player}_abilities")):
-        if owners := [m for m in names if normalise(text, m) in _abilities(m, lk)[0]]:
-            out.append((normalise(text, owners[0]), owners))
-    return out
+) -> list[tuple[bool, str, list[str]]]:
+    """`player`'s logged ability texts on turn `(side, n)` in game-log order, each as
+    `(is_activation, normalised text, owners)`: the names of the cards it could belong to.
+    abilities.csv has no card column, and a trigger's text can sit inside another card's ability,
+    so a logged activation counts only if its text equals a whole ability.
 
-
-def logged_triggers(
-    game: Game, side: Side, n: int, player: Side, lk: Lookups
-) -> list[tuple[str, list[str]]]:
-    """`player`'s logged triggers on turn `(side, n)`, as `logged_activations` gives activations.
-    A text that is also an activation is left to `_ambiguous`, which rejects the turn.
-
-    A text that is a spell's own, of a face `player` cast this turn, is no trigger: its effect
-    can equal another card's trigger tail. Leaving it out can only fail to kill a wrong line;
-    counting it can kill the real one."""
+    A text that is also an activation is left to `_ambiguous`, which rejects the turn, so it is
+    never a trigger here. A text that is a spell's own, of a face `player` cast this turn, is no
+    trigger: its effect can equal another card's trigger tail. Leaving it out can only fail to
+    kill a wrong line; counting it can kill the real one."""
     t = game.turns[(side, n)]
     names = _player_names(game, side, n, player, lk)
     cast = getattr(t, f"{player}_instants_sorceries_cast")
@@ -280,13 +276,28 @@ def logged_triggers(
     faces = {m for i in cast if (m := lk.cards.name(i))}
     out = []
     for text in lk.ability_texts(getattr(t, f"{player}_abilities")):
-        if any(normalise(text, m) in _abilities(m, lk)[0] for m in names):
+        if owners := [m for m in names if normalise(text, m) in _abilities(m, lk)[0]]:
+            out.append((True, normalise(text, owners[0]), owners))
+        elif any(normalise(text, f) in _spell_texts(f, lk) for f in faces):
             continue
-        if any(normalise(text, f) in _spell_texts(f, lk) for f in faces):
-            continue
-        if owners := [m for m in names if normalise(text, m) in _abilities(m, lk)[1]]:
-            out.append((normalise(text, owners[0]), owners))
+        elif owners := [m for m in names if normalise(text, m) in _abilities(m, lk)[1]]:
+            out.append((False, normalise(text, owners[0]), owners))
     return out
+
+
+def logged_activations(
+    game: Game, side: Side, n: int, player: Side, lk: Lookups
+) -> list[tuple[str, list[str]]]:
+    """`player`'s logged activations on turn `(side, n)`: each normalised text with the names of
+    the cards it could belong to."""
+    return [(t, o) for act, t, o in _classified(game, side, n, player, lk) if act]
+
+
+def logged_triggers(
+    game: Game, side: Side, n: int, player: Side, lk: Lookups
+) -> list[tuple[str, list[str]]]:
+    """`player`'s logged triggers on turn `(side, n)`, as `logged_activations` gives activations."""
+    return [(t, o) for act, t, o in _classified(game, side, n, player, lk) if not act]
 
 
 def _ambiguous(game: Game, side: Side, n: int, player: Side, lk: Lookups) -> bool:
@@ -345,6 +356,11 @@ def recorded_turn(game: Game, n: int, lk: Lookups, side: Side = "user") -> Recor
         else None,
         triggers=triggers(side),
         other_triggers=triggers(other),
+        log=tuple(
+            (owners[0], text)
+            for _, text, owners in _classified(game, side, n, side, lk)
+            if len(owners) == 1
+        ),
     )
 
 
@@ -645,3 +661,198 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
             stack.append((o["child"], p, step, now, cp))
 
     return Match(tuple(found.values()), tuple(checkpoints), tuple(unfired))
+
+
+# Phase -> the timing slot a play in it belongs to. Forge gives priority in a damage step only after
+# that damage is dealt, which is why everything after blocks is three slots.
+SLOTS = {
+    "MAIN1": "main1",
+    "COMBAT_BEGIN": "before_blocks",
+    "COMBAT_DECLARE_ATTACKERS": "before_blocks",
+    "COMBAT_DECLARE_BLOCKERS": "blocks",
+    "COMBAT_FIRST_STRIKE_DAMAGE": "first_strike",
+    "COMBAT_DAMAGE": "after_damage",
+    "COMBAT_END": "after_damage",
+    "MAIN2": "main2",
+    "END_OF_TURN": "end",
+}
+SLOT_ORDER = ("main1", "before_blocks", "blocks", "first_strike", "after_damage", "main2", "end")
+# A play's identity: ("list", i, k), the k-th entry of `_lists(rec)[i]`; ("act", text, k), the k-th
+# use of a logged activation text; or, with activations uncounted, ("act", card name, ability),
+# which lumps a card's uses together (conservative: more uses only widen its slot set).
+Play = tuple
+Event = tuple[str, str]
+# Nodes where a decision group ends: the next group starts with an option taken there.
+_BOUNDARY = frozenset({"priority", "attackers", "end"})
+
+
+def _play(label: dict, names: dict[int, str], before: Progress, after: Progress, rec: Recorded):
+    """The `Play` an option is, or None for anything but a cast or an activation. Lands are never
+    timed, so they get no key."""
+    match label.get("action"):
+        case "cast":
+            i = next(
+                i for i, (a, b) in enumerate(zip(before.lists, after.lists, strict=True)) if a != b
+            )
+            return ("list", i, before.lists[i])
+        case "activate" if rec.activations is None:
+            return ("act", names.get(label["card"], ""), label["ability"])
+        case "activate":
+            (text,) = Counter(after.acts) - Counter(before.acts)
+            return ("act", text, before.acts.count(text))
+    return None
+
+
+def _take(
+    node: dict, o: dict, used: Progress, names: dict, rec: Recorded, lk: Lookups
+) -> tuple[Progress, Progress, tuple[Play, str] | None] | None:
+    """`match_lines`' transition for option `o`: (progress after the choice, progress after its
+    firings, the play with its slot or None), or None if no line through it fits."""
+    label = o["label"]
+    mid = option_progress(label, node.get("player", "expert"), "expert", names, used, rec, lk)
+    if mid is None:
+        return None
+    after = fired_progress(o["fired"], "expert", mid, rec, lk)
+    play = _play(label, names, used, mid, rec) if node["kind"] == "priority" else None
+    phase: str = node["phase"]
+    return mid, after, (play, SLOTS.get(phase, phase)) if play else None
+
+
+def _firing_events(fired: list[dict], cur: Progress, rec: Recorded, lk: Lookups, first: dict):
+    """The log events of `fired`, taken one at a time: the text each firing newly credits to the
+    active player, keyed by the firing's card. A card that owns two or more logged texts gives
+    none, since a firing names its card, not which of its triggers fired."""
+    owned = Counter(card for card, _ in first)
+    out = set()
+    for f in fired:
+        nxt = fired_progress([f], "expert", cur, rec, lk)
+        card = view_name({"name": f["card"], "token": f.get("token")})
+        if owned[card] < 2:
+            out |= {k for t in Counter(nxt.trigs) - Counter(cur.trigs) if (k := (card, t)) in first}
+        cur = nxt
+    return out
+
+
+def play_slots(
+    graph: dict,
+    rec: Recorded,
+    lk: Lookups,
+    outcomes: frozenset[Outcome],
+    counts: Callable[[tuple[int, ...] | None], bool],
+    ordered: bool = True,
+) -> dict[Play, frozenset[str]]:
+    """For each cast or activation, the timing slots it is taken in across every counted line.
+
+    A line is counted when it ends on the record (the logged-trigger check left out, as for
+    `Match.unfired`), with an outcome in `outcomes` and a checkpoint `counts` accepts, and, if
+    `ordered`, no group of its firings contradicts the ability log. The walk takes `match_lines`'
+    transitions. Its memo key also holds the order filter's `seen` events and open `group`; both
+    are nearly functions of the progress, so the states stay linear in the graph.
+
+    Two passes keep this linear on a 700-node graph: a forward pass records each memoised state's
+    edges, then a backward pass marks the states that reach a counted end, and a play counts when
+    its edge leads to a marked state. Enumerating paths would be exponential in stacked splits,
+    and the memoised walk alone can't say which edges lie on a counted line.
+
+    The order filter departs from forge-helper/README's "never edge by edge", and is safe because
+    it never judges one edge. Simultaneous triggers the helper spreads over trigger_order, targets
+    and payment edges fall in one decision group (from a priority option to the next priority,
+    attackers or end node), and the events inside a group are unordered. A group is judged whole,
+    against the groups before it, and only on texts one card owns. A group that contradicts the
+    log (an event logged before one already seen) cuts the edge that closes it. If that cuts
+    every line nothing is proven; it is never an error."""
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    first: dict[Event, int] = {}
+    for i, e in enumerate(rec.log or () if ordered else ()):
+        first.setdefault(e, i)
+    root = fired_progress(graph["root_fired"], "expert", Progress(), rec, lk)
+    # Firings before the first decision come before every group, so they only seed `seen`. Without
+    # that, a text they credited again later (logged twice) would be checked against the log.
+    seeded = frozenset(_firing_events(graph["root_fired"], Progress(), rec, lk, first))
+    start = (graph["root"], root, False, None, seeded, frozenset())
+    edges: dict[tuple, list[tuple[tuple, tuple[Play, str] | None]]] = {}
+    counted: list[tuple] = []
+    # The path rides the stack, not the state, so a checkpoint is named as `match_lines` names it.
+    stack: list[tuple[tuple, tuple[int, ...]]] = [(start, ())]
+    while stack:
+        state, path = stack.pop()
+        if state in edges:
+            continue
+        nid, used, attacked, checkpoint, seen, group = state
+        node = nodes[nid]
+        out = edges[state] = []
+        if node["kind"] == "end":
+            view = node["state"]
+            if (
+                end_matches(view, used, attacked, rec, triggers=False)
+                and outcome(view, lk) in outcomes
+                and counts(checkpoint)
+            ):
+                counted.append(state)
+            continue
+        names = card_names(node["state"])
+        latest = max((first[e] for e in seen), default=-1)
+        for o in reversed(node["options"]):
+            step = _take(node, o, used, names, rec, lk)
+            if step is None:
+                continue
+            mid, after, play = step
+            child = nodes[o["child"]]
+            now = attacked or "attackers" in o["label"]
+            p = path + (o["index"],)
+            cp = checkpoint
+            past = child["kind"] == "end" or child["phase"] in _PAST_ATTACKS
+            if now and rec.attackers and cp is None and past:
+                cp = p
+            events = set(group)
+            if first:
+                events |= _firing_events(o["fired"], mid, rec, lk, first)
+                if mid.acts != used.acts:
+                    (text,) = Counter(mid.acts) - Counter(used.acts)
+                    if (key := (names.get(o["label"]["card"], ""), text)) in first:
+                        events.add(key)
+            nseen = seen
+            if child["kind"] in _BOUNDARY:
+                if any(first[e] < latest for e in events - seen):
+                    continue
+                nseen, events = seen | events, set()
+            nxt = (o["child"], after, now, cp, nseen, frozenset(events))
+            out.append((nxt, play))
+            stack.append((nxt, p))
+
+    back: dict[tuple, list[tuple]] = {}
+    for state, es in edges.items():
+        for nxt, _ in es:
+            back.setdefault(nxt, []).append(state)
+    marked, todo = set(counted), list(counted)
+    while todo:
+        for prev in back.get(todo.pop(), ()):
+            if prev not in marked:
+                marked.add(prev)
+                todo.append(prev)
+    found: dict[Play, set[str]] = {}
+    for es in edges.values():
+        for nxt, play in es:
+            if play and nxt in marked:
+                found.setdefault(play[0], set()).add(play[1])
+    return {play: frozenset(slots) for play, slots in found.items()}
+
+
+def path_plays(
+    graph: dict, path: tuple[int, ...], rec: Recorded, lk: Lookups
+) -> list[tuple[Play, str] | None]:
+    """Per position of `path`, the `(play, slot)` that option is, or None if it is no cast or
+    activation. Keyed as `play_slots` keys, so a pinned line's plays find their slot sets."""
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    used = fired_progress(graph["root_fired"], "expert", Progress(), rec, lk)
+    nid, out = graph["root"], []
+    for index in path:
+        node = nodes[nid]
+        o = next(o for o in node["options"] if o["index"] == index)
+        step = _take(node, o, used, card_names(node["state"]), rec, lk)
+        if step is None:
+            raise ValueError(f"path leaves the record at option {index} of node {nid}")
+        _, used, play = step
+        out.append(play)
+        nid = o["child"]
+    return out
