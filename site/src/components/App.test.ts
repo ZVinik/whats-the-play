@@ -244,11 +244,25 @@ describe("App, a guessed counter target", () => {
     click(button("Attack"));
     click(button("Lock in my play"));
   };
-  const LINE = "Where the expert's +1/+1 counter went isn't recorded.";
+  const LINE = "The expert's board shows a guess for where the +1/+1 counter went; the real game didn't record it.";
 
   it("says where the expert's counter went isn't recorded", async () => {
     await lockedIn(["counter_target"]);
     expect(target.textContent).toContain("Where the turn ended");
+    expect(target.textContent).toContain(LINE);
+  });
+
+  it("says it when the ends match too", async () => {
+    const p = { ...puzzle, guessed: ["counter_target"] };
+    vi.stubGlobal("fetch", async (url: string) => ({ ok: true, json: async () => (url.endsWith("index.json") ? [{ id: "TST-001" }] : p) }));
+    await render("#/p/TST-001");
+    click(cardButton(8));
+    click(cardButton(4));
+    click(button("Attack"));
+    click(target.querySelector(".choices button"));
+    click(target.querySelector(".go-btn"));
+    click(button("Lock in my play"));
+    expect(target.textContent).toContain("Same final position");
     expect(target.textContent).toContain(LINE);
   });
 
