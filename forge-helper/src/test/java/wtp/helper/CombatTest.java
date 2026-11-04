@@ -360,6 +360,40 @@ public class CombatTest extends ForgeTest {
         }
     }
 
+    /** Two Forests and two Mountains: whichever way the Growth is paid, a Mountain is left for Shock, which keeps
+     *  the expert's priority after blocks. */
+    static final String PUMPABLE = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},"
+            + "{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Mountain\"},{\"id\":4,\"name\":\"Mountain\"},"
+            + "{\"id\":5,\"name\":\"Hill Giant\"}],\"hand\":[{\"id\":6,\"name\":\"Titanic Growth\"},"
+            + "{\"id\":7,\"name\":\"Shock\"}]},\"opponent\":{\"battlefield\":[{\"id\":8,\"name\":\"Grizzly Bears\"}]}}";
+
+    /** Plan 4b-1: a trick cast before blocks makes a different block declaration, so a recorded block keyed on the
+     *  unpumped one isn't applied there (the AI blocks): the simulated blocks after an early trick are the AI's. */
+    @Test
+    public void blockKeyChangesWithAPumpBeforeBlocks() {
+        TurnRunner.AtChoice plain = atBlocks(PUMPABLE, walk(PUMPABLE, "pass", "attack Hill Giant", "pass"));
+        List<Integer> path = new ArrayList<>(walk(PUMPABLE, "pass", "attack Hill Giant", "cast Titanic Growth"));
+        TurnRunner.AtChoice pumped = atChoice(TurnRunner.run(pos(PUMPABLE), 1, path, Map.of(), true));
+        // The target and payment take their first option; the Growth resolves, then both players pass.
+        while (!pumped.choice().kind().equals("blocks")) {
+            TurnRunner.AtChoice c = pumped;
+            List<String> seen = new ArrayList<>();
+            c.choice().options().forEach(o -> seen.add(text(c.view(), o.label())));
+            path.add(seen.contains("pass") ? seen.indexOf("pass") : 0);
+            pumped = atChoice(TurnRunner.run(pos(PUMPABLE), 1, path, Map.of(), true));
+        }
+        assertFalse(pumped.blockKey().equals(plain.blockKey()), "the pump changes the declaration");
+        int giant = id(pumped.view(), "expert", "battlefield", "Hill Giant");
+        int bears = id(pumped.view(), "opponent", "battlefield", "Grizzly Bears");
+        String ai = atChoice(TurnRunner.run(pos(PUMPABLE), 1, pumped.path(), Map.of())).view().getAsJsonArray("combat").toString();
+        String onPlainKey = atChoice(TurnRunner.run(pos(PUMPABLE), 1, pumped.path(), override(plain.blockKey(), giant, bears)))
+                .view().getAsJsonArray("combat").toString();
+        String onPumpedKey = atChoice(TurnRunner.run(pos(PUMPABLE), 1, pumped.path(), override(pumped.blockKey(), giant, bears)))
+                .view().getAsJsonArray("combat").toString();
+        assertEquals(onPlainKey, ai);
+        assertFalse(onPumpedKey.equals(ai), "the override keyed on the pumped declaration is applied");
+    }
+
     @Test
     public void blockKeyKeepsCreatureLandAndOpponentTaps() {
         String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Dryad Arbor\",\"tapped\":%b},"

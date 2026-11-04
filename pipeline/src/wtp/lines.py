@@ -16,6 +16,7 @@ from typing import Any
 from wtp.filters import Lookups
 from wtp.forge import Helper, HelperError
 from wtp.matching import (
+    SLOT_ORDER,
     Line,
     Outcome,
     Recorded,
@@ -23,6 +24,8 @@ from wtp.matching import (
     card_names,
     match_lines,
     outcome_differs,
+    path_plays,
+    play_slots,
 )
 
 # Each hypothesis is one more graph; past this many the turn costs more than it is likely worth.
@@ -62,6 +65,15 @@ class Verdict:
     held_up: tuple[str, ...] | None = None
     held_unpriced: tuple[str, ...] = ()
     held_detail: str | None = None
+    # Per position in `path` of a cast or activation, the timing slots it fits on every line that
+    # fits the record (matching.play_slots), in SLOT_ORDER; only where that includes the pinned
+    # line's own slot. `timing_conflicts` are the positions whose set lacks it (the log's order
+    # filter cut the pinned line's own slot): left out of `timing`, listed for the audit.
+    # `order_narrowed` are the positions the order filter made smaller; it hasn't been measured,
+    # so the audit looks at these first.
+    timing: tuple[tuple[int, tuple[str, ...]], ...] = ()
+    timing_conflicts: tuple[int, ...] = ()
+    order_narrowed: tuple[int, ...] = ()
 
 
 # Decides between a turn's Outcomes from the turns after it: the settled Outcome or why not, and
@@ -210,6 +222,42 @@ def _counter_target(found: list[tuple[Line, dict, dict]], outcomes: list[Outcome
     return None if node["kind"] in ("priority", "attackers") else position[0]
 
 
+def _with_timing(
+    v: Verdict,
+    graphs: list[tuple[dict, Callable[[tuple[int, ...] | None], bool]]],
+    outcomes: frozenset[Outcome],
+    rec: Recorded,
+    lk: Lookups,
+) -> Verdict:
+    """`v` with its timing. `graphs` are the graphs whose lines count, each with the checkpoints
+    that count in it. Positions come from the pinned path on `v.graph`, and a play's slots are
+    the union over every counted graph, so a pinned line is never judged by a narrower set than
+    the lines it competed with. Never changes the pin."""
+    sets: dict[bool, dict[tuple, set[str]]] = {True: {}, False: {}}
+    for g, counts in graphs:
+        # Without a log the order filter has nothing to filter, so one pass serves both.
+        for ordered in (True, False) if rec.log else (True,):
+            for play, slots in play_slots(g, rec, lk, outcomes, counts, ordered).items():
+                sets[ordered].setdefault(play, set()).update(slots)
+    if not rec.log:
+        sets[False] = sets[True]
+    timing, conflicts, narrowed = [], [], []
+    for i, step in enumerate(path_plays(v.graph, v.path, rec, lk)):
+        if step is None or step[1] not in SLOT_ORDER:
+            continue
+        play, own = step
+        fit = sets[True].get(play, set())
+        if len(fit) < len(sets[False].get(play, ())):
+            narrowed.append(i)
+        if own in fit:
+            timing.append((i, tuple(s for s in SLOT_ORDER if s in fit)))
+        else:
+            conflicts.append(i)
+    return replace(
+        v, timing=tuple(timing), timing_conflicts=tuple(conflicts), order_narrowed=tuple(narrowed)
+    )
+
+
 def expert_line(
     helper: Helper,
     position: dict,
@@ -234,8 +282,11 @@ def expert_line(
     pruned = not rec.attackers and bool(first.unfired)
     block_key: dict[tuple[int, ...], str] = {}
     found: list[tuple[Line, dict, dict]] = []  # line, its graph, that graph's overrides
+    # The graphs whose lines `found` counts, each with the checkpoints that count in it.
+    counted: list[tuple[dict, Callable[[tuple[int, ...] | None], bool]]] = []
     if not rec.attackers:
         found = [(ln, ai, {}) for ln in first.lines]
+        counted = [(ai, lambda cp: True)]
     else:
         if not first.checkpoints:
             return _verdict("no_match", ai)
@@ -272,6 +323,8 @@ def expert_line(
             # A line whose checkpoint is unknown or got no override was blocked by the AI.
             found += [(ln, g, hyp) for ln in m.lines if block_key.get(ln.checkpoint or ()) in hyp]
             pruned = pruned or any(block_key.get(cp or ()) in hyp for cp in m.unfired)
+            # Bound now: each graph counts the checkpoints of its own overrides.
+            counted.append((g, lambda cp, hyp=hyp: block_key.get(cp or ()) in hyp))
     outcomes = list(dict.fromkeys(ln.outcome for ln, _, _ in found))
     if not outcomes:
         return _verdict("trigger_unfired" if pruned else "no_match", ai, pruned=pruned)
@@ -293,7 +346,9 @@ def expert_line(
                 return narrowed
             g, hyp = narrowed
             v = _verdict("pinned", g, ln, hyp, pruned, "counter_fallback:several", differs, kills)
-            return replace(v, uncompared=tuple(sorted({*v.uncompared, at})))
+            v = replace(v, uncompared=tuple(sorted({*v.uncompared, at})))
+            # The outcomes differ only in where the counter went and all fit the record.
+            return _with_timing(v, counted, frozenset(outcomes), rec, lk)
         if isinstance(settled, str):
             detail = f"later_turns:{settled}"
             return _verdict(
@@ -304,10 +359,13 @@ def expert_line(
         if isinstance(narrowed, Verdict):
             return narrowed
         g, hyp = narrowed
-        return _verdict("pinned", g, ln, hyp, pruned, "later_turns", differs, kills)
+        v = _verdict("pinned", g, ln, hyp, pruned, "later_turns", differs, kills)
+        return _with_timing(v, counted, frozenset({settled}), rec, lk)
     ln, g, hyp = found[0]
     narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
     if isinstance(narrowed, Verdict):
         return narrowed
     g, hyp = narrowed
-    return _verdict("pinned", g, ln, hyp, pruned)
+    return _with_timing(
+        _verdict("pinned", g, ln, hyp, pruned), counted, frozenset(outcomes), rec, lk
+    )

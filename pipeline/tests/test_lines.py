@@ -3,22 +3,30 @@ from dataclasses import replace
 
 import pytest
 from test_matching import (
+    END,
     FOREST,
     FOREST2,
     GAIN,
     HAWK,
     PASS,
     START,
+    TAPPED_END,
     UNTAPPED_END,
     Graph,
+    S,
     activate,
     attack,
     card,
+    cast,
+    chain,
     firing,
+    land,
+    owl_rec,
     rec,
     two_lines,
     view,
 )
+from test_matching import OWL as OWL_CAST
 from wtp.forge import HelperError
 from wtp.lines import MAX_HYPOTHESES, expert_line
 from wtp.matching import outcome
@@ -551,3 +559,122 @@ def test_fallback_needs_counters_only(lk):
 def test_fallback_needs_several_and_no_kills(lk, answer):
     v = run_unsettled(lk, counter_target_graph(), lambda o: answer)
     assert (v.reason, v.outcome, v.detail) == ("ambiguous", None, f"later_turns:{answer[0]}")
+
+
+# --- timing ---
+
+ATTACKS = "COMBAT_DECLARE_ATTACKERS"
+TAPPER = cast(10, "Tapper")
+
+
+def tapper_turn(early: bool, late: bool) -> dict:
+    """The Hawk attacks; the Tapper is cast either in the declare-attackers step (checkpoint
+    (0, 0, 0)) or in the blocks step (checkpoint (0, 1)). A branch left out keeps its option but
+    leads nowhere, so option indices and checkpoints are the same in every variant."""
+    g = Graph(phase=ATTACKS)
+    g.nodes[0]["kind"] = "attackers"
+    x = g.opt(0, attack(5), g.node(phase=ATTACKS))
+    before = g.opt(x, TAPPER, g.node(phase=ATTACKS))
+    after = g.opt(x, PASS, g.node(phase="COMBAT_DECLARE_BLOCKERS"))
+    if early:
+        g.opt(before, PASS, g.end(REAL_END))
+    if late:
+        g.opt(after, TAPPER, g.end(REAL_END))
+    return done(g)
+
+
+def test_timing_unions_every_counted_graph(lk):
+    # Each hypothesis graph fits the record on a different line: the Tapper before blocks under
+    # the first block assignment, during blocks under the second. The pinned line is the first.
+    early, late = tapper_turn(True, False), tapper_turn(False, True)
+    h = Helper(
+        tapper_turn(True, True),
+        {(0, 0, 0): bears("fpA", 21, 22), (0, 1): bears("fpB", 21, 22)},
+        lambda o: early if o["fpA"]["blocks"]["5"] == [21] else late,
+    )
+    r = replace(ATTACKED, spells=("Tapper",))
+    v = expert_line(h, POSITION, r, lk, 7, 100)
+    assert (v.reason, v.path) == ("pinned", (0, 0, 0))
+    assert v.timing == ((1, ("before_blocks", "blocks")),)
+    assert (v.timing_conflicts, v.order_narrowed) == ((), ())
+
+
+def no_attack(*steps, end=END):
+    g = Graph()
+    chain(g, steps, end=end)
+    return Helper(done(g))
+
+
+def test_pinned_verdict_has_timing(lk):
+    h = no_attack(S(cast(2, "Bear")), S(PASS))
+    v = expert_line(h, POSITION, rec(END, creatures=("Bear",)), lk, 7, 100)
+    assert (v.reason, v.path, v.timing) == ("pinned", (0, 0), ((0, ("main1",)),))
+
+
+def test_land_is_never_timed(lk):
+    h = no_attack(S(land(1)), S(PASS))
+    v = expert_line(h, POSITION, rec(END, lands=("Forest",)), lk, 7, 100)
+    assert (v.reason, v.timing, v.timing_conflicts, v.order_narrowed) == ("pinned", (), (), ())
+
+
+def bear_either_time() -> Helper:
+    g = Graph()
+    chain(g, [S(cast(2, "Bear")), S(PASS)], end=UNTAPPED_END)
+    chain(g, [S(PASS, phase="MAIN2"), S(cast(2, "Bear")), S(PASS)], end=TAPPED_END)
+    return Helper(done(g))
+
+
+def test_later_turns_counts_the_settled_outcome(lk):
+    # The main 1 cast ends on the other outcome, which the later turns ruled out.
+    settled = outcome(TAPPED_END, lk)
+    v = expert_line(
+        bear_either_time(), POSITION, rec(UNTAPPED_END, creatures=("Bear",)), lk, 7, 100,
+        lambda o: (settled, ()),
+    )  # fmt: skip
+    assert (v.detail, v.path, v.timing) == ("later_turns", (1, 0, 0), ((1, ("main2",)),))
+
+
+def test_counter_fallback_counts_every_outcome(lk):
+    # The outcomes differ only in where the counter went, and each fits the record; the Bear is
+    # cast in main 1 after the first counter target and in main 2 after the second.
+    g = Graph()
+    g.nodes[0]["kind"] = "targets"
+    for target, phase, on in ((5, "MAIN1", "Hawk"), (6, "MAIN2", "Owl")):
+        step = g.opt(0, {"action": "target", "targets": [target]}, g.node(phase=phase))
+        g.opt(step, cast(2, "Bear"), g.end(counter_end(on)))
+    v = expert_line(
+        Helper(done(g)), POSITION, rec(counter_end("Hawk"), creatures=("Bear",)), lk, 7, 100,
+        lambda o: ("several", ()),
+    )  # fmt: skip
+    assert (v.detail, v.path) == ("counter_fallback:several", (0, 0))
+    assert v.timing == ((1, ("main1", "main2")),)
+
+
+def owl_turn(main2_first: bool) -> Helper:
+    """An Owl cast in main 1 (its enters trigger before Pridemate's, as the log has them) or in
+    main 2 (after it): only the log tells them apart."""
+    g = Graph()
+    main1 = [S(OWL_CAST), S(PASS, [firing("Owl")], "COMBAT_DAMAGE"), S(PASS, [firing()], "MAIN2"),
+             S(PASS)]  # fmt: skip
+    main2 = [S(PASS, [firing()], "MAIN2"), S(OWL_CAST, phase="MAIN2"), S(PASS, [firing("Owl")])]
+    for steps in (main2, main1) if main2_first else (main1, main2):
+        chain(g, steps)
+    return Helper(done(g))
+
+
+def test_timing_conflict_is_listed(lk):
+    # The pinned line is the main 2 cast, which the log rules out: no slot is proven for it.
+    r = owl_rec()
+    v = expert_line(owl_turn(True), POSITION, r, lk, 7, 100)
+    plain = expert_line(owl_turn(True), POSITION, replace(r, log=None), lk, 7, 100)
+    assert (v.timing, v.timing_conflicts) == ((), (1,))
+    assert plain.timing == ((1, ("main1", "main2")),)
+    pin = lambda x: (x.reason, x.path, x.block_overrides)  # noqa: E731
+    assert pin(v) == pin(plain)
+
+
+def test_order_narrowed_is_listed(lk):
+    v = expert_line(owl_turn(False), POSITION, owl_rec(), lk, 7, 100)
+    assert (v.timing, v.timing_conflicts, v.order_narrowed) == (((0, ("main1",)),), (), (0,))
+    unordered = expert_line(owl_turn(False), POSITION, replace(owl_rec(), log=None), lk, 7, 100)
+    assert (unordered.timing, unordered.order_narrowed) == (((0, ("main1", "main2")),), ())

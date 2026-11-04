@@ -163,3 +163,7 @@ Shared orientation for agents working on the helper or reading Forge source. **R
 - **Targets:** `onCast` takes the expert's non-trigger casts; the live top of `game.getStack()` is the new item (`MagicStack.push` adds it before the event). "Asked" is `Chooser.targetsAsked` (a `targets` choice with more than one option) rising since the last cast event, trigger events included. More than one expert cast in one tag records none; no HOB puzzle had one (checked with a temporary log).
 - **Instants repeat:** an instant with one legal target carries `targets` on every priority node that offers it (Doom Blade test: 3 nodes).
 - **HOB result:** 487 options carry `blocks`, 73 `targets`; HOB-002's Bilbo's Deadly Slice carries the destroyed creature, `[80]`; all 19 puzzles keep node counts and `expert_path`.
+
+## Plan 4b-1 Task 2 findings
+- **A trick before blocks changes `View.blockKey`** (no code change needed): the pump and the Growth in the graveyard are in the fingerprint, so an override keyed on the unpumped declaration is never found and the AI blocks. Pinned by `CombatTest.blockKeyChangesWithAPumpBeforeBlocks`.
+- **Test board:** Titanic Growth ({1}{G}) plus Shock with two Forests and two Mountains; whichever way the Growth is paid a Mountain is left, so Shock keeps the expert a priority node after blocks. Choices after "cast" (target, payment) take the first option.

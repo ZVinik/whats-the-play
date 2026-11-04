@@ -134,6 +134,7 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
         "root": graph["root"],
         "expert_path": row["path"],
         "uncompared": row["uncompared"],
+        "timing": row.get("timing", {}),
         "held_up": row["held_up"],
         "held_detail": row["held_detail"],
         "held_unpriced": row["held_unpriced"],
