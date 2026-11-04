@@ -12,7 +12,13 @@ land that changes what can be cast shows as different cast sets), and a clearly 
 (a plunder nobody would take) still counts as a plan. An opposing vehicle with a crew, a manland,
 flash creatures and tricks can block though they are not creatures or not on the board. A discard
 payoff can make a cleanup discard the play. Evasion or "can't block" granted this turn (view
-keywords from a pump) is not read from text."""
+keywords from a pump) is not read from text.
+
+A5 (amendment 2) grades 1 when one play spends the mana and nothing else is contested; it needs
+every end priced (`wtp puzzles --held-up`), so a puzzle built without that never gets it. Blind
+spots, each of which makes A5 fire less: extra land drops are not seen as unspent mana; an MDFC
+whose land face is the back is not seen as a land in hand (its `land` flag is the front's);
+`mana` joins every face's lines, so a DFC's other face can look like a mana source."""
 
 import json
 import re
@@ -41,6 +47,7 @@ _SET_FIELDS = ("cards", "targets")  # unordered; `top`, `bottom` and `order` are
 WHY_CONTESTED = "an attack into blockers that could kill or trade"
 WHY_RACING = "attack or hold back to block"
 WHY_CHOSEN = "a choice of target or card"
+WHY_ONE_PLAY = "one play uses all the mana"
 
 
 class Grade(NamedTuple):
@@ -251,6 +258,66 @@ def _maximal(plans: frozenset) -> int:
     return sum(not any(s < t for t in sets) for s in sets)
 
 
+def _unspent(puzzle: dict, end: dict, oracle: OracleDb) -> int:
+    """Mana the expert leaves on the table at END: untapped bare-tap mana sources (a `{1}, {T}:`
+    filter or a sacrificed Treasure is no waste), floating mana, and a skipped land drop. The site
+    reads `puzzle["cards"]` the same way; a card absent from it is no source."""
+    side, cards = end["state"]["expert"], puzzle["cards"]
+
+    def ready(c: dict) -> bool:
+        lines = cards.get(c.get("name"), {}).get("mana", ())
+        sick = c.get("sick") and _is_creature(c, oracle.get(view_name(c)))
+        return (
+            not c.get("tapped")
+            and any(m.startswith("{T}:") for m in lines)
+            and not (sick and "haste" not in _keywords(c))
+        )
+
+    land_in_hand = not side["lands_played"] and any(
+        cards.get(c.get("name"), {}).get("land") for c in side["hand"]
+    )
+    return sum(map(ready, side["battlefield"])) + len(side["pool"]) + bool(land_in_hand)
+
+
+def _one_play(puzzle: dict, nodes: dict, items: dict, root: int, oracle: OracleDb) -> bool:
+    """A5: at most one set of casts and activations is efficient, and the paths through it carry at
+    most one multiset of choices. Efficient: some end it reaches leaves the least mana unspent in
+    the puzzle (not zero: "two bodies or one threat" is a real choice) or holds a play up (passing
+    with an instant up is a real alternative). Off when any end is unpriced: an unpriced play could
+    make more sets efficient."""
+    ends = [n for n in nodes.values() if not n["options"]]
+    if any("held" not in n or n.get("held_unpriced") for n in ends):
+        return False
+    unspent = {n["id"]: _unspent(puzzle, n, oracle) for n in ends}
+    least = min(unspent.values())
+    efficient = {n["id"]: bool(n["held"]) or unspent[n["id"]] == least for n in ends}
+    cache: dict[int, frozenset] = {}
+
+    def walk(node_id: int) -> frozenset:
+        if node_id not in cache:
+            options = nodes[node_id]["options"]
+            cache[node_id] = (
+                frozenset(
+                    (p if item is None else _add(p, item), e)
+                    for o, item in zip(options, items[node_id], strict=True)
+                    for p, e in walk(o["child"])
+                )
+                if options
+                else frozenset({(frozenset(), efficient[node_id])})
+            )
+        return cache[node_id]
+
+    def spend(plan: frozenset) -> frozenset:
+        return frozenset(i for i, _ in plan if i[0] in ("cast", "activate"))
+
+    pairs = walk(root)
+    sets = {spend(p) for p, e in pairs if e}
+    if len(sets) > 1:
+        return False
+    choices = {frozenset(x for x in p if x[0][0] == "choose") for p, _ in pairs if spend(p) in sets}
+    return len(choices) <= 1
+
+
 def grade_puzzle(puzzle: dict, oracle: OracleDb) -> Grade:
     nodes = {n["id"]: n for n in puzzle["nodes"]}
     attack = {i: _attack_kind(n, oracle) for i, n in nodes.items() if n["kind"] == "attackers"}
@@ -282,6 +349,8 @@ def grade_puzzle(puzzle: dict, oracle: OracleDb) -> Grade:
     why = [f"{n_plans} plans"]
     if n_plans <= ONE_MAX_PLANS and not (contested or racing or chosen):
         return Grade(1, tuple(why), n_plans)
+    if not contested and _one_play(puzzle, nodes, items, puzzle["root"], oracle):
+        return Grade(1, (*why, WHY_ONE_PLAY), n_plans)
     grade = BASE_GRADE
     if spells >= SPELLS_MIN:
         grade += 1

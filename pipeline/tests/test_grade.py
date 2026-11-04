@@ -1,4 +1,5 @@
 import pytest
+from wtp import grade as grade_mod
 from wtp.grade import Grade, alike_groups, alike_key, grade_puzzle, with_grade
 from wtp.oracle import OracleCard, OracleDb
 
@@ -453,3 +454,173 @@ def test_attack_weights():
         _grade(_attack_after_cast(_bear(), [_creature(30, "Ogre", "3", "3", tapped=True)])).grade
         == 3
     )
+
+
+# Amendment 2 (A5): one efficient play and no contested attack is a 1.
+ONE_PLAY = "one play uses all the mana"
+_TAP = {"mana": ["{T}: Add {R}."]}
+
+
+def _land(id, **kw):
+    return _card(id, "Mountain", **kw)
+
+
+def _stop(id, mine=(), hand=(), held=(), pool=(), lands_played=0):
+    """An end node with its state and priced `held` (None leaves it unpriced)."""
+    view = _view(hand=hand, mine=mine, my_zones={"pool": list(pool), "lands_played": lands_played})
+    node = _end(id, view)
+    if held is not None:
+        node["held"] = list(held)
+    return node
+
+
+def _mana_puzzle(options, ends, hand=(), mine=(), extra=()):
+    root = _node(0, "priority", options, _view(hand=hand, mine=mine))
+    puzzle = _puzzle([root, *extra, *ends])
+    puzzle["cards"] = {"Mountain": {**_TAP, "land": True}}
+    return puzzle
+
+
+def _tapped(n):
+    return [_land(100 + i, tapped=True) for i in range(n)]
+
+
+def _untapped(n):
+    return [_land(100 + i) for i in range(n)]
+
+
+def _spells_puzzle(costs, lands=2, held=(), extra_options=()):
+    """CASTS are (card name, mana spent) pairs; each leaves LANDS minus that many lands untapped."""
+    hand = [_card(10 + i, name) for i, (name, _) in enumerate(costs)]
+    options = [(_cast(10 + i, name), 1 + i) for i, (name, _) in enumerate(costs)]
+    ends = [
+        _stop(1 + i, mine=_tapped(c) + _untapped(lands - c), held=held)
+        for i, (_, c) in enumerate(costs)
+    ]
+    ends.append(_stop(50, mine=_untapped(lands), held=held))
+    return _mana_puzzle([*options, (PASS, 50)], ends, hand=hand, mine=_untapped(lands))
+
+
+def test_one_efficient_play_is_a_one():
+    puzzle = _spells_puzzle([("Bear", 2), ("Rat", 1)])
+    # Rat has a target choice, which makes plans > 3 and a real choice off the efficient play.
+    rat = next(n for n in puzzle["nodes"] if n["id"] == 0)["options"][1]
+    rat["child"] = 60
+    puzzle["nodes"].append(_node(60, "targets", [(TARGET("a"), 2), (TARGET("b"), 2)]))
+    g = _grade(puzzle)
+    assert g.plans == 4 and g.grade == 1 and ONE_PLAY in g.why
+
+
+def test_two_efficient_plays_are_not_a_one():
+    g = _grade(_spells_puzzle([("Bear", 2), ("Dwarf A", 2), ("Green B", 2)]))
+    assert g.grade > 1 and ONE_PLAY not in g.why
+
+
+def test_least_unspent_is_efficient():
+    # 5 lands, two 2-drops and a 4-drop: every line leaves 1, so the pair and the 4-drop are both
+    # efficient.
+    puzzle = _spells_puzzle([("Bear", 2), ("Dwarf A", 2), ("Ogre", 4)], lands=5)
+    both = _stop(61, mine=_tapped(4) + _untapped(1))
+    after = _node(
+        60, "priority", [(_cast(11, "Dwarf A"), 61), (PASS, 1)], puzzle["nodes"][0]["state"]
+    )
+    puzzle["nodes"] += [after, both]
+    puzzle["nodes"][0]["options"][0]["child"] = 60
+    g = _grade(puzzle)
+    assert g.grade > 1 and ONE_PLAY not in g.why
+
+
+def _hold_on_pass(puzzle):
+    next(n for n in puzzle["nodes"] if n["id"] == 50)["held"] = ["Shock"]
+    return puzzle
+
+
+def test_held_play_counts_as_efficient():
+    # Casting the Bear spends all; passing holds a Shock. Two efficient sets, so not a one.
+    puzzle = _hold_on_pass(_spells_puzzle([("Bear", 2), ("Dwarf A", 1), ("Rat", 1)]))
+    g = _grade(puzzle)
+    assert g.grade > 1 and ONE_PLAY not in g.why
+
+
+def test_passing_with_removal_held_is_not_a_one():
+    puzzle = _hold_on_pass(_spells_puzzle([("Bear", 3), ("Dwarf A", 1), ("Rat", 1)], lands=3))
+    g = _grade(puzzle)
+    assert g.grade > 1 and ONE_PLAY not in g.why
+
+
+def test_unpriced_end_turns_a5_off():
+    base = _spells_puzzle([("Bear", 2), ("Rat", 1), ("Dwarf A", 1)])
+    assert ONE_PLAY in _grade(base).why
+    del next(n for n in base["nodes"] if n["id"] == 50)["held"]
+    assert ONE_PLAY not in _grade(base).why
+
+
+def test_held_unpriced_turns_a5_off():
+    base = _spells_puzzle([("Bear", 2), ("Rat", 1), ("Dwarf A", 1)])
+    assert ONE_PLAY in _grade(base).why
+    next(n for n in base["nodes"] if n["id"] == 50)["held_unpriced"] = ["Pump"]
+    assert ONE_PLAY not in _grade(base).why
+
+
+def test_contested_attack_turns_a5_off():
+    puzzle = _spells_puzzle([("Bear", 2), ("Rat", 1), ("Dwarf A", 1)])
+    assert ONE_PLAY in _grade(puzzle).why
+    view = _view(mine=[_bear()], theirs=[_creature(30, "Ogre", "3", "3")])
+    puzzle["nodes"].append(_node(70, "attackers", [(ATTACK(), 1), (ATTACK(20), 1)], view))
+    puzzle["nodes"][0]["options"][0]["child"] = 70
+    g = _grade(puzzle)
+    assert CONTESTED in g.why and ONE_PLAY not in g.why
+
+
+def test_efficient_play_with_a_target_choice_is_not_a_one():
+    # Review Focus 1: one removal spell with two real targets, every end priced.
+    view = _view(
+        hand=[_card(13, "Shock")],
+        mine=_untapped(1),
+        theirs=[_creature(30, "Ogre", "3", "3"), _creature(31, "Rat", "1", "1")],
+    )
+    nodes = [
+        _node(0, "priority", [(_cast(13, "Shock"), 1), (PASS, 4)], view),
+        _node(1, "targets", [(TARGET(30), 3), (TARGET(31), 3)], view),
+        _stop(3, mine=_tapped(1)),
+        _stop(4, mine=_untapped(1)),
+    ]
+    puzzle = _puzzle(nodes)
+    puzzle["cards"] = {"Mountain": {**_TAP, "land": True}}
+    g = _grade(puzzle)
+    assert g.plans == 3 and g.grade >= 2 and ONE_PLAY not in g.why
+
+
+def _unspent(mine=(), hand=(), pool=(), lands_played=0, cards=None):
+    puzzle = {"cards": {"Mountain": {**_TAP, "land": True}, **(cards or {})}}
+    end = _stop(1, mine=mine, hand=hand, pool=pool, lands_played=lands_played)
+    return grade_mod._unspent(puzzle, end, _oracle())
+
+
+def test_unplayed_land_is_unspent():
+    assert _unspent(hand=[_card(10, "Mountain")]) == 1
+    assert _unspent(hand=[_card(10, "Mountain")], lands_played=1) == 0
+    assert _unspent(mine=[_land(10, tapped=True)], lands_played=1) == 0
+
+
+def test_filters_and_treasures_are_not_unspent():
+    cards = {
+        "Boulder": {"mana": ["{1}, {T}: Add {R}{R}."]},
+        "Treasure": {"mana": ["{T}, Sacrifice ~: Add one mana of any color."]},
+    }
+    mine = [_card(10, "Boulder"), _card(11, "Treasure", token=True)]
+    assert _unspent(mine=mine, cards=cards) == 0
+    assert _unspent(mine=[*mine, _land(12)], cards=cards) == 1
+
+
+def test_mana_creatures():
+    cards = {"Bear": _TAP, "Rock": _TAP}
+    assert _unspent(mine=[_creature(10, "Bear", "2", "2", tapped=True)], cards=cards) == 0
+    assert _unspent(mine=[_creature(10, "Bear", "2", "2", sick=True)], cards=cards) == 0
+    haste = _creature(10, "Bear", "2", "2", sick=True, keywords=["haste"])
+    assert _unspent(mine=[haste], cards=cards) == 1
+    assert _unspent(mine=[_card(11, "Rock", sick=True)], cards=cards) == 1
+
+
+def test_floating_mana_is_unspent():
+    assert _unspent(pool=["R", "R"]) == 2
