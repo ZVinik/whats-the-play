@@ -647,3 +647,40 @@ def test_mana_creatures():
 
 def test_floating_mana_is_unspent():
     assert _unspent(pool=["R", "R"]) == 2
+
+
+def _shock_puzzle(lines):
+    """One Shock per line, each into its own targets node (30 or 31) and then an end."""
+    view = _view(
+        hand=[_card(13, "Shock"), _card(14, "Shock")],
+        mine=_untapped(1),
+        theirs=[_creature(30, "Ogre", "3", "3"), _creature(31, "Rat", "1", "1")],
+    )
+    nodes = [
+        _node(
+            0,
+            "priority",
+            [(_cast(13 + i, "Shock"), 1 + i) for i in range(lines)] + [(PASS, 9)],
+            view,
+        )
+    ]
+    for i in range(lines):
+        nodes.append(_node(1 + i, "targets", [(TARGET(30), 20 + i), (TARGET(31), 20 + i)], view))
+        nodes.append(_end(20 + i))
+    nodes.append(_end(9))
+    return nodes
+
+
+def test_uncompared_choice_is_not_graded():
+    # The expert's counter target was a guess (uncompared position 1): no real choice of target.
+    nodes = _shock_puzzle(1)
+    puzzle = _puzzle(nodes, expert_path=[0, 0])
+    assert _grade(puzzle).grade > 1
+    puzzle["uncompared"] = [1]
+    assert _grade(puzzle).grade == 1
+
+
+def test_uncompared_choice_is_skipped_on_the_other_lines_too():
+    puzzle = _puzzle(_shock_puzzle(2), expert_path=[0, 0])
+    puzzle["uncompared"] = [1]
+    assert _grade(puzzle).grade == 1

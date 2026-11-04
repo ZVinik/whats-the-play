@@ -291,6 +291,47 @@ def _expert_steps(puzzle: dict, nodes: dict):
         node_id = options[k]["child"]
 
 
+def _choice_key(node: dict) -> tuple:
+    """Which choice a node is: its kind and what it belongs to. The site names an uncompared
+    choice the same way (compare.ts `choiceName`), so both sides skip the same decisions."""
+    stack = node["state"]["stack"]
+    return (
+        node["kind"],
+        json.dumps(node.get("source"), sort_keys=True),
+        stack[-1]["name"] if stack else None,
+    )
+
+
+def _uncompared_nodes(puzzle: dict, nodes: dict) -> set[int]:
+    """Nodes whose choice the real game never showed: the expert path's `uncompared` positions,
+    and the same choice on any other line (the nth node of that key from the root, as the site pairs
+    them; a cast's counter target and its player target share a kind)."""
+    wanted: dict[tuple, set[int]] = {}
+    seen: dict[tuple, int] = {}
+    for i, (node_id, _) in enumerate(_expert_steps(puzzle, nodes)):
+        key = _choice_key(nodes[node_id])
+        seen[key] = seen.get(key, 0) + 1
+        if i in puzzle["uncompared"]:
+            wanted.setdefault(key, set()).add(seen[key])
+    marked: set[int] = set()
+    visited: set[tuple] = set()
+    todo = [(puzzle["root"], frozenset())] if wanted else []
+    while todo:
+        node_id, counts = todo.pop()
+        if (node_id, counts) in visited:
+            continue
+        visited.add((node_id, counts))
+        node, key = nodes[node_id], _choice_key(nodes[node_id])
+        if key in wanted:
+            now = dict(counts)
+            now[key] = now.get(key, 0) + 1
+            counts = frozenset(now.items())
+            if now[key] in wanted[key]:
+                marked.add(node_id)
+        todo.extend((o["child"], counts) for o in node["options"])
+    return marked
+
+
 def _expert_plan(puzzle: dict, nodes: dict, items: dict) -> frozenset:
     """The items on the path the expert took. A5 grades 1 only if his spend set is the efficient
     one: otherwise the puzzle asks which play to make, whatever the efficient play is."""
@@ -346,6 +387,9 @@ def grade_puzzle(puzzle: dict, oracle: OracleDb) -> Grade:
     items = {
         i: [_item(n, o, attack.get(i), oracle) for o in n["options"]] for i, n in nodes.items()
     }
+    for i in _uncompared_nodes(puzzle, nodes):
+        if nodes[i]["kind"] in _CHOOSING:
+            items[i] = [None] * len(items[i])  # the grade ignores the decision
     cache: dict[int, frozenset] = {}
 
     def plans(node_id: int) -> frozenset:
