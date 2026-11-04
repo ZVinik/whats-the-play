@@ -181,7 +181,7 @@
     box-shadow: 0 0 0 2px var(--tgt), 0 0 18px var(--tgt);
   }
   .gold .face {
-    box-shadow: 0 0 0 2px var(--gold);
+    box-shadow: 0 0 0 2px var(--gold), 0 0 12px #c8a45a88;
   }
   /* Only a thin ring, no blur: a blur would haze the deeper copies' artist lines. */
   .copy.lit {

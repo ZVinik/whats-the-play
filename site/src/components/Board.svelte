@@ -231,11 +231,13 @@
     const o = id === null ? undefined : spenders(id).find((x) => payable(puzzle, node, x, pool));
     return new Set(o ? payPreview(puzzle, node, o, pool) : []);
   });
-  // Arena's blue edge on a battlefield card of yours that has a play at this node (a land that merely taps for mana has
-  // none), so the player sees what is usable. A shadow, so nothing moves and no pile re-keys; the gold pay preview wins.
+  // Arena's blue edge on every card of yours the player can use at this node: one with a play (hand, battlefield, graveyard),
+  // or an untapped land that can tap for mana (the `mana` path of pick). A shadow, so nothing moves and no pile re-keys.
+  // Gold wins: the dragged card, and the lands its pay preview taps, are gold instead.
   const playable = (seat: Seat, c: ViewCard, group: Picked[]) =>
-    node.kind === "priority" && seat === "expert" && view.expert.battlefield.some((x) => x.id === c.id) &&
-    !group.some((id) => glow.has(id as number)) && group.some((id) => cardOptions(puzzle, node, id as number).length > 0);
+    node.kind === "priority" && seat === "expert" && dragging !== c.id && !group.some((id) => glow.has(id as number)) &&
+    (group.some((id) => cardOptions(puzzle, node, id as number).length > 0) ||
+      (view.expert.battlefield.some((x) => x.id === c.id) && tappable(puzzle, c) && !group.every((id) => pool.includes(id as number))));
   const badTip = "Your tapped mana can't pay for this. Click a tapped land to untap it.";
   const unpayable = (id: number) => {
     const own = pool.length ? spenders(id) : [];
@@ -378,7 +380,7 @@
   <Card
     {puzzle}
     card={c.hidden ? c : { ...c, tapped: c.tapped || pool.includes(c.id), sick: c.sick && seat === view.active }}
-    gold={group.filter((id) => glow.has(id)).length}
+    gold={group.filter((id) => glow.has(id) || id === dragging).length}
     playable={playable(seat, c, group)}
     bad={unpayable(c.id) ? badTip : undefined}
     onaim={(on) => (aimed = on ? { at: here, id: c.id } : null)}

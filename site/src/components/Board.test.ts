@@ -244,11 +244,17 @@ describe("Board", () => {
     expect(r.walk.path).toEqual([0]);
   });
 
-  // The blue edge glow marks a battlefield card of yours that has a play at a priority node.
+  // Arena's blue edge marks every card of yours with a play at a priority node, and your untapped lands that can tap for
+  // mana; the card being dragged turns gold instead (as the lands it would tap do).
   describe("playable glow", () => {
     const lit = (id: number) => cardEl(id).classList.contains("playable");
     const bears = { expert: { battlefield: [card(4, "Grizzly Bears", { tapped: true }), card(5, "Grizzly Bears", { power: 3 })] }, combat: [{ attacker: 4, blockers: [] }] };
     const pump: Parameters<typeof node>[3] = [[0, { action: "activate", card: 4, ability: "Pay 2 life: +2/+2" }, 1]];
+    const cast = (id: number): Parameters<typeof node>[3] => [[0, { action: "cast", card: id, ability: "x" }, 1]];
+    const lands = (state: Parameters<typeof view>[0], options: Parameters<typeof node>[3] = []) =>
+      puzzle([node(0, "priority", view(state), options), node(1, "priority", view(state))], {
+        cards: { Mountain: { ...info("Mountain"), land: true, mana: ["{T}: Add {R}."] }, Aura: info("Aura") },
+      });
 
     it("glows a tapped attacker that has an ability to activate, and not a card with no option", () => {
       render([], small(bears, pump));
@@ -256,20 +262,35 @@ describe("Board", () => {
       expect(lit(5)).toBe(false);
     });
 
-    it("does not glow a hand card with a cast option", () => {
-      render([], small({ expert: { hand: [card(31, "Aura")] } }, [[0, { action: "cast", card: 31, ability: "x" }, 1]]));
-      expect(lit(31)).toBe(false);
+    it("glows a hand card with a cast option, and not one with none", () => {
+      render([], small({ expert: { hand: [card(31, "Aura"), card(32, "Aura", { power: 3 })] } }, cast(31)));
+      expect(lit(31)).toBe(true);
+      expect(lit(32)).toBe(false);
     });
 
-    it("does not glow a land that can only tap for mana", () => {
-      render([], small({ expert: { battlefield: [land(1)] } }, pump));
-      expect(lit(1)).toBe(false);
+    it("glows an untapped land that can tap for mana, and not a tapped one", () => {
+      render([], lands({ expert: { battlefield: [land(1), land(2, "Mountain", { tapped: true })] } }));
+      expect(lit(1)).toBe(true);
+      expect(lit(2)).toBe(false);
     });
 
     it("glows nothing at an attackers node", () => {
       const p = puzzle([node(0, "attackers", view({ expert: { battlefield: [card(4, "Grizzly Bears")] } }), [[0, { attackers: [4] }, 1]]), node(1, "priority", view())], { cards: { "Grizzly Bears": info("Grizzly Bears") } });
       render([], p);
       expect(target.querySelector(".playable")).toBeNull();
+    });
+
+    it("turns the dragged card gold instead of blue, until the drag ends", () => {
+      render([], small({ expert: { hand: [card(31, "Aura")] } }, cast(31)));
+      const face = cardEl(31).querySelector("button")!;
+      face.dispatchEvent(new Event("dragstart", { bubbles: true }));
+      flushSync();
+      expect(lit(31)).toBe(false);
+      expect(cardEl(31).classList.contains("gold")).toBe(true);
+      face.dispatchEvent(new Event("dragend", { bubbles: true }));
+      flushSync();
+      expect(lit(31)).toBe(true);
+      expect(cardEl(31).classList.contains("gold")).toBe(false);
     });
   });
 
