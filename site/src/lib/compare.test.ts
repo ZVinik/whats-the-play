@@ -570,15 +570,106 @@ describe("plan 4a final fix B1", () => {
     });
   });
 
-  it("words the phase note so the row still reads as counted", () => {
+  describe("timing", () => {
     const hand = [card(3, "Shock", noCard)];
     const main = (id: number, phase: string) => node(id, "priority", view({ phase, expert: { hand } }), [[0, cast(3, "Shock"), 3]]);
+    // The expert casts in `mine`, you in `yours`; `timing` is keyed by the cast's path position (1).
+    const shock = (mine: string, yours: string, timing?: Record<string, string[]>) => {
+      const p = puzzle(
+        [node(0, "priority", view(), [[0, pass, 1], [1, pass, 2]]), main(1, mine), main(2, yours), node(3, "end", view())],
+        { expert_path: [0, 0], ...(timing ? { timing } : {}) },
+      );
+      return compare(p, [1, 0]).rows.find((x) => (x.you ?? x.expert)?.kind === "cast")!;
+    };
+    const [ATT, BLK, FS, DMG] = ["COMBAT_DECLARE_ATTACKERS", "COMBAT_DECLARE_BLOCKERS", "COMBAT_FIRST_STRIKE_DAMAGE", "COMBAT_DAMAGE"];
+
+    it("a timing outside the set is different", () => {
+      const row = shock("MAIN1", "MAIN2", { "1": ["main1"] });
+      expect(row).toMatchObject({ status: "different", counted: true });
+      expect(row.note).toContain("You: main 2. Expert: main 1");
+    });
+
+    it("a timing inside a two-slot set is not compared", () => {
+      const row = shock("MAIN1", ATT, { "1": ["main1", "before_blocks"] });
+      expect(row.status).toBe("same");
+      expect(row.note).toContain("timing not recorded: not compared");
+    });
+
+    it("after blocks is outside before-blocks removal", () => {
+      const row = shock("MAIN1", BLK, { "1": ["main1", "before_blocks"] });
+      expect(row.status).toBe("different");
+      expect(row.note).toContain("Expert: main 1 or combat, before blocks");
+    });
+
+    it("the three after-blocks slots differ", () => {
+      const slots = [[BLK, "blocks"], [FS, "first_strike"], [DMG, "after_damage"]];
+      for (const [mine, a] of slots)
+        for (const [yours, b] of slots) if (a !== b) expect(shock(mine, yours, { "1": [a] }).status).toBe("different");
+    });
+
+    it("a file without timing proves nothing", () => {
+      const row = shock("MAIN1", "MAIN2");
+      expect(row).toMatchObject({ status: "same", counted: true });
+      expect(row.note).toBe("(timing not recorded: not compared)");
+    });
+
+    it("says nothing when the slots are equal", () => {
+      expect(shock("MAIN1", "MAIN1", { "1": ["main1", "main2"] }).note).toBe("");
+      expect(shock("COMBAT_BEGIN", ATT, { "1": ["before_blocks"] }).note).toBe("");
+    });
+
+    it("a phase with no slot gets no timing rule", () => {
+      expect(shock("UPKEEP", "MAIN1", { "1": ["main1"] }).status).toBe("same");
+    });
+
+    it("keeps the timing note beside the difference of a row already different", () => {
+      // A priority decision has no details of its own: the targets chosen inside the cast are what differ.
+      const board = view({ expert: { hand }, opponent: { battlefield: [card(30, "Imp"), card(31, "Sprite")] } });
+      const at = (id: number, phase: string, next: number) => node(id, "priority", { ...board, phase }, [[0, cast(3, "Shock"), next]]);
+      const aim = (id: number, target: number) => node(id, "targets", board, [[0, { targets: [target] }, 5]]);
+      const p = puzzle(
+        [node(0, "priority", view(), [[0, pass, 1], [1, pass, 2]]), at(1, "MAIN1", 3), at(2, "MAIN2", 4), aim(3, 30), aim(4, 31), node(5, "end", view())],
+        { expert_path: [0, 0, 0], timing: { "1": ["main1"] } },
+      );
+      const row = compare(p, [1, 0, 0]).rows.find((x) => (x.you ?? x.expert)?.kind === "cast")!;
+      expect(row.status).toBe("different");
+      expect(row.note).toMatch(/^Expert: .*; you: .* You: main 2. Expert: main 1$/);
+    });
+
+    it("never overrides ungraded", () => {
+      const seen = [card(3, "Shock", noCard), { ...card(9, "Bolt"), sampled: true }];
+      const m = (id: number, phase: string) => node(id, "priority", view({ phase, expert: { hand: seen } }), [[0, cast(9, "Bolt"), 3]]);
+      const p = puzzle(
+        [node(0, "priority", view(), [[0, pass, 1], [1, pass, 2]]), m(1, "MAIN1"), m(2, "MAIN2"), node(3, "end", view())],
+        { expert_path: [0, 0], timing: { "1": ["main1"] } },
+      );
+      const row = compare(p, [1, 0]).rows.find((x) => (x.you ?? x.expert)?.kind === "cast")!;
+      expect(row).toMatchObject({ status: "ungraded", counted: false });
+    });
+
+    // Two copies of a card cast in different slots: each of your casts pairs with the expert's in its own slot.
+    describe("two copies", () => {
+      const bears = [card(3, "Bear", noCard), card(4, "Bear", noCard)];
+      const at = (id: number, phase: string, c: number, next: number, more: [number, Label, number][] = []) =>
+        node(id, "priority", view({ phase, expert: { hand: bears } }), [[0, cast(c, "Bear"), next], ...more]);
+      const p = puzzle(
+        [at(0, "MAIN1", 3, 1, [[1, pass, 2]]), at(1, "MAIN2", 4, 3), at(2, "MAIN2", 4, 3), node(3, "end", view())],
+        { expert_path: [0, 0], timing: { "0": ["main1"], "1": ["main2"] } },
+      );
+      const casts = (path: number[]) => compare(p, path).rows.filter((r) => (r.you ?? r.expert)?.kind === "cast");
+
+      it("pair by slot", () => expect(casts([0, 0]).map((r) => r.status)).toEqual(["same", "same"]));
+      it("pairs your lone main-2 copy with the expert's main-2 copy", () =>
+        expect(casts([1, 0]).map((r) => [r.status, r.you ? "you" : "-"])).toEqual([["only_expert", "-"], ["same", "you"]]));
+    });
+  });
+
+  it("an uncompared scry row reads not graded", () => {
     const p = puzzle(
-      [node(0, "priority", view(), [[0, pass, 1], [1, pass, 2]]), main(1, "MAIN1"), main(2, "MAIN2"), node(3, "end", view())],
-      { expert_path: [0, 0] },
+      [node(0, "scry", view(), [[0, { top: [10], bottom: [11] }, 1], [1, { top: [11], bottom: [10] }, 1]]), node(1, "end", view())],
+      { expert_path: [0], uncompared: [0] },
     );
-    const row = compare(p, [1, 0]).rows.find((x) => (x.you ?? x.expert)?.kind === "cast")!;
-    expect(row).toMatchObject({ counted: true, note: "(cast in a different phase; timing isn't graded)" });
+    expect(compare(p, [1]).rows[0]).toMatchObject({ status: "ungraded", counted: false, note: "The real game didn't record this choice" });
   });
 });
 

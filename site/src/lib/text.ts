@@ -158,6 +158,23 @@ export const STEPS = [
 
 export const phaseStep = (phase: string) => STEPS.findIndex((s) => s.re.test(phase));
 
+// The pipeline's timing slots (docs/puzzle-format.md): a play fits a slot, and the order here is turn order. First
+// match wins, so first-strike damage is read before plain damage. The patterns accept the same long and short phase
+// names as STEPS.
+const SLOTS = [
+  ["main1", "main 1", /MAIN1/],
+  ["before_blocks", "combat, before blocks", /BEGIN_COMBAT|COMBAT_BEGIN|DECLARE_ATTACKERS/],
+  ["blocks", "combat, after blocks, before damage", /DECLARE_BLOCKERS/],
+  ["first_strike", "combat, after first-strike damage", /FIRST_STRIKE/],
+  ["after_damage", "combat, after damage", /DAMAGE|COMBAT_END|END_COMBAT/],
+  ["main2", "main 2", /MAIN2/],
+  ["end", "end step", /END_OF_TURN/],
+] as const;
+
+export const SLOT_TEXT: Record<string, string> = Object.fromEntries(SLOTS.map(([slot, text]) => [slot, text]));
+// Upkeep and draw have no slot: a play there gets no timing rule.
+export const slotOf = (phase: string): string | undefined => SLOTS.find(([, , re]) => re.test(phase))?.[0];
+
 type Ref = (view: View, id: Id) => string;
 
 // Forge's step names (COMBAT_DECLARE_BLOCKERS) and the fixture's shorter ones both match once COMBAT_ is stripped.
