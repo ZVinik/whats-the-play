@@ -130,7 +130,9 @@ Plan 3 is split four ways. Each detailed plan is written just before it starts, 
 - [ ] HOB-025: the scry is ungraded (`uncompared`, top cards never seen), but its row reads "Same"; label ungraded rows as not compared.
 - [ ] HOB-031: Bard's Company shows as a 4/3; find where the P/T comes from.
 - [ ] HOB-029: a card on an adventure (in exile, castable) needs to be more obvious on the board.
-- [ ] HOB-028: options that no player would take (a spell with no targets, Stir Up Trouble here) count toward the grade.
+- [ ] HOB-028: an option no player would take (Stir Up Trouble paid by sacrificing Dáin or the Axe) counts toward the grade. Hard to judge in general; no rule yet.
+- [ ] **Held plays' targets** (Amendment 2, option C): pass-and-hold counts as an efficient play whenever the held card is castable, even when it can't hit an opposing creature (HOB-039: Stone by Sunlight's destroy mode needs power 4+, the opponent has a 1/3). The helper would record each held play's legal targets per mode. Would catch HOB-039.
+- [ ] **How close the alternatives are** (user, 2026-11-04): the grade adds +1 per feature without asking whether it matters (HOB-039: a 1-power swing back, a target nobody would pick, two clearly worse spells reach 5), so most 2s sit at 4–5. What separates 2s from 3s is whether the alternatives are close; for 4b's select step.
 
 ### From the stall fix's final review
 - [ ] **Does the budget drop big boards? Check on the first 500-turn run.** Compare `board` and `attackers` (the expert's creatures at the start of the turn) on `too_slow` and `too_many_options` rows against pinned rows. Rows with `detail: "skipped"` never ran, so leave them out. If the slow rows cluster on big boards, find the slow decision type before raising the budget (docs/pipeline-notes.md). The budget stays first-come per game, not shared per turn, until these numbers say otherwise (user, 2026-11-01).
