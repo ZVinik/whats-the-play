@@ -26,7 +26,7 @@ import re
 from typing import Any, NamedTuple
 
 from wtp.lines import label_ids
-from wtp.matching import normalise, view_name
+from wtp.matching import normalise_face, view_name
 from wtp.oracle import OracleCard, OracleDb
 
 # Calibration (Gate 1) may change these and nothing else.
@@ -112,7 +112,7 @@ def _key(index: dict, card_id: int, oracle: OracleDb) -> tuple | None:
         card.get("damage") or 0, bool(card.get("tapped")), bool(card.get("sick")),
         tuple(attached), oc.type_line, oc.face_mana_costs or (oc.mana_cost,),
         tuple(sorted(oc.keywords)), tuple(sorted(card.get("keywords", ()))),
-        tuple(normalise(t, names[min(i, len(names) - 1)]) for i, t in enumerate(texts)),
+        tuple(normalise_face(t, names[min(i, len(names) - 1)], oc) for i, t in enumerate(texts)),
     )  # fmt: skip
 
 
@@ -167,7 +167,9 @@ def _face_lines(card: dict, oc: OracleCard | None) -> list[str]:
     face = oc.faces.index(card["name"]) if card.get("name") in oc.faces else 0
     texts = oc.face_texts or (oc.oracle_text,)
     name = oc.faces[face] if oc.faces else oc.name
-    return [normalise(line, name) for line in texts[min(face, len(texts) - 1)].splitlines()]
+    return [
+        normalise_face(line, name, oc) for line in texts[min(face, len(texts) - 1)].splitlines()
+    ]
 
 
 _UNBLOCKABLE = re.compile(r"(?:^|\. )~ can't be blocked\.")

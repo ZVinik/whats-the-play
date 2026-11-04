@@ -1716,6 +1716,12 @@ def test_a_count_scaled_cast_is_no_evidence(lk):
     assert history._shows("Bounce", None, cast, (), lk) is True
 
 
+def test_shows_matches_an_ability_written_with_the_short_name(lk):
+    # The oracle says "Tstbo gets"; 17Lands logs CARDNAME, which normalises to the same "~".
+    logged = ("~ gets +1/+0 until end of turn.",)
+    assert history._shows("Tstbo, Luckwearer", "{1}: CARDNAME gets +1/+0", Counter(), logged, lk)
+
+
 def test_a_doesnt_untap_clause_is_no_untap():
     text = "Tap target creature. It doesn't untap during its controller's next untap step."
     assert history._gains_mana(text, reuse=True) is False

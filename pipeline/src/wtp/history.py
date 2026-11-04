@@ -47,7 +47,7 @@ from wtp.matching import (
     end_matches,
     fired_progress,
     logged_activations,
-    normalise,
+    normalise_face,
     option_progress,
     outcome,
     outcome_differs,
@@ -988,9 +988,9 @@ def _shows(
             _FLEXIBLE_COST.search(o.oracle_text) or _SCALED_COST.search(o.oracle_text)
         )
         return spells[name] > 0 and not flexible
-    lines = (normalise(x, name) for x in o.oracle_text.splitlines()) if o else ()
+    lines = (normalise_face(x, name, o) for x in o.oracle_text.splitlines()) if o else ()
     abilities = [a for line in lines if (a := _activated(line))]
-    text = normalise(ability, name)
+    text = normalise_face(ability, name, o)
     mine = [a for a in abilities if a & {text, text.partition(":")[2].strip()}]
     # With several abilities, wording that names none of them can't say which was activated.
     only = abilities if len(abilities) == 1 else []

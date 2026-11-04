@@ -353,6 +353,15 @@ ORACLE_CARDS: list[dict] = [
     # Its trigger's tail is Late Saga's chapter I, so that chapter's firing must satisfy it too.
     {"name": "Life Imp", "mana_cost": "{1}{W}", "type_line": "Creature — Imp",
      "oracle_text": "When this creature enters, you gain 1 life.", "keywords": []},
+    # A legendary writes its short name where 17Lands logs CARDNAME.
+    {"name": "Tstbo, Luckwearer", "mana_cost": "{1}{G}", "type_line": "Legendary Creature — Human",
+     "oracle_text": "Whenever Tstbo deals combat damage to a player, draw a card, then discard a "
+                    "card.\n{1}: Tstbo gets +1/+0 until end of turn.", "keywords": []},
+    {"name": "Tstkin, Warden // Errand of Tstkin", "layout": "adventure",
+     "type_line": "Legendary Creature — Human // Instant — Adventure", "keywords": [],
+     "card_faces": [{"name": "Tstkin, Warden", "mana_cost": "{1}{W}", "oracle_text": "Vigilance"},
+                    {"name": "Errand of Tstkin", "mana_cost": "{W}",
+                     "oracle_text": "Draw a card."}]},
 ]  # fmt: skip
 
 
@@ -520,6 +529,7 @@ LOOKUP_CARDS = [
     (92, "TST", "Shore Up", "common", "Instant", 1),
     (93, "TST", "Scaled Bolt", "common", "Instant", 3),
     (94, "TST", "Untapper", "common", "Creature - Elf", 3),
+    (95, "TST", "Tstbo, Luckwearer", "rare", "Legendary Creature - Human", 2),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -559,6 +569,8 @@ LOOKUP_ABILITIES = [
         "you control, then draw a card.",
     ),
     (320, "Then draw a card."),
+    (321, "Whenever CARDNAME deals combat damage to a player, draw a card, then discard a card."),
+    (322, "{1}: CARDNAME gets +1/+0 until end of turn."),
 ]
 
 

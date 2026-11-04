@@ -25,6 +25,7 @@ from typing import Any, NamedTuple
 
 from wtp.board import board_at_end
 from wtp.filters import Lookups
+from wtp.oracle import OracleCard
 from wtp.replay import Game, Ids, Side, turn_order
 
 Names = tuple[str, ...]
@@ -157,12 +158,64 @@ _ACTIVATED_KEYWORD = re.compile(
 )
 
 
-def normalise(text: str, card_name: str) -> str:
+# Words that open a legendary's name but are no name: "Whenever" or "Add" would turn rules text
+# into the card, and a wrongly matched word costs more than a missed short name.
+_STOP_WORDS = frozenset({"the", "a", "an", "at", "when", "whenever", "add", "target", "of"})
+_NAME_CUT = re.compile(r", | the | of ")
+
+
+def short_names(face: str, type_line: str) -> tuple[str, ...]:
+    """What a legendary's own text may call it besides its full name: the name up to its earliest
+    ", ", " the " or " of " ("Bilbo, Luckwearer" is "Bilbo"; "Bolg of the North" is "Bolg"), and
+    its first word. Only a legendary shortens its own name, so a non-legendary face (the
+    Adventure half of a legend) gets none. `type_line` is this face's own, not the joined one."""
+    if "Legendary" not in type_line:
+        return ()
+    cut = _NAME_CUT.search(face)
+    words = face.split()
+    candidates = (
+        face[: cut.start()] if cut else "",
+        words[0].rstrip(",") if len(words) > 1 else "",
+    )
+    return tuple(
+        c
+        for c in dict.fromkeys(candidates)
+        if c
+        and c != face
+        and not c.startswith("The")
+        and not c.endswith("'s")
+        and c.lower() not in _STOP_WORDS
+    )
+
+
+def card_short_names(o: OracleCard | None, face: str) -> tuple[str, ...]:
+    """`short_names` of one face of an oracle entry. A multi-face type line lists the faces' types
+    in face order, as `_is_land` reads it."""
+    if o is None:
+        return ()
+    types = dict(zip(o.faces, o.type_line.split(" // "), strict=False))
+    return short_names(face, types[face]) if face in types else ()
+
+
+def normalise(text: str, card_name: str, short: tuple[str, ...] = ()) -> str:
     """17Lands writes CARDNAME where Scryfall writes the name or "this creature" (as
-    filters._treasure_clauses notes), so every self-reference becomes one token."""
-    t = _REMINDER.sub("", text).lower()
-    t = re.sub(rf"(?<!\w)(?:{re.escape(card_name.lower())}|{_SELF})(?!\w)", "~", t)
+    filters._treasure_clauses notes), so every self-reference becomes one token.
+
+    The full name goes first and the short names after it, longest first, so "Sting, Bilbo's
+    Sword" is one self-reference even when "Bilbo" is a short name. Short names match
+    case-sensitively, before lower-casing: "Lord" is a card, "lord" is a word. `short` is the
+    owner's own, so a card is never normalised with another card's."""
+    t = re.sub(rf"(?<!\w){re.escape(card_name)}(?!\w)", "~", _REMINDER.sub("", text), flags=re.I)
+    for name in sorted(short, key=len, reverse=True):
+        t = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "~", t)
+    t = re.sub(rf"(?<!\w)(?:{_SELF})(?!\w)", "~", t.lower())
     return " ".join(t.split())
+
+
+def normalise_face(text: str, face: str, o: OracleCard | None) -> str:
+    """`normalise` with the face's own short names, which every caller holding the oracle entry
+    uses so that no caller can forget them."""
+    return normalise(text, face, card_short_names(o, face))
 
 
 # A Saga's chapter ("i — ", "iii, iv — ") is a triggered ability too (CR 714.2b).
@@ -184,7 +237,7 @@ def _trigger_lines(name: str, lk: Lookups) -> list[tuple[str, set[str]]]:
     o = lk.oracle.get(name)
     out = []
     for line in o.oracle_text.splitlines() if o else ():
-        whole = normalise(line, name)
+        whole = normalise_face(line, name, o)
         if not _activated(whole) and _TRIGGER.match(whole):
             chapter = _CHAPTER.match(whole)
             tails = _tails(whole) | (_tails(whole[chapter.end() :]) if chapter else set())
@@ -201,7 +254,7 @@ def _abilities(name: str, lk: Lookups) -> tuple[set[str], set[str]]:
     Each trigger is kept as its whole line and as every tail after a comma. Extra tails can only
     reject a turn, never keep one."""
     o = lk.oracle.get(name)
-    lines = (normalise(line, name) for line in o.oracle_text.splitlines()) if o else ()
+    lines = (normalise_face(line, name, o) for line in o.oracle_text.splitlines()) if o else ()
     activated = set().union(*map(_activated, lines))
     triggered = set().union(*(texts for _, texts in _trigger_lines(name, lk)))
     return activated, triggered
@@ -227,7 +280,7 @@ def _spell_texts(face: str, lk: Lookups) -> set[str]:
     """The face's non-trigger lines and their comma tails, normalised."""
     o = lk.oracle.get(face)
     text = dict(zip(o.faces, o.face_texts, strict=False)).get(face, o.oracle_text) if o else ""
-    lines = (normalise(line, face) for line in text.splitlines())
+    lines = (normalise_face(line, face, o) for line in text.splitlines())
     return set().union(*(_tails(w) for w in lines if not _TRIGGER.match(w)))
 
 
@@ -275,13 +328,17 @@ def _classified(
         cast += t.creatures_cast + t.non_creatures_cast
     faces = {m for i in cast if (m := lk.cards.name(i))}
     out = []
+
+    def norm(text: str, m: str) -> str:
+        return normalise_face(text, m, lk.oracle.get(m))
+
     for text in lk.ability_texts(getattr(t, f"{player}_abilities")):
-        if owners := [m for m in names if normalise(text, m) in _abilities(m, lk)[0]]:
-            out.append((True, normalise(text, owners[0]), owners))
-        elif any(normalise(text, f) in _spell_texts(f, lk) for f in faces):
+        if owners := [m for m in names if norm(text, m) in _abilities(m, lk)[0]]:
+            out.append((True, norm(text, owners[0]), owners))
+        elif any(norm(text, f) in _spell_texts(f, lk) for f in faces):
             continue
-        elif owners := [m for m in names if normalise(text, m) in _abilities(m, lk)[1]]:
-            out.append((False, normalise(text, owners[0]), owners))
+        elif owners := [m for m in names if norm(text, m) in _abilities(m, lk)[1]]:
+            out.append((False, norm(text, owners[0]), owners))
     return out
 
 
@@ -498,7 +555,8 @@ def option_progress(
         # spending that one would leave its real activation unmatched. Forge's `ability` is not
         # oracle text, so where it normalises to neither form the first fitting text is taken.
         unused = sorted(Counter(logged) - Counter(used))
-        mine_text = normalise(label.get("ability", ""), names.get(label["card"], ""))
+        card_name = names.get(label["card"], "")
+        mine_text = normalise_face(label.get("ability", ""), card_name, lk.oracle.get(card_name))
         preferred = {mine_text, mine_text.partition(":")[2].strip()}
         hit = next((a for a in unused if a in own and a in preferred), None) or next(
             (a for a in unused if a in own), None

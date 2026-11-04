@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+import pytest
 from conftest import qualifying_row, write_replay
 from wtp.matching import (
     _TRIGGER,
@@ -10,6 +11,7 @@ from wtp.matching import (
     Progress,
     Recorded,
     _abilities,
+    card_short_names,
     end_failure,
     end_matches,
     end_state,
@@ -23,6 +25,7 @@ from wtp.matching import (
     play_slots,
     pruned_field,
     recorded_turn,
+    short_names,
 )
 from wtp.replay import iter_games
 
@@ -907,4 +910,88 @@ def test_card_with_an_unlogged_shared_text_is_skipped(lk):
     triggers = tuple(sorted((GAIN, LYNX_ENTERS, LYNX_ATTACKS)))
     log = (("Twin Lynx", LYNX_ENTERS), GAIN_LOG)
     r = replace(rec(END, creatures=("Twin Lynx",), triggers=triggers), log=log)
+    assert slots(g, r, lk) == {CREATURE: {"main1"}}
+
+
+LEGEND = "Legendary Creature — Human"
+
+
+@pytest.mark.parametrize(
+    ("face", "type_line", "short"),
+    [
+        ("Tstbo, Luckwearer", LEGEND, ("Tstbo",)),
+        ("Tstgol the Abandoned", LEGEND, ("Tstgol",)),
+        ("Tstbolg of the North", LEGEND, ("Tstbolg",)),
+        ("Tstdul, the Elvenking", LEGEND, ("Tstdul",)),
+        # The first word as well as the longer prefix.
+        ("Tstdain Ironfoot", LEGEND, ("Tstdain",)),
+        ("Tstbo Baggins, Burglar", LEGEND, ("Tstbo Baggins", "Tstbo")),
+        ("Tstbo", LEGEND, ()),
+        ("The Tstring", LEGEND, ()),
+        ("Tstthror's Map", "Legendary Artifact", ()),
+        ("Of Tstmen", LEGEND, ()),
+        ("Whenever Tstmen", LEGEND, ()),
+        # Only a legendary shortens its own name.
+        ("Tstbo, Luckwearer", "Creature — Human", ()),
+        ("Tstdain Ironfoot", "Creature — Human", ()),
+    ],
+)
+def test_short_names(face, type_line, short):
+    assert short_names(face, type_line) == short
+
+
+def test_legendary_short_name_is_self(lk, tmp_path):
+    row = qualifying_row(
+        user_turn_3_eot_user_creatures_in_play="10|95", user_turn_3_user_abilities="321"
+    )
+    (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    assert recorded_turn(game, 3, lk).triggers == (
+        "whenever ~ deals combat damage to a player, draw a card, then discard a card.",
+    )
+
+
+def test_full_name_before_short():
+    # "Tstbo" is no short name of "Tstng, Tstbo's Blade", so it stays; "Tstng" is, and the
+    # full name goes first so its "Tstbo's" is not read as the possessive of another card.
+    name = "Tstng, Tstbo's Blade"
+    short = short_names(name, LEGEND)
+    assert short == ("Tstng",)
+    assert (
+        normalise(f"{name} hits Tstbo, and Tstng hits.", name, short) == "~ hits tstbo, and ~ hits."
+    )
+
+
+def test_short_name_is_case_sensitive():
+    text = "Lord gets +1/+1 while the lord attacks."
+    assert normalise(text, "Tstlord", ("Lord",)) == "~ gets +1/+1 while the lord attacks."
+
+
+def test_possessive_short_name():
+    assert normalise("Tstbo's power", "Tstbo, Luckwearer", ("Tstbo",)) == "~'s power"
+
+
+def test_adventure_face_gets_no_short_name(lk):
+    o = lk.oracle.get("Tstkin, Warden")
+    assert card_short_names(o, "Tstkin, Warden") == ("Tstkin",)
+    assert card_short_names(o, "Errand of Tstkin") == ()
+    assert card_short_names(None, "Tstkin, Warden") == ()
+
+
+def test_log_order_prunes_with_short_name(lk, tmp_path):
+    # The HOB-009 shape with a short-name owner: Tstbo's trigger, written with its short name in
+    # oracle, comes before Pridemate's in the log, so the cast in main 2 cannot be the line.
+    row = qualifying_row(
+        user_turn_3_eot_user_creatures_in_play="10|95|83", user_turn_3_user_abilities="321|315"
+    )
+    (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    r = recorded_turn(game, 3, lk)
+    assert r.log is not None and r.triggers is not None
+    assert [o for o, _ in r.log] == ["Tstbo, Luckwearer", "Pridemate"]
+    name = "Tstbo, Luckwearer"
+    g = Graph()
+    chain(g, [S(cast(2, name)), S(PASS, [firing(name)], "COMBAT_DAMAGE"),
+              S(PASS, [firing()], "MAIN2"), S(PASS)])  # fmt: skip
+    chain(g, [S(PASS, [firing()], "MAIN2"), S(cast(2, name), phase="MAIN2"),
+              S(PASS, [firing(name)])])  # fmt: skip
+    r = replace(rec(END, creatures=(name,), triggers=r.triggers), log=r.log)
     assert slots(g, r, lk) == {CREATURE: {"main1"}}
