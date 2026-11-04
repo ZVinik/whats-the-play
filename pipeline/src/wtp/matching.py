@@ -715,19 +715,25 @@ def _take(
     after = fired_progress(o["fired"], "expert", mid, rec, lk)
     play = _play(label, names, used, mid, rec) if node["kind"] == "priority" else None
     phase: str = node["phase"]
+    # A phase outside SLOTS keeps its own name as its slot, which is in no proven set's vocabulary.
     return mid, after, (play, SLOTS.get(phase, phase)) if play else None
 
 
-def _firing_events(fired: list[dict], cur: Progress, rec: Recorded, lk: Lookups, first: dict):
+def _firing_events(
+    fired: list[dict], cur: Progress, rec: Recorded, lk: Lookups, first: dict[Event, int]
+):
     """The log events of `fired`, taken one at a time: the text each firing newly credits to the
-    active player, keyed by the firing's card. A card that owns two or more logged texts gives
-    none, since a firing names its card, not which of its triggers fired."""
-    owned = Counter(card for card, _ in first)
+    active player, keyed by the firing's card. A card with two or more required trigger texts
+    gives none, since a firing names its card, not which of its triggers fired."""
+    required = set(rec.triggers or ())
     out = set()
     for f in fired:
         nxt = fired_progress([f], "expert", cur, rec, lk)
         card = view_name({"name": f["card"], "token": f.get("token")})
-        if owned[card] < 2:
+        # Every required text the card could own, logged or not: a firing credits them all, so
+        # with two it can't say which trigger fired, and a text left out of the log as shared
+        # would let the logged one be placed on a firing that was really the shared trigger.
+        if len(required & _abilities(card, lk)[1]) < 2:
             out |= {k for t in Counter(nxt.trigs) - Counter(cur.trigs) if (k := (card, t)) in first}
         cur = nxt
     return out
@@ -766,59 +772,71 @@ def play_slots(
     for i, e in enumerate(rec.log or () if ordered else ()):
         first.setdefault(e, i)
     root = fired_progress(graph["root_fired"], "expert", Progress(), rec, lk)
-    # Firings before the first decision come before every group, so they only seed `seen`. Without
-    # that, a text they credited again later (logged twice) would be checked against the log.
-    seeded = frozenset(_firing_events(graph["root_fired"], Progress(), rec, lk, first))
-    start = (graph["root"], root, False, None, seeded, frozenset())
-    edges: dict[tuple, list[tuple[tuple, tuple[Play, str] | None]]] = {}
-    counted: list[tuple] = []
-    # The path rides the stack, not the state, so a checkpoint is named as `match_lines` names it.
-    stack: list[tuple[tuple, tuple[int, ...]]] = [(start, ())]
-    while stack:
-        state, path = stack.pop()
-        if state in edges:
-            continue
-        nid, used, attacked, checkpoint, seen, group = state
-        node = nodes[nid]
-        out = edges[state] = []
-        if node["kind"] == "end":
-            view = node["state"]
-            if (
-                end_matches(view, used, attacked, rec, triggers=False)
-                and outcome(view, lk) in outcomes
-                and counts(checkpoint)
-            ):
-                counted.append(state)
-            continue
-        names = card_names(node["state"])
-        latest = max((first[e] for e in seen), default=-1)
-        for o in reversed(node["options"]):
-            step = _take(node, o, used, names, rec, lk)
-            if step is None:
+    # `match_lines` names a checkpoint by the first path to reach its (node, progress, attacked,
+    # checkpoint) state. The order filter splits such a state, and each half would name its own
+    # path, which `lines.py` finds in no hypothesis. So the unfiltered walk, whose states are
+    # exactly `match_lines`', names them once and the filtered walk reuses the names.
+    canon: dict[tuple, tuple[int, ...]] = {}
+
+    def walk(first: dict[Event, int]):
+        # Firings before the first decision come before every group, so they only seed `seen`.
+        # Without that, a text they credited again later (logged twice) would be checked.
+        seeded = frozenset(_firing_events(graph["root_fired"], Progress(), rec, lk, first))
+        start = (graph["root"], root, False, None, seeded, frozenset())
+        edges: dict[tuple, list[tuple[tuple, tuple[Play, str] | None]]] = {}
+        counted: list[tuple] = []
+        stack: list[tuple[tuple, tuple[int, ...]]] = [(start, ())]
+        while stack:
+            state, path = stack.pop()
+            if state in edges:
                 continue
-            mid, after, play = step
-            child = nodes[o["child"]]
-            now = attacked or "attackers" in o["label"]
-            p = path + (o["index"],)
-            cp = checkpoint
-            past = child["kind"] == "end" or child["phase"] in _PAST_ATTACKS
-            if now and rec.attackers and cp is None and past:
-                cp = p
-            events = set(group)
-            if first:
-                events |= _firing_events(o["fired"], mid, rec, lk, first)
-                if mid.acts != used.acts:
-                    (text,) = Counter(mid.acts) - Counter(used.acts)
-                    if (key := (names.get(o["label"]["card"], ""), text)) in first:
-                        events.add(key)
-            nseen = seen
-            if child["kind"] in _BOUNDARY:
-                if any(first[e] < latest for e in events - seen):
+            nid, used, attacked, checkpoint, seen, group = state
+            node = nodes[nid]
+            out = edges[state] = []
+            if node["kind"] == "end":
+                view = node["state"]
+                if (
+                    end_matches(view, used, attacked, rec, triggers=False)
+                    and outcome(view, lk) in outcomes
+                    and counts(checkpoint)
+                ):
+                    counted.append(state)
+                continue
+            path = canon.setdefault((nid, used, attacked, checkpoint), path)
+            names = card_names(node["state"])
+            latest = max((first[e] for e in seen), default=-1)
+            for o in reversed(node["options"]):
+                step = _take(node, o, used, names, rec, lk)
+                if step is None:
                     continue
-                nseen, events = seen | events, set()
-            nxt = (o["child"], after, now, cp, nseen, frozenset(events))
-            out.append((nxt, play))
-            stack.append((nxt, p))
+                mid, after, play = step
+                child = nodes[o["child"]]
+                now = attacked or "attackers" in o["label"]
+                p = path + (o["index"],)
+                cp = checkpoint
+                past = child["kind"] == "end" or child["phase"] in _PAST_ATTACKS
+                if now and rec.attackers and cp is None and past:
+                    cp = p
+                events = set(group)
+                if first:
+                    events |= _firing_events(o["fired"], mid, rec, lk, first)
+                    if mid.acts != used.acts:
+                        (text,) = Counter(mid.acts) - Counter(used.acts)
+                        if (key := (names.get(o["label"]["card"], ""), text)) in first:
+                            events.add(key)
+                nseen = seen
+                if child["kind"] in _BOUNDARY:
+                    if any(first[e] < latest for e in events - seen):
+                        continue
+                    nseen, events = seen | events, set()
+                nxt = (o["child"], after, now, cp, nseen, frozenset(events))
+                out.append((nxt, play))
+                stack.append((nxt, p))
+        return edges, counted
+
+    edges, counted = walk({})
+    if first:
+        edges, counted = walk(first)
 
     back: dict[tuple, list[tuple]] = {}
     for state, es in edges.items():
@@ -842,7 +860,8 @@ def path_plays(
     graph: dict, path: tuple[int, ...], rec: Recorded, lk: Lookups
 ) -> list[tuple[Play, str] | None]:
     """Per position of `path`, the `(play, slot)` that option is, or None if it is no cast or
-    activation. Keyed as `play_slots` keys, so a pinned line's plays find their slot sets."""
+    activation. Keyed as `play_slots` keys, so a pinned line's plays find their slot sets.
+    The path must come from this graph and record; any other raises ValueError."""
     nodes = {n["id"]: n for n in graph["nodes"]}
     used = fired_progress(graph["root_fired"], "expert", Progress(), rec, lk)
     nid, out = graph["root"], []

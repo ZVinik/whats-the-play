@@ -880,3 +880,31 @@ def test_recorded_log_keeps_order(lk, tmp_path):
     (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
     r = recorded_turn(game, 3, lk)
     assert r.log == (("Pridemate", GAIN), ("Pump Bear", PUMP), ("Pridemate", GAIN))
+
+
+def test_filter_split_keeps_match_lines_checkpoints(lk):
+    # Owl's firing credits "draw a card." as a logged event, Twin Lynx's credits the same text but
+    # is no event, so one match-style state splits in two before the block declaration.
+    g = Graph()
+    merge = g.node()
+    g.opt(0, PASS, merge, [firing("Owl")])
+    g.opt(0, PASS, merge, [firing("Twin Lynx")])
+    chain(g, [S(PASS, phase=ATTACKS, kind="attackers"), S(attack(5), phase=ATTACKS),
+              S(PASS, phase="MAIN2"), S(PASS)], at=merge)  # fmt: skip
+    r = replace(rec(END, attackers=("Hawk",), triggers=(DRAW,)), log=(("Owl", DRAW),))
+    given: list = []
+    play_slots(g.dict(), r, lk, frozenset({outcome(END, lk)}), lambda cp: given.append(cp) or True)
+    assert given
+    assert set(given) <= set(match_lines(g.dict(), r, lk).checkpoints)
+
+
+def test_card_with_an_unlogged_shared_text_is_skipped(lk):
+    # Twin Lynx's attack text is shared, so the log omits it; its enters text is logged. A firing
+    # credits both, so it can't place the enters text after Pridemate's.
+    g = Graph()
+    chain(g, [S(cast(2, "Twin Lynx")), S(PASS, [firing()]), S(PASS, [firing("Twin Lynx")]),
+              S(PASS)])  # fmt: skip
+    triggers = tuple(sorted((GAIN, LYNX_ENTERS, LYNX_ATTACKS)))
+    log = (("Twin Lynx", LYNX_ENTERS), GAIN_LOG)
+    r = replace(rec(END, creatures=("Twin Lynx",), triggers=triggers), log=log)
+    assert slots(g, r, lk) == {CREATURE: {"main1"}}
