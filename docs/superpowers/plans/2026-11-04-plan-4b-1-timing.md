@@ -338,6 +338,34 @@ This runs before Gate A: a timing proof covers only the priority windows the gra
 - [ ] **Step 5: Regenerate the puzzles** from the new rows with `wtp puzzles --held-up` into `site/public/puzzles/`. Compare them with the current files: identical except `timing`.
 - [ ] **Step 6: The user audits** the narrowed plays on real puzzles (`wtp show`, or the site's comparison). Record the rulings in the ledger. Stop.
 
+### Task 4b: A legendary's short name is the card itself (amendment, from Gate A)
+
+**Why:** Gate A's order filter narrowed nothing. HOB-009's Patient Instructor came out `main1, main2`, not `main1`. Bilbo, Luckwearer's loot trigger reads "Whenever **Bilbo** deals combat damage…", but `normalise` only turns the full name and "this creature" into `~`. So the logged text matches no card. The trigger check (`fired_progress`) skips it, which is lenient, and the order filter loses it. The user ruled to fix it now (2026-11-04).
+
+**Files:**
+- Modify: `pipeline/src/wtp/matching.py`, `normalise` (~line 160) and its callers if a signature change is needed.
+- Test: `pipeline/tests/test_matching.py`.
+
+**The rule.** A legendary card's text may call it by a shortened name (the Comprehensive Rules allow this for legendary objects). For a legendary card name, its self-references also include the first of these that exists:
+- the part before the first ", " (Bilbo, Luckwearer → Bilbo);
+- else the part before " the " (Gollum the Abandoned → Gollum);
+- else the part before " of " (Bolg of the North → Bolg);
+- else the first word (Dáin Ironfoot → Dáin).
+
+A short name that starts with "The" is never used (The Great Goblin). Whether a card is legendary comes from the oracle type line, which `Lookups` already has. Non-legendary cards are unchanged. Matching stays whole-word, as `normalise` does today; check that a possessive ("Bilbo's") behaves as the full name does.
+
+- [ ] **Step 1: Write the failing tests** (TST names):
+  - `test_legendary_short_name_is_self`: a legendary "Tstbo, Luckwearer" whose oracle text reads "Whenever Tstbo deals combat damage to a player, draw a card, then discard a card." Its logged text "Whenever CARDNAME deals combat damage…" classifies as that card's trigger (`logged_triggers`).
+  - `test_the_and_of_short_names`, and the first-word form.
+  - `test_non_legendary_name_unchanged`: a non-legendary card's first word is never replaced.
+  - `test_short_name_the_is_skipped`.
+  - `test_log_order_prunes_with_short_name`: the HOB-009 shape with the short-name owner gives `{"main1"}`.
+- [ ] **Step 2:** Run them to see them fail; implement; run the full pipeline suite.
+- [ ] **Step 3: Commit:** `fix: a legendary's short name in its own text is the card itself`.
+- [ ] **Step 4: Re-gate (controller).** Re-run Gate A's Step 1 against Task 0's baseline.
+  - Rows must be identical apart from the four timing fields. A changed pin or path stops the gate, and the user rules on it: the stricter trigger check is now correct, so a change can be a real improvement.
+  - Repeat Gate A's Steps 2, 3 and 5.
+
 ### Task 5: Castable cards beside the hand (HOB-029) and the P/T badge (HOB-031) (site, one implementer)
 
 Both touch `Card.svelte` and `Board.svelte`'s hand, so they share one implementer and one review.
