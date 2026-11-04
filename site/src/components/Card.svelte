@@ -11,6 +11,7 @@
     selected?: boolean;
     tgt?: boolean; // a choice on the board can take this card
     dim?: boolean; // a choice is open and this card is not an answer
+    playable?: boolean; // a click on it does something here: the blue edge glow
     gold?: number; // how many of a pile the hovered or dragged spell will tap, counted from the top
     bad?: string; // why the pool can't pay for this card, shown as its tooltip
     chosen?: number; // how many of a pile are picked
@@ -21,7 +22,7 @@
     onhover?: (large: string | null, el: HTMLElement) => void; // the Board draws the preview, outside any rotation
     onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
   };
-  let { puzzle, card, count = 1, tag, selected = false, tgt = false, dim = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
+  let { puzzle, card, count = 1, tag, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
 
   const image = $derived(imageFor(puzzle, card));
   const creature = $derived(isCreature(card));
@@ -75,6 +76,7 @@
   class:tgt
   class:dim
   class:gold={gold > 0}
+  class:playable
   class:bad={!!bad}
   class:clickable={!!onclick && !card.hidden}
   style:--n={count - 1}
@@ -168,6 +170,12 @@
   }
   .clickable:hover button.face:not(:disabled) {
     box-shadow: 0 0 0 2px #ffd27a, 0 0 16px #ffbf4799;
+  }
+  /* Arena's playable edge. A shadow only, so no box moves; it must beat the hover rule above, and the gold pay preview
+     (Board never sets playable while gold applies) wins by that. */
+  .playable.clickable:hover button.face:not(:disabled),
+  .playable .face {
+    box-shadow: 0 0 0 1px #bfe0ff, 0 0 9px 1px #4fa8ff66;
   }
   .tgt .face {
     box-shadow: 0 0 0 2px var(--tgt), 0 0 18px var(--tgt);

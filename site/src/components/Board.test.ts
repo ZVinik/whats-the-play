@@ -244,6 +244,35 @@ describe("Board", () => {
     expect(r.walk.path).toEqual([0]);
   });
 
+  // The blue edge glow marks a battlefield card of yours that has a play at a priority node.
+  describe("playable glow", () => {
+    const lit = (id: number) => cardEl(id).classList.contains("playable");
+    const bears = { expert: { battlefield: [card(4, "Grizzly Bears", { tapped: true }), card(5, "Grizzly Bears", { power: 3 })] }, combat: [{ attacker: 4, blockers: [] }] };
+    const pump: Parameters<typeof node>[3] = [[0, { action: "activate", card: 4, ability: "Pay 2 life: +2/+2" }, 1]];
+
+    it("glows a tapped attacker that has an ability to activate, and not a card with no option", () => {
+      render([], small(bears, pump));
+      expect(lit(4)).toBe(true);
+      expect(lit(5)).toBe(false);
+    });
+
+    it("does not glow a hand card with a cast option", () => {
+      render([], small({ expert: { hand: [card(31, "Aura")] } }, [[0, { action: "cast", card: 31, ability: "x" }, 1]]));
+      expect(lit(31)).toBe(false);
+    });
+
+    it("does not glow a land that can only tap for mana", () => {
+      render([], small({ expert: { battlefield: [land(1)] } }, pump));
+      expect(lit(1)).toBe(false);
+    });
+
+    it("glows nothing at an attackers node", () => {
+      const p = puzzle([node(0, "attackers", view({ expert: { battlefield: [card(4, "Grizzly Bears")] } }), [[0, { attackers: [4] }, 1]]), node(1, "priority", view())], { cards: { "Grizzly Bears": info("Grizzly Bears") } });
+      render([], p);
+      expect(target.querySelector(".playable")).toBeNull();
+    });
+  });
+
   it("draws each blocker in its own row, in the column opposite its attacker", () => {
     render([], small({
       expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Grizzly Bears"), card(6, "Grizzly Bears")] },
