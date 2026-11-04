@@ -236,6 +236,14 @@ describe("Board", () => {
     expect(cardEl(5).closest(".attacking")).toBeNull();
   });
 
+  it("lets you activate a tapped attacker's ability at a combat priority node", () => {
+    const state = { expert: { battlefield: [card(4, "Grizzly Bears", { tapped: true })] }, combat: [{ attacker: 4, blockers: [] }] };
+    const p = small(state, [[0, { action: "activate", card: 4, ability: "Pay 2 life: +2/+2" }, 1]]);
+    const r = render([], p);
+    click(cardEl(4).querySelector("button"));
+    expect(r.walk.path).toEqual([0]);
+  });
+
   it("draws each blocker in its own row, in the column opposite its attacker", () => {
     render([], small({
       expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Grizzly Bears"), card(6, "Grizzly Bears")] },
