@@ -474,9 +474,9 @@ def _stop(id, mine=(), hand=(), held=(), pool=(), lands_played=0):
     return node
 
 
-def _mana_puzzle(options, ends, hand=(), mine=(), extra=()):
+def _mana_puzzle(options, ends, hand=(), mine=()):
     root = _node(0, "priority", options, _view(hand=hand, mine=mine))
-    puzzle = _puzzle([root, *extra, *ends])
+    puzzle = _puzzle([root, *ends])
     puzzle["cards"] = {"Mountain": {**_TAP, "land": True}}
     return puzzle
 
@@ -489,8 +489,8 @@ def _untapped(n):
     return [_land(100 + i) for i in range(n)]
 
 
-def _spells_puzzle(costs, lands=2, held=(), extra_options=()):
-    """CASTS are (card name, mana spent) pairs; each leaves LANDS minus that many lands untapped."""
+def _spells_puzzle(costs, lands=2, held=()):
+    """COSTS are (card name, mana spent) pairs; each leaves LANDS minus that many lands untapped."""
     hand = [_card(10 + i, name) for i, (name, _) in enumerate(costs)]
     options = [(_cast(10 + i, name), 1 + i) for i, (name, _) in enumerate(costs)]
     ends = [
