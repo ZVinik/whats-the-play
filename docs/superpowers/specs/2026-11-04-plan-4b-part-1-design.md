@@ -10,7 +10,7 @@ Part 1 makes the turn readable as it happens, grades timing wherever the record 
 
 ## Goals
 
-1. **Timing graded where proven.** When the expert cast each spell (main 1, combat before blocks, after blocks, main 2) and in what order is graded only where every line that fits the record agrees. Otherwise it's shown and labelled "timing not recorded: not compared".
+1. **Timing graded where the record proves it.** For each of the expert's casts and activations, the pipeline records the steps of the turn that some line fitting the record allows (main 1, before blocks, after blocks, after first-strike damage, after damage, main 2, end). A player's play outside that set is a provable difference. Inside a set of two or more it's labelled "timing not recorded: not compared" (user, 2026-11-04, after the plan reviews).
 2. **The turn plays step by step.** Everything that happens without a choice from the player plays by itself, one step at a time, at a watchable pace: a spell or ability going on the stack, resolving, a trigger going on and resolving, an opponent's choice, a creature dying.
    - **Where it stops:** the board stops wherever the player can act. It also stops at every phase change and at every combat step: after attackers and their triggers, with the blocks on the board, after damage and deaths, and at end of combat. These stops hold even when the player can't do anything there (user, 2026-11-04).
 3. **"What happened" in event order**, including the triggers that fire before the first decision (`root_fired`: a Saga chapter, a draw-step trigger).
@@ -71,15 +71,15 @@ Each gets its own plan, reviews and gates. The 500-turn HOB run is independent o
 **Timing.**
 - **Collect timing across all fitting lines.** `matching.match_lines` keeps one line per distinct outcome and checkpoint, so it never sees whether all fitting lines cast a spell in the same step. It must collect, for each of the expert's plays (a cast or activation, identified by its place in the recorded lists), the set of steps it is taken in across *every* line that reaches a matching end, and its order among the other plays. The search memoises on node and progress so it stays linear; the collection must keep that property, e.g. a backward pass over nodes that can reach a matched end, not path enumeration.
 - **Which lines count** (Claude's call, from the anti-goals): every line that fits the record, across *every* checkpoint (each block declaration the pipeline rebuilt with real blocks) and including ends that matched only with the trigger check left out. A pump cast before blocks usually sits under a different checkpoint from one cast after, so counting only the pinned checkpoint's lines would "prove" a timing the record can't. Expect few proven combat tricks; the user knows (brainstorm, 2026-11-04).
-- **Timing slots:** main 1; combat before blocks (beginning of combat, declare attackers); after blocks (declare blockers, damage, end of combat); main 2; end.
-- **What counts as proven:** a play is *timing-proven* when its slot set has one member.
+- **Timing slots:** main 1; before blocks (beginning of combat, declare attackers); blocks (declare blockers, before damage); first strike (after first-strike damage); after damage (combat damage, end of combat); main 2; end. The three combat slots after blocks are split because Forge gives priority in a damage step only after that damage is dealt (user, 2026-11-04).
+- **What is graded:** the slot set itself. A player's slot outside it is a difference no fitting line allows; inside a set of two or more nothing is compared (user, 2026-11-04). E.g. removal that cleared a blocker fits main 1 or before blocks, so casting it after blocks is flagged.
 - **Order** (Claude's call): 4b-1 grades the slot only. Order across slots follows from the slots. Order within one slot (two tricks after blocks, swapped) is shown but not compared. 17Lands keeps no order across its categories, so within-slot order is rarely provable, and an order that changes the outcome already shows as a different end. Only casts and activations get a slot; the land drop is compared as today.
 - **Ability-log order is extra evidence** (roadmap, For plan 4b). The per-turn `user_abilities` list is in game-log order, so a line whose firings come in an order the log contradicts doesn't fit (HOB-009: Patient Instructor's enters trigger is logged before the attacker's combat-damage loot, so it was cast in main 1).
   - **Where it applies** (Claude's call): a separate filter on the puzzle turn's fitting lines, run after matching and used only for timing. It is not part of the shared `Progress` (so `history.replay_turn` and the memo keys don't change) and never changes which turns pin.
   - **Strength:** it uses before/after pairs, not a strict sequence. Two logged firings in log order rule out a line that fires them the other way round. A card with two triggers keeps today's "either text" rule.
   - **At the gate:** pins and pinned lines must be identical to the current puzzles. The user audits the proven timings on real puzzles.
 - **Puzzle file:** each `expert_path` position that is a play gets its proven slot, or none. The exact field is the builder's call; puzzle-format.md documents it.
-- **Site:** the comparison grades a proven timing (a different slot is "Different", with a note such as "You: main 2. Expert: main 1"). An unproven one keeps today's label. The Reveal (4b-3) tags an unproven expert step "timing not recorded".
+- **Site:** a slot outside the set is "Different", with a note such as "You: main 2. Expert: main 1 or combat, before blocks". Inside the set, or with no set, the label "timing not recorded: not compared". The Reveal (4b-3) tags an expert step whose set has two or more slots "timing not recorded".
 - **Simulated blocks after an early trick.** A pump cast before blocks changes the board at blocks, so the real blocks' key doesn't match and Forge's AI blocks, labelled simulated. That is already true (the block key is the whole board at the declaration minus which lands are tapped). Pin it with a test and check the label shows.
 
 **Gate 2 fixes** (docs/grades/HOB.json notes):
@@ -139,7 +139,7 @@ Each gets its own plan, reviews and gates. The 500-turn HOB run is independent o
 ## Claude's calls (check these)
 
 - **Timing evidence:** every fitting line across every checkpoint counts, unfired-only ends included.
-- **Timing grading:** slot only. Order within a slot is not compared, and only casts and activations get a slot.
+- **Timing grading:** slot sets only. Order within a slot is not compared, and only casts and activations get a slot. The ability-log order filter is cautious (decision groups, one-owner texts only) and its effect is audited at the gate.
 - **Ability-log order:** a separate before/after filter on the puzzle turn, used only for timing; never shared with the history walker and never changes pins.
 - **Speed setting:** slow, normal, fast, held for the session only.
 - **Reduced motion:** steps without slides.
