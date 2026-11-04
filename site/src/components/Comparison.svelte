@@ -81,6 +81,9 @@
       </tbody>
     </table>
   {/if}
+  {#if puzzle.guessed?.includes("counter_target")}
+    <p class="sim">The expert's board shows a guess for where the +1/+1 counter went; the real game didn't record it.</p>
+  {/if}
 
   <div class="expert">
     <div>

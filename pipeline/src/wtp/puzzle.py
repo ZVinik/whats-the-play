@@ -6,6 +6,7 @@ option of the node names it (a look-at-top choice)."""
 import re
 from copy import deepcopy
 
+from wtp.grade import alike_groups
 from wtp.lines import label_ids
 from wtp.matching import view_name
 from wtp.oracle import _REMINDER, OracleDb
@@ -107,6 +108,9 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
         node["options"] = [{k: v for k, v in o.items() if k != "fired" or v} for o in n["options"]]
         if source := _source(n):
             node["source"] = source
+        # From the untrimmed node: the groups compare the full views, which trimming cuts down.
+        if alike := alike_groups(n, oracle):
+            node["alike"] = alike
         nodes.append(node)
 
     # Built from the trimmed views, so a library card nothing names never gets an entry.
@@ -133,6 +137,12 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
         "held_up": row["held_up"],
         "held_detail": row["held_detail"],
         "held_unpriced": row["held_unpriced"],
+        # The pinned line's counter went on a creature the record couldn't name (lines.py).
+        **(
+            {"guessed": ["counter_target"]}
+            if (row.get("detail") or "").startswith("counter_fallback")
+            else {}
+        ),
         "cards": cards,
         "nodes": nodes,
     }

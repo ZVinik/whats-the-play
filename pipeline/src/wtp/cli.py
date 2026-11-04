@@ -1,12 +1,14 @@
 """Command line: `python -m wtp fetch|candidates|show|forge-coverage|expert-lines|history
 --set SET`, and `python -m wtp graph POSITION_JSON --seed N`, and
-`python -m wtp remove-worktree PATH`. The set is always an argument; nothing here knows any
+`python -m wtp grade --puzzles DIR`, and `python -m wtp remove-worktree PATH`. The set is always
+an argument; nothing here knows any
 particular set."""
 
 import argparse
 import io
 import json
 import random
+import statistics
 import sys
 import threading
 import time
@@ -33,6 +35,7 @@ from wtp.forge import (
     missing_cards,
     without_envelope,
 )
+from wtp.grade import Grade, grade_puzzle, with_grade
 from wtp.history import Held, Rebuilt, _play_text, rebuild_game, settle_mana, settle_outcomes
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
@@ -186,9 +189,12 @@ def _expert_turn(
                 helper_factory=ForgeHelper,
             )
             reason = "pinned" if again == without_envelope(v.graph) else "nondeterministic"
-            if reason == "pinned" and v.detail == "later_turns":
-                # The settled turn rests on replay-mode replays too, which the graph check above
-                # doesn't cover.
+            if reason == "pinned" and (v.detail or "").split(":")[0] in (
+                "later_turns",
+                "counter_fallback",
+            ):
+                # A settled turn, or a counter fallback after a `several`, rests on replay-mode
+                # replays too, which the graph check above doesn't cover.
                 ((outcomes, result),) = settled
                 with ForgeHelper() as fresh:
                     args_ = (fresh, game, n, position, outcomes, lk, args.seed, args.max_steps)
@@ -352,10 +358,15 @@ def _play_game(
 def _expert_lines(args: argparse.Namespace) -> int:
     d = args.data_dir
     lk = _lookups(args)
-    wanted = _sample_turns(args, args.simple_only)
-    out_dir = paths.expert_lines_dir(d)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{args.set}.jsonl"
+    if args.turns:
+        with args.turns.open(encoding="utf-8") as f:
+            wanted = {key: list(ns) for key, ns in json.load(f).items()}
+    else:
+        wanted = _sample_turns(args, args.simple_only)
+    # A chosen list of turns is a re-check of a change, so its rows go where `--out` says and
+    # never over the sample's.
+    out = args.out or paths.expert_lines_dir(d) / f"{args.set}.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     run_start = time.monotonic()
     # A run takes hours, so each row goes to disk as soon as it exists: a crash or Ctrl-C keeps
@@ -569,11 +580,62 @@ def _puzzles(args: argparse.Namespace) -> int:
         except (HelperError, PuzzleError) as e:
             print(f"{pid}: skipped: {e}", file=sys.stderr)
             continue
-        _write_lf(args.out / f"{pid}.json", puzzle)
+        _write_lf(args.out / f"{pid}.json", with_grade(puzzle, grade_puzzle(puzzle, oracle)))
         size = (args.out / f"{pid}.json").stat().st_size / 1024
         print(f"{pid}: {len(puzzle['nodes'])} nodes, {size:.0f} KB{note}")
     written = sorted(p.stem for p in args.out.glob("*.json") if p.name != "index.json")
-    _write_lf(args.out / "index.json", [{"id": i} for i in written])
+    # Read back from the files: the glob also finds files from earlier runs, which may lack a grade.
+    grades = {
+        i: json.loads((args.out / f"{i}.json").read_text("utf-8")).get("grade") for i in written
+    }
+    _write_lf(args.out / "index.json", [{"id": i, "grade": g} for i, g in grades.items()])
+    return 0
+
+
+def _bars(graded: list[tuple[int, int]]) -> list[str]:
+    """PASS/FAIL for the design's calibration bars over (user grade, predicted) pairs. An empty
+    group fails: a bar that nothing tests proves nothing."""
+    high = [p for u, p in graded if u >= 3]
+    twos = [p for u, p in graded if u == 2]
+    ones = [p for u, p in graded if u == 1]
+
+    def verdict(ok: bool, empty: bool) -> str:
+        return "FAIL (no data)" if empty else "PASS" if ok else "FAIL"
+
+    caught = ones.count(1)
+    higher = bool(high and twos) and statistics.median(high) > statistics.median(twos)
+    return [
+        f"{verdict(1 not in high, not high)}: no puzzle the user graded 3+ predicted 1",
+        f"{verdict(caught * 2 >= len(ones), not ones)}: at least half the user's 1s predicted 1"
+        f" ({caught} of {len(ones)})",
+        f"{verdict(higher, not (high and twos))}: user's 3+ median predicted grade is above the "
+        "2s' median",
+    ]
+
+
+def _grade(args: argparse.Namespace) -> int:
+    oracle = OracleDb.from_jsonl_gz(paths.oracle_file(args.data_dir))
+    predicted: dict[str, Grade] = {}
+    for path in sorted(args.puzzles.glob("*.json")):
+        if path.name == "index.json":
+            continue
+        puzzle = json.loads(path.read_text("utf-8"))
+        g = grade_puzzle(puzzle, oracle)
+        _write_lf(path, with_grade(puzzle, g))
+        predicted[puzzle["id"]] = g
+        print(f"{puzzle['id']}: grade {g.grade} ({', '.join(g.why)})")
+    _write_lf(
+        args.puzzles / "index.json",
+        [{"id": i, "grade": g.grade} for i, g in sorted(predicted.items())],
+    )
+    if args.grades:
+        given = json.loads(args.grades.read_text("utf-8"))
+        both = {i: given[i] for i in predicted if i in given}
+        print("puzzle  user  second  predicted  why")
+        for i, v in both.items():
+            print(f"{i}  {v['user']}  {v.get('second', '-')}  {predicted[i].grade}  "
+                  f"{'; '.join(predicted[i].why)}")  # fmt: skip
+        print(*_bars([(v["user"], predicted[i].grade) for i, v in both.items()]), sep="\n")
     return 0
 
 
@@ -608,6 +670,10 @@ def main(argv: list[str] | None = None) -> int:
     lines.add_argument(
         "--jobs", type=int, default=1, help="games run at once, one Forge helper each"
     )
+    lines.add_argument(
+        "--turns", type=Path, help='run these turns, a JSON file {"game_key": [turn, ...]}'
+    )
+    lines.add_argument("--out", type=Path, help="write the rows here, not to the data dir")
     lines.set_defaults(run=_expert_lines)
     hist = sub.add_parser("history", help="rebuild sampled candidates' game histories via Forge")
     hist.add_argument("--sample", type=int, default=50, help="how many candidate turns to run")
@@ -650,6 +716,13 @@ def main(argv: list[str] | None = None) -> int:
         "--held-up", action="store_true", help="price the plays held up at each end (starts Forge)"
     )
     puzzles.set_defaults(run=_puzzles)
+    grade = sub.add_parser("grade", help="write each puzzle's predicted grade and the index")
+    grade.add_argument("--data-dir", type=Path, default=None, help="defaults to the repo's data/")
+    grade.add_argument("--puzzles", type=Path, required=True, help="a directory of puzzle files")
+    grade.add_argument(
+        "--grades", type=Path, default=None, help="the user's grades, to check the bars"
+    )
+    grade.set_defaults(run=_grade)
     rm = sub.add_parser("remove-worktree", help="remove a git worktree, refusing if it holds links")
     rm.add_argument("path", type=Path)
     rm.set_defaults(run=lambda a: remove_worktree(a.path))

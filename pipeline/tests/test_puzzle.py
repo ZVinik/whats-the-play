@@ -59,7 +59,7 @@ def synthetic_row() -> dict:
             "nodes": 4, "block_overrides": {}, "position": {}, "reason": "pinned"}  # fmt: skip
 
 
-def synthetic_oracle() -> OracleDb:
+def synthetic_oracle(extra=()) -> OracleDb:
     def card(name, image_side, power, toughness, layout="normal"):
         url = f"https://cards.scryfall.io/normal/{image_side}/{name}.jpg"
         return OracleCard(name, "", "Creature", "", (), layout, (name,),
@@ -70,7 +70,7 @@ def synthetic_oracle() -> OracleDb:
                      card("Soldier", "front", "1", "1", "token"),
                      # The oracle knows the unnamed library cards, as it does in real data, so
                      # only building `cards` from trimmed views keeps them out.
-                     *(card(n, "front", "1", "1") for n in SECRETS)])  # fmt: skip
+                     *(card(n, "front", "1", "1") for n in SECRETS), *extra])  # fmt: skip
 
 
 def build(row=None, graph=None):
@@ -289,3 +289,33 @@ def test_options_keep_the_blocks_and_targets_the_helper_recorded():
     assert kept[0]["blocks"] == {"12": [30], "13": []}
     assert kept[0]["targets"] == [20]
     assert "blocks" not in kept[1] and "targets" not in kept[1]
+
+
+def test_build_puzzle_marks_alike_options():
+    def dwarf(name):
+        return OracleCard(name, "{1}{R}", "Creature — Dwarf", f"{name} is a Dwarf.", (), "normal",
+                          (name,), face_texts=(f"{name} is a Dwarf.",),
+                          face_mana_costs=("{1}{R}",))  # fmt: skip
+
+    oracle = synthetic_oracle([dwarf("Dwarf A"), dwarf("Dwarf B")])
+    graph = synthetic_graph()
+    targets = graph["nodes"][1]
+    targets["state"]["opponent"]["battlefield"] = [
+        _view_card(50, "Dwarf A", power="2", toughness="2"),
+        _view_card(51, "Dwarf B", power="2", toughness="2"),
+    ]
+    targets["options"] = [
+        {"label": {"action": "target", "targets": [i]}, "index": n, "child": 2, "fired": []}
+        for n, i in enumerate((50, 51))
+    ]
+    puzzle = build_puzzle(synthetic_row(), graph, oracle, "TST-001")
+    assert puzzle["nodes"][1]["alike"] == [[0, 1]]
+    assert all("alike" not in n for n in puzzle["nodes"] if n["id"] != 1)
+
+
+def test_counter_fallback_marks_the_end_guessed():
+    assert build(synthetic_row() | {"detail": "counter_fallback:several"})["guessed"] == [
+        "counter_target"
+    ]
+    assert "guessed" not in build(synthetic_row() | {"detail": "later_turns"})
+    assert "guessed" not in build()

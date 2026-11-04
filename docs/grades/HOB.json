@@ -1,0 +1,151 @@
+{
+ "HOB-001": {
+  "user": 4,
+  "second": 2
+ },
+ "HOB-002": {
+  "user": 2,
+  "second": 3
+ },
+ "HOB-003": {
+  "user": 4,
+  "second": 2
+ },
+ "HOB-004": {
+  "user": 2,
+  "second": 3
+ },
+ "HOB-005": {
+  "user": 1,
+  "second": 1
+ },
+ "HOB-006": {
+  "user": 3,
+  "second": 3
+ },
+ "HOB-007": {
+  "user": 2
+ },
+ "HOB-008": {
+  "user": 1
+ },
+ "HOB-009": {
+  "user": 4,
+  "second": 3,
+  "second_note": "3–4"
+ },
+ "HOB-010": {
+  "user": 1
+ },
+ "HOB-011": {
+  "user": 3
+ },
+ "HOB-012": {
+  "user": 2
+ },
+ "HOB-013": {
+  "user": 2
+ },
+ "HOB-014": {
+  "user": 3,
+  "second": 4,
+  "second_note": "4–5"
+ },
+ "HOB-015": {
+  "user": 3
+ },
+ "HOB-016": {
+  "user": 2
+ },
+ "HOB-017": {
+  "user": 2
+ },
+ "HOB-018": {
+  "user": 2
+ },
+ "HOB-019": {
+  "user": 2
+ },
+ "HOB-020": {
+  "user": 2
+ },
+ "HOB-021": {
+  "user": 3
+ },
+ "HOB-022": {
+  "user": 3
+ },
+ "HOB-023": {
+  "user": 2,
+  "user_note": "2 or 3. Bug: Desolation Prowler should be activatable after attacks"
+ },
+ "HOB-024": {
+  "user": 2
+ },
+ "HOB-025": {
+  "user": 2,
+  "user_note": "Bug: scry top/bottom not compared; we kept different cards on top and it was marked same"
+ },
+ "HOB-026": {
+  "user": 2,
+  "user_note": "Disagrees with the expert"
+ },
+ "HOB-027": {
+  "user": 2
+ },
+ "HOB-028": {
+  "user": 1,
+  "user_note": "Gathering of Darkness has no targets; nobody would cast Stir Up Trouble here"
+ },
+ "HOB-029": {
+  "user": 2,
+  "user_note": "UI: a spell on an adventure needs to be more obvious"
+ },
+ "HOB-030": {
+  "user": 3
+ },
+ "HOB-031": {
+  "user": 2,
+  "user_note": "Bug: Bard's Company labelled a 4/3, unclear why"
+ },
+ "HOB-032": {
+  "user": 2
+ },
+ "HOB-033": {
+  "user": 3
+ },
+ "HOB-034": {
+  "user": 1,
+  "user_note": "Only one option"
+ },
+ "HOB-035": {
+  "user": 1
+ },
+ "HOB-036": {
+  "user": 3,
+  "user_note": "Binary choice, but a really interesting one"
+ },
+ "HOB-037": {
+  "user": 2
+ },
+ "HOB-038": {
+  "user": 1
+ },
+ "HOB-039": {
+  "user": 1
+ },
+ "HOB-040": {
+  "user": 4
+ },
+ "HOB-041": {
+  "user": 1
+ },
+ "HOB-042": {
+  "user": 1,
+  "user_note": "1.5: obvious binary choice"
+ },
+ "HOB-043": {
+  "user": 1,
+  "user_note": "1.5: obvious binary choice"
+ }
+}

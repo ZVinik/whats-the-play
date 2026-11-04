@@ -64,6 +64,7 @@ export type PuzzleNode = {
   held?: string[];
   held_unpriced?: string[];
   source?: Firing; // the trigger a resolution choice belongs to
+  alike?: number[][]; // groups of option indexes a player may pick between freely (near-identical cards)
 };
 
 export type CardInfo = {
@@ -90,6 +91,7 @@ export type Puzzle = {
   held_up: string[] | null;
   held_detail: string;
   held_unpriced: string[];
+  guessed?: string[]; // what the expert's end board guesses; "counter_target" (not a Decision's `guessed`)
   cards: Record<string, CardInfo>;
   nodes: PuzzleNode[];
 };

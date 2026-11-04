@@ -26,6 +26,7 @@ from wtp.forge import ForgeHelper, HelperError, TooSlow
 from wtp.history import Held, Rebuilt
 from wtp.lines import Verdict
 from wtp.matching import EndState, Outcome
+from wtp.puzzle import build_puzzle
 from wtp.replay import iter_games
 
 
@@ -909,10 +910,23 @@ def puzzle_rows(*keys):
 def test_puzzles_writes_files_and_private_map(tmp_path, monkeypatch, capsys):
     rows = puzzle_rows("g2", "g1") + [synthetic_row() | {"game_key": "g0", "reason": "too_large"}]
     builds: list = []
+    (tmp_path / "out").mkdir()
+    # An older file in the out dir has no grade; the index reports it as null.
+    (tmp_path / "out" / "TST-009.json").write_text('{"id": "TST-009"}', encoding="utf-8")
     code, out = puzzle_run(monkeypatch, tmp_path, rows, builds=builds)
     assert code == 0
-    assert sorted(p.name for p in out.iterdir()) == ["TST-001.json", "TST-002.json", "index.json"]
-    assert json.loads((out / "index.json").read_text()) == [{"id": "TST-001"}, {"id": "TST-002"}]
+    assert sorted(p.name for p in out.iterdir()) == [
+        "TST-001.json", "TST-002.json", "TST-009.json", "index.json",
+    ]  # fmt: skip
+    written = json.loads((out / "TST-001.json").read_text())
+    assert isinstance(written["grade"], int) and isinstance(written["grade_why"], list)
+    keys = list(written)
+    assert keys[keys.index("held_unpriced") + 1] == "grade"
+    assert json.loads((out / "index.json").read_text()) == [
+        {"id": "TST-001", "grade": written["grade"]},
+        {"id": "TST-002", "grade": written["grade"]},
+        {"id": "TST-009", "grade": None},
+    ]
     assert (paths.puzzles_dir(tmp_path) / "TST-ids.json").exists()
     ids = json.loads((paths.puzzles_dir(tmp_path) / "TST-ids.json").read_text())
     assert ids == {"g1:3": "TST-001", "g2:3": "TST-002"}
@@ -1071,3 +1085,67 @@ def test_without_held_up_flag_the_helper_is_never_started(tmp_path, monkeypatch)
     code, out = held_run(monkeypatch, tmp_path, {}, flag=False)
     assert HeldHelper.started == 0 and HeldHelper.requests == []
     assert all("held" not in n for n in json.loads((out / "TST-001.json").read_text())["nodes"])
+
+
+def test_grade_writes_grade_and_index(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        "wtp.cli.OracleDb", SimpleNamespace(from_jsonl_gz=lambda p: synthetic_oracle())
+    )
+    out = tmp_path / "out"
+    out.mkdir()
+    for name in ("TST-002", "TST-001"):
+        puzzle = build_puzzle(synthetic_row(), synthetic_graph(), synthetic_oracle(), name)
+        (out / f"{name}.json").write_text(json.dumps(puzzle), encoding="utf-8")
+    (out / "index.json").write_text('[{"id": "TST-001"}]', encoding="utf-8")
+    grades = tmp_path / "grades.json"
+    grades.write_text(json.dumps({"TST-001": {"user": 3, "second": 2}, "TST-002": {"user": 1}}))
+    code = main(
+        ["grade", "--data-dir", str(tmp_path), "--puzzles", str(out), "--grades", str(grades)]
+    )
+    assert code == 0
+    written = {n: json.loads((out / f"{n}.json").read_text()) for n in ("TST-001", "TST-002")}
+    assert all(isinstance(p["grade"], int) and p["grade_why"] for p in written.values())
+    index = json.loads((out / "index.json").read_text())
+    assert index == [{"id": n, "grade": written[n]["grade"]} for n in ("TST-001", "TST-002")]
+    shown = capsys.readouterr().out
+    assert len([ln for ln in shown.splitlines() if ln.startswith(("PASS", "FAIL"))]) == 3
+    assert all(
+        b"\r" not in p.read_bytes() and p.read_bytes().endswith(b"\n") for p in out.iterdir()
+    )
+
+
+def test_expert_lines_turns_runs_only_those(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path)
+    log = stub_run(monkeypatch)
+    turns, out = tmp_path / "turns.json", tmp_path / "scratch" / "rows.jsonl"
+    turns.write_text(json.dumps({"d1:1:2": [3]}), encoding="utf-8")
+    out.parent.mkdir()
+    args = ["--turns", str(turns), "--out", str(out), "--seed", "4"]
+    assert main(["expert-lines", "--set", "TST", "--data-dir", str(data), *args]) == 0
+    (row,) = [json.loads(r) for r in out.read_text("utf-8").splitlines()]
+    assert (row["game_key"], row["turn"], row["seed"], row["reason"]) == ("d1:1:2", 3, 4, "pinned")
+    assert [e[1] for e in log if e[0] == "rebuild"] == ["d1:1:2"]
+    # A scratch run must never touch the sample's rows.
+    assert not paths.expert_lines_dir(data).exists()
+
+
+def test_counter_fallback_pin_is_rechecked(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    log = stub_run(monkeypatch)
+    answers = iter([(END, KILLS), ("several", ())])
+
+    def settle_outcomes(helper, game, n, position, outcomes, lk, seed, max_steps):
+        log.append(("settle", n))
+        return next(answers)
+
+    def line(helper, position, rec, lk, seed, max_nodes, settle):
+        outcome, kills = settle(frozenset({END}))
+        return Verdict("pinned", outcome, (0,), {}, 1, 1, PINNED_GRAPH, (), False,
+                       "counter_fallback:several", (), kills)  # fmt: skip
+
+    monkeypatch.setattr("wtp.cli.settle_outcomes", settle_outcomes)
+    monkeypatch.setattr("wtp.cli.expert_line", line)
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    # The fresh helper settled differently, so the pin rested on a nondeterministic replay.
+    assert [e for e in log if e[0] == "settle"] == [("settle", 3)] * 2
+    assert (row["reason"], row["detail"]) == ("nondeterministic", "counter_fallback:several")

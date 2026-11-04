@@ -52,7 +52,7 @@ describe("decisions", () => {
     expect(damage).toMatchObject({ kind: "damage", details: [], outcome: "The opponent's Grizzly Bears left the battlefield, The opponent: 20 → 18" });
   });
 
-  it("keeps a guessed detail out of details while the cast stays graded", () => {
+  it("shows a guessed target as its own ungraded Decision while the cast stays graded", () => {
     const p = puzzle(
       [
         node(0, "priority", view({ expert: { hand: [card(3, "Shock", noCard)], battlefield: [land(11)] } }), [[0, cast(3, "Shock"), 1]]),
@@ -64,11 +64,12 @@ describe("decisions", () => {
       ],
       { expert_path: [0, 0], uncompared: [1] },
     );
-    const [shock] = decisions(p, p.expert_path);
-    expect(shock).toMatchObject({ details: [], guessed: ["Target the opponent's Ogre (2/2)"] });
+    const [shock, target] = decisions(p, p.expert_path);
+    expect(shock).toMatchObject({ details: [], shown: [] });
     expect(shock.ungraded).toBeUndefined();
-    expect(compare(p, [0, 0]).rows[0].status).toBe("same");
-    expect(compare(p, [0, 1]).rows[0].status).toBe("different");
+    expect(target).toMatchObject({ details: [], guessed: ["Target the opponent's Ogre (2/2)"], ungraded: "uncompared" });
+    expect(compare(p, [0, 0]).rows.map((r) => r.status)).toEqual(["same", "ungraded", "ungraded"]);
+    expect(compare(p, [0, 1]).rows.map((r) => r.status)).toEqual(["same", "ungraded", "ungraded"]);
   });
 
   it("makes a priority step over a sampled card ungraded, as uncompared says", () => {
@@ -578,5 +579,83 @@ describe("plan 4a final fix B1", () => {
     );
     const row = compare(p, [1, 0]).rows.find((x) => (x.you ?? x.expert)?.kind === "cast")!;
     expect(row).toMatchObject({ counted: true, note: "(cast in a different phase; timing isn't graded)" });
+  });
+});
+
+describe("alike options", () => {
+  // A targets node over two near-identical cards; the expert took option 0, the user takes option 1.
+  const alikePuzzle = (alike?: number[][]) =>
+    puzzle(
+      [
+        node(0, "priority", view({ expert: { hand: [card(3, "Shock", noCard)], battlefield: [land(11)] } }), [[0, cast(3, "Shock"), 1]]),
+        node(1, "targets", view({ opponent: { battlefield: [card(30, "Imp"), card(31, "Sprite")] } }), [[0, { targets: [30] }, 2], [1, { targets: [31] }, 2]], alike ? { alike } : {}),
+        node(2, "end", view()),
+      ],
+      { expert_path: [0, 0] },
+    );
+
+  it("an alike pick compares as the same decision", () => {
+    const result = compare(alikePuzzle([[0, 1]]), [0, 1]);
+    expect(result.rows[0]).toMatchObject({ status: "same", counted: true, note: "Either is reasonable: these are alike" });
+    expect(result.matched).toBe(1);
+  });
+
+  it("alike is optional", () => {
+    expect(compare(alikePuzzle(), [0, 1]).rows[0].status).toBe("different");
+  });
+});
+
+describe("uncompared choices", () => {
+  const ATT = "COMBAT_DECLARE_ATTACKERS";
+  const [bears, wolf] = [(extra = {}) => card(4, "Grizzly Bears", extra), (extra = {}) => card(5, "Wolf", extra)];
+  const attackers = (id: number, on: number, next: number) =>
+    node(id, "attackers", view({ phase: ATT, expert: { battlefield: [bears(on === 4 ? { counters: { P1P1: 1 } } : {}), wolf(on === 5 ? { counters: { P1P1: 1 } } : {})] } }), [[0, { attackers: [4, 5] }, next]]);
+  const both = view({ expert: { hand: [card(3, "Meal", noCard)], battlefield: [bears(), wolf()] } });
+  // Meager Meal's shape: the counter target is a targets node inside the cast; the expert put it on the Bears (option 0).
+  const meal = (extra: Partial<Puzzle> = {}) =>
+    puzzle(
+      [
+        node(0, "priority", both, [[0, cast(3, "Meal"), 1]]),
+        node(1, "targets", both, [[0, { targets: [4] }, 2], [1, { targets: [5] }, 3]]),
+        attackers(2, 4, 4),
+        attackers(3, 5, 4),
+        node(4, "end", view()),
+      ],
+      { expert_path: [0, 0, 0], uncompared: [1], guessed: ["counter_target"], ...extra },
+    );
+
+  it("splits the expert's uncompared choice out of the cast and pairs the user's with it, ungraded", () => {
+    const p = meal();
+    expect(decisions(p, [0, 0, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Meal", undefined], ["targets", "uncompared"], ["Attack", undefined]]);
+    const r = compare(p, [0, 1, 0]);
+    expect(r.rows.map((x) => [x.status, x.counted])).toEqual([["same", true], ["ungraded", false], ["same", true], ["ungraded", false]]);
+    expect(r.rows[1]).toMatchObject({ note: "The real game didn't record this choice" });
+    expect(r.rows[1].you && r.rows[1].expert).toBeTruthy();
+  });
+
+  it("keeps the attack ungraded after a different counter unless the puzzle guessed the counter", () => {
+    expect(compare(meal({ guessed: undefined }), [0, 1, 0]).rows[2].status).toBe("ungraded");
+  });
+
+  it("is ungraded, not Only you, when one side has no such choice", () => {
+    const p = meal();
+    const r = compare(p, [0]);
+    expect(r.rows.map((x) => x.status)).toEqual(["same", "ungraded", "only_expert", "ungraded"]);
+  });
+
+  it("leaves the discard it followed graded: a different counter is no difference, a different discard is", () => {
+    // Long Lake Nuisance's shape: the cast takes a discard, then the trigger's counter target.
+    const s = view({ expert: { hand: [card(3, "Nuisance", noCard), card(6, "Island"), card(7, "Swamp")], battlefield: [bears(), wolf()] } });
+    const p = puzzle(
+      [
+        node(0, "priority", s, [[0, cast(3, "Nuisance"), 1]]),
+        node(1, "discard", s, [[0, { cards: [6] }, 2], [1, { cards: [7] }, 2]]),
+        node(2, "targets", s, [[0, { targets: [4] }, 3], [1, { targets: [5] }, 3]], { source: { player: "expert", card: "Bard" } }),
+        node(3, "end", view()),
+      ],
+      { expert_path: [0, 0, 0], uncompared: [2], guessed: ["counter_target"] },
+    );
+    expect(compare(p, [0, 0, 1]).rows.slice(0, 2).map((x) => x.status)).toEqual(["same", "ungraded"]);
+    expect(compare(p, [0, 1, 0]).rows.slice(0, 2).map((x) => x.status)).toEqual(["different", "ungraded"]);
   });
 });
