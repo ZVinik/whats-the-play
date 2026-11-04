@@ -12,7 +12,7 @@ export type Decision = {
   shown: string[]; // the matching describe texts: what is displayed
   outcome?: string; // set for decisions graded by outcome only (damage, trigger order)
   guessed?: string[]; // choices over cards the real game didn't show: displayed, never compared
-  ungraded?: "guessed";
+  ungraded?: "guessed" | "uncompared"; // uncompared: a choice the real game never recorded, whichever side made it
   board?: string[]; // an attack's: the sorted cardKeys of every creature able to attack, so rows compare only on the same board
   inert?: boolean; // a trigger order whose options order the same triggers: nothing to score
   alike?: boolean; // an option in an alike group was picked: its details are the group's, its `shown` its own
@@ -72,7 +72,24 @@ const KIND = { cast: "cast", play_land: "land", activate: "activate" } as const;
 // Food gains life rather than making mana, so it is a real choice). Named as view_name does: Forge calls it "Treasure Token".
 const isTreasure = (c?: ViewCard) => !!c && (c.token ? (c.name ?? "").replace(/ Token$/, "") : c.name) === "Treasure";
 
+// A choice node is named by its kind and source, plus how many like it came before (a cast's counter target and its
+// player target are both "targets"). The expert's uncompared choices name the same choices on the user's path, so the
+// user's answer is ungraded too: the expert's was a guess, and nothing real is left to compare it with.
+const uncomparedKeys = new WeakMap<Puzzle, Set<string>>();
+
 export function decisions(p: Puzzle, path: number[]): Decision[] {
+  let keys = uncomparedKeys.get(p);
+  if (!keys) {
+    const found = new Set<string>();
+    uncomparedKeys.set(p, (keys = found));
+    run(p, p.expert_path, (i, key) => p.uncompared.includes(i) && !!found.add(key));
+  }
+  const known = keys;
+  return run(p, path, (_, key) => known.has(key));
+}
+
+function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string) => boolean): Decision[] {
+  const seen = new Map<string, number>();
   const nodes = nodesOf(p, path);
   const out: Decision[] = [];
   let cur: Decision | null = null;
@@ -122,7 +139,14 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
     }
     // Anything else after a decision (an exert, a mode) belongs to it; after a pass or a damage step it is a new one.
     // The attack ends with its attackers node: a choice after combat damage with no pass between is its own Decision.
-    const d = n.kind === "attackers" ? start("attack", "Attack") : (cur ??= start("choice", choiceName(n, passed)));
+    const name = choiceName(n, passed);
+    const count = (seen.get(`${n.kind}|${name}`) ?? 0) + 1;
+    seen.set(`${n.kind}|${name}`, count);
+    const key = `${n.kind}|${name}|${count}`;
+    // Its own Decision that leaves `cur` alone: the cast or discard it happened inside keeps grading what the real game saw.
+    const apart = n.kind !== "attackers" && isUncompared(i, key);
+    const d = n.kind === "attackers" ? start("attack", "Attack") : apart ? start("choice", name) : (cur ??= start("choice", name));
+    if (apart) d.ungraded = "uncompared";
     if (n.kind === "attackers") cur = null;
     passed = null;
 
@@ -134,7 +158,9 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
     if (n.kind === "attackers") {
       const ids = [...(label.attackers ?? [])].sort((a, b) => cardKey(v, a).localeCompare(cardKey(v, b)));
       [details, shown] = ids.length ? [ids.map((id) => cardName(v, id)).sort(), ids.map((id) => cardText(p, v, id))] : [["no attack"], ["no attack"]];
-      d.board = [...new Set(n.options.flatMap((o) => o.label.attackers ?? []))].map((id) => cardKey(v, id)).sort();
+      // A guessed counter target would make every attack after it look like a different board.
+      const plusOnes = !p.guessed?.includes("counter_target");
+      d.board = [...new Set(n.options.flatMap((o) => o.label.attackers ?? []))].map((id) => cardKey(v, id, plusOnes)).sort();
     }
     if (guess) (d.guessed ??= []).push(...shown);
     else [d.details.push(...details), d.shown.push(...shown)];
@@ -154,12 +180,14 @@ const sameLand = (a: Decision, b: Decision) => a.kind === "land" && b.kind === "
 const equal = (a: Decision, b: Decision) =>
   sameKind(a, b) && a.outcome === b.outcome && JSON.stringify(a.details) === JSON.stringify(b.details);
 
+const bothUncompared = (a: Decision, b: Decision) => a.ungraded === "uncompared" && b.ungraded === "uncompared" && a.name === b.name;
+
 // Pairs by kind and name, never across names (except land drops). Equal ones first, so two Shocks cast in swapped
 // order still pair as "same"; the rest then pair in order.
 function pair(us: Decision[], es: Decision[]): Map<Decision, Decision> {
   const paired = new Map<Decision, Decision>();
   const taken = new Set<Decision>();
-  for (const match of [equal, sameKind, sameLand])
+  for (const match of [bothUncompared, equal, sameKind, sameLand])
     for (const u of us) {
       const e = paired.has(u) ? undefined : es.find((x) => !taken.has(x) && match(u, x));
       if (e) [paired.set(u, e), taken.add(e)];
@@ -243,6 +271,8 @@ export function realBlocks(p: Puzzle, path: number[]): boolean | null {
   );
 }
 
+const unrecorded = (...ds: Decision[]) => (ds.some((d) => d.ungraded === "uncompared") ? "The real game didn't record this choice" : "Involves a card the real game didn't show");
+
 export function compare(p: Puzzle, userPath: number[]) {
   const [us, es] = [decisions(p, userPath), decisions(p, p.expert_path)];
   const [uNodes, eNodes] = [nodesOf(p, userPath), nodesOf(p, p.expert_path)];
@@ -257,14 +287,14 @@ export function compare(p: Puzzle, userPath: number[]) {
     if (you && expert) {
       const boards = you.kind === "attack" && expert.kind === "attack" && JSON.stringify(you.board) !== JSON.stringify(expert.board);
       status = you.ungraded || expert.ungraded || boards ? "ungraded" : equal(you, expert) ? "same" : "different";
-      note = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? "Involves a card the real game didn't show" : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
+      note = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? unrecorded(you, expert) : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
       if (you.kind === "land" && status === "different") note = `Expert: ${landName(expert)}; you: ${landName(you)}`;
       if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) note = "Either is reasonable: these are alike";
       if (you.phase !== expert.phase) note = [note, "(cast in a different phase; timing isn't graded)"].filter(Boolean).join(" ");
     } else {
       const d = (you ?? expert)!;
       status = d.ungraded ? "ungraded" : you ? "only_you" : "only_expert";
-      note = d.ungraded ? "Involves a card the real game didn't show" : onlyNote(you ? "Only you" : "Only the expert", d);
+      note = d.ungraded ? unrecorded(d) : onlyNote(you ? "Only you" : "Only the expert", d);
     }
     const after = late(you, uAttack) || late(expert, eAttack);
     if (after) note = [note, "(after different blocks)"].filter(Boolean).join(" ");

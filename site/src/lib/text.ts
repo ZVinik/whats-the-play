@@ -104,9 +104,9 @@ export function grantedKeywords(p: Puzzle, card: ViewCard): string[] {
 const wrap = (base: string, bits: string[]) => (bits.length ? `${base} (${bits.join(", ")})` : base);
 
 // What a card keeps for the whole turn; cardText and cardKey both start from it.
-function lasting(view: View, c: ViewCard): string[] {
+function lasting(view: View, c: ViewCard, plusOnes = true): string[] {
   const counters = Object.entries(c.counters ?? {})
-    .filter(([, n]) => n > 0)
+    .filter(([k, n]) => n > 0 && (plusOnes || counterName(k) !== "+1/+1"))
     .sort()
     .map(([k, n]) => counterText(k, n));
   const attached = SEATS.flatMap((s) => ZONES.flatMap((z) => view[s][z])).filter((x) => x.attached_to === c.id);
@@ -132,9 +132,10 @@ export function cardText(p: Puzzle, view: View, id: Id): string {
 
 // Tapped, damage, P/T and keywords change within a turn (a pump before or after combat), so keying on them would
 // grade timing, which 4a never grades.
-export function cardKey(view: View, id: Id): string {
+// `plusOnes` false drops +1/+1 counters, for a board where the real game never recorded which creature got one.
+export function cardKey(view: View, id: Id, plusOnes = true): string {
   const c = find(view, id)?.card;
-  return !c || c.hidden ? cardName(view, id) : wrap(cardName(view, id), lasting(view, c));
+  return !c || c.hidden ? cardName(view, id) : wrap(cardName(view, id), lasting(view, c, plusOnes));
 }
 
 // Every step of a turn in order: `bar` labels the board's phase bar, `arena` names the step in the comparison, as
