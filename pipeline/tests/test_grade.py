@@ -489,8 +489,9 @@ def _untapped(n):
     return [_land(100 + i) for i in range(n)]
 
 
-def _spells_puzzle(costs, lands=2, held=()):
-    """COSTS are (card name, mana spent) pairs; each leaves LANDS minus that many lands untapped."""
+def _spells_puzzle(costs, lands=2, held=(), expert=0):
+    """COSTS are (card name, mana spent) pairs; each leaves LANDS minus that many lands untapped.
+    The expert casts the EXPERT-th."""
     hand = [_card(10 + i, name) for i, (name, _) in enumerate(costs)]
     options = [(_cast(10 + i, name), 1 + i) for i, (name, _) in enumerate(costs)]
     ends = [
@@ -498,7 +499,9 @@ def _spells_puzzle(costs, lands=2, held=()):
         for i, (_, c) in enumerate(costs)
     ]
     ends.append(_stop(50, mine=_untapped(lands), held=held))
-    return _mana_puzzle([*options, (PASS, 50)], ends, hand=hand, mine=_untapped(lands))
+    puzzle = _mana_puzzle([*options, (PASS, 50)], ends, hand=hand, mine=_untapped(lands))
+    puzzle["expert_path"] = [expert]
+    return puzzle
 
 
 def test_one_efficient_play_is_a_one():
@@ -509,6 +512,15 @@ def test_one_efficient_play_is_a_one():
     puzzle["nodes"].append(_node(60, "targets", [(TARGET("a"), 2), (TARGET("b"), 2)]))
     g = _grade(puzzle)
     assert g.plans == 4 and g.grade == 1 and ONE_PLAY in g.why
+
+
+def test_expert_off_the_efficient_play_is_not_a_one():
+    # 3 lands: only the Bear spends them all, but the expert cast a 2-drop.
+    puzzle = _spells_puzzle([("Bear", 3), ("Rat", 2), ("Dwarf A", 2)], lands=3, expert=1)
+    g = _grade(puzzle)
+    assert g.grade > 1 and ONE_PLAY not in g.why
+    puzzle["expert_path"] = [0]
+    assert ONE_PLAY in _grade(puzzle).why
 
 
 def test_two_efficient_plays_are_not_a_one():

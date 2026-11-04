@@ -14,7 +14,8 @@ flash creatures and tricks can block though they are not creatures or not on the
 payoff can make a cleanup discard the play. Evasion or "can't block" granted this turn (view
 keywords from a pump) is not read from text.
 
-A5 (amendment 2) grades 1 when one play spends the mana and nothing else is contested; it needs
+A5 (amendment 2) grades 1 when one play spends the mana, it is the play the expert made, and
+nothing else is contested (a racing attack is allowed); it needs
 every end priced (`wtp puzzles --held-up`), so a puzzle built without that never gets it. Blind
 spots, each of which makes A5 fire less: extra land drops are not seen as unspent mana; an MDFC
 whose land face is the back is not seen as a land in hand (its `land` flag is the front's);
@@ -279,6 +280,27 @@ def _unspent(puzzle: dict, end: dict, oracle: OracleDb) -> int:
     return sum(map(ready, side["battlefield"])) + len(side["pool"]) + bool(land_in_hand)
 
 
+def _expert_steps(puzzle: dict, nodes: dict):
+    """(node id, option position) for each step of the expert's path. Option `index` can skip
+    numbers, so a step is found by it, never by position."""
+    node_id = puzzle["root"]
+    for index in puzzle["expert_path"]:
+        options = nodes[node_id]["options"]
+        k = next(k for k, o in enumerate(options) if o["index"] == index)
+        yield node_id, k
+        node_id = options[k]["child"]
+
+
+def _expert_plan(puzzle: dict, nodes: dict, items: dict) -> frozenset:
+    """The items on the path the expert took. A5 grades 1 only if his spend set is the efficient
+    one: otherwise the puzzle asks which play to make, whatever the efficient play is."""
+    plan: frozenset = frozenset()
+    for node_id, k in _expert_steps(puzzle, nodes):
+        if items[node_id][k] is not None:
+            plan = _add(plan, items[node_id][k])
+    return plan
+
+
 def _one_play(puzzle: dict, nodes: dict, items: dict, root: int, oracle: OracleDb) -> bool:
     """A5: at most one set of casts and activations is efficient, and the paths through it carry at
     most one multiset of choices. Efficient: some end it reaches leaves the least mana unspent in
@@ -312,7 +334,7 @@ def _one_play(puzzle: dict, nodes: dict, items: dict, root: int, oracle: OracleD
 
     pairs = walk(root)
     sets = {spend(p) for p, e in pairs if e}
-    if len(sets) > 1:
+    if len(sets) > 1 or spend(_expert_plan(puzzle, nodes, items)) not in sets:
         return False
     choices = {frozenset(x for x in p if x[0][0] == "choose") for p, _ in pairs if spend(p) in sets}
     return len(choices) <= 1
