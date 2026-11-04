@@ -523,6 +523,17 @@ def test_expert_off_the_efficient_play_is_not_a_one():
     assert ONE_PLAY in _grade(puzzle).why
 
 
+def test_racing_attack_still_allows_a_one():
+    # A5 bars only a contested attack (an unblockable Ghost gives up a blocker: racing).
+    puzzle = _spells_puzzle([("Bear", 2), ("Rat", 1), ("Dwarf A", 1)])
+    view = _view(mine=[_creature(20, "Ghost", "2", "2")], theirs=[_creature(30, "Ogre", "3", "3")])
+    puzzle["nodes"].append(_node(70, "attackers", [(ATTACK(), 1), (ATTACK(20), 1)], view))
+    puzzle["nodes"][0]["options"][0]["child"] = 70
+    puzzle["expert_path"] = [0, 1]
+    g = _grade(puzzle)
+    assert RACING not in g.why and g.grade == 1 and ONE_PLAY in g.why
+
+
 def test_two_efficient_plays_are_not_a_one():
     g = _grade(_spells_puzzle([("Bear", 2), ("Dwarf A", 2), ("Green B", 2)]))
     assert g.grade > 1 and ONE_PLAY not in g.why
