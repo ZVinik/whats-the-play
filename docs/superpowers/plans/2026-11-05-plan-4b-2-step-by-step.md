@@ -26,6 +26,9 @@
 - **User's rulings (2026-11-05):**
   - Combat damage and its deaths are one step.
   - There is no separate pause at end of combat.
+  - Pause after an opponent's targeted play.
+  - Skip a mid-run pause where nothing but the phase changed; always stop where the player can act.
+  - Label every opponent choice Forge's AI made, which is every one except recorded blocks.
 
 ## Global Constraints
 
@@ -59,7 +62,13 @@
   | `phase` | Any other phase or step begins: `UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP`. `GameEventTurnPhase` fires for every step, skipped combat steps included (PhaseHandler ~lines 216–237): combat-step phase events never give a step. `UNTAP` gives none either: it is `root_start` | `phase` | the phase name, from `STEPS` column 2 in `site/src/lib/text.ts` (~line 144) |
 
   Each step also has `view`, the board just after the event (helper), or `diff` (puzzle file). Each step's log line is followed by its notes: `events.steps(before, after)` between that step's board and the one before it.
-- **Boundary kinds:** `phase`, `attackers`, `blockers`, `damage`. Play pauses before each boundary step, except the first frame of a run. It also pauses at the node the run reaches.
+- **Boundary kinds:** `phase`, `attackers`, `blockers`, `damage`.
+- **Where play pauses:**
+  - **Before each boundary step,** except the first frame of a run.
+  - **After an opponent's play that targets:** an opponent `cast`, or an opponent `trigger` whose stack item has targets. The player sees what the opponent chose, with its arrow, before it resolves (user, 2026-11-05).
+  - **At the node the run reaches, always.** That is wherever the player can act (user, 2026-11-05).
+  - **A mid-run pause is skipped** when the board is unchanged since the last stop apart from `phase`. A mid-run pause is never a point where the player can act: a priority window where only passing is possible is no node.
+- **Forge's AI's choices are labelled** (user, 2026-11-05). The helper replaces only the opponent's block declaration, and only where a block override applies. Every other opponent choice is made by Forge's AI (`Combat.Opponent extends PlayerControllerAi`): a target, a sacrifice, a discard, a mode. The record doesn't name those choices, even on the expert's line. A step in which the AI chose one gets `ai_chose: true`, and its log line ends " (chosen by Forge's AI)". Simulated blocks keep their own label.
 - **Speeds** (Claude's call, design): Slow 1.6 s, Normal 1.0 s, Fast 0.5 s per step. Normal is the default. The setting is held for the session only, with no storage.
 - **Size limit:** stop and revisit if the largest puzzle passes 300 KB gzipped (design).
 
@@ -139,6 +148,11 @@
       - the run's end (~line 255), game over included: on lethal damage to a player, `checkStateBasedEffects` returns at game over (~line 1052) and nothing later fires.
     - **`damage` or `deaths`:** compare the battlefield's IDs with the last recorded view.
   - **`deaths`:** one step per other state-based-action check that moved cards off the battlefield, viewed after the check.
+- **`ai_chose`:** set on the step during which `Combat.Opponent` (Combat.java ~line 194) made any choice other than `declareBlockers`. Today it overrides only `declareBlockers` (~line 239).
+  - **The hook:** override the `PlayerControllerAi` choice methods the opponent can reach (targets, single entity, cards for effect, sacrifice, discard, mode, optional costs, "may" confirmations). Each sets a flag and calls `super`.
+  - **The flag** goes on the next step recorded. For a target, that is the `cast` or `trigger` step; for a resolution choice, the `resolve` step.
+  - **In NOTES:** list the methods overridden.
+  - **AI blocks:** a block declaration made by the AI is not `ai_chose`; the existing simulated-blocks label covers it.
 - **A view that throws inside an event** rejects the run with `step_unread`, as `firing_unread` does. It happens only when steps are asked for.
 
 - [ ] **Step 1: Write the failing tests** in `StepsTest.java`, each on a synthetic position (GraphTest's string fixtures, e.g. `PRIDEMATE`, `DOOM_BLADE`):
@@ -153,6 +167,8 @@
   - `aCounteredSpellIsCountered`: the expert casts Shock, then Cancel on its own Shock. Shock's `resolve` has `countered: true`; Cancel's has neither flag.
   - `aSpellWithNoLegalTargetDoesNotResolve`: the expert casts Shock on the Bears, then Doom Blade on the Bears in response. Shock's `resolve` has `fizzled: true`, not `countered`.
   - `anActivatedAbilityIsMarked`: an activation's `cast` step has `ability: true`.
+  - `anOpponentSacrificeIsTheAIs`: the expert's edict (e.g. Diabolic Edict) against two opposing creatures gives a `resolve` step with `ai_chose: true`. The expert's own Doom Blade's steps have no `ai_chose`.
+  - `aRecordedBlockIsNotTheAIs`: under a block override, the `blockers` step has no `ai_chose`.
   - `lethalDamageIsOneStep`: the expert's 3/3 attacks into an untapped opponent 2/2 that blocks (a block override). The steps are `attackers`, `blockers`, `damage`, `combat_end`, `phase` `MAIN2`, in that order. In the `damage` view the 2/2 is already in the opponent's graveyard, and `cards` holds its ID: no step shows it on the battlefield with lethal damage.
   - `lethalDamageToThePlayerStillGivesDamage`: an unblocked attack for the opponent's last life ends the run with a `damage` step whose view shows the opponent at 0 or less.
   - `noAttackGivesNoAttackersStep`: the "no attack" edge has no `attackers` step.
@@ -259,7 +275,7 @@
 **Interfaces:**
 
 *Produces* (Tasks 4 and 5 consume them):
-- `type RunStep = { kind: "cast" | "trigger" | "resolve" | "deaths" | "attackers" | "blockers" | "damage" | "combat_end" | "phase"; diff: Diff; player?: "expert" | "opponent"; card?: number; fired?: Firing; ability?: boolean; trigger?: boolean; countered?: boolean; fizzled?: boolean; cards?: number[]; first_strike?: boolean; phase?: string }`. Also `Diff`, as Task 2 stores it.
+- `type RunStep = { kind: "cast" | "trigger" | "resolve" | "deaths" | "attackers" | "blockers" | "damage" | "combat_end" | "phase"; diff: Diff; player?: "expert" | "opponent"; card?: number; fired?: Firing; ability?: boolean; trigger?: boolean; countered?: boolean; ai_chose?: boolean; fizzled?: boolean; cards?: number[]; first_strike?: boolean; phase?: string }`. Also `Diff`, as Task 2 stores it.
 - `applyStep(before: View, s: RunStep): View`: pure. A bare-int element is looked up by ID across `before`'s zones of both players, `library` included: node states keep named library cards.
 - `type Frame = { view: View; step?: RunStep; edge: number; final: boolean }`:
   - `edge` is the path position of the option the frame belongs to, or -1 for the root's;
@@ -268,7 +284,11 @@
   - **The frames:** those of path positions `from` to the end: each walked edge's step views, applied from that edge's source node state, then the last node's state (`final: true`).
   - **`from = 0`** also prefixes the root's frames: `root_start`, then `root_steps`.
   - **Intermediate nodes** (a payment the site chose, a targets node) give no frame of their own.
-- `pausesAfter(fs: Frame[], k: number): boolean`: true when `fs[k + 1]` is a boundary step (Global Constraints).
+- `pausesAfter(fs: Frame[], k: number): boolean`: the rule in Global Constraints, "Where play pauses". It is true when either:
+  - `fs[k + 1]` is a boundary step;
+  - `fs[k]` is an opponent play that targets.
+
+  It is false when `fs[k]`'s view equals the last pause's view, `phase` aside.
 - `logLines(p: Puzzle, path: number[], cut?: { from: number; i: number }): { text: string; heading?: boolean }[]`:
   - **What it covers:** the log for the whole walk. With `cut`, the trailing run is shown only up to frame `i` of `frames(p, path, from)`, the run Task 4 is playing. Without it, everything.
   - **A frame with a step:** the step's line (Global Constraints table), then the notes from `events.steps(prevView, frame.view, opts)`. The options:
@@ -295,6 +315,9 @@
     - the trigger's line;
     - "Ajani's Pridemate's trigger resolves";
     - the +1/+1 counter note.
+  - `pauses after an opponent's targeted trigger`, and not after an untargeted one.
+  - `skips a pause where only the phase changed`: an untap root with an empty upkeep pauses at draw and main 1, never at upkeep.
+  - `the AI's choice is labelled`: a step with `ai_chose` logs its line with " (chosen by Forge's AI)".
   - `resolve wording`: "is countered" for `countered`, "doesn't resolve (no legal target)" for `fizzled`, and "You activate X's ability" for a `cast` with `ability`.
   - `an edge without steps logs as 4a`: a targets choice and a discard choice give 4a's lines.
   - `the log lists root triggers`: `root_steps` with a trigger give its line before main 1's heading.
