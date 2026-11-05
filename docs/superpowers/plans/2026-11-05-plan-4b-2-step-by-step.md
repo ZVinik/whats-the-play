@@ -28,7 +28,7 @@
   - There is no separate pause at end of combat.
   - Pause after an opponent's targeted play.
   - Skip a mid-run pause where nothing but the phase changed; always stop where the player can act.
-  - **Pending (not yet ruled):** whether to label the opponent's choices Forge's AI made. The user said yes only *if* the AI made the decision; the finding that it makes every one except recorded blocks awaits their answer.
+  - Label the opponent's choices Forge's AI made as simulated only once the player's line has left the expert's. On the expert's line, the end-board match already rules out an AI choice that contradicts the record. Like simulated blocks.
 
 ## Global Constraints
 
@@ -68,7 +68,7 @@
   - **After an opponent's play that targets:** an opponent `cast`, or an opponent `trigger` whose stack item has targets. The player sees what the opponent chose, with its arrow, before it resolves (user, 2026-11-05).
   - **At the node the run reaches, always.** That is wherever the player can act (user, 2026-11-05).
   - **A mid-run pause is skipped** when the board is unchanged since the last stop apart from `phase`. A mid-run pause is never a point where the player can act: a priority window where only passing is possible is no node.
-- **Forge's AI's choices are labelled.** PENDING the user's ruling: this bullet and `ai_chose` in Tasks 1 and 3 are proposed, not decided. The helper replaces only the opponent's block declaration, and only where a block override applies. Every other opponent choice is made by Forge's AI (`Combat.Opponent extends PlayerControllerAi`): a target, a sacrifice, a discard, a mode. The record doesn't name those choices, even on the expert's line. A step in which the AI chose one gets `ai_chose: true`, and its log line ends " (chosen by Forge's AI)". Simulated blocks keep their own label.
+- **Forge's AI's choices are labelled as simulated off the expert's line** (user, 2026-11-05). The helper replaces only the opponent's block declaration, and only where a block override applies. Every other opponent choice is made by Forge's AI (`Combat.Opponent extends PlayerControllerAi`): a target, a sacrifice, a discard, a mode. The record doesn't name those choices, even on the expert's line. A step in which the AI chose one gets `ai_chose: true`. When the edge it belongs to is off the expert's line, its log line ends " (simulated by Forge's AI)". Off the line means the walk's path up to and including that edge is not a prefix of `expert_path`. On the expert's line the label is left off: a pinned line reaches the recorded end board, so an AI choice that contradicts the record can't be on it. Simulated blocks keep their own label.
 - **Speeds** (Claude's call, design): Slow 1.6 s, Normal 1.0 s, Fast 0.5 s per step. Normal is the default. The setting is held for the session only, with no storage.
 - **Size limit:** stop and revisit if the largest puzzle passes 300 KB gzipped (design).
 
@@ -317,7 +317,7 @@
     - the +1/+1 counter note.
   - `pauses after an opponent's targeted trigger`, and not after an untargeted one.
   - `skips a pause where only the phase changed`: an untap root with an empty upkeep pauses at draw and main 1, never at upkeep.
-  - `the AI's choice is labelled`: a step with `ai_chose` logs its line with " (chosen by Forge's AI)".
+  - `the AI's choice is labelled off the expert's line`: a step with `ai_chose` on an edge off `expert_path` logs its line with " (simulated by Forge's AI)"; the same step on the expert's line has no label.
   - `resolve wording`: "is countered" for `countered`, "doesn't resolve (no legal target)" for `fizzled`, and "You activate X's ability" for a `cast` with `ability`.
   - `an edge without steps logs as 4a`: a targets choice and a discard choice give 4a's lines.
   - `the log lists root triggers`: `root_steps` with a trigger give its line before main 1's heading.
