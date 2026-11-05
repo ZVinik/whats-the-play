@@ -41,11 +41,11 @@
   | `attackers` | Attackers are declared | | the attack lines, as 4a ("X attacks") |
   | `blockers` | Blocks are declared, or Forge skips the declaration because nothing can block | | "X blocked by Y" / "X unblocked", then the simulated-blocks label when it applies |
   | `damage` | Combat damage has been dealt *and* the state-based actions after it are done: no player can act in between (user, 2026-11-05), so a creature with lethal damage is never shown alive | `first_strike: true` for the first-strike step; `cards`, the IDs that left the battlefield | "First-strike damage" / "Combat damage"; the notes say who died |
-  | `combat_end` | End of combat | | "End of combat" |
+  | `combat_end` | End of combat. Not a boundary: the board after damage is the "after combat" view (4b-1's `after_damage` slot covers the damage step and end of combat alike), so one pause after damage serves both (user, 2026-11-05) | | "End of combat" |
   | `phase` | Any other phase or step begins: `UNTAP`, `UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP` | `phase` | the phase name, from `STEPS` column 2 in `site/src/lib/text.ts` (~line 144) |
 
   Each step also has `view`, the board just after the event (helper), or `diff` (puzzle file). Each step's log line is followed by its notes: `events.steps(before, after)` between that step's board and the one before it.
-- **Boundary kinds:** `phase`, `attackers`, `blockers`, `damage`, `combat_end`. Play pauses before each boundary step, except the first frame of a run. It also pauses at the node the run reaches.
+- **Boundary kinds:** `phase`, `attackers`, `blockers`, `damage`. Play pauses before each boundary step, except the first frame of a run. It also pauses at the node the run reaches.
 - **Speeds** (Claude's call, design): Slow 1.6 s, Normal 1.0 s, Fast 0.5 s per step. Normal is the default. The setting is held for the session only, with no storage.
 - **Size limit:** stop and revisit if the largest puzzle passes 300 KB gzipped (design).
 
@@ -243,7 +243,7 @@
   - `an edge without steps gives one frame`: the child node alone.
   - `frames from 0 start at root_start`.
   - `a payment the site chose gives no frame of its own`: a cast, auto payment, priority.
-  - `pauses before every boundary but the first frame`. The steps `attackers`, `trigger`, `blockers`, `damage`, `combat_end`, `phase MAIN2` (frames 0–5, then the node) pause after frames 1, 2, 3 and 4 (before `blockers`, `damage`, `combat_end`, `phase`), and after nothing else.
+  - `pauses before every boundary but the first frame`. The steps `attackers`, `trigger`, `blockers`, `damage`, `combat_end`, `phase MAIN2` (frames 0–5, then the node) pause after frames 1, 2 and 4 (before `blockers`, `damage` and `phase`), and after nothing else: the board after damage holds through end of combat until main 2.
   - `log lines in event order`: a pass that resolves Pridemate's Blessing gives the resolve line, the trigger's line, the life note and the second resolve line, in that order.
   - `the log lists root triggers`: `root_steps` with a trigger give its line before main 1's heading.
   - `the simulated label follows the blockers step`.
