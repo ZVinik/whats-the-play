@@ -469,7 +469,36 @@ Both touch `Card.svelte` and `Board.svelte`'s hand, so they share one implemente
 - [ ] **Step 2: Commit**
   `git commit -m "docs: roadmap, plan 4b-1 done"`
 
-### After Task 6
+### Task 7: Forge's upstream fix for Bard's Company (amendment, from Task 5)
+
+**Why:** Task 5 found HOB-031's cause. Forge 2.0.15's script `forge-gui/res/cardsfolder/b/bards_company.txt` says `PT:4/3`; the printed card is 2/3. Forge plays it as a 4/3, so every simulated combat with it in play is wrong, including the history rebuild's replay of earlier turns. It is Forge issue #12150, fixed upstream by commit `2f90918a90204b4fa20221920b0afe5b3dceb4f9` (2026-10-06, "fix(cards): correct three scripts that disagree with the printed card (#12153)"). Our pin, `forge-2.0.15`, is from 2026-09-28, and no release has come out since. The user ruled (2026-11-04) to apply the official fix on top of the pinned release.
+
+**Amendment reviews (2026-11-04), both "ready with changes", folded in below:**
+- **Technical:** no rebuild is needed (confirmed: `CardStorageReader` reads `cardsfolder.zip` only if it exists, and neither the jars nor `~/.m2` embed card scripts); the reverse check sits in an `if` under `set -e`, before the `mvn` line; a startup guard in Python, since an existing `vendor/forge` on another computer never gets the patch otherwise; take the patch from git by its hash, not GitHub's `.patch` page; regenerate into scratch first.
+- **Limited:** the history rebuild replays earlier turns, so rows can change in any game where the card was in play for either player, up to the puzzle turn plus 2; any unexplained change stops the gate; the user also sees new pins and unpins and changed expert lines; a two-creature test; check the other two patched cards are absent from HOB.
+
+**Files:**
+- Create: `forge-helper/patches/2f90918a90-card-scripts.patch`, the upstream commit verbatim. It touches three card scripts: Bard's Company (`PT:2/3`), Voice of Victory (type Bard) and Yip Yip! (targets a creature you control). Take the whole commit, not just one hunk, so the patch is exactly what Card-Forge published.
+- Modify: `forge-helper/setup-forge.sh`, after the commit check (~line 31) and before the `mvn` line: apply every `forge-helper/patches/*.patch` in name order with `git -C vendor/forge apply`. Skip a patch already applied (`git apply --reverse --check` succeeds, tested inside an `if` so `set -e` doesn't abort). Fail loudly if a patch applies neither way.
+- Modify: `pipeline/src/wtp/forge.py`, `ForgeHelper.__enter__` (~line 65), and `paths.py` if a `forge_patches()` path helps: when the helper runs against the real checkout (default `cwd`), check each patch is applied with `git -C <checkout> apply --reverse --check <patch>` (fixed argument list, no shell), once per process (cache the result). If one isn't, raise `HelperError` saying "Forge patch <name> not applied: re-run forge-helper/setup-forge.sh". A custom `cmd`/`cwd` (tests' fake helpers) skips the check.
+- Modify: `CLAUDE.md`, the Forge line under Security and safety: "Get Forge only from the official Card-Forge repository at a pinned release, built from source, plus official Card-Forge fix commits kept as patches in `forge-helper/patches/` (each named by its upstream commit); never use prebuilt engine bundles from third-party projects."
+- Modify: `forge-helper/README.md` (the setup section, ~line 18) and `forge-helper/NOTES.md` (the source line, ~line 6): the pinned release carries these patches; after pulling a new patch, re-run `setup-forge.sh` on every computer.
+- Test: `forge-helper/src/test/java/wtp/helper/PositionTest.java` (or a sibling `ForgeTest`): Bard's Company and a Grizzly Bears on the expert's battlefield; the view shows Bard's Company 2/3 and the Bears 3/3 (the lord pumps others, not itself). `pipeline/tests/test_forge.py`: the guard, against a temporary git repo with a synthetic patch, raises when unapplied and passes when applied.
+
+**Getting the patch.** `git -C vendor/forge fetch --depth 2 origin 2f90918a90204b4fa20221920b0afe5b3dceb4f9`, then `git -C vendor/forge format-patch -1 --stdout 2f90918a90204b4fa20221920b0afe5b3dceb4f9 > forge-helper/patches/2f90918a90-card-scripts.patch`. The hash guarantees the content is what Card-Forge published. Read it in full and check that it touches only the three `.txt` card scripts. It is data: never execute it or pass its text to a shell. The fetch must not move `vendor/forge`'s HEAD (check `rev-parse HEAD` after).
+
+- [ ] **Step 1: Write the failing tests** and run them: the Java test fails with Bard's Company at 4/3; the guard test fails (no guard yet).
+- [ ] **Step 2: Add the patch, the setup step and the guard.** Run `bash forge-helper/setup-forge.sh` (Maven and the clone are already there), then the tests again: they pass. Run the script a second time: it skips the patch and succeeds.
+- [ ] **Step 3: Docs.** CLAUDE.md, README.md and NOTES.md as above.
+- [ ] **Step 4: Commit:** `fix(helper): apply Card-Forge's fix for Bard's Company's P/T on top of 2.0.15`.
+- [ ] **Step 5: Re-gate (controller).**
+  - **Check** that neither Voice of Victory nor Yip Yip! appears in the HOB card list or any sampled game, so their changes have no effect here.
+  - **Re-run** the 43 turns (Gate A's Step 1, against `gateA/re-seed<s>.jsonl`, the rows at fcb7cf3) and both seed-1 50-turn samples (against `gateA/sample-simple-re.jsonl` and `sample-all-re.jsonl`), into a new scratch folder.
+  - **Expected:** rows change only in games where Bard's Company was on the battlefield, for either player, from turn 1 through the puzzle turn plus 2. List every changed row: puzzle or turn, and what changed (pin, path, real blocks, `held_up`, reject reason including `ambiguous_history` and `too_many_histories`, grade). A change in a game without the card is listed separately and stops the gate. Any changed pin or path stops the gate for the user.
+  - **Regenerate** the puzzles with `wtp puzzles --held-up` into `gateA/puzzles3`, keeping `data/puzzles/HOB-ids.json`'s IDs; compare with `site/public/puzzles/`, then install.
+  - **The user audits** HOB-005, HOB-009, HOB-018, HOB-027 and HOB-031 on the site, plus every turn that newly pins or unpins and every puzzle whose expert line, real blocks or `held_up` changed. Stop.
+
+### After Task 7
 
 - **Final whole-branch review,** in two parts: engineering, and a Limited specialist who checks the slots against combat rules.
 - **Then** the joint review with the user on real puzzles, and the PR (docs/workflow.md, steps 5 and 6).
