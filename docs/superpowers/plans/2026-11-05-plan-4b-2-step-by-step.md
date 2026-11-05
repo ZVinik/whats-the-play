@@ -530,6 +530,162 @@ It also settles the pre-flight scan's open item: Task 3's `skips a pause where o
 - [ ] The controller plays five puzzles (HOB-003, HOB-009, and the three with the most step kinds from Gate A's counts) at each speed. It checks the console, the log order against the steps, and that Undo and Skip never strand a run.
 - [ ] The user plays the puzzles they choose. Fixes from it are an amendment, reviewed as usual.
 
-### After Gate B
+## Amendment 2 (Gate B, 2026-11-05): pacing, autoplay, log fixes
+
+**Why:** the user's Gate B play-through (notes and rulings in the ledger, 2026-11-05). The user wants the turn to flow as a Magic client does: play reaches main 1 by itself, nothing waits on a click where the player can't act, empty phases take no time. The controller's check of the log wording found an Adventure bug on HOB-020, HOB-022 and HOB-025.
+
+**User rulings (2026-11-05):**
+1. **Start in main 1.** The opening run (upkeep, draw) plays without pauses into main 1. The draw still slides in, and the log keeps its Upkeep and Draw lines.
+2. **Autoplay where the player can't act.**
+   - A node whose only option is to pass is taken by the site.
+   - A land drop is something to do, so a node that offers one is a real stop.
+   - Undo steps back over auto-taken passes along with the move that led to them, as it does over auto-pay.
+3. **End of combat:** no pause and no log line, unless something happens there (a trigger). A stop after damage reads "Combat damage".
+4. **Speeds:** Slow 1.0 s, Normal 0.5 s (the default), Fast 0.3 s.
+5. **A trigger caused by a cast or a resolution shows in the same frame as that event,** with no beat between them. The log keeps both lines, in order.
+6. **No middle banner.** The middle hint no longer names the phase or "playing"/"paused". The step ladder by the life total and the phase button carry them. Choice prompts ("Choose a target …") stay.
+7. **Lock in at the end of the turn:** a large pulsing "Lock in my play" button on the board's midline at the end node. It is a button, not a modal: the board stays visible and hoverable, and Undo and Reset stay in the top bar. The top-bar Lock in stays, for locking in early, but no longer pulses.
+8. **The card you clicked is the card that moves.** With several identical cards in hand, the slide starts from the card clicked or dragged.
+10. **A frame that changes nothing but the phase takes no time.** The ladder moves and the log keeps the heading. A phase where something happens (a draw, a trigger) keeps its beat.
+
+(Note 9 is the controller's Adventure bug, Task 6.)
+
+**Claude's calls (check these):**
+- **"Autoplay through the rest of the turn" (ruling 2) is read as:** a run whose last node is the end node, reached through auto-passes or not, plays with no Continue clicks. Instead, the frame before each boundary is held for two steps' time. A run that stops at a node where the player can act keeps today's click pauses.
+  - **Why:** a pause exists so the player can read the board before acting. When there is nothing left to act on, the player only watches.
+  - **The opponent's targeted plays** get the same two-step hold in such a run.
+- **"Forced" means exactly:**
+  - a `priority` node whose options are all passes (one option, `action: "pass"`);
+  - an `attackers` node whose only option is the empty declaration.
+  - A target or choice with one legal answer is not forced, since the player should see what was chosen. A node offering a castable spell or an activatable ability is not forced, even when the play is weak.
+- **Merged frames (rulings 5, 10 and 3):** `frames` drops a frame that is merged into the next one, and its step's log line stays.
+  - **The frames merged:** a `phase` or `combat_end` frame whose board differs from the frame before it only in `phase`; and a frame whose next step is a `trigger` in the same edge.
+  - **Motion:** the next frame's motion runs from the frame before the merged one, so a creature entering and its trigger going on the stack are one slide.
+
+### Task 6: One resolve per stack object (helper; Adventure bug)
+
+**Root cause (controller, 2026-11-05):** Meager Meal is the Adventure half of Gollum, Silent Slinker. When an Adventure spell resolves, Forge exiles the card. That zone change calls `MagicStack.remove(Card)` (~line 770), and `finishResolving` also calls `remove(si)` (~line 657). So `GameEventSpellRemovedFromStack` fires twice for the same `SpellAbilityView`. `StepLog.onRemoved` (TurnRunner ~line 367) pairs the first with the `GameEventSpellResolved` and clears `resolved`, then records the second as `countered`. The site then names the duplicate by host ID: Gollum, now in exile.
+- **What the log showed:** HOB-022's expert line read "#5 resolves" and then "Gollum, Silent Slinker is countered".
+- **Also hit:** HOB-020 (the same card) and HOB-025 (Bilbo Baggins, Burglar's Adventure).
+- **All 8 puzzles with a `countered` step anywhere:** HOB-010, 015, 016, 019, 020, 022, 025, 037. None can have a real counter: the opponent is tapped out and the expert never casts a counterspell.
+
+**Files:**
+- Modify: `forge-helper/src/main/java/wtp/helper/TurnRunner.java`, `StepLog.onRemoved` (~line 367): record one `resolve` step per stack object. A removal event for a `SpellAbilityView` already reported off the stack in this run is ignored.
+- Modify: `forge-helper/NOTES.md`, new heading "Plan 4b-2 Task 6 findings".
+- Test: `forge-helper/src/test/java/wtp/helper/StepsTest.java`.
+
+**Read first:** `StepLog.onResolved`/`onRemoved` and NOTES "Plan 4b-2 Task 1 findings"; `MagicStack.remove(SpellAbilityStackInstance)` and `remove(Card)` (~lines 763–785) and `finishResolving`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `anAdventureResolvesOnce`: the expert casts Meager Meal (from a Gollum, Silent Slinker in hand) on its own creature, with itself as the player target. The edge's steps hold exactly one `resolve` for the spell, with no `countered`.
+  - `aCounteredSpellIsCountered` (existing) still passes.
+- [ ] **Step 2: Run them to verify they fail.** Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test -Dtest=StepsTest`
+- [ ] **Step 3: Implement.** Then run the helper suite: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test`.
+- [ ] **Step 4: Append the NOTES findings:** the double removal, and any other card kind that leaves the stack through `remove(Card)` (a spell exiled or moved as it resolves).
+- [ ] **Step 5: Commit** `git commit -m "fix(helper): an Adventure spell resolves once, not resolved then countered"`
+
+**Then the controller:**
+- Rebuild the jar and regenerate the 43 puzzles with `--held-up` into the plan workspace.
+- **The check:** a script compares them with Gate A's (gateA/regen). The only differences allowed are `resolve` steps with `countered` removed from the steps lists.
+  - Count them per puzzle.
+  - Any `countered` step left is listed with its card, for the user.
+  - Graph equality must hold (gateA/graph_eq.py).
+- Copy the new puzzles to `site/public/puzzles`.
+
+### Task 7: Pacing and the log (site lib)
+
+**Files:**
+- Modify: `site/src/lib/play.ts`:
+  - `frames` (~line 39): merged frames;
+  - `pausesAfter` (~line 66): no pause on a merged frame; the hold rule below;
+  - `stepLine` (~line 91): the resolve name and `combat_end`;
+  - `castLine`/`plainEdge` (~lines 115–135): one cast line;
+  - `SPEEDS` (~line 188).
+- Modify: `site/src/lib/walk.ts`, a `forced(node)` predicate beside `chooseAuto` (~line 45). Board uses it in Task 8.
+- Test: `site/src/lib/play.test.ts`, `site/src/lib/walk.test.ts`.
+
+**Read first:** `play.ts` whole (it is short); `walk.ts` `choose`/`chooseAuto`/`undoSteps`; ledger "Gate B user notes" and "User rulings on the Gate B notes".
+
+**Interfaces:**
+- `SPEEDS = { Slow: 1000, Normal: 500, Fast: 300 }`. Normal stays the default name (App.svelte ~line 27, Board's prop default).
+- `frames(p, path, from)`: unchanged signature. A merged frame (see Claude's calls) is left out.
+  - **The log is unchanged:** `logLines` builds its chunks over the unmerged steps, and `cut.i` counts the frames `frames` returns.
+  - **How:** a dropped frame's log lines belong to the next kept frame.
+- `pausesAfter(fs, k, start?, toEnd?: boolean)`: when `toEnd` is true (the run's last frame is an `end` node), it returns false everywhere. Board then holds instead (Task 8).
+  - **New export `holdsAfter(fs, k, start?)`:** where `pausesAfter` without `toEnd` would pause.
+- **`stepLine` `resolve`:**
+  - **The name:** the stack item that left, read as the top of the stack in `prev` (the frame before) when `prev.stack` is longer than `view.stack`. Otherwise it falls back to `host`.
+  - **No `#id` text ever:** when no name is found, the line reads "A spell resolves" / "An ability resolves" / "A trigger resolves".
+- **`stepLine` `combat_end`:** a line only when the step after it in the same run is neither a `phase` step nor the run's end.
+- **One cast line per cast:**
+  - **The case:** a cast with several target choices (Meager Meal: a creature, then a player) crosses several `targets` nodes. Today each targets edge logs "You cast …".
+  - **The fix:** the line is logged once, on the edge that holds the cast step or, failing that, after the last targets node, naming every target.
+- `forced(node: PuzzleNode): Option | undefined`: the option to take when the node is forced (Claude's calls), else undefined.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `play.test.ts`:
+    - `a phase-only frame is merged`: a run of `phase MAIN1` (nothing else changed) then a cast gives one frame less, and the log still has the Main 1 heading.
+    - `a draw step keeps its frame`: the phase step whose view adds a hand card stays a frame.
+    - `a trigger shares its cause's frame`: a resolve putting a creature onto the battlefield, then its enters `trigger`, give one frame. Both log lines are present, in order.
+    - `end of combat has no line when a phase follows`.
+    - `end of combat keeps its line when a trigger follows`.
+    - `no pause before a merged frame`.
+    - `a run to the end node never pauses` and `holdsAfter marks the boundaries it would have paused at`.
+    - `an adventure's resolve is named by the stack item`: prev stack top "Meager Meal", host ID resolving to another card. The line reads "Meager Meal resolves".
+    - `a resolve with no name never shows an ID`.
+    - `a cast with two target choices logs one line` naming both targets (`… on your Ravening Warg, you`).
+    - `speeds`: the SPEEDS values.
+  - `walk.test.ts`:
+    - `a pass-only priority node is forced`.
+    - `a node with a land drop is not forced`.
+    - `an attackers node with only no attack is forced`.
+    - `a single legal target is not forced`.
+- [ ] **Step 2: Run them to verify they fail.** Run: `cd site && npx vitest run src/lib/play.test.ts src/lib/walk.test.ts`
+- [ ] **Step 3: Implement.** Then run `cd site && npx vitest run && npx svelte-check`.
+- [ ] **Step 4: Commit** `git commit -m "feat(site): empty phases and triggers take no beat; log fixes; faster speeds"`
+
+### Task 8: Autoplay, the opening run, Lock in, and the clicked card (Board)
+
+**Files:**
+- Modify: `site/src/components/Board.svelte`:
+  - `take` (~line 117): after the auto-pay loop (~line 132), keep taking `forced` options with `chooseAuto`. Frames from `was` then cover the whole stretch, and Undo steps back over it.
+  - The root-run effect (~line 75): after the root run, if the root node is forced, take it the same way.
+  - `begin` / `advance` / the timer effect (~lines 44–70): `toEnd` when the run's final node is `end`. The run then never pauses: where `holdsAfter` is true, the timer waits `2 × SPEEDS[speed]`. The opening run (path `[]`) never pauses either, and holds where `holdsAfter` says.
+  - `hint` (~line 217): no phase or playing/paused text, mid-run or at a priority node (empty there). Choice prompts and the attackers prompt stay.
+  - **The end node:** a `.lock-centre` button on the table's midline (where the hint sits, ~line 618) reads "Lock in my play", pulses and calls `onlock`. It sits outside every inert part.
+  - `depart` (~line 145): takes the clicked or dropped card's ID and element, not the option's `label.card`.
+    - **Why:** `cardOptions` (interact.ts ~line 13) lends an identical card's option to every copy.
+    - **What depends on it:** `land()` and the `claimed` set use that ID.
+- Modify: `site/src/components/Controls.svelte` (~line 36): the top-bar Lock in drops `class:pulse`.
+- Test: `site/src/components/Board.test.ts` ("Board playback", ~line 1026; "Board motion", ~line 847), `Controls.test.ts` if it pins the pulse.
+
+**Read first:** Board.svelte lines 18–140 and 205–240; ledger Gate B rulings. docs/mockups/arena/ for the centre button's look (gold like the phase button, larger).
+
+- [ ] **Step 1: Write the failing tests** (Board.test.ts):
+  - `the puzzle opens at main 1 without a click`: a root run with upkeep and draw frames reaches the root node with no Continue button ever shown, and the log has Upkeep, Draw and the drawn card.
+  - `a pass-only node is passed by itself`: after the expert's move the next node offers only a pass, so the walk passes it with no click. One Undo returns to before the move.
+  - `a land drop stops autoplay`.
+  - `a run to the end plays without Continue`: an attack whose remaining nodes are forced reaches the end node with no Continue, holding two steps at the blocks boundary (fake timers).
+  - `a run to a real node still pauses`.
+  - `no phase text mid-run` (the hint is empty mid-run and at a priority node).
+  - `the end node shows a centre Lock in`: it calls `onlock`.
+  - `the clicked copy slides`: two identical Islands in hand, IDs 21 and 22, and the option names 21. Clicking 22 animates from 22's rect.
+- [ ] **Step 2: Run them to verify they fail.** Run: `cd site && npx vitest run src/components/Board.test.ts src/components/Controls.test.ts`
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `cd site && npx vitest run && npx svelte-check`, then the layout-stability check over all 43 puzzles at scale 1 and 1.5. The stability script must allow for autoplay: a click may now carry the walk several nodes on.
+- [ ] **Step 5: Screenshot check (headless Edge, :4180):**
+  - HOB-003 opening at main 1;
+  - HOB-003's attack playing to the end with no Continue;
+  - the centre Lock in at the end node;
+  - HOB-019 playing the right Island.
+  - Compare with docs/mockups/arena/. Console clean.
+- [ ] **Step 6: Commit** `git commit -m "feat(site): autoplay where you can't act; open at main 1; centre Lock in; the clicked card moves"`
+
+### Gate C: Play-through again (controller, then the user)
+
+- [ ] The controller re-runs gateB/gate.mjs on the five Gate B puzzles plus HOB-019, HOB-020, HOB-022 and HOB-025, at each speed. The script must allow for autoplay and for player targets. It also reads each expert line's log by hand: no "countered", no "#id", no repeated cast line, no "End of combat" before a phase.
+- [ ] The user plays the puzzles they choose.
+
+### After Gate C
 
 The final whole-branch review in two parts (engineering; Limited specialist), its fix round, and the joint review with the user, per docs/workflow.md. Then the roadmap: tick "Triggers before the first decision" and "'What happened' in event order" under "From plan 4a", update the 4b row, and ship by PR.
