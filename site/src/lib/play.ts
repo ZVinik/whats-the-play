@@ -39,10 +39,10 @@ const optionAt = (n: PuzzleNode, index: number): Option | undefined => n.options
 const sameBoard = (a: View, b: View) => JSON.stringify({ ...a, phase: "" }) === JSON.stringify({ ...b, phase: "" });
 
 // A step with the boards around it. `prev` is the board the step was applied to: the step before it in its edge, else the
-// edge's source node. Nothing here depends on which frames are kept or on `from`, so every start merges alike.
+// edge's source node.
 type Entry = { step: RunStep; view: View; prev: View; edge: number; next?: RunStep };
 
-function entries(p: Puzzle, path: number[], from: number): Entry[] {
+function entries(p: Puzzle, path: number[]): Entry[] {
   const nodes = nodesOf(p, path);
   const out: Entry[] = [];
   const run = (source: View, steps: RunStep[] = [], edge: number) => {
@@ -52,8 +52,8 @@ function entries(p: Puzzle, path: number[], from: number): Entry[] {
       out.push({ step, view: (view = applyStep(view, step)), prev, edge, next: steps[j + 1] });
     });
   };
-  if (from === 0 && p.root_start) run(p.root_start, p.root_steps, -1);
-  for (let i = from; i < path.length; i++) run(nodes[i].state, optionAt(nodes[i], path[i])?.steps, i);
+  if (p.root_start) run(p.root_start, p.root_steps, -1);
+  for (let i = 0; i < path.length; i++) run(nodes[i].state, optionAt(nodes[i], path[i])?.steps, i);
   return out;
 }
 
@@ -62,9 +62,9 @@ function entries(p: Puzzle, path: number[], from: number): Entry[] {
 const absorbed = ({ step, view, prev, next }: Entry) => next?.kind === "trigger" || ((step.kind === "phase" || step.kind === "combat_end") && sameBoard(view, prev));
 
 // `owner[i]` is the index of the frame entry i shows with: its own if kept, else the next kept one.
-function build(p: Puzzle, path: number[], from: number) {
-  const list = entries(p, path, from);
-  const fs: Frame[] = from === 0 && p.root_start ? [{ view: p.root_start, edge: -1, final: false }] : [];
+function build(p: Puzzle, path: number[]) {
+  const list = entries(p, path);
+  const fs: Frame[] = p.root_start ? [{ view: p.root_start, edge: -1, final: false }] : [];
   const owner: number[] = [];
   let merged: RunStep[] = [];
   for (const e of list) {
@@ -81,16 +81,21 @@ function build(p: Puzzle, path: number[], from: number) {
 }
 
 // The frames of path positions `from` on: each edge's step views from that edge's source node, then the last node.
+// Always built from the root and cut, so they are exactly the tail of `frames(p, path, 0)`, `merged` included: a step
+// merged at the end of an edge before `from` stays with the frame that absorbed it.
 // Intermediate nodes (a payment the site chose, a targets node) give none: no player acts there, and the next edge's
 // steps start from that node's state anyway. `from` 0 adds the root's run first.
-export const frames = (p: Puzzle, path: number[], from: number): Frame[] => build(p, path, from).fs;
+export const frames = (p: Puzzle, path: number[], from: number): Frame[] => build(p, path).fs.filter((f) => !from || f.final || f.edge >= from);
 
 const BOUNDARY = new Set<string>(["phase", "attackers", "blockers", "damage"]);
 
 const opponentPlay = (s: RunStep) => (s.kind === "cast" || s.kind === "trigger") && (s.player ?? s.fired?.player) === "opponent";
 
-// A frame counts as a boundary by its own step or a merged one, except that a merged phase step never does.
-const boundaryIn = ({ step, merged = [] }: Frame) => (!!step && BOUNDARY.has(step.kind)) || merged.some((s) => s.kind !== "phase" && BOUNDARY.has(s.kind));
+// A frame counts as a boundary by its own step or a merged one. A merged phase step counts only when it changed
+// something besides the phase (a draw, a beginning-of-combat trigger followed it): that phase keeps its beat. One that
+// changed nothing else never does; its diff holds only the phase.
+const boundaryIn = ({ step, merged = [] }: Frame) =>
+  (!!step && BOUNDARY.has(step.kind)) || merged.some((s) => BOUNDARY.has(s.kind) && (s.kind !== "phase" || Object.keys(s.diff).some((k) => k !== "phase")));
 
 // A merged step's own view is gone, so its stack is the diff's.
 const opponentTargets = ({ step: s, view, merged = [] }: Frame) =>
@@ -202,7 +207,7 @@ const lines = (texts: string[]): Line[] => texts.map((text) => ({ text }));
 // at a node in that step.
 export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: number }): Line[] {
   const nodes = nodesOf(p, path);
-  const { fs: all, list, owner } = build(p, path, 0);
+  const { fs: all, list, owner } = build(p, path);
   const attack = decisions(p, path).find((d) => d.kind === "attack");
   const simulated = attack && realBlocks(p, path) === false ? blocksStep(nodes, attack) : -1;
   const optionOf = (edge: number) => (edge < 0 ? undefined : optionAt(nodes[edge], path[edge]));

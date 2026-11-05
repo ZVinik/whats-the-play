@@ -1369,9 +1369,9 @@ describe("Board playback", () => {
     after(1000);
     expect(log()).toContain("Bears's ability resolves");
   });
-  // `start` is the board the player acted at. Without it a run that begins with a step could not tell that its first
-  // frame changed only the phase, and would stop on an empty phase-only board.
-  it("a forward run does not pause on a first frame that only changed the phase", () => {
+  // A step that changed only the phase has no frame of its own, so a forward run starts on the next frame and never
+  // offers a Continue for the empty phase.
+  it("a forward run starts on the frame after a phase-only first step", () => {
     const steps = [
       { kind: "phase" as const, phase: "COMBAT_BEGIN", diff: { phase: "COMBAT_BEGIN" } },
       step("attackers", 19, { diff: { combat: [{ attacker: 4, blockers: [] }] } }),

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { card, fixture, node, puzzle, view } from "../test/fixture";
 import type { Option, Puzzle, View } from "./puzzle";
 import { loadPuzzle } from "./puzzle";
-import { applyStep, frames, logLines, pausesAfter, SPEEDS,type Diff, type RunStep } from "./play";
+import { applyStep, frames, logLines, pausesAfter, SPEEDS, type Diff, type RunStep } from "./play";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
 const item = (name: string, targets: (number | string)[] = [], controller: "expert" | "opponent" = "expert") => ({ name, controller, targets });
@@ -97,11 +97,8 @@ describe("merged frames", () => {
     const all = frames(p, [0, 0], 0);
     expect(all).toHaveLength(3);
     for (const from of [0, 1, 2]) {
-      const [head, ...rest] = frames(p, [0, 0], from);
-      const [tailHead, ...tail] = all.slice(all.length - 1 - rest.length);
-      // A step merged at the end of an edge before `from` is not replayed, so only the first frame's `merged` may differ.
-      expect({ ...head, merged: 0 }).toEqual({ ...tailHead, merged: 0 });
-      expect(rest).toEqual(tail);
+      const got = frames(p, [0, 0], from);
+      expect(got).toEqual(all.slice(all.length - got.length)); // `merged` too: from 2, the final frame still holds MAIN2
     }
   });
 
@@ -129,6 +126,12 @@ describe("merged frames", () => {
   it("counts a cut in the frames returned: the absorbed step's line shows with its frame", () => {
     const shown = logLines(resolveThenTrigger(), [0], { from: 0, i: 0 }).map((l) => l.text);
     expect(shown).toEqual(expect.arrayContaining(["Bears resolves", "Your Bears's trigger"]));
+    // From a later start the count is of that run's frames: the earlier edge shows whole, then the run's frames up to i.
+    const two = edge(view(), [step("resolve", { stack: [] }, { card: 3 })], view());
+    two.nodes[1].options.push({ index: 0, label: { action: "pass" }, child: 2, steps: [step("resolve", { stack: [] }, { card: 3 })] });
+    two.nodes.push(node(2, "priority", view()));
+    expect(logLines(two, [0, 0], { from: 1, i: 1 }).map((l) => l.text)).toEqual(["A spell resolves", "A spell resolves"]);
+    expect(logLines(two, [0, 0], { from: 1, i: 0 }).map((l) => l.text)).toEqual(["A spell resolves", "A spell resolves"]);
   });
 });
 
@@ -212,7 +215,17 @@ describe("pausesAfter", () => {
     expect(cut(steps)).toEqual([true, false, false, false]);
   });
 
-  it("counts a merged phase step as no boundary", () => {
+  it("counts a merged phase step that changed more than the phase as a boundary", () => {
+    const steps = [
+      step("resolve", { expert: { life: 19 } }),
+      step("phase", { phase: "COMBAT_BEGIN", expert: { life: 18 } }, { phase: "COMBAT_BEGIN" }),
+      step("trigger", { stack: [item("Sword")] }, { fired: { player: "expert", card: "Sword" } }),
+      step("resolve", { stack: [] }),
+    ];
+    expect(cut(steps)).toEqual([true, false, false, false]);
+  });
+
+  it("counts a merged phase-only step as no boundary", () => {
     expect(cut([step("resolve", { expert: { life: 19 } }), step("phase", { phase: "COMBAT_BEGIN" }, { phase: "COMBAT_BEGIN" })])).toEqual([false, false]);
   });
 });
