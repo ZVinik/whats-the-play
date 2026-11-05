@@ -206,6 +206,14 @@ public final class TurnRunner {
      * chooseSpellAbilityToPlay's entry, a phase event, the run's stop. The step's cards are what left the
      * battlefield since the last view. A trigger whose cast event came first leaves later waves of the same
      * check (a lord dying, then what it pumped) to the next step's view.
+     *
+     * A phase step is pending the same way, because its board is the one after the step's turn-based actions
+     * (the draw drawn, cleanup's damage removed), the first a player could act on in a real game. Those run
+     * inside onPhaseBegin, after the event, so the first flush point after it is the board. In the expert's
+     * turn the expert has the first priority of every step, so that is chooseSpellAbilityToPlay's entry, or an
+     * earlier trigger's cast event (its view minus the pushed item); cleanup has no priority and is taken at
+     * the run's end. An UNTAP load's start is pending from the untap event the same way, and is taken at the
+     * upkeep event: nothing fires in between (onPhaseEnd(UNTAP) only empties mana pools).
      */
     static final class StepLog {
         private record Item(int host, boolean trigger, boolean ability) {}
@@ -214,8 +222,11 @@ public final class TurnRunner {
         private final Chooser chooser;
         private final int prefixLength;
         final JsonArray steps = new JsonArray();
-        /** The board the root run starts from: the load itself, or the untap step for a load at the turn before's cleanup. */
+        /** The board the root run starts from: the load itself, or the board after the untap for a load at the turn before's cleanup. */
         JsonObject start;
+        private boolean startPending;
+        /** The phase whose step awaits its turn-based actions, or null. */
+        private PhaseType phase;
         /** Set when a view could not be read. Guava's bus would log and swallow the exception, dropping a step. */
         private boolean unread;
         /** Every stack item cast in the run, whenever: one cast in an earlier edge resolves in this one. */
@@ -273,16 +284,32 @@ public final class TurnRunner {
             return ids;
         }
 
-        /** Takes the damage or deaths step a pending mark owes, if any; {@code beforeTop} drops the stack item a trigger's cast event just pushed. */
+        /** Takes the start, phase, damage or deaths step a pending mark owes, if any; {@code beforeTop} drops the stack item a trigger's cast event just pushed. */
         void flush(boolean beforeTop) {
             try {
                 if (!active()) {
-                    damage = deaths = false;
+                    damage = deaths = startPending = false;
+                    phase = null;
                     return;
                 }
-                if (!damage && !deaths) return;
+                if (!startPending && phase == null && !damage && !deaths) return;
                 JsonObject view = View.of(l);
                 if (beforeTop) view.getAsJsonArray("stack").remove(0);
+                if (startPending) {
+                    // The root frame names the step it shows; the game is already in the upkeep.
+                    start = view.deepCopy();
+                    start.addProperty("phase", PhaseType.UNTAP.name());
+                    startPending = false;
+                }
+                // A phase and combat damage or deaths are never pending together (damage is marked only in damage
+                // steps, which mark no phase, and deaths only after a priority call took the phase), but the phase
+                // came first if they were.
+                if (phase != null) {
+                    JsonObject f = new JsonObject();
+                    f.addProperty("phase", phase.name());
+                    add("phase", f, view, false);
+                    phase = null;
+                }
                 Set<Integer> left = new TreeSet<>(onField);
                 left.removeAll(battlefield(view));
                 if (damage || !left.isEmpty()) {
@@ -364,16 +391,12 @@ public final class TurnRunner {
         @Subscribe
         public void onPhase(GameEventTurnPhase e) {
             try {
-                if (e.phase() == PhaseType.UNTAP && prefixLength == 0 && start == null) start = View.of(l);
                 if (!active()) return;
                 touch();
                 flush(false);
+                if (e.phase() == PhaseType.UNTAP && prefixLength == 0 && start == null) startPending = true;
                 // Combat steps are boundaries Forge announces whether or not they happen; each has its own event.
-                if (!NO_PHASE_STEP.contains(e.phase())) {
-                    JsonObject f = new JsonObject();
-                    f.addProperty("phase", e.phase().name());
-                    add("phase", f, View.of(l), false);
-                }
+                if (!NO_PHASE_STEP.contains(e.phase())) phase = e.phase();
             } catch (RuntimeException ex) {
                 unread = true;
             }

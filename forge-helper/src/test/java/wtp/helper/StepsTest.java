@@ -373,6 +373,49 @@ public class StepsTest extends ForgeTest {
         List<String> shape = steps.stream().map(s -> s.get("kind").getAsString() + (s.has("phase") ? ":" + s.get("phase").getAsString() : "")).toList();
         assertEquals(shape.subList(0, 5), List.of("phase:UPKEEP", "trigger", "resolve", "phase:DRAW", "phase:MAIN1"), shape.toString());
         assertFalse(shape.contains("phase:UNTAP"));
+        // Taken with the trigger's item pushed off the view, which is also what lets Task 3 skip a pause where only the phase changed.
+        JsonObject upkeep = steps.get(0).getAsJsonObject("view");
+        assertEquals(upkeep.getAsJsonArray("stack").size(), 0, upkeep.toString());
+        assertEquals(withoutPhase(upkeep), withoutPhase(start));
+    }
+
+    static JsonObject withoutPhase(JsonObject view) {
+        JsonObject c = view.deepCopy();
+        c.remove("phase");
+        return c;
+    }
+
+    /** The Arena's upkeep trigger draws too, so the draw step is compared with the resolve just before it. */
+    @Test
+    public void theDrawStepShowsTheDrawnCard() {
+        JsonObject g = build("{\"turn\":3,\"phase\":\"UNTAP\",\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Phyrexian Arena\"}],"
+                + "\"library_count\":3}}");
+        List<JsonObject> steps = new ArrayList<>();
+        g.getAsJsonArray("root_steps").forEach(s -> steps.add(s.getAsJsonObject()));
+        int draw = steps.indexOf(steps.stream().filter(s -> s.has("phase") && s.get("phase").getAsString().equals("DRAW")).findFirst().orElseThrow());
+        JsonObject before = steps.get(draw - 1).getAsJsonObject("view").getAsJsonObject("expert");
+        JsonObject at = steps.get(draw).getAsJsonObject("view").getAsJsonObject("expert");
+        assertEquals(at.getAsJsonArray("hand").size(), before.getAsJsonArray("hand").size() + 1);
+        assertEquals(at.getAsJsonArray("library").size(), before.getAsJsonArray("library").size() - 1);
+    }
+
+    @Test
+    public void rootStartIsAfterTheUntap() {
+        JsonObject g = build("{\"turn\":3,\"phase\":\"UNTAP\",\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\",\"tapped\":true}]}}");
+        JsonObject start = g.getAsJsonObject("root_start");
+        assertEquals(start.get("phase").getAsString(), "UNTAP");
+        assertFalse(zone(start, "expert", "battlefield").get(0).getAsJsonObject().get("tapped").getAsBoolean(), start.toString());
+    }
+
+    @Test
+    public void cleanupShowsDamageGone() {
+        JsonObject edge = attackEdge(GIANT_INTO_BEARS, "Hill Giant", "Grizzly Bears");
+        List<JsonObject> steps = stepsOf(edge);
+        JsonObject combatEnd = stepOf(edge, kind("combat_end")).getAsJsonObject("view");
+        assertEquals(zone(combatEnd, "expert", "battlefield").get(0).getAsJsonObject().get("damage").getAsInt(), 2);
+        JsonObject cleanup = steps.stream().filter(s -> s.has("phase") && s.get("phase").getAsString().equals("CLEANUP")).findFirst().orElseThrow()
+                .getAsJsonObject("view");
+        assertEquals(zone(cleanup, "expert", "battlefield").get(0).getAsJsonObject().get("damage").getAsInt(), 0, cleanup.toString());
     }
 
     @Test

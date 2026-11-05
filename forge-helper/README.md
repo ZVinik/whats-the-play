@@ -206,7 +206,7 @@ If 17Lands logged one of these, the line shows `trigger_unfired`, and the eviden
 `{"cmd":"graph", ..., "steps": true}` (a boolean; anything else is `bad_request`) adds, to each option,
 `"steps":[step, ...]`, possibly `[]`: one board view per game event in the run after that option's choice, which
 is what a click replays. The graph also gets `"root_start"`, the view the root run starts from (the load itself,
-or for an `UNTAP` position the view at the untap step, since such a position loads as the previous turn's
+or for an `UNTAP` position the board after the untap with `"phase":"UNTAP"`, since such a position loads as the previous turn's
 cleanup), and `"root_steps"`, the steps up to the first decision. Without `steps`, none of these keys exist.
 
 A step is `{"kind":<kind>, <extra fields>, "view":<view>}`, the view being the board just after the event:
@@ -221,7 +221,7 @@ A step is `{"kind":<kind>, <extra fields>, "view":<view>}`, the view being the b
 | `blockers` | Blocks are declared, also when nothing can block | |
 | `damage` | Combat damage was dealt and the state-based actions after it have run | `first_strike: true` for the first-strike step; `cards`, the IDs that left the battlefield |
 | `combat_end` | End of a combat in which creatures attacked (even if all of them died), whichever edge declared the attack | |
-| `phase` | Any other step or phase begins (`UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP`); the combat steps and `UNTAP` give none | `phase` |
+| `phase` | The board once the step's turn-based actions are done (the draw drawn, cleanup's damage removed), at the first point a player could get priority in it (``UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP``); the combat steps and `UNTAP` give none | `phase` |
 
 Any step may also carry `ai_chose: true`: Forge's AI chose something for the opponent (a target, a sacrifice, a
 discard, a mode, an optional cost, a "may") between the previous step and this one. The record never names those
