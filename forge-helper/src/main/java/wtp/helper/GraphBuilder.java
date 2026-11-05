@@ -48,16 +48,27 @@ public final class GraphBuilder {
     private JsonArray fired;
     private JsonObject blocks;
     private JsonArray targets;
+    /** Whether the reply carries steps: off unless asked, so a measurement that builds thousands of graphs pays for none. */
+    private final boolean recordSteps;
+    private JsonArray stepList;
+    private JsonObject start;
+    private JsonArray rootSteps;
+    private JsonObject rootStart;
 
-    private GraphBuilder(Position p, long seed, int maxNodes, Map<String, JsonObject> blockOverrides) {
+    private GraphBuilder(Position p, long seed, int maxNodes, Map<String, JsonObject> blockOverrides, boolean recordSteps) {
         this.p = p;
         this.seed = seed;
         this.maxNodes = maxNodes;
         this.blockOverrides = blockOverrides;
+        this.recordSteps = recordSteps;
     }
 
     public static JsonObject build(Position p, long seed, int maxNodes, Map<String, JsonObject> blockOverrides) {
-        return new GraphBuilder(p, seed, maxNodes, blockOverrides).build();
+        return build(p, seed, maxNodes, blockOverrides, false);
+    }
+
+    public static JsonObject build(Position p, long seed, int maxNodes, Map<String, JsonObject> blockOverrides, boolean steps) {
+        return new GraphBuilder(p, seed, maxNodes, blockOverrides, steps).build();
     }
 
     private JsonObject build() {
@@ -66,6 +77,8 @@ public final class GraphBuilder {
         try {
             visit(List.of());
             rootFired = fired;
+            rootSteps = stepList;
+            rootStart = start;
             while (!stack.isEmpty()) {
                 Frame f = stack.peek();
                 if (f.next[0] == f.choice.options().size()) {
@@ -91,6 +104,9 @@ public final class GraphBuilder {
                 // with cardName(sourceView, id).
                 if (blocks != null) o.add("blocks", blocks);
                 if (targets != null) o.add("targets", targets);
+                // Evidence too, like fired: a merged child keeps the steps of the run that reached it from this parent,
+                // whose IDs are the parent's, not necessarily the child's.
+                if (recordSteps) o.add("steps", stepList);
                 f.node.getAsJsonArray("options").add(o);
             }
         } catch (Stop s) {
@@ -107,6 +123,10 @@ public final class GraphBuilder {
         }
         g.addProperty("root_options", rootOptions);
         g.add("root_fired", rootFired);
+        if (recordSteps) {
+            g.add("root_start", rootStart == null ? JsonNull.INSTANCE : rootStart);
+            g.add("root_steps", rootSteps == null ? new JsonArray() : rootSteps);
+        }
         g.add("nodes", nodes);
         return g;
     }
@@ -127,12 +147,14 @@ public final class GraphBuilder {
      * -1 if the path's last choice makes a play Forge rolls back.
      */
     private int visit(List<Integer> path) {
-        TurnRunner.Outcome o = TurnRunner.run(p, seed, path, blockOverrides);
+        TurnRunner.Outcome o = TurnRunner.run(p, seed, path, blockOverrides, false, recordSteps);
         if (o instanceof TurnRunner.Rejected r) throw new Stop("unsupported", r.reason());
         if (o instanceof TurnRunner.RolledBack) return -1;
         TurnRunner.AtChoice at = o instanceof TurnRunner.AtChoice c ? c : null;
         JsonObject view = at != null ? at.view() : ((TurnRunner.AtEnd) o).view();
         fired = at != null ? at.fired() : ((TurnRunner.AtEnd) o).fired();
+        stepList = at != null ? at.steps() : ((TurnRunner.AtEnd) o).steps();
+        start = at != null ? at.start() : ((TurnRunner.AtEnd) o).start();
         blocks = at != null ? at.blocks() : ((TurnRunner.AtEnd) o).blocks();
         targets = at != null ? at.targets() : ((TurnRunner.AtEnd) o).targets();
         String kind = at != null ? at.choice().kind() : "end";

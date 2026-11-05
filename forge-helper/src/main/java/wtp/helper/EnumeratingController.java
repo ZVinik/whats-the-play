@@ -142,6 +142,9 @@ public class EnumeratingController extends RefusingController {
      */
     Set<Card> pricing;
 
+    /** The run's step recorder, if one was asked for: state-based actions have run by each priority, so its pending damage and deaths are due. */
+    TurnRunner.StepLog steps;
+
     public EnumeratingController(Game game, Player expert, Chooser chooser) {
         this(game, expert, expert, chooser, null, Set.of(), false);
     }
@@ -198,6 +201,7 @@ public class EnumeratingController extends RefusingController {
 
     @Override
     public List<SpellAbility> chooseSpellAbilityToPlay() {
+        if (steps != null) steps.flush(false);
         Game game = getGame();
         boolean own = false;
         for (SpellAbilityStackInstance si : game.getStack()) own |= si.getActivatingPlayer() == player;
