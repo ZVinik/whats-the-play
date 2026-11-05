@@ -225,6 +225,8 @@ public final class TurnRunner {
         private boolean damage;
         private boolean firstStrike;
         private boolean deaths;
+        /** Whether this combat had attackers declared, in this edge or an earlier one: the creatures still in combat at its end say nothing, since the attackers may have died. */
+        private boolean attacked;
         /** Set by the opponent's AI controller when it chose; goes on the next step recorded. */
         private boolean ai;
         /** Battlefield IDs at the last view: what a state-based action is measured against. */
@@ -384,6 +386,7 @@ public final class TurnRunner {
         public void onAttackers(GameEventAttackersDeclared e) {
             // Forge fires it with an empty map when nobody attacks; "no attack" is no step.
             if (e.attackersMap().isEmpty()) return;
+            attacked = true;
             declared("attackers");
         }
 
@@ -394,8 +397,9 @@ public final class TurnRunner {
 
         @Subscribe
         public void onCombatEnded(GameEventCombatEnded e) {
-            // Forge ends a combat with nobody in it too, so "no attack" would say "End of combat"; nothing happened to end.
-            if (e.attackers() != null && !e.attackers().isEmpty()) declared("combat_end");
+            // Forge ends a combat nobody attacked in too, so "no attack" would say "End of combat"; nothing happened to end.
+            if (attacked) declared("combat_end");
+            attacked = false;
         }
 
         private void declared(String kind) {

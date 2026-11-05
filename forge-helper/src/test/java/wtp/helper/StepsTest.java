@@ -328,6 +328,28 @@ public class StepsTest extends ForgeTest {
         assertEquals(only.get(0).getAsJsonArray("cards").size(), 1);
     }
 
+    /** The event lists only the creatures still in combat, which is none after a lone attacker died. */
+    @Test
+    public void anAttackerThatDiedStillGivesCombatEnd() {
+        String board = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"}]},"
+                + "\"opponent\":{\"battlefield\":[{\"id\":2,\"name\":\"Hill Giant\"}]}}";
+        List<String> kinds = kinds(attackEdge(board, "Grizzly Bears", "Hill Giant"));
+        assertEquals(kinds.subList(0, 4), List.of("attackers", "blockers", "damage", "combat_end"), kinds.toString());
+    }
+
+    /** The attack was declared on an earlier edge: the pass after blocks still ends the combat with a step. */
+    @Test
+    public void combatEndFollowsAnAttackDeclaredEarlier() {
+        String board = String.format(CombatTest.GIANT_AND_SHOCK, "");
+        TurnRunner.AtChoice at = atBlocks(board, walk(board, "pass", "attack Hill Giant", "pass"));
+        int giant = id(at.view(), "expert", "battlefield", "Hill Giant");
+        int bears = id(at.view(), "opponent", "battlefield", "Grizzly Bears");
+        JsonObject g = build(board, override(at.blockKey(), giant, bears));
+        List<JsonObject> afterBlocks = options(g).stream().filter(o -> kinds(o).contains("damage") && !kinds(o).contains("attackers")).toList();
+        assertFalse(afterBlocks.isEmpty());
+        for (JsonObject o : afterBlocks) assertTrue(kinds(o).contains("combat_end"), kinds(o).toString());
+    }
+
     @Test
     public void unblockableCombatStillGivesBlockers() {
         JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Grizzly Bears\"}]},\"opponent\":{}}");

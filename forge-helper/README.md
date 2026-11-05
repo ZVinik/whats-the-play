@@ -220,7 +220,7 @@ A step is `{"kind":<kind>, <extra fields>, "view":<view>}`, the view being the b
 | `attackers` | Attackers are declared; "no attack" gives none | |
 | `blockers` | Blocks are declared, also when nothing can block | |
 | `damage` | Combat damage was dealt and the state-based actions after it have run | `first_strike: true` for the first-strike step; `cards`, the IDs that left the battlefield |
-| `combat_end` | End of a combat that had attackers | |
+| `combat_end` | End of a combat in which creatures attacked (even if all of them died), whichever edge declared the attack | |
 | `phase` | Any other step or phase begins (`UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP`); the combat steps and `UNTAP` give none | `phase` |
 
 Any step may also carry `ai_chose: true`: Forge's AI chose something for the opponent (a target, a sacrifice, a
