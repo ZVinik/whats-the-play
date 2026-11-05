@@ -20,6 +20,16 @@ describe("pairs", () => {
   });
 });
 
+describe("pairs, in the final frame", () => {
+  // `entries` lists the hand before the battlefield, so a name-only pass would hand the old Bear's place to the new one.
+  it("a tapped Bear in play does not pair with a Bear just drawn", () => {
+    const prev = board([card(12, "Bear")]);
+    const next = board([card(40, "Bear", { tapped: true })], { hand: [card(41, "Bear")], library_count: 29 });
+    expect(pairs(frame(prev), frame(next, true))).toEqual([[12, 40]]);
+    expect(drawn(prev, next, true)).toEqual([{ id: 41, seat: "expert" }]);
+  });
+});
+
 describe("leaving", () => {
   it("a dying creature leaves for its graveyard", () => {
     const next = board([land(13, "Forest")], { graveyard: [card(12, "Bear")] });

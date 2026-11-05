@@ -22,7 +22,7 @@
     };
     const [x1, y1] = centre(source);
     return item.targets.flatMap((id) => {
-      const el = typeof id === "number" ? table.querySelector(`[data-card="${id}"]`) : table.querySelector(`.${id} .life`);
+      const el = typeof id === "number" ? table.querySelector(`[data-card="${id}"]`) : id === "expert" || id === "opponent" ? table.querySelector(`.${id} .life`) : null;
       if (!el) return [];
       const [x2, y2] = centre(el);
       return [{ x1, y1, x2, y2 }];

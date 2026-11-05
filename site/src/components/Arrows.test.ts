@@ -44,6 +44,11 @@ describe("Arrows", () => {
     expect(draw(view({ stack })).length).toBe(0);
   });
 
+  it("a malformed target string draws nothing and never throws", () => {
+    const stack = [{ name: "Shock", controller: "expert" as const, targets: ["x y["] }];
+    expect(draw(view({ stack })).length).toBe(0);
+  });
+
   it("is text and presentation attributes only, so the CSP's style-src holds", () => {
     const stack = [{ name: "Shock", controller: "expert" as const, targets: ["opponent"] }];
     draw(view({ stack }));

@@ -2,6 +2,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { card, node, puzzle, view } from "../test/fixture";
+import { settle } from "../lib/motion";
 import Card from "./Card.svelte";
 import source from "./Card.svelte?raw";
 
@@ -22,11 +23,13 @@ describe("Card styles", () => {
 // animate nor matchMedia, so a stub records it.
 describe("Card damage flash", () => {
   const flashes: Element[] = [];
+  const done = vi.fn();
   beforeEach(() => {
     flashes.length = 0;
+    done.mockClear();
     Element.prototype.animate = vi.fn(function (this: Element) {
       flashes.push(this);
-      return {} as Animation;
+      return { finish: done } as unknown as Animation;
     }) as unknown as Element["animate"];
     window.matchMedia = vi.fn(() => ({ matches: false })) as unknown as typeof window.matchMedia;
   });
@@ -56,8 +59,26 @@ describe("Card damage flash", () => {
     done();
   });
 
+  it("the board's next frame finishes the flash", () => {
+    const { set, done: gone } = show(0);
+    settle(); // an earlier test's flash is still kept
+    done.mockClear();
+    set(2);
+    settle();
+    expect(done).toHaveBeenCalledOnce();
+    gone();
+  });
+
   it("a card that appears already damaged does not flash", () => {
     show(3).done();
     expect(flashes.length).toBe(0);
+  });
+});
+
+// A card that moves between rows is a new element (the front row and a fight's column key differently), and an async
+// decode painted its face solid black for the whole slide in Edge: the face decodes synchronously.
+describe("Card face image", () => {
+  it("decodes synchronously so a moving card never slides as a black box", () => {
+    expect(source).toMatch(/<img decoding="sync" src=\{image\.src\} alt=\{card\.name\}/);
   });
 });

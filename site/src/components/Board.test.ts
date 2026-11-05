@@ -846,6 +846,15 @@ describe("Board log, an effect ending", () => {
 // jsdom has no Web Animations, no matchMedia and no layout: the stubs record each animation (and whether finish() was
 // called on it), say whether motion is reduced, and give rects by where a card sits: in a fight's column, at a library
 // pile, or anywhere else.
+describe("Board arrows", () => {
+  it("a targeted stack item in the shown view draws an arrow to its target", () => {
+    render([0, 2]);
+    expect(target.querySelectorAll("svg.arrows line").length).toBe(1);
+    click(button("Resolve Shock"));
+    expect(target.querySelectorAll("svg.arrows line").length).toBe(0);
+  });
+});
+
 describe("Board motion", () => {
   let calls: { el: Element; frames: Keyframe[]; done: ReturnType<typeof vi.fn> }[] = [];
   let reduced = false;

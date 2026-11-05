@@ -17,7 +17,7 @@ function link(prev: View, next: View, byDesc: boolean): Map<number, number> {
     return out;
   }
   const left = new Set(ns);
-  const keys: ((e: Entry) => string | undefined)[] = [(e) => e.group + e.desc, (e) => e.card.name && `${e.seat}|${e.card.name}`];
+  const keys: ((e: Entry) => string | undefined)[] = [(e) => e.group + e.desc, (e) => e.card.name && e.group, (e) => e.card.name && `${e.seat}|${e.card.name}`];
   for (const key of keys)
     for (const p of ps) {
       const k = out.has(p.card.id) ? undefined : key(p);
@@ -74,7 +74,7 @@ export function settle() {
     ghost?.remove();
   }
 }
-function keep(anim: Animation, ghost?: HTMLElement) {
+export function keep(anim: Animation, ghost?: HTMLElement) {
   running.push({ anim, ghost });
   return anim;
 }

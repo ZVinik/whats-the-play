@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { CARD_BACK, imageFor } from "../lib/interact";
-  import { still } from "../lib/motion";
+  import { keep, still } from "../lib/motion";
   import type { Puzzle, ViewCard } from "../lib/puzzle";
   import { counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
 
@@ -49,7 +49,9 @@
   let seen = untrack(() => card.damage ?? 0);
   $effect(() => {
     const d = card.damage ?? 0;
-    if (d > seen && !still()) box?.querySelector(".face")?.animate([{ boxShadow: "0 0 0 3px #ff4a3a, 0 0 26px 8px #ff4a3a" }, { boxShadow: "0 0 0 0 #ff4a3a00, 0 0 0 0 #ff4a3a00" }], { duration: 700, easing: "ease-out" });
+    const face = d > seen && !still() ? box?.querySelector(".face") : null;
+    // Kept like the board's slides, so the next frame finishes it.
+    if (face) keep(face.animate([{ boxShadow: "0 0 0 3px #ff4a3a, 0 0 26px 8px #ff4a3a" }, { boxShadow: "0 0 0 0 #ff4a3a00, 0 0 0 0 #ff4a3a00" }], { duration: 700, easing: "ease-out" }));
     seen = d;
   });
 </script>
@@ -70,7 +72,7 @@
   {#if card.hidden}
     <img class="back" src={CARD_BACK} alt="" />
   {:else if image}
-    <img src={image.src} alt={card.name} />
+    <img decoding="sync" src={image.src} alt={card.name} />
     {@render marks()}
   {:else}
     <span class="text">
