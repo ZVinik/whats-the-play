@@ -222,23 +222,35 @@ It also settles the pre-flight scan's open item: Task 3's `skips a pause where o
     - the `NeedChoice` catch;
     - the run's end;
     - any later step's event, recorded before that step: the next phase event, a declaration, a cast, a removal.
-  - **Order in `flush`:** a pending damage or deaths step is recorded before a pending phase step, since it happened earlier. `onPhase` flushes what is pending, then marks the new phase pending.
+  - **`onPhase` order:** it flushes what is pending, then marks the new phase pending.
+  - **Both pending at once can't happen** (plan review): combat damage is marked only in combat-damage steps, which never mark a phase step, and deaths only after a priority call has taken the phase. If it ever did, the phase came first, so `flush` records a pending phase before a pending damage or deaths step. The comment says it can't be reached.
+  - **Keep `touch()` in `onPhase`:** `anUnreadableViewRejectsTheRun` depends on that read.
+  - **`flush`'s inactive branch** clears the pending phase too.
 - **`root_start` for an UNTAP load is the board after the untap.** It has the untapped permanents, the expert active and the position's turn.
-  - **Its `phase` is `"UNTAP"`.** It is captured at the next point the run reaches, normally `GameEventTurnPhase(UPKEEP)`, before anything else runs. That view's `phase` field is set to `"UNTAP"`, so the root frame names the step it shows.
+  - **Its `phase` is `"UNTAP"`.** The start is pending from `GameEventTurnPhase(UNTAP)` and is taken inside `flush`, at the next point the run reaches, normally `GameEventTurnPhase(UPKEEP)` and before anything else runs. That view's `phase` field is set to `"UNTAP"`, so the root frame names the step it shows.
+  - **Why inside `flush`:** a `NeedChoice` or game over during the untap (an optional untap) still gets a `root_start` (plan review).
+  - **Nothing fires between the untap and the upkeep event** (plan review): `onPhaseEnd(UNTAP)` only clears mana pools.
   - **A MAIN1 load is unchanged:** `root_start` is the view at load.
 - **Unchanged:** the kinds and their fields, `NO_PHASE_STEP`, prefix gating, `ai_chose`, `step_unread`, and everything outside steps. Gate A's equality checks must still hold.
 
 - [ ] **Step 1: Write the failing tests** in `StepsTest.java`:
-  - `theDrawStepShowsTheDrawnCard`: in `rootStepsFromAnUntapLoad`'s position, the `phase` `DRAW` step's expert hand has one more card than the `phase` `UPKEEP` step's, and `library_count` one fewer. With today's code, the counts are equal.
+  - `theDrawStepShowsTheDrawnCard`: in `rootStepsFromAnUntapLoad`'s position, compare the `phase` `DRAW` step with the step just before it, the Phyrexian Arena's `resolve` (plan review: the Arena's upkeep trigger draws too, so comparing with `UPKEEP` passes on today's code). The `DRAW` step's expert hand has one more card and `library_count` one fewer. With today's code, the counts are equal.
   - `rootStartIsAfterTheUntap`: an UNTAP-load fixture with a tapped land of the expert's. In `root_start` the land is untapped and `phase` is `UNTAP`.
   - `cleanupShowsDamageGone`: an edge that ends the turn after combat damage to a surviving creature. Its `phase` `CLEANUP` step shows that creature with no damage.
-  - `rootStepsFromAnUntapLoad` stays as written: kinds and order unchanged.
+  - `rootStepsFromAnUntapLoad`: the kinds and their order are unchanged. Add two assertions:
+    - the `phase` `UPKEEP` step's `stack` is empty;
+    - its view equals `root_start` apart from `phase`.
+    These pin the "minus the pushed item" path for a phase step, and Task 3's `skips a pause where only the phase changed` relies on the second.
   - Update any existing `StepsTest` assertion that pinned a step-begin view, and say which and why in the report.
 - [ ] **Step 2: Run them to verify they fail.**
   Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test -Dtest=StepsTest`
 - [ ] **Step 3: Implement**, then the README "Steps" text: `phase` "the board once the step's turn-based actions are done", and `root_start`.
 - [ ] **Step 4: Run the helper suite.** Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test`. Expected: all pass.
-- [ ] **Step 5: Append** "Plan 4b-2 Task 1b findings" to NOTES.md. Say where each pending phase step was actually recorded for DRAW and CLEANUP, and anything surprising.
+- [ ] **Step 5: Append** "Plan 4b-2 Task 1b findings" to NOTES.md:
+  - where each pending phase step is actually recorded, step by step (the plan review's table: the first priority of each step is the expert's; CLEANUP is taken at the run-end check after `onPhaseBegin`);
+  - **a discard to hand size in cleanup:** the `NeedChoice` comes before CR 514.2, so `CLEANUP` still shows damage at the discard node. The edge after the discard has no steps, and its final frame, the end node, shows the damage gone;
+  - **known and left:** a skipped turn-1 draw still gives a `phase` `DRAW` step with nothing drawn. Forge fires the event for a skipped step, and `isSkippingPhase` is private;
+  - anything else surprising.
 - [ ] **Step 6: Commit** `git commit -m "fix(helper): a step's board is taken after its turn-based actions"`
 
 **Then Gate A again (controller):**
