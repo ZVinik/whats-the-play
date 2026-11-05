@@ -294,6 +294,90 @@ describe("Board", () => {
     });
   });
 
+// The badge marks a changed P/T on the battlefield only: an anthem or pump doesn't apply in hand, exile or the graveyard
+  // (Forge can also carry a script P/T that differs from the printed one). A "*" card is defined by its own text, so
+  // Forge's value is right in every zone.
+  describe("P/T badge", () => {
+    const badge = (id: number) => cardEl(id).querySelector(".mark.pt")?.textContent ?? null;
+    const pt = (state: Parameters<typeof view>[0], star = false) => {
+      const p = small(state);
+      return { ...p, cards: { ...p.cards, Wall: info("Wall", star ? "*" : "2", "3") } };
+    };
+
+    it("shows no badge off the battlefield", () => {
+      render([], pt({ expert: { hand: [card(31, "Wall", { power: 4, toughness: 3 })], battlefield: [land(1)] } }));
+      expect(badge(31)).toBeNull();
+    });
+
+    it("still badges a battlefield card whose P/T changed", () => {
+      render([], pt({ expert: { battlefield: [card(31, "Wall", { power: 4, toughness: 3 })] } }));
+      expect(badge(31)).toBe("4/3");
+    });
+
+    it("shows a star P/T card's value in hand", () => {
+      render([], pt({ expert: { hand: [card(31, "Wall", { power: 4, toughness: 3 })] } }, true));
+      expect(badge(31)).toBe("4/3");
+    });
+  });
+
+  // A card of yours castable from exile, the graveyard or the library also sits at the hand's right end, set apart and
+  // tagged; a graveyard activation is not a cast, so it keeps only its pile's glow.
+  describe("castable from another zone", () => {
+    const beside = (id: number) => target.querySelector(`.hand .apart [data-card="${id}"]`);
+    const play = (action: string, id: number): Parameters<typeof node>[3] => [[0, { action, card: id }, 1]];
+    const exiled = (extra = {}, action = "cast") => small({ expert: { hand: [card(31, "Aura")], exile: [card(32, "Aura", extra)] } }, play(action, 32));
+
+    it("shows an adventure card in exile beside the hand with its tag, and a click takes the cast", () => {
+      const r = render([], exiled({ on_adventure: true }));
+      expect(beside(32)!.textContent).toContain("On an adventure");
+      expect(beside(31)).toBeNull();
+      click(beside(32)!.querySelector("button"));
+      expect(r.walk.path).toEqual([0]);
+    });
+
+    it("lets it be dragged like a hand card", () => {
+      render([], exiled());
+      expect(beside(32)!.querySelector("button")!.getAttribute("draggable")).toBe("true");
+      expect(beside(32)!.classList.contains("playable")).toBe(true);
+    });
+
+    it("tags the other zones by where the card is", () => {
+      render([], small({ expert: { graveyard: [card(32, "Aura")] } }, play("cast", 32)));
+      expect(beside(32)!.textContent).toContain("From graveyard");
+    });
+
+    it("tags a card on top of the library", () => {
+      render([], small({ expert: { library: [card(32, "Aura")] } }, play("cast", 32)));
+      expect(beside(32)!.textContent).toContain("From library");
+    });
+
+    it("tags a plain exiled card", () => {
+      render([], exiled());
+      expect(beside(32)!.textContent).toContain("From exile");
+    });
+
+    it("shows a land playable from exile beside the hand", () => {
+      render([], small({ expert: { exile: [land(32)] } }, play("play_land", 32)));
+      expect(beside(32)).not.toBeNull();
+    });
+
+    it("keeps the pile's glow too", () => {
+      render([], exiled());
+      expect(target.querySelector(".expert .pile.tgt")).not.toBeNull();
+    });
+
+    it("leaves an exiled card with no option out", () => {
+      render([], small({ expert: { exile: [card(32, "Aura")] } }));
+      expect(target.querySelector(".hand .apart")).toBeNull();
+    });
+
+    it("leaves a graveyard activation out", () => {
+      render([], small({ expert: { graveyard: [card(32, "Aura")] } }, play("activate", 32)));
+      expect(target.querySelector(".hand .apart")).toBeNull();
+      expect(target.querySelector(".expert .pile.tgt")).not.toBeNull();
+    });
+  });
+
   it("draws each blocker in its own row, in the column opposite its attacker", () => {
     render([], small({
       expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Grizzly Bears"), card(6, "Grizzly Bears")] },

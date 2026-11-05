@@ -8,6 +8,7 @@
     card: ViewCard;
     count?: number; // a pile of identical lands
     tag?: string; // why an exiled card is there
+    inPlay?: boolean; // on the battlefield, where a counter, anthem or pump applies
     selected?: boolean;
     tgt?: boolean; // a choice on the board can take this card
     dim?: boolean; // a choice is open and this card is not an answer
@@ -22,14 +23,18 @@
     onhover?: (large: string | null, el: HTMLElement) => void; // the Board draws the preview, outside any rotation
     onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
   };
-  let { puzzle, card, count = 1, tag, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
+  let { puzzle, card, count = 1, tag, inPlay = false, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
 
   const image = $derived(imageFor(puzzle, card));
   const creature = $derived(isCreature(card));
-  // The image already prints the base P/T; only a changed value (a counter, a pump) needs a badge.
+  // The image already prints the base P/T; only a changed value (a counter, a pump) needs a badge, and only in play:
+  // Forge can carry a script P/T that differs from the printed one, and an anthem doesn't reach a hand card. A star
+  // P/T is defined by the card's own text, so Forge's value is right in any zone.
   const printed = $derived(printedPT(puzzle, card));
   const changed = $derived(
-    creature && (!printed || printed[0] !== String(card.power) || printed[1] !== String(card.toughness)),
+    creature &&
+      (inPlay || !!printed?.some((v) => v.includes("*"))) &&
+      (!printed || printed[0] !== String(card.power) || printed[1] !== String(card.toughness)),
   );
   const granted = $derived(grantedKeywords(puzzle, card));
   const counters = $derived(Object.entries(card.counters ?? {}).filter(([, n]) => n > 0));

@@ -167,3 +167,7 @@ Shared orientation for agents working on the helper or reading Forge source. **R
 ## Plan 4b-1 Task 2 findings
 - **A trick before blocks changes `View.blockKey`** (no code change needed): the pump and the Growth in the graveyard are in the fingerprint, so an override keyed on the unpumped declaration is never found and the AI blocks. Pinned by `CombatTest.blockKeyChangesWithAPumpBeforeBlocks`.
 - **Test board:** Titanic Growth ({1}{G}) plus Shock with two Forests and two Mountains; whichever way the Growth is paid a Mountain is left, so Shock keeps the expert a priority node after blocks. Choices after "cast" (target, payment) take the first option.
+
+## Plan 4b-1 Task 5 findings
+
+- **HOB-031 (Bard's Company shown 4/3 in hand):** not a helper bug. Forge's card script (`bards_company.txt`) has `PT:4/3`, while Scryfall (our `cards`) prints 2/3, so `getNetPower` is right for Forge's own data. The site now badges a changed P/T on the battlefield only (a star P/T card shows Forge's value anywhere); `View.java` is unchanged.

@@ -288,6 +288,18 @@
   }
 
   const toggle = (key: string) => (open = open.includes(key) ? open.filter((k) => k !== key) : [key]);
+  // A card of yours castable from exile, the graveyard or the library (an adventure, flashback, impulse draw, plot, escape, the
+  // top of the library) also sits at the hand's right end, tagged by where it is. Read from the graph's options, not from
+  // keywords; a graveyard activation is no cast, so it keeps only its pile's glow. The pile keeps the card too.
+  const beside = $derived(
+    node.kind === "priority"
+      ? (["exile", "graveyard", "library"] as const).flatMap((zone) =>
+          view.expert[zone]
+            .filter((c) => castOptions(puzzle, node, c.id).length > 0)
+            .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}` })),
+        )
+      : [],
+  );
   const exileTag = (c: ViewCard) =>
     c.on_adventure ? "on an adventure" : c.until_leaves != null ? `until ${cardName(view, c.until_leaves)} leaves` : undefined;
 
@@ -386,6 +398,7 @@
     onaim={(on) => (aimed = on ? { at: here, id: c.id } : null)}
     count={group.length}
     tag={extra.tag}
+    inPlay={find(view, c.id)?.zone === "battlefield"}
     selected={n > 0}
     chosen={group.length > 1 ? n : 0}
     tgt={board && sel.has(c.id)}
@@ -489,10 +502,14 @@
       {/if}
     </div>
     {#if seat === "expert"}
+      {@const n = p.hand.length + beside.length}
       <div class="bottom">
-        <div class="hand" style:--count={p.hand.length}>
+        <div class="hand" style:--count={n}>
           {#each p.hand as c, i (c.id)}
-            <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
+            <div class="fan" style:--o={i - (n - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
+          {/each}
+          {#each beside as { c, tag }, i (c.id)}
+            <div class="fan apart" style:--o={p.hand.length + i - (n - 1) / 2}>{@render card(seat, c, { hand: true, tag })}</div>
           {/each}
         </div>
       </div>
@@ -1045,6 +1062,10 @@
     rotate: calc(var(--o) * 2deg);
     translate: 0 calc(var(--o) * var(--o) * 1px);
     transition: translate 0.2s;
+  }
+  /* Set slightly apart, so a card from another zone never reads as one in hand. */
+  .apart {
+    margin-left: 0.8rem;
   }
   .fan:hover {
     z-index: 5;
