@@ -244,6 +244,20 @@ public class StepsTest extends ForgeTest {
         assertTrue(has(resolves.get(0).getAsJsonObject("view"), "expert", "exile", giant));
     }
 
+    /** A trigger whose host is a spell still on the stack (storm) leaves the stack once, with its host in the Stack zone: its resolve must not be taken for an Adventure's first removal. */
+    @Test
+    public void aCastTriggerOnAStackedSpellStillResolves() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"},{\"id\":2,\"name\":\"Mountain\"}],"
+                + "\"hand\":[{\"id\":3,\"name\":\"Grapeshot\"}]},\"opponent\":{}}");
+        int shot = id(rootState(g), "expert", "hand", "Grapeshot");
+        JsonObject edge = edgeWith(g, s -> flag(s, "trigger") && kind("resolve").test(s));
+        List<JsonObject> steps = stepsOf(edge);
+        assertEquals(steps.stream().filter(s -> kind("resolve").test(s) && flag(s, "trigger") && s.get("card").getAsInt() == shot).count(), 1,
+                steps.toString());
+        assertEquals(steps.stream().filter(s -> kind("resolve").test(s) && !flag(s, "trigger") && s.get("card").getAsInt() == shot).count(), 1,
+                steps.toString());
+    }
+
     /** The same ability used again later in a run resolves again: only an Adventure's pending removal is ignored. */
     @Test
     public void anAbilityUsedTwiceResolvesTwice() {

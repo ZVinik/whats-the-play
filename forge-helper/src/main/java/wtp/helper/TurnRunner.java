@@ -372,9 +372,12 @@ public final class TurnRunner {
                 boolean resolvedHere = e.sa().equals(resolved);
                 // An Adventure spell's exile replacement removes it from the stack mid-resolution, and finishResolving
                 // removes it again. Only the second has the card in its destination, so it is the one recorded;
-                // the pending mark stays until then (a reused ability view resolves again later).
-                Card host = l.game().findById(e.sa().getHostCard().getId());
-                if (resolvedHere && host != null && host.isInZone(ZoneType.Stack)) return;
+                // the pending mark stays until then (a reused ability view resolves again later). Only a spell qualifies: a trigger
+                // of a spell still on the stack (storm) has that host in Stack too, and its only removal must be recorded.
+                if (resolvedHere && e.sa().isSpell()) {
+                    Card host = l.game().findById(e.sa().getHostCard().getId());
+                    if (host != null && host.isInZone(ZoneType.Stack)) return;
+                }
                 boolean hasFizzled = resolvedHere && fizzled;
                 if (resolvedHere) resolved = null;
                 if (!active()) return;
