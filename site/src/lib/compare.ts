@@ -1,6 +1,6 @@
 import { entries, events } from "./events";
 import type { Label, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
-import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, phaseStep, slotOf, SLOT_TEXT, type Seat } from "./text";
+import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, phaseStep, slotList, slotOf, SLOT_TEXT, type Seat } from "./text";
 import { nodesOf } from "./walk";
 
 export type Decision = {
@@ -283,13 +283,12 @@ const UNRECORDED = "(timing not recorded: not compared)";
 
 // A cast or activation made outside every slot the expert's play fits is a difference; one inside the set, or with no
 // set recorded, is only labelled when its slot differs from the expert's own, since then nothing was compared.
-function timingNote(you: Decision, expert: Decision): { note: string; outside?: true } {
+function timingNote(p: Puzzle, you: Decision, expert: Decision): { note: string; outside?: true } {
   const [u, e] = [slotOf(you.phase), slotOf(expert.phase)];
   if (!["cast", "activate"].includes(you.kind) || !u || !e || u === e) return { note: "" };
   const fits = expert.fits;
   if (!fits || fits.includes(u)) return { note: UNRECORDED };
-  const where = fits.map((s) => SLOT_TEXT[s]);
-  const expertIn = where.length > 1 ? `${where.slice(0, -1).join(", ")} or ${where.at(-1)}` : where[0];
+  const expertIn = slotList(fits, p.nodes.some((n) => slotOf(n.state.phase) === "first_strike"));
   return { note: `Timing Difference: You ${you.kind === "cast" ? "cast" : "activated"} it in ${SLOT_TEXT[u]}. The expert in ${expertIn}`, outside: true };
 }
 
@@ -310,7 +309,7 @@ export function compare(p: Puzzle, userPath: number[]) {
       note = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? unrecorded(you, expert) : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
       if (you.kind === "land" && status === "different") note = `Expert: ${landName(expert)}; you: ${landName(you)}`;
       if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) note = "Either is reasonable: these are alike";
-      const timing = status === "ungraded" ? { note: "" } : timingNote(you, expert);
+      const timing = status === "ungraded" ? { note: "" } : timingNote(p, you, expert);
       if (timing.outside) status = "different";
       note = [note, timing.note].filter(Boolean).join(" ");
     } else {
@@ -319,7 +318,8 @@ export function compare(p: Puzzle, userPath: number[]) {
       note = d.ungraded ? unrecorded(d) : onlyNote(you ? "Only you" : "Only the expert", d);
     }
     const after = late(you, uAttack) || late(expert, eAttack);
-    if (after) note = [note, "(after different blocks)"].filter(Boolean).join(" ");
+    // Its own line: it says why the row isn't counted, not something about either side's play.
+    if (after) note = [note, "Not Counted: it came after different blocks from the expert's"].filter(Boolean).join("\n");
     return { status, you, expert, note, counted: !after && status !== "ungraded" && !you?.inert && !expert?.inert };
   };
 

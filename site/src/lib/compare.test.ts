@@ -206,16 +206,17 @@ describe("compare", () => {
     expect(compare(fixture, [2, 0]).sameEnd).toBe(false); // no Shock: Bears C lives
   });
 
-  it("a different attack makes later rows on both sides say after different blocks, uncounted", () => {
+  it("a different attack makes later rows on both sides say they aren't counted, on a line of their own", () => {
     // Same attack, but the expert's damage node shows Giant unblocked; you reach the Wolf branch's blocked one.
     const p = copy((_, at) => (at(14).state.combat = [{ attacker: 8, blockers: [] }, { attacker: 4, blockers: [] }]));
     const r = compare(p, [1, 0, 2, 0, 0, 0, 0, 1, 0, 2, 0, 0]);
     expect(r.blocksReal).toBe(false);
     const damage = rowFor(r.rows, (x) => x.expert?.kind === "damage");
     expect(damage).toMatchObject({ counted: false });
-    expect(damage.note).toMatch(/\(after different blocks\)$/);
+    expect(damage.note).toMatch(/(^|\n)Not Counted: it came after different blocks from the expert's$/);
+    expect(r.rows.filter((x) => /Not Counted/.test(x.note)).every((x) => /(^|\n)Not Counted/.test(x.note))).toBe(true);
     expect(rowFor(r.rows, isAttack).counted).toBe(true);
-    expect(r.rows.filter((x) => /after different blocks/.test(x.note)).every((x) => !x.counted)).toBe(true);
+    expect(r.rows.filter((x) => /Not Counted/.test(x.note)).every((x) => !x.counted)).toBe(true);
   });
 
   it("a different attack marks both sides' later rows", () => {
@@ -601,7 +602,7 @@ describe("plan 4a final fix B1", () => {
       expect(row.note).toContain("The expert in main 1 or combat before blocks");
     });
 
-    it("names an activation and lists three slots without ambiguous commas", () => {
+    it("names an activation and reads adjacent combat slots as one span", () => {
       const act: Label = { action: "activate", card: 3, ability: 0 };
       const at = (id: number, phase: string) => node(id, "priority", view({ phase, expert: { battlefield: [card(3, "Prowler")] } }), [[0, act, 3]]);
       const p = puzzle(
@@ -609,9 +610,16 @@ describe("plan 4a final fix B1", () => {
         { expert_path: [0, 0], timing: { "1": ["main1", "before_blocks", "blocks"] } },
       );
       const row = compare(p, [1, 0]).rows.find((x) => (x.you ?? x.expert)?.kind === "activate")!;
-      expect(row.note).toContain(
-        "Timing Difference: You activated it in main 2. The expert in main 1, combat before blocks or combat after blocks (before damage)",
-      );
+      expect(row.note).toBe("Timing Difference: You activated it in main 2. The expert in main 1 or combat before damage");
+    });
+
+    it("spans name their bounds, and a first-strike step between two slots splits them", () => {
+      const expertIn = (row: { note: string }) => row.note.split("The expert in ")[1];
+      expect(expertIn(shock("MAIN1", "MAIN2", { "1": ["before_blocks", "blocks", "after_damage"] }))).toBe("combat");
+      expect(expertIn(shock("MAIN1", "MAIN2", { "1": ["blocks", "after_damage"] }))).toBe("combat after blocks");
+      expect(expertIn(shock("MAIN1", "MAIN2", { "1": ["main1", "blocks"] }))).toBe("main 1 or combat between blocks and damage");
+      // This puzzle has a first-strike step, and the expert's play didn't fit it.
+      expect(expertIn(shock(FS, "MAIN2", { "1": ["before_blocks", "blocks", "after_damage"] }))).toBe("combat before damage or combat after damage");
     });
 
     it("the three after-blocks slots differ", () => {

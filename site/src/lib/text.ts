@@ -166,7 +166,7 @@ export const phaseStep = (phase: string) => STEPS.findIndex((s) => s.re.test(pha
 const SLOTS = [
   ["main1", "main 1", /MAIN1/],
   ["before_blocks", "combat before blocks", /BEGIN_COMBAT|COMBAT_BEGIN|DECLARE_ATTACKERS/],
-  ["blocks", "combat after blocks (before damage)", /DECLARE_BLOCKERS/],
+  ["blocks", "combat between blocks and damage", /DECLARE_BLOCKERS/],
   ["first_strike", "combat after first-strike damage", /FIRST_STRIKE/],
   ["after_damage", "combat after damage", /DAMAGE|COMBAT_END|END_COMBAT/],
   ["main2", "main 2", /MAIN2/],
@@ -174,6 +174,26 @@ const SLOTS = [
 ] as const;
 
 export const SLOT_TEXT: Record<string, string> = Object.fromEntries(SLOTS.map(([slot, text]) => [slot, text]));
+
+const COMBAT = ["before_blocks", "blocks", "first_strike", "after_damage"];
+const FROM: Record<string, string> = { blocks: " after blocks", first_strike: " after first-strike damage", after_damage: " after damage" };
+const UNTIL: Record<string, string> = { before_blocks: " before blocks", blocks: " before damage", first_strike: " before regular damage" };
+
+// Slots in turn order as a list for a note. Adjacent combat slots read as one span named by its bounds ("combat before
+// damage"), so a list never repeats "combat". A turn without a first-strike step has no first_strike slot, so its
+// absence only splits a span when the step exists.
+export function slotList(slots: string[], firstStrike: boolean): string {
+  const combat = COMBAT.filter((s) => firstStrike || s !== "first_strike");
+  const runs: string[][] = [];
+  for (const s of slots) {
+    const run = runs.at(-1);
+    const i = combat.indexOf(s);
+    if (run && i > 0 && combat[i - 1] === run.at(-1)) run.push(s);
+    else runs.push([s]);
+  }
+  const words = runs.map((r) => (r.length === 1 ? SLOT_TEXT[r[0]] : `combat${FROM[r[0]] ?? ""}${UNTIL[r.at(-1)!] ?? ""}`));
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words.at(-1)}` : words[0];
+}
 // Upkeep and draw have no slot: a play there gets no timing rule.
 export const slotOf = (phase: string): string | undefined => SLOTS.find(([, , re]) => re.test(phase))?.[0];
 

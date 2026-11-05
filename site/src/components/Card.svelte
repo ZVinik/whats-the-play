@@ -160,14 +160,18 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    transition: box-shadow 0.2s, filter 0.25s;
+    transition: box-shadow 0.2s;
+  }
+  .face > * {
+    transition: filter 0.25s;
   }
   .copy {
     top: calc(var(--i) * var(--step));
     left: calc((var(--n) - var(--i)) * var(--dx));
   }
-  .tapped .face,
-  .tapped .copy {
+  /* The dims go on what a box holds, never the box: a filter would also dim the box's own edge (Card.test.ts). */
+  .tapped .face > *,
+  .tapped .copy > * {
     filter: brightness(0.72) saturate(0.8);
   }
   button.face {
@@ -200,7 +204,7 @@
   .bad:hover button.face {
     box-shadow: 0 0 0 3px #e5484d, 0 0 14px #e5484d99;
   }
-  .dim .face {
+  .dim .face > * {
     filter: brightness(0.45) saturate(0.6);
   }
   .selected .face,
