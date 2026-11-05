@@ -13,6 +13,20 @@
 
 **Spec:** [docs/superpowers/specs/2026-11-04-plan-4b-part-1-design.md](../specs/2026-11-04-plan-4b-part-1-design.md): Goals 2–4, Anti-goals, Constraints, section "4b-2", and "Claude's calls" (read all of them first). Project spec: Board and interaction, in [the design](../specs/2026-10-23-whats-the-play-design.md).
 
+**Plan reviews (2026-11-05), both "ready after fixes", all folded in:**
+- **Technical:** 4 blockers.
+  - No Forge event marks the point after combat damage and its state-based actions, so the plan now spells out a mark-and-flush hook.
+  - An UNTAP load's view at load is the previous turn's cleanup.
+  - Two helper tests couldn't pass as written.
+  - The Continue button sat inside the inert board.
+- **Limited:** 3 blockers.
+  - A log test's order was wrong: life is gained as the spell resolves, before the trigger.
+  - Nothing told a cast from an activation.
+  - A countered spell would read "resolves". A spell with no legal target doesn't resolve, and is not "countered" (CR 608.2b).
+- **User's rulings (2026-11-05):**
+  - Combat damage and its deaths are one step.
+  - There is no separate pause at end of combat.
+
 ## Global Constraints
 
 - **CLAUDE.md:**
@@ -34,15 +48,15 @@
 
   | `kind` | When | Extra fields | Log line |
   |---|---|---|---|
-  | `cast` | A spell or activated ability is put on the stack (not a trigger) | `player`, `card` (host ID) | "You cast Shock on Grizzly Bears" / "The opponent casts …"; an ability: "You activate X" |
+  | `cast` | A spell or activated ability is put on the stack (not a trigger) | `player`, `card` (host ID), `ability: true` for an activated ability | "You cast Shock on Grizzly Bears" / "The opponent casts …"; an ability: "You activate X's ability" |
   | `trigger` | A trigger is put on the stack | `fired` (the firing, as in `fired`), `card` (host ID) | `firingText(fired)`, as 4a |
-  | `resolve` | A stack object has left the stack after resolving or fizzling | `card` (host ID), `fizzled: true` when it did | "Shock resolves" (or "… fizzles") |
-  | `deaths` | A state-based-action check outside combat damage moved cards off the battlefield (a -2/-2 resolving) | `cards` (their IDs) | none of its own: the notes say "X died" |
-  | `attackers` | Attackers are declared | | the attack lines, as 4a ("X attacks") |
-  | `blockers` | Blocks are declared, or Forge skips the declaration because nothing can block | | "X blocked by Y" / "X unblocked", then the simulated-blocks label when it applies |
-  | `damage` | Combat damage has been dealt *and* the state-based actions after it are done: no player can act in between (user, 2026-11-05), so a creature with lethal damage is never shown alive | `first_strike: true` for the first-strike step; `cards`, the IDs that left the battlefield | "First-strike damage" / "Combat damage"; the notes say who died |
+  | `resolve` | A stack object has left the stack: resolved, countered, or not resolved because every target is illegal (CR 608.2b; not "countered") | `card` (host ID); `ability: true` / `trigger: true` for those; `countered: true` when a spell or effect countered it; `fizzled: true` only when every target was illegal | "Shock resolves", "X's ability resolves", "X's trigger resolves"; "Shock is countered"; "Shock doesn't resolve (no legal target)" |
+  | `deaths` | A state-based-action check outside combat damage moved cards off the battlefield (a -2/-2 resolving) | `cards` (their IDs) | none of its own: the notes say "X died" (a non-creature: "went to the graveyard", as `events.ts` already says) |
+  | `attackers` | Attackers are declared. "No attack" gives no step (Forge fires the event with an empty map, PhaseHandler ~line 625) | | the attack lines, as 4a ("X attacks") |
+  | `blockers` | Blocks are declared, including Forge's declaration when nothing can block (`GameEventBlockersDeclared` fires either way, PhaseHandler ~line 736) | | "X blocked by Y" / "X unblocked", then the simulated-blocks label when it applies |
+  | `damage` | Combat damage has been dealt *and* state-based actions have run until nothing changes (a lord dying, then what it pumped): no player can act in between (user, 2026-11-05), so a creature with lethal damage is never shown alive. A damage step that dealt no damage (a first striker killed its only blocker) gives no step | `first_strike: true` for the first-strike step; `cards`, the IDs that left the battlefield | "First-strike damage" / "Combat damage"; the notes say who died |
   | `combat_end` | End of combat. Not a boundary: the board after damage is the "after combat" view (4b-1's `after_damage` slot covers the damage step and end of combat alike), so one pause after damage serves both (user, 2026-11-05) | | "End of combat" |
-  | `phase` | Any other phase or step begins: `UNTAP`, `UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP` | `phase` | the phase name, from `STEPS` column 2 in `site/src/lib/text.ts` (~line 144) |
+  | `phase` | Any other phase or step begins: `UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP`. `GameEventTurnPhase` fires for every step, skipped combat steps included (PhaseHandler ~lines 216–237): combat-step phase events never give a step. `UNTAP` gives none either: it is `root_start` | `phase` | the phase name, from `STEPS` column 2 in `site/src/lib/text.ts` (~line 144) |
 
   Each step also has `view`, the board just after the event (helper), or `diff` (puzzle file). Each step's log line is followed by its notes: `events.steps(before, after)` between that step's board and the one before it.
 - **Boundary kinds:** `phase`, `attackers`, `blockers`, `damage`. Play pauses before each boundary step, except the first frame of a run. It also pauses at the node the run reaches.
@@ -105,29 +119,50 @@
 *Produces* (README "Steps" documents it; Task 2 consumes it):
 - Request: `{"cmd":"graph", ..., "steps": true}`.
 - Each option gets `"steps": [step, ...]`, possibly `[]`, and only when asked. A step is `{"kind": <kind>, <extra fields>, "view": <View>}`, with kinds and fields from Global Constraints. IDs in steps are the run's own, which are the source node's view IDs (the same argument as `targets`, GraphBuilder ~line 88).
-- The graph adds `"root_start": <View at load, before the first main-loop step>` and `"root_steps": [...]`, the run up to the first decision. Both only when asked.
+- The graph adds `"root_start"` and `"root_steps": [...]`, the run up to the first decision. Both only when asked.
+  - **`root_start` for a MAIN1 load** is the view at load.
+  - **For an UNTAP load,** it is the view at `GameEventTurnPhase(UNTAP)`. Such a position loads as the previous turn's cleanup with the other player active (Position.java ~lines 133–138), so the view at load would show the wrong turn.
 - **Never:** steps enter `View.of`, `fingerprint`, `merge_key` or `blockKey`; they never change which nodes or options exist, or their order. Steps depend only on the parent position and the option.
 - **Which events map to which kinds** is the implementer's call; record the mapping in NOTES. The known hooks:
   - `GameEventSpellAbilityCast` (`isTrigger()` separates `cast` from `trigger`);
-  - `GameEventSpellResolved` fires *before* `finishResolving` moves the card off the stack (MagicStack ~line 635), so `resolve` needs a later point, e.g. `GameEventSpellRemovedFromStack` (~line 767);
+  - **`resolve`:** `GameEventSpellResolved` (carrying `hasFizzled`, MagicStack ~line 635) fires *before* `finishResolving` moves the card off the stack. So `resolve` is recorded at the following `GameEventSpellRemovedFromStack` (~line 767), paired with the spell `SpellResolved` named.
+    - **Countered:** a removal with no `SpellResolved` before it was countered.
+    - **Ignore:** `clear()` fires the removal event with null (~line 997).
   - `GameEventTurnPhase`, `GameEventAttackersDeclared`, `GameEventBlockersDeclared`, `GameEventCombatEnded`.
-  - **`damage` has no event of its own**, and needs none between damage and deaths: it is viewed after the first state-based-action check that follows combat damage in that step (before any trigger goes on the stack), and that check's deaths belong to it, not to a `deaths` step. Say in NOTES which hook gives that point.
+  - **`damage` and `deaths` have no event of their own** (technical review, 2026-11-05).
+    - **Where it happens:** combat damage is dealt in `onPhaseBegin` (PhaseHandler ~lines 321–343). State-based actions run only in the next `mainLoopStep`'s `checkStateBasedEffects` (~lines 1163–1171), and `checkStateEffects` is followed directly by `addAllTriggeredAbilitiesToStack`, with no event between them. `GameEventPlayerPriority` (~line 1045) fires before the check, too early.
+    - **So mark and flush:** mark damage pending on `GameEventCardDamaged` or `GameEventPlayerDamaged` (combat) in a damage step. Mark deaths pending likewise when a state-based action could have run.
+    - **Record the pending step at the first of:**
+      - a trigger's cast event, using its view minus the new top stack item, the only one pushed;
+      - entry to `EnumeratingController.chooseSpellAbilityToPlay`;
+      - the `NeedChoice` catch in `TurnRunner.steps` (~line 271);
+      - the run's end (~line 255), game over included: on lethal damage to a player, `checkStateBasedEffects` returns at game over (~line 1052) and nothing later fires.
+    - **`damage` or `deaths`:** compare the battlefield's IDs with the last recorded view.
   - **`deaths`:** one step per other state-based-action check that moved cards off the battlefield, viewed after the check.
 - **A view that throws inside an event** rejects the run with `step_unread`, as `firing_unread` does. It happens only when steps are asked for.
 
 - [ ] **Step 1: Write the failing tests** in `StepsTest.java`, each on a synthetic position (GraphTest's string fixtures, e.g. `PRIDEMATE`, `DOOM_BLADE`):
   - `noStepsUnlessAsked`: `GraphBuilder.build(p, 1, 5000, Map.of())` has no `steps` on any option and no `root_steps`.
   - `stepsChangeNothingElse`: for `PRIDEMATE`, `DOOM_BLADE` and a combat fixture, the graph with steps, with every `steps`, `root_steps` and `root_start` removed, `equals` the graph without.
-  - `castAndResolveInOrder`: casting Chaplain's Blessing in `PRIDEMATE`:
-    - the payment edge holds `cast` (its view's stack top is Chaplain's Blessing);
-    - the pass edge after it holds `resolve`, then `trigger` (the Pridemate's, `fired` equal to `PRIDEMATE_FIRED`), then a second `resolve`;
-    - the kinds come in exactly that order.
-  - `removalThenDeath`: Doom Blade on Grizzly Bears. The resolving edge's steps include `resolve`, and the Bears is in the opponent's graveyard in the view of that step or the next `deaths`, never later.
-  - `lethalDamageGivesDamageThenDeaths`: the expert's 3/3 attacks into an untapped opponent 2/2 that blocks (a block override). The steps are `attackers`, `blockers`, `damage` (the 2/2 is already in the opponent's graveyard and `cards` holds its ID; no step shows it on the battlefield with lethal damage), `combat_end`, `phase` `MAIN2`, in that order.
-  - `firstStrikeHasItsOwnDamageStep`: a first striker gives `damage` with `first_strike: true`, then `damage` without.
+  - `castAndResolveInOrder`: `PRIDEMATE` has one Plains, so there is no payment node, and the priority window with the trigger on the stack is no node (only pass is possible; NOTES, 3c Task 3, "Priority"). So the root's cast edge's first four kinds are:
+    - `cast` (its view's stack top is Chaplain's Blessing, without `ability`);
+    - `resolve` (the expert's life is 25 in its view);
+    - `trigger` (the Pridemate's, `fired` equal to `PRIDEMATE_FIRED`);
+    - `resolve` with `trigger: true` (the Pridemate has a +1/+1 counter in its view).
+  - `removalThenDeath`: Doom Blade on Grizzly Bears (`DOOM_BLADE` is a format string: `String.format(DOOM_BLADE, "")`). The resolving edge's steps include `resolve`, and the Bears is in the opponent's graveyard in the view of that step or the next `deaths`, never later.
+  - `aCounteredSpellIsCountered`: the expert casts Shock, then Cancel on its own Shock. Shock's `resolve` has `countered: true`; Cancel's has neither flag.
+  - `aSpellWithNoLegalTargetDoesNotResolve`: the expert casts Shock on the Bears, then Doom Blade on the Bears in response. Shock's `resolve` has `fizzled: true`, not `countered`.
+  - `anActivatedAbilityIsMarked`: an activation's `cast` step has `ability: true`.
+  - `lethalDamageIsOneStep`: the expert's 3/3 attacks into an untapped opponent 2/2 that blocks (a block override). The steps are `attackers`, `blockers`, `damage`, `combat_end`, `phase` `MAIN2`, in that order. In the `damage` view the 2/2 is already in the opponent's graveyard, and `cards` holds its ID: no step shows it on the battlefield with lethal damage.
+  - `lethalDamageToThePlayerStillGivesDamage`: an unblocked attack for the opponent's last life ends the run with a `damage` step whose view shows the opponent at 0 or less.
+  - `noAttackGivesNoAttackersStep`: the "no attack" edge has no `attackers` step.
+  - `firstStrikeHasItsOwnDamageStep`: a blocked first striker that is in combat gives `damage` with `first_strike: true`, then `damage` without. If the first striker kills its only blocker, there is no second `damage` step.
   - `unblockableCombatStillGivesBlockers`: no untapped opposing creature. Still a `blockers` step, with an empty `combat` blockers list.
-  - `rootStepsFromAnUntapLoad`: `rootFiredHoldsUpkeepTriggers`' position (GraphTest ~line 537). `root_start.phase` is `UNTAP`; `root_steps` hold `phase` `UPKEEP`, the Arena's `trigger` and `resolve`, `phase` `DRAW` and `phase` `MAIN1`, in order.
-  - `lastStepMatchesASettledChild`: for every option whose child is a priority, attackers or end node built on that run (the child's `path` is the parent's plus `index`) and has steps, the last step's view equals the child's `state`.
+  - `rootStepsFromAnUntapLoad`: `rootFiredHoldsUpkeepTriggers`' position (GraphTest ~line 537):
+    - `root_start.phase` is `UNTAP`, with the expert active, on the position's turn;
+    - `root_steps` hold `phase` `UPKEEP`, the Arena's `trigger` and `resolve`, `phase` `DRAW` and `phase` `MAIN1`, in order, with no `phase` `UNTAP` step.
+  - `lastStepMatchesAPriorityChild`: check every option whose child is a priority node built on that run (the child's `path` is the parent's plus `index`) and that has steps. The last step's view equals the child's `state`.
+    - **Ends and attackers nodes are left to Gate A's mismatch count.** Cleanup's phase event fires before damage wears off, and an attackers node's phase gives no step.
   - `sameRequestSameBytes`: two builds with steps are byte-identical (as `sameInputSameBytes`, ~line 95).
   - `stepsFieldMustBeBoolean`: in MainTest's style, `"steps": 1` is a `bad_request`.
 - [ ] **Step 2: Run them to verify they fail.**
@@ -169,6 +204,8 @@
 - `apply_step(before: dict, stored: dict) -> dict`: the inverse. Used by tests and the gate.
 - **The option and the root:**
   - The option's `steps` holds the encoded list. It differs from the option's source node's trimmed `state` and is left off when empty.
+  - **Order of work:** steps are encoded *after* `abilities` are popped from the node states, so the first diff never records a dropped `abilities` as a change.
+  - **`cards`:** the loop walks `root_start` and every step view too.
   - `root_start` is the trimmed start view. `root_steps` is its encoded list and is left off when empty. Both are absent when the graph has none.
 - **Unchanged:** `fired` is kept as today; the comparison reads it.
 
@@ -195,7 +232,7 @@
 
 - [ ] Rebuild the jar. Regenerate the 43 puzzles with `wtp puzzles --set HOB --held-up`.
 - [ ] **Identical graphs apart from steps.** A scratch script builds each pinned row's graph with and without steps (`build_graph(..., steps=True/False)`). It requires equality after removing `steps`, `root_steps` and `root_start`.
-- [ ] **Puzzles identical apart from steps.** Each new file, with `format`, `steps`, `root_start` and `root_steps` removed, equals its Task 0 baseline file.
+- [ ] **Puzzles identical apart from steps.** Each new file, with `format`, `steps`, `root_start` and `root_steps` removed, equals its Task 0 baseline file. The one exception: `cards` may be a superset, since a token can exist only inside a step.
 - [ ] **Report:**
   - **Sizes:** largest and median gzipped, against the baseline. Over 300 KB gzipped: stop and revisit with the user. The cheapest lever is dropping unchanged parts of the view.
   - **Wall time:** of `wtp puzzles`, against Task 0's.
@@ -222,8 +259,8 @@
 **Interfaces:**
 
 *Produces* (Tasks 4 and 5 consume them):
-- `type RunStep = { kind: "cast" | "trigger" | "resolve" | "deaths" | "attackers" | "blockers" | "damage" | "combat_end" | "phase"; diff: Diff; player?: "expert" | "opponent"; card?: number; fired?: Firing; fizzled?: boolean; cards?: number[]; first_strike?: boolean; phase?: string }`. Also `Diff`, as Task 2 stores it.
-- `applyStep(before: View, s: RunStep): View`: pure. A bare-int element is looked up by ID across `before`'s zones of both players.
+- `type RunStep = { kind: "cast" | "trigger" | "resolve" | "deaths" | "attackers" | "blockers" | "damage" | "combat_end" | "phase"; diff: Diff; player?: "expert" | "opponent"; card?: number; fired?: Firing; ability?: boolean; trigger?: boolean; countered?: boolean; fizzled?: boolean; cards?: number[]; first_strike?: boolean; phase?: string }`. Also `Diff`, as Task 2 stores it.
+- `applyStep(before: View, s: RunStep): View`: pure. A bare-int element is looked up by ID across `before`'s zones of both players, `library` included: node states keep named library cards.
 - `type Frame = { view: View; step?: RunStep; edge: number; final: boolean }`:
   - `edge` is the path position of the option the frame belongs to, or -1 for the root's;
   - `final` marks a node's own state, the last frame of the walked edges.
@@ -232,8 +269,15 @@
   - **`from = 0`** also prefixes the root's frames: `root_start`, then `root_steps`.
   - **Intermediate nodes** (a payment the site chose, a targets node) give no frame of their own.
 - `pausesAfter(fs: Frame[], k: number): boolean`: true when `fs[k + 1]` is a boundary step (Global Constraints).
-- `logLines(p: Puzzle, path: number[], upTo?: number): { text: string; heading?: boolean }[]`:
-  - **Content:** the log for the whole walk, frame by frame up to frame `upTo` of `frames(p, path, 0)` (all when absent). Each step gives its line (Global Constraints table), then `events.steps(prevView, frame.view)`'s notes. Each final frame gives the notes from the frame before it.
+- `logLines(p: Puzzle, path: number[], cut?: { from: number; i: number }): { text: string; heading?: boolean }[]`:
+  - **What it covers:** the log for the whole walk. With `cut`, the trailing run is shown only up to frame `i` of `frames(p, path, from)`, the run Task 4 is playing. Without it, everything.
+  - **A frame with a step:** the step's line (Global Constraints table), then the notes from `events.steps(prevView, frame.view, opts)`. The options:
+    - `attackers`: from the step view's `combat` on an `attackers` step;
+    - `blocks`: the option's `blocks` on the `blockers` step;
+    - `cast`: the option's cast card on its `cast` step and the following `resolve`, so a resolved spell never reads as a discard;
+    - `ending`: on an end node's final frame.
+  - **A final frame:** the notes from the frame before it.
+  - **An edge without steps keeps 4a's composition exactly** (Board.svelte ~lines 42–51): cast, attacks, `fired`, combat, the simulated label, rest. So choice edges and the existing Board log tests read as today.
   - **Wording kept from 4a:** a `cast` step's line is today's `cast()` wording, using the step view's top stack item's targets. The simulated-blocks label follows the `blockers` step of the edge `blocksStep` names.
   - **Phases:** `phase` lines are `heading: true`.
 
@@ -244,7 +288,15 @@
   - `frames from 0 start at root_start`.
   - `a payment the site chose gives no frame of its own`: a cast, auto payment, priority.
   - `pauses before every boundary but the first frame`. The steps `attackers`, `trigger`, `blockers`, `damage`, `combat_end`, `phase MAIN2` (frames 0–5, then the node) pause after frames 1, 2 and 4 (before `blockers`, `damage` and `phase`), and after nothing else: the board after damage holds through end of combat until main 2.
-  - `log lines in event order`: a pass that resolves Pridemate's Blessing gives the resolve line, the trigger's line, the life note and the second resolve line, in that order.
+  - `log lines in event order`: Chaplain's Blessing cast with Ajani's Pridemate in play gives these lines, in this order:
+    - "You cast Chaplain's Blessing";
+    - "Chaplain's Blessing resolves";
+    - the life note "You: 20 → 25";
+    - the trigger's line;
+    - "Ajani's Pridemate's trigger resolves";
+    - the +1/+1 counter note.
+  - `resolve wording`: "is countered" for `countered`, "doesn't resolve (no legal target)" for `fizzled`, and "You activate X's ability" for a `cast` with `ability`.
+  - `an edge without steps logs as 4a`: a targets choice and a discard choice give 4a's lines.
   - `the log lists root triggers`: `root_steps` with a trigger give its line before main 1's heading.
   - `the simulated label follows the blockers step`.
   - `format 1 is refused`: `loadPuzzle({format: 1})` throws "unsupported puzzle format".
@@ -279,12 +331,14 @@
   - **Starting:** a forward move (`take`, a board choice) sets `fs = frames(puzzle, walk.path, previousLength)` and `i = 0`. Opening a puzzle sets `fs = frames(puzzle, [], 0)` when it has root steps.
   - **Advancing:** a timer at the chosen speed advances `i`. It sets `paused` where `pausesAfter(fs, i)`.
   - **Ending:** the run ends at the last frame (the node).
-- `shown: View`: `play.fs[play.i].view` mid-run, else `node.state`. The log shows `logLines(puzzle, walk.path, …)` up to the shown frame.
+- `shown: View`: `play.fs[play.i].view` mid-run, else `node.state`. The log is `logLines(puzzle, walk.path, { from: previousLength, i: play.i })` mid-run.
+- `stopRun()`: one function that sets `play` to null and clears the timer. Undo, Reset, a new puzzle and the component's `$effect` teardown all call it. Don't rely on a path mismatch: Undo then retaking the same option recreates the same path string.
 - `onframe(before: Map<number, DOMRect>, prev: Frame, next: Frame)`: a hook called after each advance has rendered (after `tick()`). The rects are taken just before the advance. It is a no-op here; Task 5 fills it.
 
 *Behaviour:*
-- **Mid-run, the table and hand are `inert`:** no option can be chosen while a frame other than the node shows.
-- **At a pause,** the phase button reads "Continue" and resumes the run.
+- **Mid-run, the board is `inert`, but not the button:** `.main` and the rail's zones and stack are inert, so no option can be chosen while a frame other than the node shows. The phase button area `.go` sits inside `aside.rail` inside `.table` (Board.svelte ~lines 574–624), so it must stay outside the inert parts.
+- **Mid-run, the node's prompts are hidden:** the hint, ChoicePanel, Other actions and the phase button's label come from `node` (~lines 576–578, 609–623). Mid-run they would show the next decision's prompt over an older board.
+- **At a pause,** the phase button reads "Continue to <next stop>" ("Continue to blocks", "Continue to combat damage", "Continue to main 2"), named from the next boundary step with `STEPS` column 2 (Limited review). It resumes the run.
 - **Skip** jumps to the node, with no pauses.
 - **Undo, Reset and a new puzzle** drop the run and clear its timer. Undo never lands mid-run: it goes back over the user's own moves, as today.
 - **Lock in** skips, then locks.
@@ -292,7 +346,9 @@
 
 - [ ] **Step 1: Write the failing tests** in `Board.test.ts`, "Board playback", on a `TST` puzzle with a two-step pass and an attack with boundaries:
   - `a pass plays its steps one per second`: after the click the board shows frame 0; after 1000 ms frame 1; then the node.
-  - `pauses before blocks until Continue`.
+  - `pauses before blocks until Continue`: the button reads "Continue to blocks" and is clickable at the pause (not inert).
+  - `prompts are hidden mid-run`: the next node's hint and options don't show until the run ends.
+  - `undo then the same option plays the run again`.
   - `skip jumps to the node`.
   - `speed changes the pace`: Fast advances at 500 ms, Slow at 1600 ms.
   - `the board is inert mid-run`: clicking a hand card mid-run changes nothing.
@@ -334,7 +390,8 @@
 - `leaving(prev: View, next: View): { id: number; to: string }[]`: cards gone from the battlefield or hand, with their destination's `data-zone` key. Their ghost (a `cloneNode` of the old element, positioned through `el.style` in an overlay) flies there and fades.
 - `slide(el, from: DOMRect)`: 4a's FLIP (`translate` + `scale`, 350 ms, `ease-out`).
   - **At Fast,** the duration is capped below the step time.
-  - **Before a new frame's motion,** the last frame's running animations are finished (`getAnimations().forEach(a => a.finish())`) and their ghosts removed.
+  - **Before a new frame's motion,** the last frame's running animations are finished and their ghosts removed. `motion.ts` keeps the `Animation` objects `animate` returns and calls `finish()` on them. jsdom has no `getAnimations`, and tests track what the mocked `animate` returns.
+  - **Ghosts:** a `cloneNode` copies the `style` attribute Svelte's `style:` set. Check the ghosts under the real CSP in Edge (Step 5); jsdom won't show a violation.
   - **Reduced motion:** `prefers-reduced-motion` skips every animation and ghost, and the steps still play.
 - **Arrows:** `Arrows.svelte` draws a line from the stack's top item's card to each of its targets (cards by `data-card`; players by their life emblem). It shows whenever the shown view's stack holds an item with targets, mid-run or at a node, and is re-measured on each frame and on resize. Opponent items' arrows are shown too.
 - **Combat motion comes from pairing:** attackers stepping forward and blockers moving into place are FLIP of the same IDs into 4a's combat positions. Combat damage shows by the damage flash on survivors, the red-flashing ghosts of those it killed, and the life emblems' change, all in the one `damage` frame.
