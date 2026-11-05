@@ -1,11 +1,10 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
-  import { blocksStep, decisions, realBlocks } from "../lib/compare";
-  import { steps } from "../lib/events";
   import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
+  import { logLines } from "../lib/play";
   import type { Option, ViewCard, ViewPlayer } from "../lib/puzzle";
-  import { cardName, cardText, describe, find, firingText, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
+  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, nodesOf, type Walk } from "../lib/walk";
   import Card from "./Card.svelte";
   import ChoicePanel from "./ChoicePanel.svelte";
@@ -16,39 +15,11 @@
   // fieldset that Lock in disables.
   let { walk = $bindable(), onlock, children }: { walk: Walk; onlock: () => void; children?: Snippet } = $props();
 
-  const SIMULATED = "Blocks simulated by Forge's AI: the real opponent never faced this board";
-
   const puzzle = $derived(walk.puzzle);
   const node = $derived(current(walk));
   const view = $derived(node.state);
   const nodes = $derived(nodesOf(puzzle, walk.path));
-  // Combat lines can't carry the label (a no-blocks declaration adds none), so it is a line of its own after the step
-  // into blocks, computed once per path.
-  const simulated = $derived.by(() => {
-    const attack = decisions(puzzle, walk.path).find((d) => d.kind === "attack");
-    return attack && realBlocks(puzzle, walk.path) === false ? blocksStep(nodes, attack) : -1;
-  });
-  // A cast's targets are the option's own, else those chosen at the next targets node on the path. They are read from the
-  // option on the path: an instant's repeat on every priority node that offers the cast.
-  function cast(i: number, o?: Option): string[] {
-    if (o?.label.action !== "cast") return [];
-    const next = nodes[i + 1];
-    const chosen = next?.kind === "targets" ? next.options.find((x) => x.index === walk.path[i + 1])?.label.targets as (number | string)[] | undefined : undefined;
-    const [ids, v] = o.targets ? [o.targets, nodes[i].state] : [chosen ?? [], next?.state ?? nodes[i].state];
-    const on = ids.map((id) => cardName(v, id)).join(", ");
-    return [`You cast ${o.label.face ?? find(nodes[i].state, o.label.card!)?.card.name}${on ? ` on ${on}` : ""}`];
-  }
-  // An attack's triggers go on the stack once attackers are declared, before blocks; any other step's fire after it.
-  const log = $derived(
-    nodes.slice(1).flatMap((n, i) => {
-      // Option indices skip numbers (see walk.ts), so the step is found by `index`.
-      const o = nodes[i].options.find((o) => o.index === walk.path[i]);
-      const { attacks, combat, rest } = steps(nodes[i].state, n.state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, ending: n.kind === "end" });
-      const fired = (o?.fired ?? []).map(firingText);
-      const attack = !!o?.label.attackers?.length;
-      return [...cast(i, o), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...rest, ...(attack ? [] : fired)];
-    }),
-  );
+  const log = $derived(logLines(puzzle, walk.path));
 
   // A selection or menu belongs to the node it was made on, so each is stored with the path it was made at and
   // reads as empty once the walk has moved. An effect that cleared them would race a click made right after mount.
@@ -636,7 +607,7 @@
   <section class="log" aria-label="What happened">
     <h2>What happened</h2>
     {#if log.length}
-      <ol>{#each log as line}<li>{line}</li>{/each}</ol>
+      <ol>{#each log as line}<li class:heading={line.heading}>{line.text}</li>{/each}</ol>
     {:else}
       <p class="none">Nothing yet. Your plays show up here.</p>
     {/if}
@@ -1374,6 +1345,14 @@
     gap: 4px;
     margin: 0;
     padding-left: 1.2rem;
+  }
+  /* A phase line starts a turn step's run of events, so it reads as a heading, not an event. */
+  .log li.heading {
+    margin-top: 4px;
+    color: #e5cf9c;
+    font-weight: 700;
+    list-style: none;
+    margin-left: -1.2rem;
   }
 
   /* Upright and whole, over the bottom of the log column at its width: the column is beside the table, so the preview

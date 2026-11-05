@@ -101,7 +101,7 @@ describe("App", () => {
 
   // Fetched puzzle files are untrusted: a bad one must end in a message, never a page stuck on "Loading".
   it("shows an error for a puzzle of an unsupported format", async () => {
-    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ format: 2 }) }));
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ format: 1 }) }));
     location.hash = "#/p/TST-001";
     target = document.body.appendChild(document.createElement("div"));
     app = mount(App, { target });

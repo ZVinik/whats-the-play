@@ -76,7 +76,7 @@ export const info = (name: string, power = "2", toughness = "2"): CardInfo => ({
 });
 
 export const puzzle = (nodes: PuzzleNode[], extra: Partial<Puzzle> = {}): Puzzle => ({
-  format: 1,
+  format: 2,
   id: "TST-001",
   seed: 1,
   root: nodes[0].id,

@@ -51,8 +51,8 @@ describe("walk", () => {
     expect(nodes.at(-1)?.kind).toBe("end");
   });
 
-  it("loadPuzzle rejects format 2", () => {
-    expect(() => loadPuzzle({ ...fixture, format: 2 })).toThrow("unsupported puzzle format");
+  it("loadPuzzle rejects format 1", () => {
+    expect(() => loadPuzzle({ ...fixture, format: 1 })).toThrow("unsupported puzzle format");
     expect(loadPuzzle(fixture)).toBe(fixture);
   });
 });
