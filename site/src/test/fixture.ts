@@ -399,7 +399,8 @@ export const manaPuzzle: Puzzle = puzzle(
 );
 
 // A node whose only option is a pass is passed by the site and never shows. A test that needs to see one gives it
-// a second option leading where the pass does.
+// a second option leading where the pass does. Index 9 is unused in every fixture node, and card 4 is the Bears of the Board
+// fixtures, so the option appears on that card and nowhere else.
 export function withStops(p: Puzzle, ...ids: number[]): Puzzle {
   const q = structuredClone(p);
   for (const n of q.nodes.filter((x) => ids.includes(x.id))) n.options.push({ index: 9, label: { action: "activate", card: 4, ability: "x" }, child: n.options[0].child });

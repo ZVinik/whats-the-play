@@ -1146,12 +1146,15 @@
     translate: 0 -1.2rem;
   }
 
+  /* The strip holds a one-line hint (28.2px) between 6px paddings, but the hint is empty at priority, at the end and mid-run.
+     Without the reserved height the two halves would jump 28px whenever an attackers or choice prompt appeared. */
   .centre {
     position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
     padding: 6px 0;
+    min-height: 40.2px;
   }
   .centre::before {
     content: "";
@@ -1170,6 +1173,7 @@
     background: #0b0d10e0;
     color: #d6e4ff;
     font-size: 13px;
+    white-space: nowrap; /* one line, so the strip never grows (see .centre) */
   }
   .choice {
     position: absolute;
@@ -1397,6 +1401,11 @@
   @keyframes pulse {
     50% {
       box-shadow: 0 0 0 2px #3a2208, 0 0 0 3.5px #f5c46c99, 0 0 30px 8px #f5c46cb3;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lock-centre {
+      animation: none;
     }
   }
   .go-btn.attack {
