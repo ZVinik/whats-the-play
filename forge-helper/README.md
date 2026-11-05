@@ -221,7 +221,7 @@ A step is `{"kind":<kind>, <extra fields>, "view":<view>}`, the view being the b
 | `blockers` | Blocks are declared, also when nothing can block | |
 | `damage` | Combat damage was dealt and the state-based actions after it have run | `first_strike: true` for the first-strike step; `cards`, the IDs that left the battlefield |
 | `combat_end` | End of a combat in which creatures attacked (even if all of them died), whichever edge declared the attack | |
-| `phase` | The board once the step's turn-based actions are done (the draw drawn, cleanup's damage removed), at the first point a player could get priority in it (``UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP``); the combat steps and `UNTAP` give none | `phase` |
+| `phase` | The board once the step's turn-based actions are done (the draw drawn, cleanup's damage removed), at the first point a player could get priority in it (`UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP`); the combat steps and `UNTAP` give none | `phase` |
 
 Any step may also carry `ai_chose: true`: Forge's AI chose something for the opponent (a target, a sacrifice, a
 discard, a mode, an optional cost, a "may") between the previous step and this one. The record never names those
