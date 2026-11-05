@@ -1006,11 +1006,15 @@ def test_helper_jar_env_var_overrides_the_default(monkeypatch, tmp_path):
 
 
 def _git(repo: Path, *args: str) -> str:
+    # Under the pre-commit hook, `git commit -a` exports GIT_INDEX_FILE (our repo's index), which
+    # would make the scratch repo commit our whole tree; GIT_* must not leak in.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     out = subprocess.run(
         ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
         check=True,
         capture_output=True,
         text=True,
+        env=env,
     )
     return out.stdout
 
