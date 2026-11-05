@@ -92,6 +92,7 @@ export type Puzzle = {
   held_detail: string;
   held_unpriced: string[];
   guessed?: string[]; // what the expert's end board guesses; "counter_target" (not a Decision's `guessed`)
+  timing?: Record<string, string[]>; // expert_path position (as a string) of a cast or activation -> the slots it fits, in turn order
   cards: Record<string, CardInfo>;
   nodes: PuzzleNode[];
 };

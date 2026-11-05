@@ -100,6 +100,7 @@ def test_puzzle_has_no_17lands_ids():
         "root",
         "expert_path",
         "uncompared",
+        "timing",
         "held_up",
         "held_detail",
         "held_unpriced",
@@ -160,6 +161,18 @@ def test_row_fields_come_through_unchanged():
         "determined",
     )
     assert puzzle["held_unpriced"] == []
+
+
+def test_timing_copied_after_uncompared():
+    timing = {"1": ["main1", "main2"]}
+    puzzle = build({**synthetic_row(), "timing": timing})
+    keys = list(puzzle)
+    assert keys.index("timing") == keys.index("uncompared") + 1
+    assert puzzle["timing"] == timing
+
+
+def test_row_without_timing():
+    assert build()["timing"] == {}
 
 
 def test_building_leaves_the_graph_alone():

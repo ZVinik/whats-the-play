@@ -231,6 +231,13 @@
     const o = id === null ? undefined : spenders(id).find((x) => payable(puzzle, node, x, pool));
     return new Set(o ? payPreview(puzzle, node, o, pool) : []);
   });
+  // Arena's blue edge on every card of yours the player can use at this node: one with a play (hand, battlefield, graveyard),
+  // or an untapped land that can tap for mana (the `mana` path of pick). A shadow, so nothing moves and no pile re-keys.
+  // Gold wins: the dragged card, and the lands its pay preview taps, are gold instead.
+  const playable = (seat: Seat, c: ViewCard, group: Picked[]) =>
+    node.kind === "priority" && seat === "expert" && dragging !== c.id && !group.some((id) => glow.has(id as number)) &&
+    (group.some((id) => cardOptions(puzzle, node, id as number).length > 0) ||
+      (view.expert.battlefield.some((x) => x.id === c.id) && tappable(puzzle, c) && !group.every((id) => pool.includes(id as number))));
   const badTip = "Your tapped mana can't pay for this. Click a tapped land to untap it.";
   const unpayable = (id: number) => {
     const own = pool.length ? spenders(id) : [];
@@ -281,6 +288,18 @@
   }
 
   const toggle = (key: string) => (open = open.includes(key) ? open.filter((k) => k !== key) : [key]);
+  // A card of yours castable from exile, the graveyard or the library (an adventure, flashback, impulse draw, plot, escape, the
+  // top of the library) also sits at the hand's right end, tagged by where it is. Read from the graph's options, not from
+  // keywords; a graveyard activation is no cast, so it keeps only its pile's glow. The pile keeps the card too.
+  const beside = $derived(
+    node.kind === "priority"
+      ? (["exile", "graveyard", "library"] as const).flatMap((zone) =>
+          view.expert[zone]
+            .filter((c) => castOptions(puzzle, node, c.id).length > 0)
+            .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}` })),
+        )
+      : [],
+  );
   const exileTag = (c: ViewCard) =>
     c.on_adventure ? "on an adventure" : c.until_leaves != null ? `until ${cardName(view, c.until_leaves)} leaves` : undefined;
 
@@ -373,11 +392,13 @@
   <Card
     {puzzle}
     card={c.hidden ? c : { ...c, tapped: c.tapped || pool.includes(c.id), sick: c.sick && seat === view.active }}
-    gold={group.filter((id) => glow.has(id)).length}
+    gold={group.filter((id) => glow.has(id) || id === dragging).length}
+    playable={playable(seat, c, group)}
     bad={unpayable(c.id) ? badTip : undefined}
     onaim={(on) => (aimed = on ? { at: here, id: c.id } : null)}
     count={group.length}
     tag={extra.tag}
+    inPlay={find(view, c.id)?.zone === "battlefield"}
     selected={n > 0}
     chosen={group.length > 1 ? n : 0}
     tgt={board && sel.has(c.id)}
@@ -481,10 +502,14 @@
       {/if}
     </div>
     {#if seat === "expert"}
+      {@const n = p.hand.length + beside.length}
       <div class="bottom">
-        <div class="hand" style:--count={p.hand.length}>
+        <div class="hand" style:--count={n}>
           {#each p.hand as c, i (c.id)}
-            <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
+            <div class="fan" style:--o={i - (n - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
+          {/each}
+          {#each beside as { c, tag }, i (c.id)}
+            <div class="fan apart" style:--o={p.hand.length + i - (n - 1) / 2}>{@render card(seat, c, { hand: true, tag })}</div>
           {/each}
         </div>
       </div>
@@ -1037,6 +1062,10 @@
     rotate: calc(var(--o) * 2deg);
     translate: 0 calc(var(--o) * var(--o) * 1px);
     transition: translate 0.2s;
+  }
+  /* Set slightly apart, so a card from another zone never reads as one in hand. */
+  .apart {
+    margin-left: 0.8rem;
   }
   .fan:hover {
     z-index: 5;

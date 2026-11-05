@@ -79,6 +79,22 @@ public class PositionTest extends ForgeTest {
         assertEquals(v.getAsJsonArray("stack").size(), 0);
     }
 
+    /** Card-Forge's script for Bard's Company said 4/3 until upstream commit 2f90918a90; the printed
+     * card is 2/3. A pipeline running on an unpatched checkout would simulate every combat wrongly. */
+    @Test
+    public void bardsCompanyIsTwoThreeAndPumpsOthersOnly() {
+        String json = "{\"turn\":3,\"expert\":{\"life\":20,"
+                + "\"battlefield\":[{\"id\":1,\"name\":\"Bard's Company\"},"
+                + "{\"id\":2,\"name\":\"Grizzly Bears\"}]},"
+                + "\"opponent\":{\"life\":20,\"hand_count\":0,\"library_count\":0}}";
+        JsonArray bf = zone(View.of(Games.load(pos(json), 1)), "expert", "battlefield");
+        JsonObject bard = named(bf, "Bard's Company");
+        assertEquals(bard.get("power").getAsInt(), 2);
+        assertEquals(bard.get("toughness").getAsInt(), 3);
+        assertEquals(named(bf, "Grizzly Bears").get("power").getAsInt(), 3);
+        assertEquals(named(bf, "Grizzly Bears").get("toughness").getAsInt(), 3);
+    }
+
     @Test
     public void placeholdersFollowListedCards() {
         Games.Loaded l = Games.load(

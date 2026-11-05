@@ -29,6 +29,22 @@ fi
 [ -d vendor/forge ] || git clone --depth 1 --branch "$FORGE_TAG" https://github.com/Card-Forge/forge vendor/forge
 [ "$(git -C vendor/forge rev-parse HEAD)" = "$FORGE_COMMIT" ] || { echo "vendor/forge is not at $FORGE_COMMIT" >&2; exit 1; }
 
+# Official Card-Forge fix commits kept verbatim as patches on top of the pinned release (card scripts
+# only, read at run time, so no rebuild is needed). pipeline/src/wtp/forge.py refuses to start the
+# helper on a checkout where one is missing. An already-applied patch is skipped; a patch that fits
+# neither way fails loudly instead of leaving a half-patched checkout.
+for patch in "$PWD"/forge-helper/patches/*.patch; do
+  if git -C vendor/forge apply --reverse --check "$patch" 2>/dev/null; then
+    echo "patch already applied: $(basename "$patch")"
+  elif git -C vendor/forge apply --check "$patch"; then
+    git -C vendor/forge apply "$patch"
+    echo "patch applied: $(basename "$patch")"
+  else
+    echo "patch $(basename "$patch") applies neither forwards nor backwards" >&2
+    exit 1
+  fi
+done
+
 # Forge's .mvn/maven.config names its settings file relative to the working directory, so Maven
 # must run from vendor/forge rather than use -f from the repo root.
 (cd vendor/forge && ../maven/bin/mvn -pl forge-gui-desktop -am install -DskipTests)

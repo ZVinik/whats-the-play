@@ -34,6 +34,10 @@ def forge_checkout() -> Path:
     return VENDOR_DIR / "forge"
 
 
+def forge_patches() -> Path:
+    return repo_root() / "forge-helper" / "patches"
+
+
 def helper_jar() -> Path:
     # A sample run can use a copied jar while the real one is rebuilt. Absolute, so a different
     # working directory can't change which jar a relative override names.

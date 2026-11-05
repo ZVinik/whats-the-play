@@ -8,9 +8,11 @@
     card: ViewCard;
     count?: number; // a pile of identical lands
     tag?: string; // why an exiled card is there
+    inPlay?: boolean; // on the battlefield, where a counter, anthem or pump applies
     selected?: boolean;
     tgt?: boolean; // a choice on the board can take this card
     dim?: boolean; // a choice is open and this card is not an answer
+    playable?: boolean; // a click on it does something here: the blue edge glow
     gold?: number; // how many of a pile the hovered or dragged spell will tap, counted from the top
     bad?: string; // why the pool can't pay for this card, shown as its tooltip
     chosen?: number; // how many of a pile are picked
@@ -21,14 +23,18 @@
     onhover?: (large: string | null, el: HTMLElement) => void; // the Board draws the preview, outside any rotation
     onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
   };
-  let { puzzle, card, count = 1, tag, selected = false, tgt = false, dim = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
+  let { puzzle, card, count = 1, tag, inPlay = false, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
 
   const image = $derived(imageFor(puzzle, card));
   const creature = $derived(isCreature(card));
-  // The image already prints the base P/T; only a changed value (a counter, a pump) needs a badge.
+  // The image already prints the base P/T; only a changed value (a counter, a pump) needs a badge, and only in play:
+  // Forge can carry a script P/T that differs from the printed one, and an anthem doesn't reach a hand card. A star
+  // P/T is defined by the card's own text, so Forge's value is right in any zone.
   const printed = $derived(printedPT(puzzle, card));
   const changed = $derived(
-    creature && (!printed || printed[0] !== String(card.power) || printed[1] !== String(card.toughness)),
+    creature &&
+      (inPlay || !!printed?.some((v) => v.includes("*"))) &&
+      (!printed || printed[0] !== String(card.power) || printed[1] !== String(card.toughness)),
   );
   const granted = $derived(grantedKeywords(puzzle, card));
   const counters = $derived(Object.entries(card.counters ?? {}).filter(([, n]) => n > 0));
@@ -75,6 +81,7 @@
   class:tgt
   class:dim
   class:gold={gold > 0}
+  class:playable
   class:bad={!!bad}
   class:clickable={!!onclick && !card.hidden}
   style:--n={count - 1}
@@ -153,14 +160,18 @@
     color: inherit;
     font: inherit;
     text-align: left;
-    transition: box-shadow 0.2s, filter 0.25s;
+    transition: box-shadow 0.2s;
+  }
+  .face > * {
+    transition: filter 0.25s;
   }
   .copy {
     top: calc(var(--i) * var(--step));
     left: calc((var(--n) - var(--i)) * var(--dx));
   }
-  .tapped .face,
-  .tapped .copy {
+  /* The dims go on what a box holds, never the box: a filter would also dim the box's own edge (Card.test.ts). */
+  .tapped .face > *,
+  .tapped .copy > * {
     filter: brightness(0.72) saturate(0.8);
   }
   button.face {
@@ -169,11 +180,17 @@
   .clickable:hover button.face:not(:disabled) {
     box-shadow: 0 0 0 2px #ffd27a, 0 0 16px #ffbf4799;
   }
+  /* Arena's playable edge. A shadow only, so no box moves; it must beat the hover rule above, and the gold pay preview
+     (Board never sets playable while gold applies) wins by that. */
+  .playable.clickable:hover button.face:not(:disabled),
+  .playable .face {
+    box-shadow: 0 0 0 1px #bfe0ff, 0 0 9px 1px #4fa8ff66;
+  }
   .tgt .face {
     box-shadow: 0 0 0 2px var(--tgt), 0 0 18px var(--tgt);
   }
   .gold .face {
-    box-shadow: 0 0 0 2px var(--gold);
+    box-shadow: 0 0 0 2px var(--gold), 0 0 12px #c8a45a88;
   }
   /* Only a thin ring, no blur: a blur would haze the deeper copies' artist lines. */
   .copy.lit {
@@ -187,7 +204,7 @@
   .bad:hover button.face {
     box-shadow: 0 0 0 3px #e5484d, 0 0 14px #e5484d99;
   }
-  .dim .face {
+  .dim .face > * {
     filter: brightness(0.45) saturate(0.6);
   }
   .selected .face,

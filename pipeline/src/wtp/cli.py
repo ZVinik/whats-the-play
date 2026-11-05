@@ -137,6 +137,9 @@ def _blank_row(key: str, n: int, seed: int) -> dict:
         "held_unpriced": [],
         "held_detail": None,
         "history_detail": None,
+        "timing": {},
+        "timing_conflicts": [],
+        "order_narrowed": [],
     }
     return row | {"end": None, "path": [], "uncompared": [], "nodes": 0, "root_options": 0,
                   "seconds": 0.0}  # fmt: skip
@@ -235,6 +238,9 @@ def _expert_turn(
         "end": asdict(v.outcome) if v.outcome else None,
         "path": list(v.path),
         "uncompared": list(v.uncompared),
+        "timing": {str(i): list(slots) for i, slots in v.timing},
+        "timing_conflicts": list(v.timing_conflicts),
+        "order_narrowed": list(v.order_narrowed),
         "trigger_pruned": v.trigger_pruned,
         "detail": v.detail,
         "differs": [] if v.differs is None else list(v.differs),

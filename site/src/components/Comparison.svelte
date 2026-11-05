@@ -167,6 +167,7 @@
   }
   .note {
     color: #aeb6c4;
+    white-space: pre-line;
   }
   .result,
   .pill.same {

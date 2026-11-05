@@ -1,6 +1,6 @@
 import { entries, events } from "./events";
 import type { Label, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
-import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, phaseStep, type Seat } from "./text";
+import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, phaseStep, slotList, slotOf, SLOT_TEXT, type Seat } from "./text";
 import { nodesOf } from "./walk";
 
 export type Decision = {
@@ -15,6 +15,7 @@ export type Decision = {
   ungraded?: "guessed" | "uncompared"; // uncompared: a choice the real game never recorded, whichever side made it
   board?: string[]; // an attack's: the sorted cardKeys of every creature able to attack, so rows compare only on the same board
   inert?: boolean; // a trigger order whose options order the same triggers: nothing to score
+  fits?: string[]; // the expert's cast or activation only: the timing slots it fits on any line that fits the game record
   alike?: boolean; // an option in an alike group was picked: its details are the group's, its `shown` its own
 };
 
@@ -85,7 +86,10 @@ export function decisions(p: Puzzle, path: number[]): Decision[] {
     run(p, p.expert_path, (i, key) => p.uncompared.includes(i) && !!found.add(key));
   }
   const known = keys;
-  return run(p, path, (_, key) => known.has(key));
+  const out = run(p, path, (_, key) => known.has(key));
+  // Only the expert's path carries timing: the puzzle file records it for those positions alone.
+  if (path === p.expert_path) for (const d of out) d.fits = p.timing?.[String(d.step)];
+  return out;
 }
 
 function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string) => boolean): Decision[] {
@@ -179,15 +183,17 @@ const sameKind = (a: Decision, b: Decision) => a.kind === b.kind && a.name === b
 const sameLand = (a: Decision, b: Decision) => a.kind === "land" && b.kind === "land";
 const equal = (a: Decision, b: Decision) =>
   sameKind(a, b) && a.outcome === b.outcome && JSON.stringify(a.details) === JSON.stringify(b.details);
+const equalInSlot = (a: Decision, b: Decision) => equal(a, b) && slotOf(a.phase) === slotOf(b.phase);
 
 const bothUncompared = (a: Decision, b: Decision) => a.ungraded === "uncompared" && b.ungraded === "uncompared" && a.name === b.name;
 
-// Pairs by kind and name, never across names (except land drops). Equal ones first, so two Shocks cast in swapped
-// order still pair as "same"; the rest then pair in order.
+// Pairs by kind and name, never across names (except land drops). Equal ones first, preferring the same timing slot so
+// two copies cast in different slots each find their own; two Shocks cast in swapped order still pair as "same". The
+// rest then pair in order.
 function pair(us: Decision[], es: Decision[]): Map<Decision, Decision> {
   const paired = new Map<Decision, Decision>();
   const taken = new Set<Decision>();
-  for (const match of [bothUncompared, equal, sameKind, sameLand])
+  for (const match of [bothUncompared, equalInSlot, equal, sameKind, sameLand])
     for (const u of us) {
       const e = paired.has(u) ? undefined : es.find((x) => !taken.has(x) && match(u, x));
       if (e) [paired.set(u, e), taken.add(e)];
@@ -273,6 +279,19 @@ export function realBlocks(p: Puzzle, path: number[]): boolean | null {
 
 const unrecorded = (...ds: Decision[]) => (ds.some((d) => d.ungraded === "uncompared") ? "The real game didn't record this choice" : "Involves a card the real game didn't show");
 
+const UNRECORDED = "(timing not recorded: not compared)";
+
+// A cast or activation made outside every slot the expert's play fits is a difference; one inside the set, or with no
+// set recorded, is only labelled when its slot differs from the expert's own, since then nothing was compared.
+function timingNote(p: Puzzle, you: Decision, expert: Decision): { note: string; outside?: true } {
+  const [u, e] = [slotOf(you.phase), slotOf(expert.phase)];
+  if (!["cast", "activate"].includes(you.kind) || !u || !e || u === e) return { note: "" };
+  const fits = expert.fits;
+  if (!fits || fits.includes(u)) return { note: UNRECORDED };
+  const expertIn = slotList(fits, p.nodes.some((n) => slotOf(n.state.phase) === "first_strike"));
+  return { note: `Timing Difference: You ${you.kind === "cast" ? "cast" : "activated"} it in ${SLOT_TEXT[u]}. The expert in ${expertIn}`, outside: true };
+}
+
 export function compare(p: Puzzle, userPath: number[]) {
   const [us, es] = [decisions(p, userPath), decisions(p, p.expert_path)];
   const [uNodes, eNodes] = [nodesOf(p, userPath), nodesOf(p, p.expert_path)];
@@ -290,14 +309,17 @@ export function compare(p: Puzzle, userPath: number[]) {
       note = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? unrecorded(you, expert) : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
       if (you.kind === "land" && status === "different") note = `Expert: ${landName(expert)}; you: ${landName(you)}`;
       if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) note = "Either is reasonable: these are alike";
-      if (you.phase !== expert.phase) note = [note, "(cast in a different phase; timing isn't graded)"].filter(Boolean).join(" ");
+      const timing = status === "ungraded" ? { note: "" } : timingNote(p, you, expert);
+      if (timing.outside) status = "different";
+      note = [note, timing.note].filter(Boolean).join(" ");
     } else {
       const d = (you ?? expert)!;
       status = d.ungraded ? "ungraded" : you ? "only_you" : "only_expert";
       note = d.ungraded ? unrecorded(d) : onlyNote(you ? "Only you" : "Only the expert", d);
     }
     const after = late(you, uAttack) || late(expert, eAttack);
-    if (after) note = [note, "(after different blocks)"].filter(Boolean).join(" ");
+    // Its own line: it says why the row isn't counted, not something about either side's play.
+    if (after) note = [note, "Not Counted: it came after different blocks from the expert's"].filter(Boolean).join("\n");
     return { status, you, expert, note, counted: !after && status !== "ungraded" && !you?.inert && !expert?.inert };
   };
 

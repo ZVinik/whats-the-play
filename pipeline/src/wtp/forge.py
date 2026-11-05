@@ -51,10 +51,34 @@ class Helper(Protocol):
     def request(self, cmd: str, **fields: Any) -> dict[str, Any]: ...
 
 
+_patches_ok = False
+
+
+def check_patches(checkout: Path, patches: Path) -> None:
+    """The helper's card data must include Card-Forge's fix commits (forge-helper/patches/): a
+    checkout set up before a patch landed would silently simulate wrong cards, and setup-forge.sh
+    only runs when someone remembers to. A fixed argument list, never a shell: patch names are
+    file names, not commands."""
+    for patch in sorted(patches.glob("*.patch")):
+        try:
+            applied = subprocess.run(
+                ["git", "-C", str(checkout), "apply", "--reverse", "--check", str(patch)],
+                capture_output=True,
+            )
+        except FileNotFoundError as e:
+            raise HelperError("forge_patch_unchecked", "git not found on PATH") from e
+        if applied.returncode:
+            raise HelperError(
+                "forge_patch_missing",
+                f"Forge patch {patch.name} not applied: re-run forge-helper/setup-forge.sh",
+            )
+
+
 class ForgeHelper:
     def __init__(
         self, cmd: list[str] | None = None, cwd: Path | None = None, timeout: float = 600.0
     ):
+        self._real = cmd is None and cwd is None
         self._cmd = cmd or ["java", "-jar", str(paths.helper_jar())]
         # Forge locates res/ relative to its working directory.
         self._cwd = cwd or paths.forge_checkout() / "forge-gui"
@@ -63,6 +87,11 @@ class ForgeHelper:
         self._lines: queue.Queue[str | None] = queue.Queue()
 
     def __enter__(self) -> Self:
+        # Only the real checkout is checked: tests' fake helpers pass their own cmd or cwd.
+        global _patches_ok
+        if not _patches_ok and self._real:
+            check_patches(self._cwd.parent, paths.forge_patches())
+            _patches_ok = True
         # Forge's stderr is voluminous; an undrained pipe would eventually block the JVM.
         self._proc, self._job = procjob.start(
             self._cmd,

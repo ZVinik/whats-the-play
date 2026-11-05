@@ -143,7 +143,10 @@ def stub_run(monkeypatch, line=None, verified: dict | Exception = PINNED_GRAPH, 
         log.append(("line", position["turn"], rec.lands, seed, max_nodes))
         if line:
             return line(sum(1 for c in log if c[0] == "line"))
-        return Verdict("pinned", END, (0, 1), OVERRIDES, 3, 2, PINNED_GRAPH, (1,))
+        return Verdict(
+            "pinned", END, (0, 1), OVERRIDES, 3, 2, PINNED_GRAPH, (1,),
+            timing=((1, ("main1", "main2")),), timing_conflicts=(0,), order_narrowed=(1,),
+        )  # fmt: skip
 
     def fake_build(position, seed, max_nodes, block_overrides=None, verify=True, **_):
         log.append(("verify", seed, max_nodes, block_overrides, verify))
@@ -178,13 +181,17 @@ def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monk
         "game_key", "turn", "seed", "reason", "position", "block_overrides", "end", "path",
         "nodes", "root_options", "seconds", "gaps", "histories", "history_turns", "history_steps",
         "uncompared", "history_kills", "trigger_pruned", "detail", "differs", "kills",
-        "held_up", "held_unpriced", "held_detail", "history_detail",
+        "held_up", "held_unpriced", "held_detail", "history_detail", "timing",
+        "timing_conflicts", "order_narrowed",
     }  # fmt: skip
     assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
         "pinned", 5, [0, 1], 3, 2,
     )  # fmt: skip
     assert r["end"]["end"]["user_hand"] == ["Bear"] and r["block_overrides"] == OVERRIDES
     assert r["position"]["turn"] == 6
+    assert (r["timing"], r["timing_conflicts"], r["order_narrowed"]) == (
+        {"1": ["main1", "main2"]}, [0], [1],
+    )  # fmt: skip
     # One long-lived helper for every turn; each pinned turn is rebuilt once, unverified, in a
     # fresh process with the same seed, cap and overrides.
     assert [e for e in log if isinstance(e, str)] == ["start", "exit"]
@@ -565,6 +572,9 @@ def test_sampled_game_missing_from_the_replay_is_a_reason(tmp_path, monkeypatch)
     ]
     assert set(rows[0]) == set(rows[1])
     assert (rows[0]["gaps"], rows[0]["histories"], rows[0]["uncompared"]) == ([], 0, [])
+    assert (rows[0]["timing"], rows[0]["timing_conflicts"], rows[0]["order_narrowed"]) == (
+        {}, [], [],
+    )  # fmt: skip
     assert (funnel["not_in_replay"], funnel["pinned"]) == (1, 1)
 
 
