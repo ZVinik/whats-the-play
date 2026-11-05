@@ -41,6 +41,11 @@ def _trim_view(view: dict, named: set[int]) -> dict:
     return out
 
 
+_TOP = ("turn", "phase", "active", "stack", "combat")
+# Zones whose cards a step may name by ID alone; the rest of a player's keys are small values.
+_ZONES = ("hand", "battlefield", "graveyard", "exile")
+
+
 def _view_cards(view: dict):
     for side in ("expert", "opponent"):
         for zone in ("hand", "battlefield", "graveyard", "exile", "library"):
@@ -87,6 +92,59 @@ def _card_entry(view_card: dict, oracle: OracleDb) -> dict | None:
     return entry
 
 
+def _drop_abilities(view: dict, cards) -> None:
+    # A card the board draws as an image needs no rules text; one it draws as text (a token the
+    # oracle lacks) does.
+    for c in _view_cards(view):
+        if c.get("name") in cards:
+            c.pop("abilities", None)
+
+
+def encode_steps(before: dict, steps: list[dict], cards) -> list[dict]:
+    """Stores each helper step as the kind and extra fields plus `diff`, what changed from the view
+    before it (`before` for the first), so a run of views that mostly repeat stays small. Views are
+    trimmed as a node is: a step taken while a card is revealed must not carry the library. A card
+    that is unchanged in a zone list is its bare ID, so a moved or tapped card costs one object."""
+    out, prev = [], before
+    for step in steps:
+        view = _step_view(step, cards)
+        known = {c["id"]: c for c in _view_cards(prev)}
+        diff = {k: view[k] for k in _TOP if view.get(k) != prev.get(k)}
+        for side in ("expert", "opponent"):
+            changed = {}
+            for key, value in view[side].items():
+                if value == prev[side].get(key):
+                    continue
+                if key in _ZONES:
+                    value = [c["id"] if known.get(c["id"]) == c else c for c in value]
+                changed[key] = value
+            if changed:
+                diff[side] = changed
+        out.append({**{k: v for k, v in step.items() if k != "view"}, "diff": diff})
+        prev = view
+    return out
+
+
+def apply_step(before: dict, stored: dict) -> dict:
+    """The inverse of `encode_steps` for one step: the view the step shows."""
+    known = {c["id"]: c for c in _view_cards(before)}
+    out = deepcopy(before)
+    diff = stored["diff"]
+    out.update(deepcopy({k: diff[k] for k in _TOP if k in diff}))
+    for side in ("expert", "opponent"):
+        for key, value in diff.get(side, {}).items():
+            if key in _ZONES:
+                value = [known[c] if isinstance(c, int) else c for c in value]
+            out[side][key] = deepcopy(value)
+    return out
+
+
+def _step_view(step: dict, cards) -> dict:
+    view = _trim_view(step["view"], set())
+    _drop_abilities(view, cards)
+    return view
+
+
 def _source(node: dict) -> dict | None:
     """The trigger a choice node belongs to, for the site's prompt. A firing is reported on the edge
     where the trigger reaches the stack, so on a resolution choice (an enters trigger's target)
@@ -105,7 +163,11 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
         node = {k: v for k, v in n.items() if k not in _DROPPED_NODE_KEYS}
         node["state"] = _trim_view(n["state"], named)
         # Empty firings are left off so most options stay small; "What happened" lists the rest.
-        node["options"] = [{k: v for k, v in o.items() if k != "fired" or v} for o in n["options"]]
+        # Steps are encoded last, against the node's final state (see below).
+        node["options"] = [
+            {k: v for k, v in o.items() if k != "steps" and (k != "fired" or v)}
+            for o in n["options"]
+        ]
         if source := _source(n):
             node["source"] = source
         # From the untrimmed node: the groups compare the full views, which trimming cuts down.
@@ -113,22 +175,38 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
             node["alike"] = alike
         nodes.append(node)
 
-    # Built from the trimmed views, so a library card nothing names never gets an entry.
+    # Built from the trimmed views, so a library card nothing names never gets an entry. A token
+    # may exist only inside one edge's steps, so those views count too.
+    root_start = _trim_view(graph["root_start"], set()) if "root_start" in graph else None
+    edges = []
+    for node, n in zip(nodes, graph["nodes"], strict=True):
+        for opt, raw in zip(node["options"], n["options"], strict=True):
+            if raw.get("steps"):
+                edges.append((node, opt, raw["steps"]))
+    views = [n["state"] for n in nodes]
+    views += [_trim_view(s["view"], set()) for _, _, steps in edges for s in steps]
+    views += [root_start] if root_start else []
+    views += [_trim_view(s["view"], set()) for s in graph.get("root_steps", [])]
     cards: dict[str, dict] = {}
-    for n in nodes:
-        for c in _view_cards(n["state"]):
+    for view in views:
+        for c in _view_cards(view):
             name = c.get("name")
             if name and name not in cards and (entry := _card_entry(c, oracle)):
                 cards[name] = entry
-    # A card the board draws as an image needs no rules text; one it draws as text (a token the
-    # oracle lacks) does.
     for n in nodes:
-        for c in _view_cards(n["state"]):
-            if c.get("name") in cards:
-                c.pop("abilities", None)
+        _drop_abilities(n["state"], cards)
+    # After the nodes lose their `abilities`, so a first diff never records that as a change.
+    for node, opt, steps in edges:
+        opt["steps"] = encode_steps(node["state"], steps, cards)
+    root = {}
+    if root_start:
+        _drop_abilities(root_start, cards)
+        root["root_start"] = root_start
+        if graph.get("root_steps"):
+            root["root_steps"] = encode_steps(root_start, graph["root_steps"], cards)
 
     return {
-        "format": 1,
+        "format": 2,
         "id": puzzle_id,
         "seed": row["seed"],
         "root": graph["root"],
@@ -145,6 +223,7 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
             else {}
         ),
         "cards": cards,
+        **root,
         "nodes": nodes,
     }
 

@@ -570,6 +570,7 @@ def _puzzles(args: argparse.Namespace) -> int:
                 args.max_nodes,
                 block_overrides=row["block_overrides"] or None,
                 verify=False,
+                steps=True,  # the site plays each edge's events; expert-lines never needs them
                 helper_factory=ForgeHelper,
             )
             # The node count is a cheap check that this graph is the one the row pinned.

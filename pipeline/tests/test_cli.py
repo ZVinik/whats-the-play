@@ -148,7 +148,8 @@ def stub_run(monkeypatch, line=None, verified: dict | Exception = PINNED_GRAPH, 
             timing=((1, ("main1", "main2")),), timing_conflicts=(0,), order_narrowed=(1,),
         )  # fmt: skip
 
-    def fake_build(position, seed, max_nodes, block_overrides=None, verify=True, **_):
+    def fake_build(position, seed, max_nodes, block_overrides=None, verify=True, **asked):
+        assert "steps" not in asked  # only `wtp puzzles` pays for a view per event
         log.append(("verify", seed, max_nodes, block_overrides, verify))
         if isinstance(verified, Exception):
             raise verified
@@ -1159,3 +1160,9 @@ def test_counter_fallback_pin_is_rechecked(tmp_path, monkeypatch):
     # The fresh helper settled differently, so the pin rested on a nondeterministic replay.
     assert [e for e in log if e[0] == "settle"] == [("settle", 3)] * 2
     assert (row["reason"], row["detail"]) == ("nondeterministic", "counter_fallback:several")
+
+
+def test_puzzles_ask_the_helper_for_steps(tmp_path, monkeypatch):
+    builds: list = []
+    puzzle_run(monkeypatch, tmp_path, puzzle_rows("g1"), builds=builds)
+    assert builds[0][1]["steps"] is True

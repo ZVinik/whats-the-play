@@ -189,10 +189,13 @@ def build_graph(
     max_nodes: int = 5000,
     block_overrides: dict[str, Any] | None = None,
     verify: bool = True,
+    steps: bool = False,
     helper_factory: Callable[[], ForgeHelper] = ForgeHelper,
 ) -> dict[str, Any]:
     """The expert's turn from `position` as the helper's graph reply, without `id` and `ok`."""
     fields = {"position": position, "seed": seed, "max_nodes": max_nodes}
+    if steps:
+        fields["steps"] = True
     if block_overrides is not None:
         fields["block_overrides"] = block_overrides
 
