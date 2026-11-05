@@ -4,7 +4,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { choose, start, type Walk } from "../lib/walk";
 import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
-import type { Option, Puzzle, PuzzleNode, ViewCard } from "../lib/puzzle";
+import type { Option, Puzzle, PuzzleNode, RunStep, ViewCard } from "../lib/puzzle";
 import { CARD_BACK } from "../lib/interact";
 import Board from "./Board.svelte";
 
@@ -17,7 +17,7 @@ afterEach(() => {
 
 // The Board owns the walk through a bound prop; the getter/setter pair lets a test read what the Board did to it.
 // A reactive map holds it, as a parent's $state would, so the board redraws when the walk moves.
-function render(path: number[] = [], puzzle: Puzzle = fixture) {
+function render(path: number[] = [], puzzle: Puzzle = fixture, onlock: () => void = () => {}) {
   const held = new SvelteMap([["walk", path.reduce(choose, start(puzzle))]]);
   target = document.body.appendChild(document.createElement("div"));
   app = mount(Board, {
@@ -29,7 +29,7 @@ function render(path: number[] = [], puzzle: Puzzle = fixture) {
       set walk(w: Walk) {
         held.set("walk", w);
       },
-      onlock: () => {},
+      onlock,
     },
   });
   flushSync(); // bind:this (the table a menu is placed against) is set by an effect
@@ -1020,5 +1020,233 @@ describe("Board edges", () => {
     const one = rows(1);
     expect(rows(4)).toBeCloseTo(one + 3 * 0.11); // three more bottom strips; the band under them keeps its height
     render([], edges(1, 0)); // for afterEach
+  });
+});
+
+describe("Board playback", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  // The opponent's life tells which frame shows: each step sets a new total.
+  const life = () => target.querySelector('[aria-label^="The opponent\'s life"]')!.getAttribute("aria-label")!.replace(/\D+/g, "");
+  // jsdom has no `inert` and Svelte sets the property, so read it back as an expando.
+  const inert = (sel: string) => (target.querySelector(sel) as HTMLElement & { inert?: boolean }).inert;
+  const after = (ms: number) => {
+    vi.advanceTimersByTime(ms);
+    flushSync();
+  };
+  const step = (kind: RunStep["kind"], oppLife: number, extra: Partial<RunStep> = {}): RunStep => ({
+    kind,
+    ...extra,
+    diff: { opponent: { life: oppLife }, ...extra.diff },
+  });
+  const cards = { Bears: info("Bears"), Wolf: info("Wolf"), Shock: info("Shock") };
+  const board = (extra: Parameters<typeof view>[0] = {}) =>
+    view({ expert: { hand: [card(3, "Shock")], battlefield: [card(4, "Bears")] }, ...extra, opponent: { battlefield: [card(20, "Wolf")], ...extra.opponent } });
+  // Node 0 passes into node 1 (life 16, main 2, one extra action) through `steps`; opponent life starts at 20.
+  const run = (steps: RunStep[], extra: Partial<Puzzle> = {}) => {
+    const next = node(1, "priority", board({ phase: "MAIN2", opponent: { life: 16 } }), [
+      [0, { action: "pass" }, 2],
+      [1, { action: "activate", card: 4, ability: "x" }, 2],
+      [2, { action: "activate", card: 99, ability: "x" }, 2],
+    ]);
+    const p = puzzle([node(0, "priority", board({ opponent: { life: 20 } }), [[0, { action: "pass" }, 1]]), next, node(2, "end", board())], { cards, ...extra });
+    p.nodes[0].options[0].steps = steps;
+    return p;
+  };
+  const resolves = [step("resolve", 19, { card: 3 }), step("resolve", 18, { card: 4, ability: true })];
+  const attack = [
+    step("attackers", 19, { diff: { combat: [{ attacker: 4, blockers: [] }] } }),
+    step("blockers", 18, { diff: { combat: [{ attacker: 4, blockers: [20] }] } }),
+    step("damage", 17, { diff: { combat: [] } }),
+  ];
+  const pass = () => click([...target.querySelectorAll(".go-btn")].at(-1)!);
+
+  it("a pass plays its steps one per second", () => {
+    const r = render([], run(resolves));
+    pass();
+    expect(life()).toBe("19");
+    after(999);
+    expect(life()).toBe("19");
+    after(1);
+    expect(life()).toBe("18");
+    after(1000);
+    expect(life()).toBe("16");
+    expect(r.walk.path).toEqual([0]);
+  });
+
+  it("pauses before blocks until Continue", () => {
+    render([], run(attack));
+    pass();
+    const go = button("Continue to blocks") as HTMLButtonElement;
+    expect(go.disabled).toBe(false);
+    expect(go.closest("[inert]")).toBeNull();
+    after(5000);
+    expect(life()).toBe("19");
+    click(go);
+    expect(life()).toBe("18");
+    click(button("Continue to combat damage"));
+    expect(life()).toBe("17");
+    after(1000);
+    expect(life()).toBe("16");
+    expect(target.textContent).toContain("Main 2 · your move");
+  });
+
+  it("prompts are hidden mid-run", () => {
+    render([], run(resolves));
+    pass();
+    expect(target.textContent).not.toContain("your move");
+    expect(target.textContent).not.toContain("Other actions");
+    after(1000);
+    after(1000);
+    expect(target.textContent).toContain("Main 2 · your move");
+    expect(target.textContent).toContain("Other actions");
+  });
+
+  it("undo then the same option plays the run again", () => {
+    const r = render([], run(resolves));
+    pass();
+    after(1000);
+    after(1000);
+    click(button("Undo"));
+    expect(life()).toBe("20");
+    pass();
+    expect(r.walk.path).toEqual([0]);
+    expect(life()).toBe("19");
+    after(1000);
+    expect(life()).toBe("18");
+  });
+
+  it("skip jumps to the node", () => {
+    render([], run(attack));
+    pass();
+    click(button("Skip"));
+    expect(life()).toBe("16");
+    expect(target.textContent).toContain("Main 2 · your move");
+    expect((button("Skip") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("speed changes the pace", () => {
+    const pick = (v: string) => {
+      const sel = target.querySelector('select[aria-label="Speed"]') as HTMLSelectElement;
+      sel.value = v;
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      flushSync();
+    };
+    render([], run(resolves));
+    expect((target.querySelector('select[aria-label="Speed"]') as HTMLSelectElement).value).toBe("Normal");
+    pick("Fast");
+    pass();
+    after(499);
+    expect(life()).toBe("19");
+    after(1);
+    expect(life()).toBe("18");
+    click(button("Undo"));
+    pick("Slow");
+    pass();
+    after(1599);
+    expect(life()).toBe("19");
+    after(1);
+    expect(life()).toBe("18");
+  });
+
+  it("the board is inert mid-run", () => {
+    const r = render([], run(resolves));
+    pass();
+    expect(inert(".main")).toBe(true);
+    expect(inert(".zones.expert")).toBe(true);
+    // jsdom has no hit-testing, so a click gets through that a browser's inert would stop; the handler holds too.
+    cardEl(4).querySelector("button")?.click();
+    flushSync();
+    expect(r.walk.path).toEqual([0]);
+    after(1000);
+    after(1000);
+    expect(inert(".main")).toBe(false);
+  });
+
+  it("undo mid-run cancels the timer", () => {
+    const r = render([], run(resolves));
+    pass();
+    click(button("Undo"));
+    after(5000);
+    expect(r.walk.path).toEqual([]);
+    expect(life()).toBe("20");
+  });
+
+  it("lock in mid-run finishes the run", () => {
+    const onlock = vi.fn();
+    render([], run(resolves), onlock);
+    pass();
+    click(button("Lock in my play"));
+    expect(onlock).toHaveBeenCalledOnce();
+    expect(life()).toBe("16");
+  });
+
+  it("opening a puzzle with root steps plays them", () => {
+    const p = run([], { root_start: board({ phase: "UNTAP", opponent: { life: 20 } }), root_steps: resolves });
+    p.nodes[0].state = board({ opponent: { life: 17 } });
+    render([], p);
+    expect(life()).toBe("20");
+    after(1000);
+    expect(life()).toBe("19");
+    after(1000);
+    expect(life()).toBe("18");
+    after(1000);
+    expect(life()).toBe("17");
+  });
+
+  it("a move from the root does not replay the root steps", () => {
+    const p = run(resolves, { root_start: board({ phase: "UNTAP" }), root_steps: [step("resolve", 21, { card: 3 })] });
+    render([], p);
+    click(button("Skip"));
+    pass();
+    expect(life()).toBe("19");
+    after(1000);
+    expect(life()).toBe("18");
+  });
+
+  it("an edge without steps shows the node at once", () => {
+    const r = render([], run([]));
+    pass();
+    expect(life()).toBe("16");
+    expect(r.walk.path).toEqual([0]);
+    expect(inert(".main")).toBe(false);
+  });
+
+  it("the log grows with the frames", () => {
+    render([], run(resolves));
+    pass();
+    const log = () => target.querySelector(".log")!.textContent!;
+    expect(log()).toContain("Shock resolves");
+    expect(log()).not.toContain("Bears's ability resolves");
+    after(1000);
+    expect(log()).toContain("Bears's ability resolves");
+  });
+});
+
+describe("Board playback highlights", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  // The child node's own marks (the blue glow of a playable card, a choice's targets and dimming) belong to the board
+  // after the run, not to the older board the run is showing.
+  const v = (life: number) => view({ expert: { hand: [card(3, "Shock")], battlefield: [card(4, "Bears")] }, opponent: { life } });
+  const marked = (child: PuzzleNode, mark: string) => {
+    const p = puzzle([node(0, "priority", v(20), [[0, { action: "pass" }, 1]]), child, node(2, "end", v(16))], { cards: { Bears: info("Bears"), Shock: info("Shock") } });
+    p.nodes[0].options[0].steps = [{ kind: "resolve", card: 3, diff: { opponent: { life: 19 } } }];
+    render([], p);
+    click([...target.querySelectorAll(".go-btn")].at(-1)!);
+    expect(target.querySelector(mark)).toBeNull();
+    vi.advanceTimersByTime(1000);
+    flushSync();
+    expect(target.querySelector(mark)).not.toBeNull();
+  };
+
+  it("the playable glow waits for the run's end", () => {
+    marked(node(1, "priority", v(16), [[0, { action: "cast", card: 3 }, 2]]), ".playable");
+  });
+
+  it("a choice's marks wait for the run's end", () => {
+    marked(node(1, "discard", v(16), [[0, { cards: [4] }, 2]]), ".tgt");
   });
 });

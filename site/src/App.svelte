@@ -4,6 +4,7 @@
   import Credits from "./components/Credits.svelte";
   import { parseRoute } from "./lib/route";
   import { loadPuzzle } from "./lib/puzzle";
+  import type { Speed } from "./lib/play";
   import { start, type Walk } from "./lib/walk";
 
   let route = $state(parseRoute(location.hash));
@@ -23,6 +24,7 @@
     (Array.isArray(json) ? json : []).map((x) => x?.id).filter((id): id is string => typeof id === "string" && parseRoute(`#/p/${id}`).page === "puzzle");
 
   let walk: Walk | null = $state(null);
+  let speed: Speed = $state("Normal");
   let locked = $state(false);
   let error = $state("");
   const list = $derived(route.page === "list" ? get("puzzles/index.json").then(ids) : null);
@@ -47,7 +49,7 @@
   {#if route.page === "puzzle" && walk && !error}
     <!-- A disabled fieldset disables every button inside, so Lock in freezes the board without Board knowing. -->
     <fieldset disabled={locked}>
-      <Board bind:walk onlock={() => (locked = true)}>{@render title()}</Board>
+      <Board bind:walk bind:speed onlock={() => (locked = true)}>{@render title()}</Board>
     </fieldset>
     {#if locked}<Comparison {walk} />{/if}
   {:else}

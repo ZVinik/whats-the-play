@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { tick, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
-  import { logLines } from "../lib/play";
-  import type { Option, ViewCard, ViewPlayer } from "../lib/puzzle";
+  import { frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
+  import type { Option, View, ViewCard, ViewPlayer } from "../lib/puzzle";
   import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, nodesOf, type Walk } from "../lib/walk";
   import Card from "./Card.svelte";
@@ -13,13 +13,64 @@
 
   // `children` is the page title: App passes it in so the top bar is one row, with the controls inside the
   // fieldset that Lock in disables.
-  let { walk = $bindable(), onlock, children }: { walk: Walk; onlock: () => void; children?: Snippet } = $props();
+  // `speed` is the session's pace, held by App so it outlives a puzzle.
+  let { walk = $bindable(), onlock, speed = $bindable("Normal"), children }: { walk: Walk; onlock: () => void; speed?: Speed; children?: Snippet } = $props();
 
   const puzzle = $derived(walk.puzzle);
   const node = $derived(current(walk));
-  const view = $derived(node.state);
   const nodes = $derived(nodesOf(puzzle, walk.path));
-  const log = $derived(logLines(puzzle, walk.path));
+
+  // A run plays the steps between the board the player acted at and the node a move reached, one frame at a time. It is
+  // kept with the path it started on like `picked`, but a path can't tell a run from one that Undo dropped and a retake
+  // recreated, so every way out goes through stopRun. `from` and `lead` place its frames among `logLines`' frames: a move
+  // from the root skips the root run's frames, which played when the puzzle opened. `start` is the board the run began
+  // from, which `pausesAfter` needs to skip a pause over a phase-only change.
+  type Run = { at: string; fs: Frame[]; i: number; paused: boolean; from: number; lead: number; start?: View };
+  let play = $state<Run | null>(null);
+  const run = $derived(play?.at === walk.path.join() ? play : null);
+  // What the board draws: the run's frame, else the node. The final frame is the node's own state, so a node's clicks
+  // always use the node's IDs.
+  const view = $derived(run ? run.fs[run.i].view : node.state);
+  const log = $derived(logLines(puzzle, walk.path, run ? { from: run.from, i: run.i + run.lead } : undefined));
+
+  // The timer is an effect on the run, so dropping `play` (Undo, Skip, a new puzzle, unmount) clears it. `speed` is read
+  // untracked: a change takes effect at the next step, not by restarting this one.
+  function stopRun() {
+    play = null;
+  }
+  function begin(fs: Frame[], at: string, from: number, lead: number, start?: View) {
+    play = fs.length > 1 ? { at, fs, i: 0, paused: pausesAfter(fs, 0, start), from, lead, start } : null;
+  }
+  // The hook Task 5's motion hangs on: called once an advance has rendered, with the card rects from just before it.
+  const onframe = (_before: Map<number, DOMRect>, _prev: Frame, _next: Frame): void => {};
+  async function advance() {
+    const r = play;
+    if (!r) return;
+    const before = new Map([...(table?.querySelectorAll("[data-card]") ?? [])].map((e) => [Number(e.getAttribute("data-card")), e.getBoundingClientRect()]));
+    const i = r.i + 1;
+    play = i === r.fs.length - 1 ? null : { ...r, i, paused: pausesAfter(r.fs, i, r.start) };
+    await tick();
+    onframe(before, r.fs[r.i], r.fs[i]);
+  }
+  $effect(() => {
+    if (!run || run.paused) return;
+    const id = setTimeout(advance, SPEEDS[untrack(() => speed)]);
+    return () => clearTimeout(id);
+  });
+  // A puzzle opens with its root run, if it has steps; a new puzzle drops the old run.
+  $effect.pre(() => {
+    const p = puzzle;
+    untrack(() => (p.root_steps?.length ? begin(frames(p, [], 0), "", 0, 0) : stopRun()));
+  });
+
+  // What the Continue button says the run is going on to: the next boundary step, named as the log and bar name it.
+  const BOUNDARY = ["phase", "attackers", "blockers", "damage"];
+  const upNext = $derived.by(() => {
+    const s = run?.fs.slice(run.i + 1).find((f) => BOUNDARY.includes(f.step?.kind ?? ""))?.step;
+    if (!s) return "";
+    if (s.kind === "phase") return (STEPS[phaseStep(s.phase ?? "")]?.arena ?? "").toLowerCase();
+    return s.kind === "attackers" ? "attackers" : s.kind === "blockers" ? "blocks" : s.first_strike ? "first-strike damage" : "combat damage";
+  });
 
   // A selection or menu belongs to the node it was made on, so each is stored with the path it was made at and
   // reads as empty once the walk has moved. An effect that cleared them would race a click made right after mount.
@@ -57,6 +108,7 @@
   // A spell or ability is the one move that spends the pool; any other priority option untaps it. The payment node a
   // cast reaches is never shown: the site takes autoPay's pick and marks the step, so Undo takes it back with the cast.
   function take(o: Option, from?: Box) {
+    if (run) return; // inert stops a click in a browser; this stops one that reaches a handler some other way
     const held = pool; // marking the cast below makes `pool` read empty until the walk moves
     const priority = node.kind === "priority";
     const spending = priority && spends(o);
@@ -70,7 +122,10 @@
     const untap = priority && held.length > 0 && !spending;
     if (untap) tapped = { at: "", ids: [], cast: false }; // else an Undo to this node would tap them again
     notice = untap ? { at: w.path.join(), text: "Unspent mana: lands untapped" } : { at: "", text: "" };
+    const [source, was] = [node.state, walk.path.length];
+    const lead = was ? 0 : frames(puzzle, [], 0).length - 1;
     walk = w;
+    begin(frames(puzzle, w.path, was).slice(lead), w.path.join(), was, lead, source);
     if (move) move.at ??= w.path;
     land();
   }
@@ -131,16 +186,17 @@
   const step = $derived(phaseStep(view.phase));
   const isLand = (c: ViewCard) => !!c.name && !!puzzle.cards[c.name]?.land;
 
-  const pass = $derived(passOption(node));
-  const attack = $derived(node.kind === "attackers" ? attackOption(puzzle, node, selected as number[]) : undefined);
-  const noAttack = $derived(node.kind === "attackers" ? attackOption(puzzle, node, []) : undefined);
-  const others = $derived(node.kind === "priority" ? otherOptions(puzzle, node) : []);
+  // Mid-run the node's prompts would sit over an older board, so none of them show.
+  const pass = $derived(run ? undefined : passOption(node));
+  const attack = $derived(!run && node.kind === "attackers" ? attackOption(puzzle, node, selected as number[]) : undefined);
+  const noAttack = $derived(!run && node.kind === "attackers" ? attackOption(puzzle, node, []) : undefined);
+  const others = $derived(!run && node.kind === "priority" ? otherOptions(puzzle, node) : []);
   // A choice the board can show is answered by clicking cards and life circles; any other keeps the panel's list.
-  const board = $derived(boardChoice(node));
+  const board = $derived(!run && boardChoice(node));
   const sel = $derived(board ? selectable(puzzle, node) : new Set<Picked>());
   const matches = $derived(board ? choiceOptions(puzzle, node, selected) : []);
   const items = $derived.by(() => {
-    if (["priority", "attackers", "end", "payment"].includes(node.kind)) return [];
+    if (run || ["priority", "attackers", "end", "payment"].includes(node.kind)) return [];
     if (!board) return node.options.map((o) => ({ text: describe(o, node, puzzle), run: () => take(o) }));
     const none = choiceOptions(puzzle, node, [])[0];
     return [
@@ -149,7 +205,8 @@
     ];
   });
   const hint = $derived(
-    node.kind === "priority" ? `${STEPS[step]?.bar ?? "Your turn"} · your move`
+    run ? `${STEPS[step]?.bar ?? "Playing"} · ${run.paused ? "paused" : "playing"}`
+    : node.kind === "priority" ? `${STEPS[step]?.bar ?? "Your turn"} · your move`
     : node.kind === "end" ? "The turn is over · lock in your play"
     : node.kind === "attackers" ? "Choose attackers · click your creatures"
     : prompt(node),
@@ -190,6 +247,7 @@
 
   // A second click on a tapped land untaps it. Identical lands in a pile are interchangeable, so the pile's first stands in.
   function tapLand(id: number) {
+    if (run) return;
     tapped = { at: here, cast: false, ids: pool.includes(id) ? pool.filter((x) => x !== id) : [...pool, id] };
     picked = { at: here, ids: [], menu: null };
   }
@@ -206,7 +264,7 @@
   // or an untapped land that can tap for mana (the `mana` path of pick). A shadow, so nothing moves and no pile re-keys.
   // Gold wins: the dragged card, and the lands its pay preview taps, are gold instead.
   const playable = (seat: Seat, c: ViewCard, group: Picked[]) =>
-    node.kind === "priority" && seat === "expert" && dragging !== c.id && !group.some((id) => glow.has(id as number)) &&
+    !run && node.kind === "priority" && seat === "expert" && dragging !== c.id && !group.some((id) => glow.has(id as number)) &&
     (group.some((id) => cardOptions(puzzle, node, id as number).length > 0) ||
       (view.expert.battlefield.some((x) => x.id === c.id) && tappable(puzzle, c) && !group.every((id) => pool.includes(id as number))));
   const badTip = "Your tapped mana can't pay for this. Click a tapped land to untap it.";
@@ -219,7 +277,7 @@
 
   // Only a hand card with a cast or a land play can be dragged; an activate stays a click.
   const drag = (c: ViewCard) =>
-    node.kind === "priority" && castOptions(puzzle, node, c.id).length
+    !run && node.kind === "priority" && castOptions(puzzle, node, c.id).length
       ? {
           draggable: true,
           ondragstart: (e: DragEvent) => {
@@ -263,7 +321,7 @@
   // top of the library) also sits at the hand's right end, tagged by where it is. Read from the graph's options, not from
   // keywords; a graveyard activation is no cast, so it keeps only its pile's glow. The pile keeps the card too.
   const beside = $derived(
-    node.kind === "priority"
+    !run && node.kind === "priority"
       ? (["exile", "graveyard", "library"] as const).flatMap((zone) =>
           view.expert[zone]
             .filter((c) => castOptions(puzzle, node, c.id).length > 0)
@@ -491,7 +549,7 @@
 {#snippet zones(seat: Seat)}
   {@const p = view[seat]}
   {@const who = seat === "expert" ? "Your" : "The opponent's"}
-  <div class="zones {seat}">
+  <div class="zones {seat}" inert={!!run}>
     <div class="zone">
       <div class="library"><img src={CARD_BACK} alt="" /><span>{p.library_count}</span></div>
       <span class="label">Library</span>
@@ -499,7 +557,7 @@
     {#each ["graveyard", "exile"] as const as zone}
       {@const top = p[zone].at(-1)}
       {@const key = `${seat}-${zone}`}
-      {@const holds = p[zone].some((c) => (board ? sel.has(c.id) : cardOptions(puzzle, node, c.id).length > 0))}
+      {@const holds = !run && p[zone].some((c) => (board ? sel.has(c.id) : cardOptions(puzzle, node, c.id).length > 0))}
       {@const shown = open.includes(key) || (board && holds)}
       {@const img = top && imageFor(puzzle, top)}
       <div class="zone">
@@ -538,12 +596,12 @@
   <p class="notice">
     The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.
   </p>
-  <Controls bind:walk {node} {onlock} />
+  <Controls bind:walk bind:speed {node} running={!!run} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
 </header>
 
 <div class="arena" style:--table-h="{tableH}px">
   <div class="table" bind:this={table} bind:clientHeight={tableH}>
-    <div class="main" bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows={fit.rows}>
+    <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows={fit.rows}>
       {@render side("opponent")}
       <div class="centre">
         <span class="hint">{hint}</span>
@@ -554,7 +612,7 @@
 
     <aside class="rail">
       {@render zones("opponent")}
-      <div class="middle">
+      <div class="middle" inert={!!run}>
         {#if view.stack.length}
           <div class="stack" aria-label="The stack">
             <div class="stack-cards" style:--n={view.stack.length - 1}>
@@ -586,7 +644,10 @@
             </div>
           </details>
         {/if}
-        {#if node.kind === "attackers"}
+        {#if run}
+          <!-- Outside the inert parts: the one thing a click can do mid-run. -->
+          <button type="button" class="go-btn" disabled={!run.paused} onclick={() => advance()}>{run.paused ? `Continue${upNext ? ` to ${upNext}` : ""}` : "Playing…"}</button>
+        {:else if node.kind === "attackers"}
           <button type="button" class="go-btn attack" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
           <button type="button" class="sub" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
         {:else if pass}

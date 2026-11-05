@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { SPEEDS, type Speed } from "../lib/play";
   import type { PuzzleNode } from "../lib/puzzle";
   import { crossesReveal, reset, undo, undoSteps, type Walk } from "../lib/walk";
 
   // The top bar's buttons. The phase button (pass, Attack) is the Board's: it sits on the table.
-  type Props = { walk: Walk; node: PuzzleNode; onlock: () => void };
-  let { walk = $bindable(), node, onlock }: Props = $props();
+  // `onstop` drops the run: Skip is that alone, and Undo and Reset do it before the walk moves back, since a retaken option
+  // recreates the same path and the run could not tell.
+  type Props = { walk: Walk; node: PuzzleNode; running: boolean; speed: Speed; onstop: () => void; onlock: () => void };
+  let { walk = $bindable(), node, running, speed = $bindable(), onstop, onlock }: Props = $props();
 
   const LINES = {
     blocks: "You've seen the blocks. Going back will flag this attempt.",
@@ -16,19 +19,26 @@
   function back(go: (w: Walk) => Walk, steps: number) {
     const lines = [...crossesReveal(walk, steps)].map((k) => LINES[k]);
     if (lines.length) pending = { go, lines };
-    else walk = go(walk);
+    else {
+      onstop();
+      walk = go(walk);
+    }
   }
 </script>
 
 <div class="controls">
   <button type="button" class="btn" disabled={!walk.path.length} onclick={() => back(undo, undoSteps(walk))}>Undo</button>
   <button type="button" class="btn" disabled={!walk.path.length} onclick={() => back(reset, walk.path.length)}>Reset</button>
-  <button type="button" class="btn lock" class:pulse={node.kind === "end"} onclick={onlock}>Lock in my play</button>
+  <button type="button" class="btn" disabled={!running} onclick={onstop}>Skip</button>
+  <select class="btn" aria-label="Speed" bind:value={speed}>
+    {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
+  </select>
+  <button type="button" class="btn lock"class:pulse={node.kind === "end"} onclick={onlock}>Lock in my play</button>
   {#if pending}
     <div class="confirm popover" role="alertdialog" aria-label="Going back">
       {#each pending.lines as line}<p>{line}</p>{/each}
       <div class="row">
-        <button type="button" class="btn" onclick={() => { walk = pending!.go(walk); pending = null; }}>Go back</button>
+        <button type="button" class="btn" onclick={() => { onstop(); walk = pending!.go(walk); pending = null; }}>Go back</button>
         <button type="button" class="btn" onclick={() => (pending = null)}>Cancel</button>
       </div>
     </div>

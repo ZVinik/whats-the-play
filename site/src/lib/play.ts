@@ -183,3 +183,7 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
   const shown = cut ? all.length - frames(p, path, cut.from).length + cut.i : all.length - 1;
   return chunks.flatMap((c, k) => [...c.before.filter((b) => k <= shown || b.edge < from).flatMap((b) => b.lines), ...(k <= shown ? c.own : [])]);
 }
+
+// Milliseconds per step. Normal is the default; the choice is session state in App, never stored.
+export const SPEEDS = { Slow: 1600, Normal: 1000, Fast: 500 };
+export type Speed = keyof typeof SPEEDS;
