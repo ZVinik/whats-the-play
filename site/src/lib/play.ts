@@ -53,18 +53,18 @@ export function frames(p: Puzzle, path: number[], from: number): Frame[] {
 
 const BOUNDARY = new Set<string>(["phase", "attackers", "blockers", "damage"]);
 
-// Phase aside: a step into an empty upkeep changes nothing the player could see on the board.
+// Key order matters here: applyStep's spreads keep it, and node states are never compared. Phase aside: a step into an empty upkeep changes nothing the player could see on the board.
 const sameBoard = (a: View, b: View) => JSON.stringify({ ...a, phase: "" }) === JSON.stringify({ ...b, phase: "" });
 
 const opponentTargets = ({ step: s, view }: Frame) =>
   (s?.kind === "cast" || s?.kind === "trigger") && (s.player ?? s.fired?.player) === "opponent" && !!view.stack.at(-1)?.targets.length;
 
 // Whether playback holds on frame k (a node's own pause is not asked here: it always stops). The last stop is found by
-// replaying the rule from the first frame, so the answer needs nothing but `fs`. A run that begins with a step starts
-// from a board `fs` doesn't hold (the node before it), so its first pause is never skipped; one that begins at
-// `root_start` starts from that board.
-export function pausesAfter(fs: Frame[], k: number): boolean {
-  let last = fs[0].step ? undefined : fs[0].view;
+// replaying the rule from the first frame. A run that begins with a step starts
+// from a board `fs` doesn't hold (the node before it): `start` is that board, the last stop before the run, and
+// without it the first pause is never skipped. A run that begins at `root_start` starts from that board.
+export function pausesAfter(fs: Frame[], k: number, start?: View): boolean {
+  let last = start ?? (fs[0].step ? undefined : fs[0].view);
   for (let j = 0; ; j++) {
     const next = fs[j + 1]?.step?.kind;
     const stop = !!((next && BOUNDARY.has(next)) || opponentTargets(fs[j])) && !(last && sameBoard(fs[j].view, last));

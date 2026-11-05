@@ -97,6 +97,19 @@ describe("pausesAfter", () => {
     expect(run(trig("expert", [20]))).toEqual([false, false, false]);
   });
 
+  it("compares a run's first pause with the board it started from", () => {
+    const first = view({ phase: "MAIN1" });
+    const p = edge(first, [step("phase", { phase: "COMBAT_BEGIN" }, { phase: "COMBAT_BEGIN" }), step("phase", { phase: "MAIN2" }, { phase: "MAIN2" })], view({ phase: "MAIN2" }));
+    const fs = frames(p, [0], 0);
+    expect(pausesAfter(fs, 0)).toBe(true); // no known start: never skipped
+    expect(pausesAfter(fs, 0, first)).toBe(false);
+  });
+
+  it("follows an opponent's targeted cast", () => {
+    const cast = [step("cast", { stack: [item("Shock", [4], "opponent")] }, { player: "opponent", card: 3 }), step("resolve", { stack: [] })];
+    expect(run(cast)).toEqual([true, false, false]);
+  });
+
   it("skips a pause where only the phase changed", () => {
     const p = edge(view(), [], view(), {}, {
       root_start: view({ phase: "UNTAP" }),
