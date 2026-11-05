@@ -1,0 +1,379 @@
+# Plan 4b-2: Step-by-step play — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Everything that happens inside one click (a spell resolving, its triggers, an opponent's choice, a whole combat) plays on the board one step at a time, at a watchable pace. It stops at every phase change and combat step. "What happened" lists the steps in event order, including the triggers before the first decision. Cards move between steps.
+
+**Architecture:**
+- **Helper:** on request, each graph option gets `steps`: one board view per event in the run after the option's choice (a cast, a trigger, a resolution, deaths, a combat step, a phase). The graph gets `root_start` and `root_steps` for the run up to the first decision. Steps are evidence, like `fired`: they never touch the view, `fingerprint`, `merge_key` or which nodes exist.
+- **Pipeline:** only `wtp puzzles` asks for steps, so `expert-lines` and every measurement stay as they are. The puzzle file stores each step as a difference from the board before it. The format goes to 2.
+- **Site:** a pure module turns a walk into *frames* (one board per step, then the node). The board plays new frames on a timer, pausing before each phase or combat step and at the node. The log is built from the same frames. Motion is FLIP between consecutive frames.
+
+**Tech Stack:** Java 21 + Forge 2.0.15 (helper, TestNG); Python 3 (pipeline, pytest); Svelte 5 + TypeScript (site, vitest + jsdom).
+
+**Spec:** [docs/superpowers/specs/2026-11-04-plan-4b-part-1-design.md](../specs/2026-11-04-plan-4b-part-1-design.md): Goals 2–4, Anti-goals, Constraints, section "4b-2", and "Claude's calls" (read all of them first). Project spec: Board and interaction, in [the design](../specs/2026-10-23-whats-the-play-design.md).
+
+## Global Constraints
+
+- **CLAUDE.md:**
+  - Tests first, with small synthetic fixtures (set code `TST`); tests never read `data/`.
+  - No set code in source. Anything random takes an explicit seed.
+  - Comments explain why, never restate the code.
+  - No new dependency: animation is the Web Animations API and FLIP, as 4a's cast slide.
+  - The helper stays GPL-3.0 and offline.
+- **Site:**
+  - Renders puzzle content as text only (no `innerHTML`, `{@html}` or similar).
+  - Images only from `cards.scryfall.io` and `backs.scryfall.io`.
+  - The CSP (`site/vite.config.ts`, `style-src 'self'`) holds: style through CSSOM (`el.style`, Svelte's `style:`) and `el.animate`, never a `style` attribute in markup or an injected `<style>`.
+- **Line endings:** LF. Python writes with `write_bytes` or `newline="\n"`; `cli._write_lf` does it for JSON.
+- **Full samples only at gates** (docs/workflow.md). No task here may change any `expert-lines` row: steps are off unless asked for.
+- **Models:** implementers and per-task reviewers run on Sonnet; plan reviews, the Limited review and the final review on Opus.
+- **Helper briefs:** read [forge-helper/NOTES.md](../../../forge-helper/NOTES.md) before searching Forge source. Before reporting, append findings under "Plan 4b-2 Task N findings".
+- **UI briefs:** visual reference [docs/mockups/arena/](../../mockups/arena/) (the Arena look) and the brainstorm prototype `.superpowers/brainstorm/` (pacing). The implementer and the controller look at headless-Edge screenshots of real puzzles before the user does (docs/workflow.md, Habits).
+- **Step kinds** (data names; the site's log text in the last column):
+
+  | `kind` | When | Extra fields | Log line |
+  |---|---|---|---|
+  | `cast` | A spell or activated ability is put on the stack (not a trigger) | `player`, `card` (host ID) | "You cast Shock on Grizzly Bears" / "The opponent casts …"; an ability: "You activate X" |
+  | `trigger` | A trigger is put on the stack | `fired` (the firing, as in `fired`), `card` (host ID) | `firingText(fired)`, as 4a |
+  | `resolve` | A stack object has left the stack after resolving or fizzling | `card` (host ID), `fizzled: true` when it did | "Shock resolves" (or "… fizzles") |
+  | `deaths` | A state-based-action check moved cards off the battlefield | `cards` (their IDs) | none of its own: the notes say "X died" |
+  | `attackers` | Attackers are declared | | the attack lines, as 4a ("X attacks") |
+  | `blockers` | Blocks are declared, or Forge skips the declaration because nothing can block | | "X blocked by Y" / "X unblocked", then the simulated-blocks label when it applies |
+  | `damage` | Combat damage has been dealt, before state-based actions | `first_strike: true` for the first-strike step | "First-strike damage" / "Combat damage" |
+  | `combat_end` | End of combat | | "End of combat" |
+  | `phase` | Any other phase or step begins: `UNTAP`, `UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP` | `phase` | the phase name, from `STEPS` column 2 in `site/src/lib/text.ts` (~line 144) |
+
+  Each step also has `view`, the board just after the event (helper), or `diff` (puzzle file). Each step's log line is followed by its notes: `events.steps(before, after)` between that step's board and the one before it.
+- **Boundary kinds:** `phase`, `attackers`, `blockers`, `damage`, `combat_end`. Play pauses before each boundary step, except the first frame of a run. It also pauses at the node the run reaches.
+- **Speeds** (Claude's call, design): Slow 1.6 s, Normal 1.0 s, Fast 0.5 s per step. Normal is the default. The setting is held for the session only, with no storage.
+- **Size limit:** stop and revisit if the largest puzzle passes 300 KB gzipped (design).
+
+## Claude's calls in this plan (check these)
+
+- **Steps are opt-in per request** (`"steps": true`). Only `wtp puzzles` asks for them.
+  - **Why:** `expert-lines` builds graphs thousands of times, and a view per event would slow every measurement and grow every graph for nothing it uses.
+  - **It also makes the gate's equality check direct:** the same graph with and without steps, minus the step fields.
+- **Only the last segment is recorded.** Each run replays its path from the root, so a recorder that took views across the whole run would pay for every earlier edge again. Steps are taken only once the run has consumed its whole prefix.
+- **The final frame is the node itself**, not a step. A merged node's view may come from another run, with other IDs.
+  - **Motion into the final frame:** pairs cards by description (`events.entries`), never by ID. Every other frame pairs by ID.
+  - **Interaction:** the node's own state is what the board shows once the run ends, so clicks always use the node's IDs.
+- **Root steps play like any run** when the puzzle opens: from `root_start`, pausing at each phase (an `UNTAP` load stops at upkeep, draw, main 1). The design's stops "hold even when the player can't do anything there".
+- **Lock in during a run** finishes the run first (as Skip), then locks.
+- **Stack items have no IDs** in the view, and adding one would change every fingerprint. So a card going onto or off the stack is paired by name, as 4a's `land()` does.
+
+## Review Focus
+
+1. **A step view must not leak hidden cards.** A step taken while a card is revealed or drawn must not leak the expert's unrevealed library or the opponent's hidden cards into the file. Every step is trimmed as `_trim_view(view, set())` trims a node: the library becomes a count, and `abilities` are dropped where `cards` has the name. Task 2: `test_step_views_are_trimmed`, `test_hidden_cards_stay_hidden_in_steps`.
+2. **A merged child with other IDs must not send a card across the board.** If the last step's ID 12 is a Bear and the child's ID 12 is a Forest, pairing by ID flies the Bear to the Forest. Task 5: `final frame pairs by description`.
+3. **Undo, Reset or Lock in mid-run.** None may leave a timer advancing a run the walk has left. While a frame other than the node is shown, a click on the board must never choose an option of the child. Task 4: `undo mid-run cancels the timer`, `the board is inert mid-run`.
+4. **An edge with no steps** (a target choice, a payment) plays no frames and still logs its notes. A format-1 file shows "unsupported puzzle format", never a blank page. Task 3: `an edge without steps gives one frame`, `format 1 is refused`.
+5. **Fast speed shorter than an animation, or reduced motion.**
+   - At Fast (0.5 s), a slide from the previous step must be finished or cancelled before the next starts, and no ghost card stays behind.
+   - With `prefers-reduced-motion`, steps still play at the chosen pace, without slides.
+   - Task 5: `a new frame finishes the last frame's animations`, `reduced motion plays without slides`.
+
+---
+
+### Task 0: Baseline (controller, before any code)
+
+- [ ] Copy today's 43 puzzles (`site/public/puzzles/*.json`, gitignored) to the scratch folder as the baseline. Record each file's gzipped size, and the largest and median.
+- [ ] Time `python -m wtp puzzles --set HOB --held-up` on the current jar (wall clock) for the gate's comparison.
+
+### Task 1: The helper records steps
+
+**Files:**
+- Modify: `forge-helper/src/main/java/wtp/helper/TurnRunner.java`:
+  - a new nested recorder `StepLog`, beside `Firings` (~lines 72–171);
+  - `AtChoice` and `AtEnd` (~lines 41–56) gain `JsonArray steps`;
+  - `run`/`drive` (~lines 198–248) take `boolean recordSteps`;
+  - the end and choice returns in `steps(...)` (~lines 250–293) pass the log's steps.
+  - **Name clash:** `TurnRunner` already has a private method `steps`; the new class is `StepLog`.
+- Modify: `forge-helper/src/main/java/wtp/helper/GraphBuilder.java`:
+  - `build` (~line 59): an overload with `boolean steps`; the 4-argument form passes `false`.
+  - `visit` (~line 129) keeps the run's steps like `fired`. The option assembly (~lines 81–94) adds `"steps"` when recording.
+  - The reply (~lines 100–111) adds `root_start` and `root_steps` when recording.
+- Modify: `forge-helper/src/main/java/wtp/helper/Main.java`, the `graph` handler (~lines 75–86): a boolean `steps` field, default false; a non-boolean is a `BadRequest`.
+- Modify: `forge-helper/src/main/java/wtp/helper/Combat.java`, only if the blockers step needs the same skipped-declaration hook `Firings.declared` uses (`Opponent.unblockable`, and the event subscription ~line 217).
+- Modify: `forge-helper/README.md`: a "Steps" section after "Firings" (~line 165).
+- Test: a new `forge-helper/src/test/java/wtp/helper/StepsTest.java`. Use `GraphTest.build`, `nodes`, `option` and `firedAlong` (GraphTest ~lines 20–45, 511–520) and `RunnerTest.id`.
+
+**Read first:** NOTES.md ("Where things are", and every 3c Task 4 and 4a Task 2a finding). README "Graph", "Firings" and "Block overrides". `TurnRunner.java` whole (317 lines). `GraphBuilder.java` whole (161 lines). Forge: `zone/MagicStack.java` around lines 498–640 and 760–770 (cast, resolved, removed-from-stack events), `phase/PhaseHandler.java` lines 196–216 (`GameEventTurnPhase`), 490–505 (combat end), 600–830 (declarations), `GameAction.checkStateEffects` (~line 1400).
+
+**Interfaces:**
+
+*Produces* (README "Steps" documents it; Task 2 consumes it):
+- Request: `{"cmd":"graph", ..., "steps": true}`.
+- Each option gets `"steps": [step, ...]`, possibly `[]`, and only when asked. A step is `{"kind": <kind>, <extra fields>, "view": <View>}`, with kinds and fields from Global Constraints. IDs in steps are the run's own, which are the source node's view IDs (the same argument as `targets`, GraphBuilder ~line 88).
+- The graph adds `"root_start": <View at load, before the first main-loop step>` and `"root_steps": [...]`, the run up to the first decision. Both only when asked.
+- **Never:** steps enter `View.of`, `fingerprint`, `merge_key` or `blockKey`; they never change which nodes or options exist, or their order. Steps depend only on the parent position and the option.
+- **Which events map to which kinds** is the implementer's call; record the mapping in NOTES. The known hooks:
+  - `GameEventSpellAbilityCast` (`isTrigger()` separates `cast` from `trigger`);
+  - `GameEventSpellResolved` fires *before* `finishResolving` moves the card off the stack (MagicStack ~line 635), so `resolve` needs a later point, e.g. `GameEventSpellRemovedFromStack` (~line 767);
+  - `GameEventTurnPhase`, `GameEventAttackersDeclared`, `GameEventBlockersDeclared`, `GameEventCombatEnded`.
+  - **`damage` has no event of its own:** `PlayerDamaged` and `CardDamaged` fire inside `dealDamage`. Find a point after the whole damage event and before state-based actions, and say where in NOTES.
+  - **`deaths`:** one step per state-based-action check that moved cards off the battlefield, viewed after the check.
+- **A view that throws inside an event** rejects the run with `step_unread`, as `firing_unread` does. It happens only when steps are asked for.
+
+- [ ] **Step 1: Write the failing tests** in `StepsTest.java`, each on a synthetic position (GraphTest's string fixtures, e.g. `PRIDEMATE`, `DOOM_BLADE`):
+  - `noStepsUnlessAsked`: `GraphBuilder.build(p, 1, 5000, Map.of())` has no `steps` on any option and no `root_steps`.
+  - `stepsChangeNothingElse`: for `PRIDEMATE`, `DOOM_BLADE` and a combat fixture, the graph with steps, with every `steps`, `root_steps` and `root_start` removed, `equals` the graph without.
+  - `castAndResolveInOrder`: casting Chaplain's Blessing in `PRIDEMATE`:
+    - the payment edge holds `cast` (its view's stack top is Chaplain's Blessing);
+    - the pass edge after it holds `resolve`, then `trigger` (the Pridemate's, `fired` equal to `PRIDEMATE_FIRED`), then a second `resolve`;
+    - the kinds come in exactly that order.
+  - `removalThenDeath`: Doom Blade on Grizzly Bears. The resolving edge's steps include `resolve`, and the Bears is in the opponent's graveyard in the view of that step or the next `deaths`, never later.
+  - `lethalDamageGivesDamageThenDeaths`: the expert's 3/3 attacks into an untapped opponent 2/2 that blocks (a block override). The steps are `attackers`, `blockers`, `damage` (the 2/2 has 3 damage and is still on the battlefield), `deaths` (`cards` holds the 2/2's ID), `combat_end`, `phase` `MAIN2`, in that order.
+  - `firstStrikeHasItsOwnDamageStep`: a first striker gives `damage` with `first_strike: true`, then `damage` without.
+  - `unblockableCombatStillGivesBlockers`: no untapped opposing creature. Still a `blockers` step, with an empty `combat` blockers list.
+  - `rootStepsFromAnUntapLoad`: `rootFiredHoldsUpkeepTriggers`' position (GraphTest ~line 537). `root_start.phase` is `UNTAP`; `root_steps` hold `phase` `UPKEEP`, the Arena's `trigger` and `resolve`, `phase` `DRAW` and `phase` `MAIN1`, in order.
+  - `lastStepMatchesASettledChild`: for every option whose child is a priority, attackers or end node built on that run (the child's `path` is the parent's plus `index`) and has steps, the last step's view equals the child's `state`.
+  - `sameRequestSameBytes`: two builds with steps are byte-identical (as `sameInputSameBytes`, ~line 95).
+  - `stepsFieldMustBeBoolean`: in MainTest's style, `"steps": 1` is a `bad_request`.
+- [ ] **Step 2: Run them to verify they fail.**
+  Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test -Dtest=StepsTest`
+  Expected: compile failure or FAIL on the new tests.
+- [ ] **Step 3: Implement** `StepLog`, the plumbing and the README "Steps" section.
+  - **When it records:** `StepLog` records a step only while `chooser.consumed().size() == prefixLength`, so each run pays only for its own edge.
+  - **The README section:** the step shape, the kinds table, "evidence like firings", the IDs sentence, and that the last step need not equal the child (a cast's card moves to the stack before payment with no event; a merged child has other IDs).
+- [ ] **Step 4: Run the helper suite.**
+  Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test`
+  Expected: all pass, the existing graph tests unchanged.
+- [ ] **Step 5: Append** "Plan 4b-2 Task 1 findings" to NOTES.md: the event-to-kind mapping, the damage and deaths hooks, and anything surprising.
+- [ ] **Step 6: Commit** `git commit -m "feat(helper): graphs record each edge's steps on request"`
+
+### Task 2: Steps into the puzzle file (format 2)
+
+**Files:**
+- Modify: `pipeline/src/wtp/forge.py`, `build_graph` (~lines 185–209): `steps: bool = False`, sent as `"steps": True` only when set.
+- Modify: `pipeline/src/wtp/cli.py`, `_puzzles` (~line 567): `steps=True`.
+- Modify: `pipeline/src/wtp/puzzle.py`:
+  - `build_puzzle` (~lines 100–149): `"format": 2`; each option's `steps` encoded; `root_start` and `root_steps`;
+  - the `cards` loop (~lines 117–128) also walks step views;
+  - new functions `encode_steps` and `apply_step`.
+- Modify: `pipeline/tests/fake_helper.py`, only if a test needs a canned `steps` field.
+- Modify: `docs/puzzle-format.md`: title "format 2"; a `steps` paragraph after the option paragraph; `root_start`/`root_steps`.
+- Test: `pipeline/tests/test_puzzle.py`, `pipeline/tests/test_cli.py`.
+
+**Read first:** Task 1's Interfaces. `puzzle.py` whole (163 lines). docs/puzzle-format.md.
+
+**Interfaces:**
+
+*Produces* (the site's Task 3 decodes exactly this):
+- `encode_steps(before: dict, steps: list[dict], cards: set[str]) -> list[dict]`. `before` is the trimmed view the first step differs from; `cards` is the names with a `cards` entry, whose `abilities` are dropped.
+- A stored step: the kind and its extra fields, plus `"diff"`. Each step's view is first trimmed as `_trim_view(view, set())`. Then `diff` holds only what changed from the view before:
+  - **Top-level keys** `turn`, `phase`, `active`, `stack`, `combat`: the whole new value.
+  - **`"expert"` / `"opponent"`:** an object with only the changed player keys.
+    - `life`, `lands_played`, `pool`, `library_count`, `command`, `library`: the whole new value.
+    - Zones `hand`, `battlefield`, `graveyard`, `exile`: the whole new list in order. Each element is either the bare card ID (an int: the card is unchanged from the view before, in whichever zone it was) or the full card object.
+- `apply_step(before: dict, stored: dict) -> dict`: the inverse. Used by tests and the gate.
+- **The option and the root:**
+  - The option's `steps` holds the encoded list. It differs from the option's source node's trimmed `state` and is left off when empty.
+  - `root_start` is the trimmed start view. `root_steps` is its encoded list and is left off when empty. Both are absent when the graph has none.
+- **Unchanged:** `fired` is kept as today; the comparison reads it.
+
+- [ ] **Step 1: Write the failing tests** in `test_puzzle.py`:
+  - `test_steps_round_trip`: for a synthetic edge with three steps (a cast, a resolve, a death), applying each stored step in turn to the source's trimmed state gives each step's trimmed view.
+  - `test_unchanged_card_is_its_id`: a step that taps one of two lands stores the other as a bare int.
+  - `test_step_views_are_trimmed`: a step view whose expert library holds a named card stores `library_count` and `library: []`.
+  - `test_hidden_cards_stay_hidden_in_steps`: an opponent hidden card `{"id": 9, "hidden": true}` in a step is stored without a name, and `cards` gains no entry from it.
+  - `test_abilities_dropped_in_steps`: a named card's `abilities` are gone in the step; a token the oracle lacks keeps them.
+  - `test_card_only_in_a_step_gets_an_entry`: a token created and killed inside one edge appears in `cards`.
+  - `test_root_steps`: a graph with `root_start` and `root_steps` gives both.
+  - `test_no_steps_no_fields`: a graph without steps gives `format` 2 and no `steps`, `root_start` or `root_steps` keys.
+  - In `test_cli.py`: the `puzzles` command asks the (fake) helper for `steps: true`, and `expert-lines` never does.
+- [ ] **Step 2: Run them to verify they fail.**
+  Run: `cd pipeline && ../.venv/Scripts/python.exe -m pytest tests/test_puzzle.py tests/test_cli.py -q`
+  Expected: the new tests FAIL.
+- [ ] **Step 3: Implement** the functions, the fields and the puzzle-format.md text.
+- [ ] **Step 4: Run the Python suite.**
+  Run: `cd pipeline && ../.venv/Scripts/python.exe -m pytest -q`
+  Expected: all pass.
+- [ ] **Step 5: Commit** `git commit -m "feat(pipeline): puzzle format 2 stores each edge's steps as differences"`
+
+### Gate A: Regenerate and measure (controller; stop for the user)
+
+- [ ] Rebuild the jar. Regenerate the 43 puzzles with `wtp puzzles --set HOB --held-up`.
+- [ ] **Identical graphs apart from steps.** A scratch script builds each pinned row's graph with and without steps (`build_graph(..., steps=True/False)`). It requires equality after removing `steps`, `root_steps` and `root_start`.
+- [ ] **Puzzles identical apart from steps.** Each new file, with `format`, `steps`, `root_start` and `root_steps` removed, equals its Task 0 baseline file.
+- [ ] **Report:**
+  - **Sizes:** largest and median gzipped, against the baseline. Over 300 KB gzipped: stop and revisit with the user. The cheapest lever is dropping unchanged parts of the view.
+  - **Wall time:** of `wtp puzzles`, against Task 0's.
+  - **Kinds:** the count of each step kind.
+  - **Mismatches:** how many settled-child edges end with a last step that differs from the child, compared with IDs removed and zones sorted, with three examples.
+- [ ] Stop. The user reviews the numbers before the site work starts.
+
+### Task 3: Frames and the log in event order (site lib)
+
+**Files:**
+- Modify: `site/src/lib/puzzle.ts`:
+  - `format: 2` (~line 85) and `loadPuzzle` (~line 101), which refuses any other format with the existing message;
+  - a new `RunStep` type;
+  - `Option.steps?: RunStep[]` (~line 56);
+  - `Puzzle.root_start?: View`, `Puzzle.root_steps?: RunStep[]`.
+- Create: `site/src/lib/play.ts`.
+- Modify: `site/src/components/Board.svelte`: the `log` derivation (~lines 42–52) and `cast()` (~lines 32–40) move into `play.ts`. The log markup (~lines 636–643) shows phase lines as headings.
+- Modify: test fixtures in `site/src/components/Board.test.ts` and `site/src/lib/*.test.ts` that build puzzles: `format: 2`.
+- Test: a new `site/src/lib/play.test.ts`; the "Board log" groups in `Board.test.ts` (~lines 757–846).
+
+**Read first:** Task 2's Interfaces. `puzzle.ts`, `walk.ts`, `events.ts` whole. `Board.svelte` lines 1–60.
+- **Name clash:** `events.ts` already exports a function `steps` and a type `Step` (the notes between two views). Leave them; the new names are `RunStep`, `Frame`, `frames`.
+
+**Interfaces:**
+
+*Produces* (Tasks 4 and 5 consume them):
+- `type RunStep = { kind: "cast" | "trigger" | "resolve" | "deaths" | "attackers" | "blockers" | "damage" | "combat_end" | "phase"; diff: Diff; player?: "expert" | "opponent"; card?: number; fired?: Firing; fizzled?: boolean; cards?: number[]; first_strike?: boolean; phase?: string }`. Also `Diff`, as Task 2 stores it.
+- `applyStep(before: View, s: RunStep): View`: pure. A bare-int element is looked up by ID across `before`'s zones of both players.
+- `type Frame = { view: View; step?: RunStep; edge: number; final: boolean }`:
+  - `edge` is the path position of the option the frame belongs to, or -1 for the root's;
+  - `final` marks a node's own state, the last frame of the walked edges.
+- `frames(p: Puzzle, path: number[], from: number): Frame[]`:
+  - **The frames:** those of path positions `from` to the end: each walked edge's step views, applied from that edge's source node state, then the last node's state (`final: true`).
+  - **`from = 0`** also prefixes the root's frames: `root_start`, then `root_steps`.
+  - **Intermediate nodes** (a payment the site chose, a targets node) give no frame of their own.
+- `pausesAfter(fs: Frame[], k: number): boolean`: true when `fs[k + 1]` is a boundary step (Global Constraints).
+- `logLines(p: Puzzle, path: number[], upTo?: number): { text: string; heading?: boolean }[]`:
+  - **Content:** the log for the whole walk, frame by frame up to frame `upTo` of `frames(p, path, 0)` (all when absent). Each step gives its line (Global Constraints table), then `events.steps(prevView, frame.view)`'s notes. Each final frame gives the notes from the frame before it.
+  - **Wording kept from 4a:** a `cast` step's line is today's `cast()` wording, using the step view's top stack item's targets. The simulated-blocks label follows the `blockers` step of the edge `blocksStep` names.
+  - **Phases:** `phase` lines are `heading: true`.
+
+- [ ] **Step 1: Write the failing tests** in `play.test.ts`, on small `TST` puzzles built in the test:
+  - `applyStep keeps unchanged cards by ID`, `applyStep replaces only changed keys`.
+  - `frames of a pass that resolves a creature`: views equal to the encoded steps' views, then the child node, `final` only on the last.
+  - `an edge without steps gives one frame`: the child node alone.
+  - `frames from 0 start at root_start`.
+  - `a payment the site chose gives no frame of its own`: a cast, auto payment, priority.
+  - `pauses before every boundary but the first frame`. The steps `attackers`, `trigger`, `blockers`, `damage`, `deaths`, `combat_end`, `phase MAIN2` (frames 0–6, then the node) pause after frames 1, 2, 4 and 5 (before `blockers`, `damage`, `combat_end`, `phase`), and after nothing else.
+  - `log lines in event order`: a pass that resolves Pridemate's Blessing gives the resolve line, the trigger's line, the life note and the second resolve line, in that order.
+  - `the log lists root triggers`: `root_steps` with a trigger give its line before main 1's heading.
+  - `the simulated label follows the blockers step`.
+  - `format 1 is refused`: `loadPuzzle({format: 1})` throws "unsupported puzzle format".
+- [ ] **Step 2: Run them to verify they fail.**
+  Run: `cd site && npx vitest run src/lib/play.test.ts`
+  Expected: FAIL (no module).
+- [ ] **Step 3: Implement** `play.ts`, the types, and the Board's log from `logLines`. Update the `Board log` tests in `Board.test.ts` whose expected order changes, and only those. For each, say in the report what changed and why the new order is the event order.
+- [ ] **Step 4: Run the site suite and the type check.**
+  Run: `cd site && npx vitest run && npx svelte-check`
+  Expected: all pass, 0 errors.
+- [ ] **Step 5: Commit** `git commit -m "feat(site): frames from each edge's steps; the log in event order"`
+
+### Task 4: The board plays the steps
+
+**Files:**
+- Modify: `site/src/components/Board.svelte`:
+  - a `play` state, kept with the path it started on like `picked` (~line 57);
+  - `shown`, the frame's view, replaces `view = node.state` (~line 23) everywhere the board draws;
+  - the phase button area (~lines 610–625) shows Continue at a pause.
+- Modify: `site/src/components/Controls.svelte` (~lines 23–26): Skip and the speed select; `onlock` finishes a run first.
+- Modify: `site/src/App.svelte`, only as needed to pass the speed down. It is session state: a module-level `$state`, no storage.
+- Test: a new `describe("Board playback")` in `site/src/components/Board.test.ts`, using `vi.useFakeTimers()`.
+
+**Read first:** Task 3's Interfaces. `Board.svelte` lines 1–110 and 600–645. `Controls.svelte` whole. `walk.ts` (`undo`, `reset`, `chooseAuto`).
+
+**Interfaces:**
+
+*Consumes:* `frames`, `pausesAfter`, `logLines` (Task 3).
+
+*Produces* (Task 5 consumes it):
+- `play = { at: string; fs: Frame[]; i: number; paused: boolean }`.
+  - **Starting:** a forward move (`take`, a board choice) sets `fs = frames(puzzle, walk.path, previousLength)` and `i = 0`. Opening a puzzle sets `fs = frames(puzzle, [], 0)` when it has root steps.
+  - **Advancing:** a timer at the chosen speed advances `i`. It sets `paused` where `pausesAfter(fs, i)`.
+  - **Ending:** the run ends at the last frame (the node).
+- `shown: View`: `play.fs[play.i].view` mid-run, else `node.state`. The log shows `logLines(puzzle, walk.path, …)` up to the shown frame.
+- `onframe(before: Map<number, DOMRect>, prev: Frame, next: Frame)`: a hook called after each advance has rendered (after `tick()`). The rects are taken just before the advance. It is a no-op here; Task 5 fills it.
+
+*Behaviour:*
+- **Mid-run, the table and hand are `inert`:** no option can be chosen while a frame other than the node shows.
+- **At a pause,** the phase button reads "Continue" and resumes the run.
+- **Skip** jumps to the node, with no pauses.
+- **Undo, Reset and a new puzzle** drop the run and clear its timer. Undo never lands mid-run: it goes back over the user's own moves, as today.
+- **Lock in** skips, then locks.
+- **The speed select** has Slow, Normal and Fast, with Normal the default (Global Constraints). Changing it takes effect at the next step.
+
+- [ ] **Step 1: Write the failing tests** in `Board.test.ts`, "Board playback", on a `TST` puzzle with a two-step pass and an attack with boundaries:
+  - `a pass plays its steps one per second`: after the click the board shows frame 0; after 1000 ms frame 1; then the node.
+  - `pauses before blocks until Continue`.
+  - `skip jumps to the node`.
+  - `speed changes the pace`: Fast advances at 500 ms, Slow at 1600 ms.
+  - `the board is inert mid-run`: clicking a hand card mid-run changes nothing.
+  - `undo mid-run cancels the timer`: after Undo, advancing the clock changes nothing and the parent node shows.
+  - `lock in mid-run finishes the run`: `onlock` is called and the node shows.
+  - `opening a puzzle with root steps plays them`.
+  - `an edge without steps shows the node at once`: a targets choice.
+  - `the log grows with the frames`: mid-run, the log holds only the lines up to the shown frame.
+- [ ] **Step 2: Run them to verify they fail.**
+  Run: `cd site && npx vitest run src/components/Board.test.ts`
+  Expected: the new tests FAIL.
+- [ ] **Step 3: Implement.** The existing `depart`/`land` cast slide (~lines 107–159) stays working until Task 5 replaces it; its "Board motion" tests keep passing.
+- [ ] **Step 4: Run the site suite and the type check.**
+  Run: `cd site && npx vitest run && npx svelte-check`
+  Expected: all pass, 0 errors.
+- [ ] **Step 5: Screenshot check.** Headless Edge on HOB-003 (attack with blocks) and HOB-009 (an enters trigger). Capture mid-run at a blocks pause and at the node, at 1600×1000. Compare with docs/mockups/arena/: the board must not jump or resize between frames (4a's layout-stability check, scale 1 and 1.5, still passes).
+- [ ] **Step 6: Commit** `git commit -m "feat(site): auto-play each run step by step, pausing at phases and combat steps"`
+
+### Task 5: Motion and targeting arrows
+
+**Files:**
+- Create: `site/src/lib/motion.ts`: pure pairing, plus the DOM calls.
+- Create: `site/src/components/Arrows.svelte`: an SVG overlay inside `.table`.
+- Modify: `site/src/components/Board.svelte`:
+  - `onframe` (Task 4) calls `motion.ts`;
+  - `depart`/`land` (~lines 107–159) are replaced, keeping their rules: a dragged cast starts at the drop point; stack items are found by name;
+  - the zone rail (~lines 540–560) gets `data-zone="<seat>-<zone>"` on each zone's label for ghosts to fly to.
+- Modify: `site/src/components/Card.svelte`: a damage flash when `damage` rises between frames (the builder's call: a red flash and the number).
+- Test: a new `site/src/lib/motion.test.ts`; "Board motion" in `Board.test.ts` (~line 847), with `el.animate` mocked.
+
+**Read first:** Task 4's Interfaces. `Board.svelte` lines 100–160 and 290–360 (layout and combat positions). `events.ts` `entries` (~line 8). docs/mockups/arena/. The design's Anti-goals ("A board that jumps", "Tedium").
+
+**Interfaces:**
+
+*Consumes:* `onframe`, `Frame` (Tasks 3–4); `events.entries`.
+
+*Produces:*
+- `pairs(prev: Frame, next: Frame): [number, number][]`. These are `[prevId, nextId]` pairs of cards to slide. By ID when `next.final` is false. By description (`entries`' `desc` and `group`) when it is true, so a merged node's other IDs never pair wrong cards.
+- `leaving(prev: View, next: View): { id: number; to: string }[]`: cards gone from the battlefield or hand, with their destination's `data-zone` key. Their ghost (a `cloneNode` of the old element, positioned through `el.style` in an overlay) flies there and fades.
+- `slide(el, from: DOMRect)`: 4a's FLIP (`translate` + `scale`, 350 ms, `ease-out`).
+  - **At Fast,** the duration is capped below the step time.
+  - **Before a new frame's motion,** the last frame's running animations are finished (`getAnimations().forEach(a => a.finish())`) and their ghosts removed.
+  - **Reduced motion:** `prefers-reduced-motion` skips every animation and ghost, and the steps still play.
+- **Arrows:** `Arrows.svelte` draws a line from the stack's top item's card to each of its targets (cards by `data-card`; players by their life emblem). It shows whenever the shown view's stack holds an item with targets, mid-run or at a node, and is re-measured on each frame and on resize. Opponent items' arrows are shown too.
+- **Combat motion comes from pairing:** attackers stepping forward and blockers moving into place are FLIP of the same IDs into 4a's combat positions. Combat damage shows by the damage flash and the life emblems' change.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `motion.test.ts`:
+    - `pairs by ID mid-run`;
+    - `final frame pairs by description`: a last step with Bear 12 and Forest 13, and a node with Bear 40 and Forest 12, pair `[12, 40]` and `[13, 12]`;
+    - `a dying creature leaves for its graveyard`;
+    - `a bounced card leaves for the hand`;
+    - `an exiled card leaves for exile`.
+  - `Board.test.ts`, "Board motion":
+    - `an attacker slides into its combat slot` (`animate` called on its element);
+    - `a new frame finishes the last frame's animations`;
+    - `no ghost stays behind after two fast frames`;
+    - `reduced motion plays without slides` (`animate` never called, frames still advance);
+    - `a cast from the hand slides to the stack`;
+    - `a dragged cast starts at the drop point`. These replace the depart/land tests they supersede.
+  - `Arrows`:
+    - `an arrow per target`: Shock on the stack targeting a creature and a player gives two lines;
+    - `no arrows without targets`.
+- [ ] **Step 2: Run them to verify they fail.**
+  Run: `cd site && npx vitest run src/lib/motion.test.ts src/components/Board.test.ts`
+  Expected: the new tests FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run the site suite, the type check and the layout-stability check.**
+  Run: `cd site && npx vitest run && npx svelte-check`, then the 4a layout-stability check over all 43 puzzles.
+  Expected: all pass, 0 errors; the stability check passes at scale 1 and 1.5.
+- [ ] **Step 5: Screenshot check:**
+  - **Motion:** headless Edge frames mid-slide (a death, an attack, blocks) on HOB-003, plus an arrow on a removal spell's puzzle.
+  - **Against the mockups:** compare with docs/mockups/arena/. Ghosts and arrows must never cover the hand or the phase button.
+  - **Console:** no CSP errors.
+- [ ] **Step 6: Commit** `git commit -m "feat(site): cards move between steps; targeting arrows"`
+
+### Gate B: Play-through (controller, then the user)
+
+- [ ] The controller plays five puzzles (HOB-003, HOB-009, and the three with the most step kinds from Gate A's counts) at each speed. It checks the console, the log order against the steps, and that Undo and Skip never strand a run.
+- [ ] The user plays the puzzles they choose. Fixes from it are an amendment, reviewed as usual.
+
+### After Gate B
+
+The final whole-branch review in two parts (engineering; Limited specialist), its fix round, and the joint review with the user, per docs/workflow.md. Then the roadmap: tick "Triggers before the first decision" and "'What happened' in event order" under "From plan 4a", update the 4b row, and ship by PR.
