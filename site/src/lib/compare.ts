@@ -15,7 +15,7 @@ export type Decision = {
   ungraded?: "guessed" | "uncompared"; // uncompared: a choice the real game never recorded, whichever side made it
   board?: string[]; // an attack's: the sorted cardKeys of every creature able to attack, so rows compare only on the same board
   inert?: boolean; // a trigger order whose options order the same triggers: nothing to score
-  fits?: string[]; // the expert's cast or activation only: the timing slots it fits on every line that fits the game record
+  fits?: string[]; // the expert's cast or activation only: the timing slots it fits on any line that fits the game record
   alike?: boolean; // an option in an alike group was picked: its details are the group's, its `shown` its own
 };
 
@@ -288,7 +288,9 @@ function timingNote(you: Decision, expert: Decision): { note: string; outside?: 
   if (!["cast", "activate"].includes(you.kind) || !u || !e || u === e) return { note: "" };
   const fits = expert.fits;
   if (!fits || fits.includes(u)) return { note: UNRECORDED };
-  return { note: `You: ${SLOT_TEXT[u]}. Expert: ${fits.map((s) => SLOT_TEXT[s]).join(" or ")}`, outside: true };
+  const where = fits.map((s) => SLOT_TEXT[s]);
+  const expertIn = where.length > 1 ? `${where.slice(0, -1).join(", ")} or ${where.at(-1)}` : where[0];
+  return { note: `Timing Difference: You ${you.kind === "cast" ? "cast" : "activated"} it in ${SLOT_TEXT[u]}. The expert in ${expertIn}`, outside: true };
 }
 
 export function compare(p: Puzzle, userPath: number[]) {

@@ -161,6 +161,7 @@ export const phaseStep = (phase: string) => STEPS.findIndex((s) => s.re.test(pha
 // The pipeline's timing slots (docs/puzzle-format.md): a play fits a slot, and the order here is turn order. First
 // match wins, so first-strike damage is read before plain damage. The patterns accept the same long and short phase
 // names as STEPS.
+// Must agree with SLOTS in pipeline/src/wtp/matching.py.
 const SLOTS = [
   ["main1", "main 1", /MAIN1/],
   ["before_blocks", "combat, before blocks", /BEGIN_COMBAT|COMBAT_BEGIN|DECLARE_ATTACKERS/],

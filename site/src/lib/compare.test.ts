@@ -586,7 +586,7 @@ describe("plan 4a final fix B1", () => {
     it("a timing outside the set is different", () => {
       const row = shock("MAIN1", "MAIN2", { "1": ["main1"] });
       expect(row).toMatchObject({ status: "different", counted: true });
-      expect(row.note).toContain("You: main 2. Expert: main 1");
+      expect(row.note).toContain("Timing Difference: You cast it in main 2. The expert in main 1");
     });
 
     it("a timing inside a two-slot set is not compared", () => {
@@ -598,7 +598,7 @@ describe("plan 4a final fix B1", () => {
     it("after blocks is outside before-blocks removal", () => {
       const row = shock("MAIN1", BLK, { "1": ["main1", "before_blocks"] });
       expect(row.status).toBe("different");
-      expect(row.note).toContain("Expert: main 1 or combat, before blocks");
+      expect(row.note).toContain("The expert in main 1 or combat, before blocks");
     });
 
     it("the three after-blocks slots differ", () => {
@@ -633,7 +633,7 @@ describe("plan 4a final fix B1", () => {
       );
       const row = compare(p, [1, 0, 0]).rows.find((x) => (x.you ?? x.expert)?.kind === "cast")!;
       expect(row.status).toBe("different");
-      expect(row.note).toMatch(/^Expert: .*; you: .* You: main 2. Expert: main 1$/);
+      expect(row.note).toMatch(/^Expert: .*; you: .* Timing Difference: You cast it in main 2. The expert in main 1$/);
     });
 
     it("never overrides ungraded", () => {

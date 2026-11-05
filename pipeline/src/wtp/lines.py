@@ -65,7 +65,7 @@ class Verdict:
     held_up: tuple[str, ...] | None = None
     held_unpriced: tuple[str, ...] = ()
     held_detail: str | None = None
-    # Per position in `path` of a cast or activation, the timing slots it fits on every line that
+    # Per position in `path` of a cast or activation, the timing slots it fits on any line that
     # fits the record (matching.play_slots), in SLOT_ORDER; only where that includes the pinned
     # line's own slot. `timing_conflicts` are the positions whose set lacks it (the log's order
     # filter cut the pinned line's own slot): left out of `timing`, listed for the audit.

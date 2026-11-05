@@ -17,6 +17,7 @@ so a line's checkpoint is part of its identity here: two lines with one outcome 
 block declarations are two hypotheses to test, not one.
 """
 
+import functools
 import re
 from collections import Counter
 from collections.abc import Callable
@@ -197,6 +198,8 @@ def card_short_names(o: OracleCard | None, face: str) -> tuple[str, ...]:
     return short_names(face, types[face]) if face in types else ()
 
 
+# Pure on hashable arguments and called per card pattern: uncached, re-gates ran ~20% slower.
+@functools.cache
 def normalise(text: str, card_name: str, short: tuple[str, ...] = ()) -> str:
     """17Lands writes CARDNAME where Scryfall writes the name or "this creature" (as
     filters._treasure_clauses notes), so every self-reference becomes one token.
@@ -723,6 +726,7 @@ def match_lines(graph: dict, rec: Recorded, lk: Lookups) -> Match:
 
 # Phase -> the timing slot a play in it belongs to. Forge gives priority in a damage step only after
 # that damage is dealt, which is why everything after blocks is three slots.
+# Must agree with SLOTS in site/src/lib/text.ts.
 SLOTS = {
     "MAIN1": "main1",
     "COMBAT_BEGIN": "before_blocks",
@@ -821,14 +825,23 @@ def play_slots(
     The order filter departs from forge-helper/README's "never edge by edge", and is safe because
     it never judges one edge. Simultaneous triggers the helper spreads over trigger_order, targets
     and payment edges fall in one decision group (from a priority option to the next priority,
-    attackers or end node), and the events inside a group are unordered. A group is judged whole,
-    against the groups before it, and only on texts one card owns. A group that contradicts the
-    log (an event logged before one already seen) cuts the edge that closes it. If that cuts
-    every line nothing is proven; it is never an error."""
+    attackers or end node with an empty stack), and the events inside a group are unordered.
+    A stack and the responses to it stay one group: 17Lands may log an ability when it resolves,
+    which would put a pump cast in response to a trigger before that trigger. A group is judged
+    whole, against the groups before it, and only on texts one card owns. A group that contradicts
+    the log (an event whose every logged copy precedes one already seen) cuts the edge that closes
+    it. If that cuts every line nothing is proven; it is never an error."""
     nodes = {n["id"]: n for n in graph["nodes"]}
+    # A cut needs an event whose every logged copy precedes something seen, so `last` judges and
+    # `first` orders `latest`: 17Lands sometimes logs a trigger more often than it fired. A "may"
+    # trigger goes on the stack before it is asked (forge-helper/README), so the graph can credit
+    # a declined one at a firing other than the logged one; it is no evidence either way.
     first: dict[Event, int] = {}
+    last: dict[Event, int] = {}
     for i, e in enumerate(rec.log or () if ordered else ()):
-        first.setdefault(e, i)
+        if not re.search(r"\bmay\b", e[1]):
+            first.setdefault(e, i)
+            last[e] = i
     root = fired_progress(graph["root_fired"], "expert", Progress(), rec, lk)
     # `match_lines` names a checkpoint by the first path to reach its (node, progress, attacked,
     # checkpoint) state. The order filter splits such a state, and each half would name its own
@@ -883,8 +896,10 @@ def play_slots(
                         if (key := (names.get(o["label"]["card"], ""), text)) in first:
                             events.add(key)
                 nseen = seen
-                if child["kind"] in _BOUNDARY:
-                    if any(first[e] < latest for e in events - seen):
+                if child["kind"] == "end" or (
+                    child["kind"] in _BOUNDARY and not child["state"].get("stack")
+                ):
+                    if any(last[e] < latest for e in events - seen):
                         continue
                     nseen, events = seen | events, set()
                 nxt = (o["child"], after, now, cp, nseen, frozenset(events))

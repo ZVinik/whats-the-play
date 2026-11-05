@@ -841,14 +841,15 @@ def test_shared_text_is_skipped(lk, tmp_path):
 
 
 def test_repeated_texts(lk):
-    # Log (Owl, Pridemate, Owl): Owl, Pridemate, Owl fits, and Pridemate, Owl, Owl does not.
+    # Log (Owl, Pridemate, Owl): Owl, Pridemate, Owl fits. So does Pridemate, Owl, Owl, since the
+    # log's last Owl copy follows Pridemate and 17Lands may log a trigger more often than it fired.
     g = Graph()
     chain(g, [S(OWL), S(PASS, [firing("Owl")]), S(PASS, [firing()]), S(PASS, [firing("Owl")]),
               S(PASS)])  # fmt: skip
     chain(g, [S(PASS, [firing()], "MAIN2"), S(OWL, phase="MAIN2"), S(PASS, [firing("Owl")]),
               S(PASS, [firing("Owl")]), S(PASS)])  # fmt: skip
     r = owl_rec(log=(OWL_LOG, GAIN_LOG, OWL_LOG), triggers=(GAIN, OWL_ENTERS, OWL_ENTERS))
-    assert slots(g, r, lk) == {CREATURE: {"main1"}}
+    assert slots(g, r, lk) == {CREATURE: {"main1", "main2"}}
 
 
 def test_delayed_trigger_orders_where_it_fires(lk):
@@ -899,6 +900,57 @@ def test_filter_split_keeps_match_lines_checkpoints(lk):
     play_slots(g.dict(), r, lk, frozenset({outcome(END, lk)}), lambda cp: given.append(cp) or True)
     assert given
     assert set(given) <= set(match_lines(g.dict(), r, lk).checkpoints)
+
+
+A_LOG = ("Pump Bear", PUMP)
+PUMP_BEAR_VIEW = view(bf=(FOREST, FOREST2, HAWK, card(7, "Pump Bear")))
+IMP_ATTACKS = normalise(
+    "Whenever this creature attacks, you may discard a card. If you do, draw a card.", "Choice Imp"
+)
+
+
+def pump_then_gain(stack=()) -> Graph:
+    """Pump Bear's activation, then Pridemate's trigger fires. A non-empty `stack` is what the
+    activation's child node holds, so the activation is a response."""
+    g = Graph(PUMP_BEAR_VIEW)
+    held = {**PUMP_BEAR_VIEW, "stack": list(stack)}
+    chain(g, [S(activate(7, "pump"), state=held), S(PASS, [firing()]), S(PASS)])
+    return g
+
+
+def pump_rec(log) -> Recorded:
+    return replace(rec(END, activations=(PUMP,), triggers=(GAIN,)), log=log)
+
+
+def test_extra_early_copy_of_a_trigger_cuts_nothing(lk):
+    # Logged twice, fired once: only a text whose every copy precedes something seen is a
+    # contradiction, since 17Lands over-logs a trigger now and then.
+    r = pump_rec((("Pridemate", GAIN), A_LOG, ("Pridemate", GAIN)))
+    assert slots(pump_then_gain(), r, lk) == {("act", PUMP, 0): {"main1"}}
+
+
+def test_may_trigger_is_no_evidence(lk):
+    # A "may" trigger goes on the stack before it is asked, so the graph may credit it at a
+    # firing other than the logged one.
+    g = Graph(PUMP_BEAR_VIEW)
+    chain(g, [S(activate(7, "pump")), S(PASS, [firing("Choice Imp")]), S(PASS)])
+    log = (("Choice Imp", IMP_ATTACKS), A_LOG)
+    r = replace(rec(END, activations=(PUMP,), triggers=(IMP_ATTACKS,)), log=log)
+    assert slots(g, r, lk) == {("act", PUMP, 0): {"main1"}}
+
+
+def test_a_stack_and_its_responses_are_one_group(lk):
+    # Whether 17Lands logs an ability on the stack or on resolution is unknown, so a response
+    # and the trigger it answers may be logged in either order.
+    stack = [{"id": 99}]
+    for log in ((A_LOG, ("Pridemate", GAIN)), (("Pridemate", GAIN), A_LOG)):
+        assert slots(pump_then_gain(stack), pump_rec(log), lk) == {("act", PUMP, 0): {"main1"}}
+
+
+def test_group_closes_at_an_empty_stack(lk):
+    gain = ("Pridemate", GAIN)
+    assert slots(pump_then_gain(), pump_rec((A_LOG, gain)), lk) == {("act", PUMP, 0): {"main1"}}
+    assert slots(pump_then_gain(), pump_rec((gain, A_LOG)), lk) == {}
 
 
 def test_card_with_an_unlogged_shared_text_is_skipped(lk):

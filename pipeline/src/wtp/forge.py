@@ -60,10 +60,13 @@ def check_patches(checkout: Path, patches: Path) -> None:
     only runs when someone remembers to. A fixed argument list, never a shell: patch names are
     file names, not commands."""
     for patch in sorted(patches.glob("*.patch")):
-        applied = subprocess.run(
-            ["git", "-C", str(checkout), "apply", "--reverse", "--check", str(patch)],
-            capture_output=True,
-        )
+        try:
+            applied = subprocess.run(
+                ["git", "-C", str(checkout), "apply", "--reverse", "--check", str(patch)],
+                capture_output=True,
+            )
+        except FileNotFoundError as e:
+            raise HelperError("forge_patch_unchecked", "git not found on PATH") from e
         if applied.returncode:
             raise HelperError(
                 "forge_patch_missing",

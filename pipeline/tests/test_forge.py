@@ -1039,6 +1039,17 @@ def test_patch_guard_raises_when_a_patch_is_not_applied(tmp_path):
         forge.check_patches(repo, patches)
 
 
+def test_patch_guard_names_a_missing_git(tmp_path, monkeypatch):
+    repo, patches = _patched_repo(tmp_path)
+
+    def no_git(*a, **k):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(forge.subprocess, "run", no_git)
+    with pytest.raises(HelperError, match=r"git.*not found"):
+        forge.check_patches(repo, patches)
+
+
 def test_patch_guard_passes_when_applied(tmp_path):
     repo, patches = _patched_repo(tmp_path)
     _git(repo, "apply", str(patches / "abc123-tst.patch"))
