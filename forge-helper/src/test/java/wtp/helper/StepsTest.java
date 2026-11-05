@@ -230,6 +230,33 @@ public class StepsTest extends ForgeTest {
         assertEquals(resolve.get("card").getAsInt(), sorcerer);
     }
 
+    /** An Adventure spell leaves the stack twice (exiled mid-resolution, then removed by finishResolving): one resolve, showing the card in exile. */
+    @Test
+    public void anAdventureResolvesOnce() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"},{\"id\":2,\"name\":\"Mountain\"}],"
+                + "\"hand\":[{\"id\":3,\"name\":\"Bonecrusher Giant\"}]},\"opponent\":{\"battlefield\":[{\"id\":4,\"name\":\"Grizzly Bears\"}]}}");
+        int giant = id(rootState(g), "expert", "hand", "Bonecrusher Giant");
+        Predicate<JsonObject> giantResolve = s -> kind("resolve").test(s) && s.get("card").getAsInt() == giant;
+        JsonObject edge = edgeWith(g, giantResolve);
+        List<JsonObject> resolves = stepsOf(edge).stream().filter(giantResolve).toList();
+        assertEquals(resolves.size(), 1, stepsOf(edge).toString());
+        assertTrue(allSteps(g).stream().noneMatch(s -> flag(s, "countered")));
+        assertTrue(has(resolves.get(0).getAsJsonObject("view"), "expert", "exile", giant));
+    }
+
+    /** The same ability used again later in a run resolves again: only an Adventure's pending removal is ignored. */
+    @Test
+    public void anAbilityUsedTwiceResolvesTwice() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"},{\"id\":2,\"name\":\"Mountain\"},"
+                + "{\"id\":3,\"name\":\"Shivan Dragon\"}]},\"opponent\":{}}");
+        Predicate<JsonObject> abilityResolve = s -> kind("resolve").test(s) && flag(s, "ability");
+        for (JsonObject o : options(g)) {
+            long cast = stepsOf(o).stream().filter(s -> kind("cast").test(s) && flag(s, "ability")).count();
+            assertEquals(stepsOf(o).stream().filter(abilityResolve).count(), cast);
+        }
+        assertTrue(options(g).stream().filter(o -> stepsOf(o).stream().anyMatch(abilityResolve)).count() >= 2);
+    }
+
     @Test
     public void anOpponentSacrificeIsTheAIs() {
         String edict = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Swamp\"},{\"id\":2,\"name\":\"Swamp\"}],"

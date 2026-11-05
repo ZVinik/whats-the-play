@@ -21,6 +21,7 @@ import forge.game.player.Player;
 import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.spellability.SpellAbilityView;
 import forge.game.spellability.StackItemView;
+import forge.game.zone.ZoneType;
 import forge.util.MyRandom;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
@@ -369,6 +370,11 @@ public final class TurnRunner {
                 // clear() fires it with null.
                 if (e.sa() == null) return;
                 boolean resolvedHere = e.sa().equals(resolved);
+                // An Adventure spell's exile replacement removes it from the stack mid-resolution, and finishResolving
+                // removes it again. Only the second has the card in its destination, so it is the one recorded;
+                // the pending mark stays until then (a reused ability view resolves again later).
+                Card host = l.game().findById(e.sa().getHostCard().getId());
+                if (resolvedHere && host != null && host.isInZone(ZoneType.Stack)) return;
                 boolean hasFizzled = resolvedHere && fizzled;
                 if (resolvedHere) resolved = null;
                 if (!active()) return;
