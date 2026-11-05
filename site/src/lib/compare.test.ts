@@ -598,7 +598,20 @@ describe("plan 4a final fix B1", () => {
     it("after blocks is outside before-blocks removal", () => {
       const row = shock("MAIN1", BLK, { "1": ["main1", "before_blocks"] });
       expect(row.status).toBe("different");
-      expect(row.note).toContain("The expert in main 1 or combat, before blocks");
+      expect(row.note).toContain("The expert in main 1 or combat before blocks");
+    });
+
+    it("names an activation and lists three slots without ambiguous commas", () => {
+      const act: Label = { action: "activate", card: 3, ability: 0 };
+      const at = (id: number, phase: string) => node(id, "priority", view({ phase, expert: { battlefield: [card(3, "Prowler")] } }), [[0, act, 3]]);
+      const p = puzzle(
+        [node(0, "priority", view(), [[0, pass, 1], [1, pass, 2]]), at(1, "MAIN1"), at(2, "MAIN2"), node(3, "end", view())],
+        { expert_path: [0, 0], timing: { "1": ["main1", "before_blocks", "blocks"] } },
+      );
+      const row = compare(p, [1, 0]).rows.find((x) => (x.you ?? x.expert)?.kind === "activate")!;
+      expect(row.note).toContain(
+        "Timing Difference: You activated it in main 2. The expert in main 1, combat before blocks or combat after blocks (before damage)",
+      );
     });
 
     it("the three after-blocks slots differ", () => {
