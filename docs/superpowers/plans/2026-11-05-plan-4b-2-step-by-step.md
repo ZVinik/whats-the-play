@@ -463,7 +463,7 @@ It also settles the pre-flight scan's open item: Task 3's `skips a pause where o
 - Modify: `site/src/components/Board.svelte`:
   - `onframe` (Task 4) calls `motion.ts`;
   - `depart`/`land` (~lines 107–159) are replaced, keeping their rules: a dragged cast starts at the drop point; stack items are found by name;
-  - the zone rail (~lines 540–560) gets `data-zone="<seat>-<zone>"` on each zone's label for ghosts to fly to.
+  - the zone rail (~lines 540–560) gets `data-zone="<seat>-<zone>"` on each zone's label for ghosts to fly to, the library pile included (~line 525), for draws to start from.
 - Modify: `site/src/components/Card.svelte`: a damage flash when `damage` rises between frames, on survivors (the builder's call: a red flash and the number). A creature that died to the damage is gone in the `damage` frame, so its ghost flashes red as it leaves for the graveyard.
 - Test: a new `site/src/lib/motion.test.ts`; "Board motion" in `Board.test.ts` (~line 847), with `el.animate` mocked.
 
@@ -476,6 +476,12 @@ It also settles the pre-flight scan's open item: Task 3's `skips a pause where o
 *Produces:*
 - `pairs(prev: Frame, next: Frame): [number, number][]`. These are `[prevId, nextId]` pairs of cards to slide. By ID when `next.final` is false. By description (`entries`' `desc` and `group`) when it is true, so a merged node's other IDs never pair wrong cards.
 - `leaving(prev: View, next: View): { id: number; to: string }[]`: cards gone from the battlefield or hand, with their destination's `data-zone` key. Their ghost (a `cloneNode` of the old element, positioned through `el.style` in an overlay) flies there and fades.
+- `drawn(prev: View, next: View): { id: number; seat: "expert" | "opponent" }[]` (user, 2026-11-05): cards new in a hand whose player's `library_count` fell.
+  - **How many:** at most as many cards as the count fell, taken from the hand's new IDs in order.
+  - **The slide:** each one slides from its seat's library pile (`data-zone="<seat>-library"`) into its hand slot. It is the same FLIP from the pile's rect, with no ghost.
+  - **Face:** the card slides as the hand shows it. The expert's card is face up the whole way, with no flip (user: "easy, face up"). An opponent's hidden card is a card back.
+  - **Where it plays:** this covers the draw step, a drawing trigger, and a "draw, then discard" resolution (Gate A: 197 discard nodes whose drawn card first shows at the node).
+  - **In the final frame,** a node's IDs may differ, so it pairs by description as `pairs` does: a card is drawn when the hand holds more of its description than before.
 - `slide(el, from: DOMRect)`: 4a's FLIP (`translate` + `scale`, 350 ms, `ease-out`).
   - **At Fast,** the duration is capped below the step time.
   - **Before a new frame's motion,** the last frame's running animations are finished and their ghosts removed. `motion.ts` keeps the `Animation` objects `animate` returns and calls `finish()` on them. jsdom has no `getAnimations`, and tests track what the mocked `animate` returns.
@@ -490,7 +496,10 @@ It also settles the pre-flight scan's open item: Task 3's `skips a pause where o
     - `final frame pairs by description`: a last step with Bear 12 and Forest 13, and a node with Bear 40 and Forest 12, pair `[12, 40]` and `[13, 12]`;
     - `a dying creature leaves for its graveyard`;
     - `a bounced card leaves for the hand`;
-    - `an exiled card leaves for exile`.
+    - `an exiled card leaves for exile`;
+    - `a drawn card comes from the library`: the hand gains ID 30 and `library_count` falls by 1, so `drawn` gives `[{id: 30, seat: "expert"}]`;
+    - `a card returned to hand is not drawn`: the hand gains a card and `library_count` is unchanged, so `drawn` gives `[]`;
+    - `a draw into the final frame pairs by description`.
   - `Board.test.ts`, "Board motion":
     - `an attacker slides into its combat slot` (`animate` called on its element);
     - `a new frame finishes the last frame's animations`;
@@ -498,6 +507,8 @@ It also settles the pre-flight scan's open item: Task 3's `skips a pause where o
     - `reduced motion plays without slides` (`animate` never called, frames still advance);
     - `a cast from the hand slides to the stack`;
     - `a dragged cast starts at the drop point`. These replace the depart/land tests they supersede.
+    - `a drawn card slides from the library pile`: `animate` is called on the new hand card, starting from the library pile's rect;
+    - `an opponent's draw slides a card back`.
   - `Arrows`:
     - `an arrow per target`: Shock on the stack targeting a creature and a player gives two lines;
     - `no arrows without targets`.
