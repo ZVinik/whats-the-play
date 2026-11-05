@@ -397,3 +397,11 @@ export const manaPuzzle: Puzzle = puzzle(
     },
   },
 );
+
+// A node whose only option is a pass is passed by the site and never shows. A test that needs to see one gives it
+// a second option leading where the pass does.
+export function withStops(p: Puzzle, ...ids: number[]): Puzzle {
+  const q = structuredClone(p);
+  for (const n of q.nodes.filter((x) => ids.includes(x.id))) n.options.push({ index: 9, label: { action: "activate", card: 4, ability: "x" }, child: n.options[0].child });
+  return q;
+}

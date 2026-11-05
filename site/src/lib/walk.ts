@@ -84,12 +84,20 @@ function back(w: Walk, steps: number): Walk {
   return { ...w, path: w.path.slice(0, length), auto: w.auto.filter((i) => i < length), explored };
 }
 
+// The site's own steps at the start: the opening takes a forced root by itself, and nothing re-takes it, so Undo and Reset
+// stop here rather than land on a node the player can't act at.
+export function lead(w: Walk): number {
+  let n = 0;
+  while (w.auto.includes(n)) n++;
+  return n;
+}
+
 // The site's own steps at the end go with the user's step before them; Controls asks the reveal check about the same count.
 export function undoSteps(w: Walk): number {
   let steps = 0;
   while (steps < w.path.length && w.auto.includes(w.path.length - 1 - steps)) steps++;
-  return Math.min(steps + 1, w.path.length);
+  return Math.min(steps + 1, w.path.length - lead(w));
 }
 
 export const undo = (w: Walk): Walk => back(w, undoSteps(w));
-export const reset = (w: Walk): Walk => back(w, w.path.length);
+export const reset = (w: Walk): Walk => back(w, w.path.length - lead(w));

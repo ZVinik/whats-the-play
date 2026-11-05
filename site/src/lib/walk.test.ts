@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
 import { loadPuzzle } from "./puzzle";
-import { choose, chooseAuto, crossesReveal, current, forced, nodesOf, reset, start, undo, undoSteps, type Walk } from "./walk";
+import { choose, chooseAuto, crossesReveal, current, forced, lead, nodesOf, reset, start, undo, undoSteps, type Walk } from "./walk";
 
 const follow = (w: Walk, ...indices: number[]) => indices.reduce(choose, w);
 const root = () => start(fixture);
@@ -38,6 +38,31 @@ describe("walk", () => {
     expect(undoSteps(follow(root(), 0, 2))).toBe(1);
     expect(undoSteps(root())).toBe(0);
     expect(reset(w).auto).toEqual([]);
+  });
+
+  // The opening takes a forced root by itself: nothing re-takes it, so going back must never land on it.
+  it("undo and reset stop at the leading auto prefix", () => {
+    const v = view();
+    const p = puzzle([
+      node(0, "priority", v, [[0, { action: "pass" }, 1]]),
+      node(1, "priority", v, [[0, { action: "pass" }, 3], [1, { action: "play_land", card: 1 }, 2]]),
+      node(2, "priority", v, [[0, { action: "pass" }, 3]]),
+      node(3, "end", v),
+    ]);
+    const opened = chooseAuto(start(p), 0);
+    expect(lead(opened)).toBe(1);
+    expect(undoSteps(opened)).toBe(0);
+    expect(undo(opened).path).toEqual([0]);
+    expect(reset(opened).path).toEqual([0]);
+    const moved = choose(opened, 1);
+    expect(undoSteps(moved)).toBe(1);
+    expect(reset(moved).path).toEqual([0]);
+    expect(reset(moved).auto).toEqual([0]);
+    // An auto step after the user's first is not part of the prefix.
+    const later = chooseAuto(moved, 0);
+    expect(lead(later)).toBe(1);
+    expect(undoSteps(later)).toBe(2);
+    expect(undo(later).path).toEqual([0]);
   });
 
   it("undoing across an auto step still counts what the popped steps revealed", () => {

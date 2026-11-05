@@ -91,11 +91,11 @@ const BOUNDARY = new Set<string>(["phase", "attackers", "blockers", "damage"]);
 
 const opponentPlay = (s: RunStep) => (s.kind === "cast" || s.kind === "trigger") && (s.player ?? s.fired?.player) === "opponent";
 
-// A frame counts as a boundary by its own step or a merged one. A merged phase step counts only when it changed
-// something besides the phase (a draw, a beginning-of-combat trigger followed it): that phase keeps its beat. One that
-// changed nothing else never does; its diff holds only the phase.
-const boundaryIn = ({ step, merged = [] }: Frame) =>
-  (!!step && BOUNDARY.has(step.kind)) || merged.some((s) => BOUNDARY.has(s.kind) && (s.kind !== "phase" || Object.keys(s.diff).some((k) => k !== "phase")));
+// The boundary a frame carries, by a step merged into it (earlier) or its own. A merged phase step counts only when it
+// changed something besides the phase (a draw, a beginning-of-combat trigger followed it): that phase keeps its beat. One
+// that changed nothing else never does; its diff holds only the phase. Board's Continue names it.
+export const boundaryStep = ({ step, merged = [] }: Frame): RunStep | undefined =>
+  merged.find((s) => BOUNDARY.has(s.kind) && (s.kind !== "phase" || Object.keys(s.diff).some((k) => k !== "phase"))) ?? (step && BOUNDARY.has(step.kind) ? step : undefined);
 
 // A merged step's own view is gone, so its stack is the diff's.
 const opponentTargets = ({ step: s, view, merged = [] }: Frame) =>
@@ -108,7 +108,7 @@ const opponentTargets = ({ step: s, view, merged = [] }: Frame) =>
 export function pausesAfter(fs: Frame[], k: number, start?: View): boolean {
   let last = start ?? (fs[0].step ? undefined : fs[0].view);
   for (let j = 0; ; j++) {
-    const stop = !!((fs[j + 1] && boundaryIn(fs[j + 1])) || opponentTargets(fs[j])) && !(last && sameBoard(fs[j].view, last));
+    const stop = !!((fs[j + 1] && boundaryStep(fs[j + 1])) || opponentTargets(fs[j])) && !(last && sameBoard(fs[j].view, last));
     if (j === k) return stop;
     if (stop) last = fs[j].view;
   }

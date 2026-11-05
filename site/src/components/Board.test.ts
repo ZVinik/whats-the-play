@@ -4,7 +4,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SPEEDS } from "../lib/play";
 import { choose, start, type Walk } from "../lib/walk";
-import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
+import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view, withStops } from "../test/fixture";
 import type { Option, Puzzle, PuzzleNode, RunStep, ViewCard } from "../lib/puzzle";
 import { CARD_BACK } from "../lib/interact";
 import Board from "./Board.svelte";
@@ -101,7 +101,7 @@ describe("Board", () => {
     const r = render();
     click(target.querySelector('[aria-label="Your exile"]'));
     click(cardEl(9).querySelector("button"));
-    expect(r.walk.path).toEqual([2]);
+    expect(r.walk.path).toEqual([2, 0]); // the cast, then the pass the site took (the stack holds only the Adventure)
   });
 
   it("rotates the tapped opponent creature and marks the summoning-sick one", () => {
@@ -209,8 +209,8 @@ describe("Board", () => {
 
   it("shows a land with no P/T or sickness, and it is no attacker", () => {
     // No CardInfo, so the card is drawn as text, which is where a 0/0 would show.
-    const p = puzzle([node(0, "attackers", view({ expert: { battlefield: [land(1, "Forest", { sick: true })] } }), [[0, { attackers: [] }, 1]]), node(1, "priority", view())]);
-    render([], p);
+    const p = puzzle([node(0, "attackers", view({ expert: { battlefield: [land(1, "Forest", { sick: true })] } }), [[0, { attackers: [] }, 1], [1, { attackers: [2] }, 1]]), node(1, "priority", view())]);
+    render([], p); // a second option, so the node isn't a forced empty attack the opening would pass
     expect(cardEl(1).textContent).not.toContain("0/0");
     expect(cardEl(1).textContent).not.toContain("summoning sick");
     expect(cardEl(1).querySelector("button")).toBeNull();
@@ -430,7 +430,7 @@ describe("Board choices", () => {
     expect(cardEl(7).classList.contains("dim")).toBe(true);
     expect(cardEl(7).querySelector("button")).toBeNull();
     click(cardEl(20).querySelector("button"));
-    expect(r.walk.path).toEqual([0, 2]);
+    expect(r.walk.path).toEqual([0, 2, 0]); // then the pass the site took
   });
 
   it("takes a player target by the life circle", () => {
@@ -608,8 +608,8 @@ describe("Board mana", () => {
   it("a payment node is never a list: the site takes the payment after the target", () => {
     const r = render([0], manaPuzzle);
     click(cardEl(20).querySelector("button"));
-    expect(r.walk.path).toEqual([0, 0, 0]);
-    expect(r.walk.auto).toEqual([2]);
+    expect(r.walk.path).toEqual([0, 0, 0, 0]);
+    expect(r.walk.auto).toEqual([2, 3]); // the payment, then the lone pass that resolves the spell
   });
 
   it("a payment node reached by a path shows no list", () => {
@@ -750,8 +750,8 @@ describe("Board mana", () => {
     const r = render([], manaPuzzle);
     click(cardEl(land).querySelector("button"));
     click(cardEl(12).querySelector("button"));
-    expect(r.walk.path).toEqual([2, index]);
-    expect(r.walk.auto).toEqual([1]);
+    expect(r.walk.path).toEqual([2, index, 0]);
+    expect(r.walk.auto).toEqual([1, 2]); // the payment, then the lone pass that resolves the spell
   });
 });
 
@@ -895,7 +895,7 @@ describe("Board motion", () => {
   });
 
   it("a cast from the hand slides to the stack", async () => {
-    render();
+    render([], withStops(fixture, 5));
     await press(cardEl(3).querySelector("button"));
     expect(calls.length).toBe(0);
     await press(cardEl(20).querySelector("button"));
@@ -930,13 +930,13 @@ describe("Board motion", () => {
   it("a trigger of a permanent already in play resolving animates nothing", async () => {
     const board = view({ expert: { battlefield: [card(4, "Grizzly Bears")] }, stack: [{ name: "Grizzly Bears", controller: "expert", targets: [] }] });
     const after = view({ expert: { battlefield: [card(4, "Grizzly Bears")] } });
-    render([], puzzle([node(0, "priority", board, [[0, { action: "pass" }, 1]]), node(1, "priority", after)], { cards: { "Grizzly Bears": info("Grizzly Bears") } }));
+    render([], puzzle([node(0, "priority", board, [[0, { action: "pass" }, 1], [1, { action: "activate", card: 4, ability: "x" }, 1]]), node(1, "priority", after)], { cards: { "Grizzly Bears": info("Grizzly Bears") } }));
     await press(button("Resolve Grizzly Bears"));
     expect(calls.length).toBe(0);
   });
 
   it("a cast card a choice node still shows in hand waits for its stack card", async () => {
-    const p = structuredClone(fixture);
+    const p = withStops(fixture, 5);
     p.nodes.find((n) => n.id === 1)!.state.expert.hand.push(card(3, "Shock", { power: 0, toughness: 0 }));
     render([], p);
     await press(cardEl(3).querySelector("button"));
@@ -987,6 +987,27 @@ describe("Board motion", () => {
     expect(calls[0].frames[0].transform).toContain("translate(295px, 395px)"); // dropped centre 300,400 against a land at 5,5
   });
 
+  // cardOptions lends the option that names Island 21 to its identical copy 22: the slide starts at the card clicked,
+  // and the Island Forge moved (21) is the one that lands: 222 (clicked) minus 121 (landing) is 101.
+  it("the clicked copy slides", async () => {
+    const hand = [land(21, "Island"), land(22, "Island")];
+    const cards = { Island: { ...info("Island"), land: true, mana: ["{T}: Add {U}."] } };
+    render([], puzzle([
+      node(0, "priority", view({ expert: { hand } }), [[0, { action: "play_land", card: 21 }, 1], [1, { action: "pass" }, 1]]),
+      node(1, "priority", view({ expert: { hand: [hand[1]], battlefield: [hand[0]] } }), [[0, { action: "pass" }, 1], [1, { action: "play_land", card: 22 }, 1]]),
+    ], { cards }));
+    const at = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const id = this.getAttribute("data-card");
+      return id === "22" ? rect(222) : id === "21" ? rect(121) : at.call(this);
+    };
+    await press(cardEl(22).querySelector("button"));
+    const slid = calls.filter((c) => c.el.getAttribute("data-card") === "21");
+    expect(slid).toHaveLength(1);
+    expect(slid[0].el.closest(".lands")).not.toBeNull();
+    expect(slid[0].frames[0].transform).toContain("translate(101px");
+  });
+
   describe("between frames", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
@@ -996,7 +1017,9 @@ describe("Board motion", () => {
       view({ expert: { hand: [card(3, "Shock")], battlefield: [card(4, "Bears")] }, ...extra, opponent: { battlefield: [card(20, "Wolf")], ...extra.opponent } });
     const step = (kind: RunStep["kind"], diff: RunStep["diff"], extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
     const run = (steps: RunStep[]) => {
-      const p = puzzle([node(0, "priority", at(), [[0, { action: "pass" }, 1]]), node(1, "priority", at({ phase: "MAIN2" }), [[0, { action: "pass" }, 2]]), node(2, "end", at())], { cards });
+      // Both priority nodes offer a second option: a pass-only one is passed by the site, and the run would not wait.
+      const act = { action: "activate" as const, card: 4, ability: "x" };
+      const p = puzzle([node(0, "priority", at(), [[0, { action: "pass" }, 1], [1, act, 1]]), node(1, "priority", at({ phase: "MAIN2" }), [[0, { action: "pass" }, 2], [1, act, 2]]), node(2, "end", at())], { cards });
       p.nodes[0].options[0].steps = steps;
       return p;
     };
@@ -1051,10 +1074,10 @@ describe("Board motion", () => {
       await go();
       expect(ghosts()).toBe(1);
       expect(calls.at(-1)!.frames.length).toBeGreaterThan(1);
-      await go(500);
+      await go(SPEEDS.Normal);
       expect(life()).toBe("19");
       expect(ghosts()).toBe(0);
-      await go(500);
+      await go(SPEEDS.Normal);
       expect(ghosts()).toBe(0);
       expect(calls[0].done).toHaveBeenCalled();
     });
@@ -1190,14 +1213,15 @@ describe("Board playback", () => {
   const cards = { Bears: info("Bears"), Wolf: info("Wolf"), Shock: info("Shock") };
   const board = (extra: Parameters<typeof view>[0] = {}) =>
     view({ expert: { hand: [card(3, "Shock")], battlefield: [card(4, "Bears")] }, ...extra, opponent: { battlefield: [card(20, "Wolf")], ...extra.opponent } });
-  // Node 0 passes into node 1 (life 16, main 2, one extra action) through `steps`; opponent life starts at 20.
+  // Node 0 passes into node 1 (life 16, main 2, one extra action) through `steps`; opponent life starts at 20. Node 0
+  // has a second option, so the opening doesn't take it as a forced root.
   const run = (steps: RunStep[], extra: Partial<Puzzle> = {}) => {
     const next = node(1, "priority", board({ phase: "MAIN2", opponent: { life: 16 } }), [
       [0, { action: "pass" }, 2],
       [1, { action: "activate", card: 4, ability: "x" }, 2],
       [2, { action: "activate", card: 99, ability: "x" }, 2],
     ]);
-    const p = puzzle([node(0, "priority", board({ opponent: { life: 20 } }), [[0, { action: "pass" }, 1]]), next, node(2, "end", board())], { cards, ...extra });
+    const p = puzzle([node(0, "priority", board({ opponent: { life: 20 } }), [[0, { action: "pass" }, 1], [1, { action: "activate", card: 4, ability: "x" }, 1]]), next, node(2, "end", board())], { cards, ...extra });
     p.nodes[0].options[0].steps = steps;
     return p;
   };
@@ -1208,6 +1232,8 @@ describe("Board playback", () => {
     step("damage", 17, { diff: { combat: [] } }),
   ];
   const pass = () => click([...target.querySelectorAll(".go-btn")].at(-1)!);
+  // The middle hint no longer names the phase: the step ladder does.
+  const ladder = () => target.querySelector(".now")!.textContent;
 
   it("a pass plays its steps one per second", () => {
     const r = render([], run(resolves));
@@ -1234,33 +1260,31 @@ describe("Board playback", () => {
     expect(life()).toBe("18");
     click(button("Continue to combat damage"));
     expect(life()).toBe("17");
-    after(1000);
+    after(SPEEDS.Normal);
     expect(life()).toBe("16");
-    expect(target.textContent).toContain("Main 2 · your move");
+    expect(ladder()).toBe("Main 2");
   });
 
   it("prompts are hidden mid-run", () => {
     render([], run(resolves));
     pass();
-    expect(target.textContent).not.toContain("your move");
     expect(target.textContent).not.toContain("Other actions");
-    after(1000);
-    after(1000);
-    expect(target.textContent).toContain("Main 2 · your move");
+    after(SPEEDS.Normal);
+    after(SPEEDS.Normal);
     expect(target.textContent).toContain("Other actions");
   });
 
   it("undo then the same option plays the run again", () => {
     const r = render([], run(resolves));
     pass();
-    after(1000);
-    after(1000);
+    after(SPEEDS.Normal);
+    after(SPEEDS.Normal);
     click(button("Undo"));
     expect(life()).toBe("20");
     pass();
     expect(r.walk.path).toEqual([0]);
     expect(life()).toBe("19");
-    after(1000);
+    after(SPEEDS.Normal);
     expect(life()).toBe("18");
   });
 
@@ -1269,7 +1293,7 @@ describe("Board playback", () => {
     pass();
     click(button("Skip"));
     expect(life()).toBe("16");
-    expect(target.textContent).toContain("Main 2 · your move");
+    expect(ladder()).toBe("Main 2");
     expect((button("Skip") as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -1306,8 +1330,8 @@ describe("Board playback", () => {
     cardEl(4).querySelector("button")?.click();
     flushSync();
     expect(r.walk.path).toEqual([0]);
-    after(1000);
-    after(1000);
+    after(SPEEDS.Normal);
+    after(SPEEDS.Normal);
     expect(inert(".main")).toBe(false);
   });
 
@@ -1334,11 +1358,11 @@ describe("Board playback", () => {
     p.nodes[0].state = board({ opponent: { life: 17 } });
     render([], p);
     expect(life()).toBe("20");
-    after(1000);
+    after(SPEEDS.Normal);
     expect(life()).toBe("19");
-    after(1000);
+    after(SPEEDS.Normal);
     expect(life()).toBe("18");
-    after(1000);
+    after(SPEEDS.Normal);
     expect(life()).toBe("17");
   });
 
@@ -1348,7 +1372,7 @@ describe("Board playback", () => {
     click(button("Skip"));
     pass();
     expect(life()).toBe("19");
-    after(1000);
+    after(SPEEDS.Normal);
     expect(life()).toBe("18");
   });
 
@@ -1366,7 +1390,7 @@ describe("Board playback", () => {
     const log = () => target.querySelector(".log")!.textContent!;
     expect(log()).toContain("Shock resolves");
     expect(log()).not.toContain("Bears's ability resolves");
-    after(1000);
+    after(SPEEDS.Normal);
     expect(log()).toContain("Bears's ability resolves");
   });
   // A step that changed only the phase has no frame of its own, so a forward run starts on the next frame and never
@@ -1386,9 +1410,9 @@ describe("Board playback", () => {
     const rootSteps = [{ kind: "phase" as const, phase: "UPKEEP", diff: { phase: "UPKEEP", opponent: { life: 19 } } }];
     render([], run([], { root_start: board({ phase: "UNTAP", opponent: { life: 20 } }), root_steps: rootSteps }));
     expect(button("Continue to upkeep")).toBeNull();
-    after(1000);
+    after(SPEEDS.Normal);
     expect(life()).toBe("19");
-    after(1000);
+    after(SPEEDS.Normal);
     expect(life()).toBe("20");
   });
 
@@ -1433,6 +1457,18 @@ describe("Board playback", () => {
     expect(target.querySelector(".go-btn")!.textContent!.trim()).toBe("Continue");
   });
 
+  // A death trigger shares the damage frame, so the boundary the next frame carries is the merged damage step.
+  it("Continue names a boundary merged into the next frame", () => {
+    const steps = [
+      step("resolve", 19, { card: 3 }),
+      step("damage", 18, { diff: { combat: [] } }),
+      step("trigger", 18, { fired: { player: "opponent", card: "Wolf" }, diff: { stack: [{ name: "Wolf", controller: "opponent" as const, targets: [] }] } }),
+    ];
+    render([], run(steps));
+    pass();
+    expect(button("Continue to combat damage")).not.toBeNull();
+  });
+
   it("numbers the log's events without counting its phase headings", () => {
     const steps = [{ kind: "phase" as const, phase: "COMBAT_BEGIN", diff: { phase: "COMBAT_BEGIN" } }, ...resolves];
     render([], run(steps));
@@ -1453,12 +1489,12 @@ describe("Board playback highlights", () => {
   // after the run, not to the older board the run is showing.
   const v = (life: number) => view({ expert: { hand: [card(3, "Shock")], battlefield: [card(4, "Bears")] }, opponent: { life } });
   const marked = (child: PuzzleNode, mark: string) => {
-    const p = puzzle([node(0, "priority", v(20), [[0, { action: "pass" }, 1]]), child, node(2, "end", v(16))], { cards: { Bears: info("Bears"), Shock: info("Shock") } });
+    const p = puzzle([node(0, "priority", v(20), [[0, { action: "pass" }, 1], [1, { action: "activate", card: 4, ability: "x" }, 1]]), child, node(2, "end", v(16))], { cards: { Bears: info("Bears"), Shock: info("Shock") } });
     p.nodes[0].options[0].steps = [{ kind: "resolve", card: 3, diff: { opponent: { life: 19 } } }];
     render([], p);
     click([...target.querySelectorAll(".go-btn")].at(-1)!);
     expect(target.querySelector(mark)).toBeNull();
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(SPEEDS.Normal);
     flushSync();
     expect(target.querySelector(mark)).not.toBeNull();
   };
@@ -1469,5 +1505,161 @@ describe("Board playback highlights", () => {
 
   it("a choice's marks wait for the run's end", () => {
     marked(node(1, "discard", v(16), [[0, { cards: [4] }, 2]]), ".tgt");
+  });
+});
+
+describe("Board autoplay", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const cards = { Bears: info("Bears"), Wolf: info("Wolf"), Shock: info("Shock"), Mountain: { ...info("Mountain"), land: true, mana: ["{T}: Add {R}."] } };
+  const at = (extra: Parameters<typeof view>[0] = {}) =>
+    view({ expert: { hand: [card(3, "Shock")], battlefield: [card(4, "Bears")] }, ...extra, opponent: { battlefield: [card(20, "Wolf")], ...extra.opponent } });
+  const step = (kind: RunStep["kind"], oppLife: number, extra: Partial<RunStep> = {}): RunStep => ({ kind, ...extra, diff: { opponent: { life: oppLife }, ...extra.diff } });
+  const life = () => target.querySelector("[aria-label^=\"The opponent's life\"]")!.getAttribute("aria-label")!.replace(/\D+/g, "");
+  const after = (ms: number) => {
+    vi.advanceTimersByTime(ms);
+    flushSync();
+  };
+  const log = () => target.querySelector(".log")!.textContent!;
+  const hold = (speed: number) => Math.max(2 * speed, 1200);
+  const something: Option["label"] = { action: "activate", card: 4, ability: "x" };
+  const go = () => click([...target.querySelectorAll(".go-btn")].at(-1)!);
+  const attack = [
+    step("attackers", 19, { diff: { combat: [{ attacker: 4, blockers: [] }] } }),
+    step("blockers", 18, { diff: { combat: [{ attacker: 4, blockers: [20] }] } }),
+    step("damage", 17, { diff: { combat: [] } }),
+  ];
+  // Node 0 passes (through the attack) to node 1, which is `next`; opponent life starts at 20.
+  const attackTo = (next: PuzzleNode) => {
+    const p = puzzle([node(0, "priority", at({ opponent: { life: 20 } }), [[0, { action: "pass" }, 1], [1, something, 1]]), next, node(2, "end", at({ phase: "END_TURN", opponent: { life: 17 } }))], { cards });
+    p.nodes[0].options[0].steps = attack;
+    return p;
+  };
+  const forcedNext = () => node(1, "priority", at({ phase: "MAIN2", opponent: { life: 17 } }), [[0, { action: "pass" }, 2]]);
+  const realNext = () => node(1, "priority", at({ phase: "MAIN2", opponent: { life: 17 } }), [[0, { action: "pass" }, 2], [1, something, 2]]);
+
+  const root = (options: [number, Option["label"], number][]) =>
+    puzzle([node(0, "priority", at({ phase: "MAIN1" }), options), node(1, "priority", at({ phase: "MAIN1" }), [[0, { action: "pass" }, 2], [1, something, 2]]), node(2, "end", at())], {
+      cards,
+      root_start: at({ phase: "UNTAP", expert: { hand: [] } }),
+      root_steps: [
+        { kind: "phase", phase: "UPKEEP", diff: { phase: "UPKEEP" } },
+        { kind: "phase", phase: "DRAW", diff: { phase: "DRAW", expert: { hand: [card(3, "Shock")] } } },
+        { kind: "phase", phase: "MAIN1", diff: { phase: "MAIN1" } },
+      ],
+    });
+
+  it("the puzzle opens at main 1 without a click", () => {
+    render([], root([[0, { action: "pass" }, 1], [1, something, 1]]));
+    const clicks = () => [...target.querySelectorAll(".go-btn")].filter((b) => b.textContent!.includes("Continue"));
+    for (let t = 0; t < 4; t++) {
+      expect(clicks()).toHaveLength(0);
+      after(SPEEDS.Normal);
+    }
+    expect(target.querySelector(".main[inert]")).toBeNull();
+    expect(log()).toContain("Upkeep");
+    expect(log()).toContain("Draw");
+    expect(log()).toContain("Shock");
+    expect(target.querySelector(".go-btn")!.textContent!.trim()).toBe("Go to combat");
+  });
+
+  it("a forced root is passed as part of the opening", () => {
+    const r = render([], root([[0, { action: "pass" }, 1]]));
+    after(10 * SPEEDS.Normal);
+    expect(r.walk.path).toEqual([0]);
+    expect(r.walk.auto).toEqual([0]);
+    expect((button("Undo") as HTMLButtonElement).disabled).toBe(true);
+    expect((button("Reset") as HTMLButtonElement).disabled).toBe(true);
+    expect(log()).toContain("Draw");
+  });
+
+  it("a pass-only node is passed by itself", () => {
+    const p = puzzle([
+      node(0, "priority", at(), [[0, something, 1], [1, { action: "pass" }, 1]]),
+      node(1, "priority", at({ phase: "MAIN2" }), [[0, { action: "pass" }, 2]]),
+      node(2, "priority", at({ phase: "MAIN2", opponent: { life: 15 } }), [[0, { action: "pass" }, 2], [1, something, 2]]),
+    ], { cards });
+    const r = render([], p);
+    click(cardEl(4).querySelector("button"));
+    expect(r.walk.path).toEqual([0, 0]);
+    expect(r.walk.auto).toEqual([1]);
+    click(button("Undo"));
+    expect(r.walk.path).toEqual([]);
+  });
+
+  it("a land drop stops autoplay", () => {
+    const p = puzzle([
+      node(0, "priority", at(), [[0, something, 1], [1, { action: "pass" }, 1]]),
+      node(1, "priority", at({ expert: { hand: [land(1)] } }), [[0, { action: "play_land", card: 1 }, 2], [1, { action: "pass" }, 2]]),
+      node(2, "priority", at(), [[0, { action: "pass" }, 2]]),
+    ], { cards });
+    const r = render([], p);
+    click(cardEl(4).querySelector("button"));
+    expect(r.walk.path).toEqual([0]);
+    expect(r.walk.auto).toEqual([]);
+  });
+
+  it("a run to the end plays without Continue, holding at a boundary", () => {
+    const r = render([], attackTo(forcedNext()));
+    go();
+    expect(r.walk.path).toEqual([0, 0]);
+    expect(life()).toBe("19");
+    expect(button("Continue to blocks")).toBeNull();
+    after(hold(SPEEDS.Normal) - 1);
+    expect(life()).toBe("19");
+    after(1);
+    expect(life()).toBe("18");
+    after(hold(SPEEDS.Normal));
+    expect(life()).toBe("17");
+    expect(target.querySelector(".lock-centre")).toBeNull();
+    after(SPEEDS.Normal);
+    expect(target.querySelector(".lock-centre")).not.toBeNull();
+    expect(target.querySelector(".go-btn")).toBeNull();
+  });
+
+  it("a run to the end holds at least 1.2 s even at Fast", () => {
+    render([], attackTo(forcedNext()));
+    const speed = target.querySelector('select[aria-label="Speed"]') as HTMLSelectElement;
+    speed.value = "Fast";
+    speed.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    go();
+    after(1199);
+    expect(life()).toBe("19");
+    after(1);
+    expect(life()).toBe("18");
+  });
+
+  it("a run to a real node still pauses", () => {
+    render([], attackTo(realNext()));
+    go();
+    expect(button("Continue to blocks")).not.toBeNull();
+    after(10_000);
+    expect(life()).toBe("19");
+  });
+
+  it("shows no phase text mid-run or at a priority node", () => {
+    render([], attackTo(realNext()));
+    expect(target.querySelector(".hint")).toBeNull();
+    go();
+    expect(target.querySelector(".hint")).toBeNull();
+    expect(target.textContent).not.toMatch(/playing|paused|your move/i);
+  });
+
+  it("keeps the attackers prompt", () => {
+    render([4]);
+    expect(target.querySelector(".hint")!.textContent).toContain("Choose attackers");
+  });
+
+  it("the end node shows a centre Lock in that calls onlock", () => {
+    const onlock = vi.fn();
+    render([0, 0], attackTo(forcedNext()), onlock);
+    const centre = target.querySelector(".lock-centre") as HTMLElement;
+    expect(centre.textContent!.trim()).toBe("Lock in my play");
+    expect(centre.closest("[inert]")).toBeNull();
+    expect(target.querySelector(".controls .pulse")).toBeNull();
+    click(centre);
+    expect(onlock).toHaveBeenCalledOnce();
   });
 });

@@ -3,10 +3,10 @@
   import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
   import { glide, settle, slide, snap, type Snap } from "../lib/motion";
-  import { frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
+  import { boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
   import type { Option, View, ViewCard, ViewPlayer } from "../lib/puzzle";
   import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
-  import { choose, chooseAuto, current, nodesOf, type Walk } from "../lib/walk";
+  import { choose, chooseAuto, current, forced, nodesOf, type Walk } from "../lib/walk";
   import Arrows from "./Arrows.svelte";
   import Card from "./Card.svelte";
   import ChoicePanel from "./ChoicePanel.svelte";
@@ -26,8 +26,10 @@
   // kept with the path it started on like `picked`, but a path can't tell a run from one that Undo dropped and a retake
   // recreated, so every way out goes through stopRun. `from` and `lead` place its frames among `logLines`' frames: a move
   // from the root skips the root run's frames, which played when the puzzle opened. `start` is the board the run began
-  // from, which `pausesAfter` needs to skip a pause over a phase-only change.
-  type Run = { at: string; fs: Frame[]; i: number; paused: boolean; from: number; lead: number; start?: View };
+  // from, which `pausesAfter` needs to skip a pause over a phase-only change. A `watch` run never waits for a click: it
+  // is the opening, or one that ends at the end node, where nothing is left to act on. Where `pausesAfter` says to
+  // pause, it `hold`s for a longer beat instead.
+  type Run = { at: string; fs: Frame[]; i: number; paused: boolean; hold: boolean; watch: boolean; from: number; lead: number; start?: View };
   let play = $state<Run | null>(null);
   const run = $derived(play?.at === walk.path.join() ? play : null);
   // What the board draws: the run's frame, else the node. The final frame is the node's own state, so a node's clicks
@@ -42,8 +44,12 @@
     settle();
   }
   onDestroy(settle);
-  function begin(fs: Frame[], at: string, from: number, lead: number, start?: View) {
-    play = fs.length > 1 ? { at, fs, i: 0, paused: pausesAfter(fs, 0, start), from, lead, start } : null;
+  const gate = (fs: Frame[], i: number, watch: boolean, start?: View) => {
+    const stop = pausesAfter(fs, i, start);
+    return { paused: stop && !watch, hold: stop && watch };
+  };
+  function begin(fs: Frame[], at: string, from: number, lead: number, watch: boolean, start?: View) {
+    play = fs.length > 1 ? { at, fs, i: 0, ...gate(fs, 0, watch, start), watch, from, lead, start } : null;
   }
   // A slide is shorter than a step, so at Fast it is done before the next frame starts.
   const ms = () => Math.min(350, SPEEDS[speed] * 0.6);
@@ -60,32 +66,41 @@
     const r = play;
     if (!r) return;
     const i = r.i + 1;
-    return moveTo(r.fs[r.i].view, r.fs[i], () => (play = i === r.fs.length - 1 ? null : { ...r, i, paused: pausesAfter(r.fs, i, r.start) }));
+    return moveTo(r.fs[r.i].view, r.fs[i], () => (play = i === r.fs.length - 1 ? null : { ...r, i, ...gate(r.fs, i, r.watch, r.start) }));
   }
   $effect(() => {
     if (!run || run.paused) return;
-    const id = setTimeout(advance, SPEEDS[untrack(() => speed)]);
+    const beat = SPEEDS[untrack(() => speed)];
+    const id = setTimeout(advance, run.hold ? Math.max(2 * beat, 1200) : beat);
     return () => clearTimeout(id);
   });
-  // A puzzle opens with its root run, if it has steps; a new puzzle drops the old run.
+  // A puzzle opens with its root run, if it has steps, taking a forced root on from it in the same run so it ends at
+  // the first node the player can act at. A new puzzle drops the old run. The site's own steps lead the walk (see
+  // `lead`), so Undo and Reset never land on a root nothing re-takes.
   $effect.pre(() => {
     const p = puzzle;
-    untrack(() => (p.root_steps?.length ? begin(frames(p, [], 0), "", 0, 0) : stopRun()));
+    untrack(() => {
+      let w = walk;
+      if (w.path.length) return stopRun();
+      for (let o; (o = forced(current(w))); ) w = chooseAuto(w, o.index);
+      if (w !== walk) walk = w;
+      begin(frames(p, w.path, 0), w.path.join(), 0, 0, true);
+    });
   });
 
   // What the Continue button says the run is going on to: the next frame's boundary, named as the log and bar name it. A
   // pause after an opponent's targeted play resumes into the resolution, so it names nothing.
-  const BOUNDARY = ["phase", "attackers", "blockers", "damage"];
   const upNext = $derived.by(() => {
-    const s = run?.fs[run.i + 1]?.step;
-    if (!s || !BOUNDARY.includes(s.kind)) return "";
+    const s = run && boundaryStep(run.fs[run.i + 1]);
+    if (!s) return "";
     if (s.kind === "phase") return (STEPS[phaseStep(s.phase ?? "")]?.arena ?? "").toLowerCase();
     return s.kind === "attackers" ? "attackers" : s.kind === "blockers" ? "blocks" : s.first_strike ? "first-strike damage" : "combat damage";
   });
 
   // A selection or menu belongs to the node it was made on, so each is stored with the path it was made at and
   // reads as empty once the walk has moved. An effect that cleared them would race a click made right after mount.
-  type Menu = { options: Option[]; x: number; y: number; above: boolean; tap?: number }; // `tap`: a card that also taps for mana
+  // `tap`: a card that also taps for mana. `from`: where the card the player clicked or dropped was, for its slide.
+  type Menu = { options: Option[]; x: number; y: number; above: boolean; tap?: number; from?: Box };
   type Picked = number | string; // a card ID, or "expert" / "opponent" for a life circle
   let picked = $state({ at: "", ids: [] as Picked[], menu: null as Menu | null });
   const here = $derived(walk.path.join());
@@ -129,7 +144,12 @@
     }
     depart(o, from); // after the guard: a rejected click must leave no departure for a later move to animate
     let w = choose(walk, o.index);
-    for (let n = current(w); n.kind === "payment"; n = current(w)) w = chooseAuto(w, (autoPay(puzzle, n, held) ?? autoPay(puzzle, n, []))!.index);
+    // The site's own steps: a payment it chooses, then every node where the only thing to do is pass.
+    for (let n = current(w); ; n = current(w)) {
+      const next = n.kind === "payment" ? (autoPay(puzzle, n, held) ?? autoPay(puzzle, n, []))! : forced(n);
+      if (!next) break;
+      w = chooseAuto(w, next.index);
+    }
     const untap = priority && held.length > 0 && !spending;
     if (untap) tapped = { at: "", ids: [], cast: false }; // else an Undo to this node would tap them again
     notice = untap ? { at: w.path.join(), text: "Unspent mana: lands untapped" } : { at: "", text: "" };
@@ -139,7 +159,7 @@
     const claimed = new Set(move?.id == null ? [] : [move.id]); // the cast or land play `land` slides itself
     void moveTo(source, fs[0], () => {
       walk = w;
-      begin(fs, w.path.join(), was, lead, source);
+      begin(fs, w.path.join(), was, lead, current(w).kind === "end", source);
     }, claimed);
     if (move) move.at ??= w.path;
     land();
@@ -156,13 +176,15 @@
   type Move = { id?: number; name: string; from: Box; at?: number[]; before?: number[] };
   let move: Move | null = null; // nothing renders from it, so it isn't state
 
-  function depart(o: Option, drop?: Box) {
+  // Only `from` is the clicked card's: `id` stays the card Forge moved, which `claimed` and `land` look for. cardOptions
+  // lends an identical card's option to every copy, so the option's card may be another copy of the one clicked.
+  function depart(o: Option, from?: Box) {
     const l = o.label;
     if (node.kind !== "priority" || !table) return;
     if ((l.action === "cast" || l.action === "play_land") && l.card != null) {
-      const el = table.querySelector(`[data-card="${l.card}"]`);
+      const box = from ?? table.querySelector(`[data-card="${l.card}"]`)?.getBoundingClientRect();
       const name = l.face ?? find(view, l.card)?.card.name;
-      if (el && name) move = { id: l.card, name, from: drop ?? el.getBoundingClientRect() };
+      if (box && name) move = { id: l.card, name, from: box };
     } else if (l.action === "pass" && view.stack.at(-1)?.controller === "expert") {
       const el = [...table.querySelectorAll(".stack-card")].at(-1);
       const name = view.stack.at(-1)!.name;
@@ -214,10 +236,10 @@
       ...(selected.length ? [{ text: `Confirm (${selected.length} chosen)`, disabled: !matches.length, run: confirm }] : []),
     ];
   });
+  // Only what the player is asked to decide: the step ladder and phase button carry the phase, and the end node has its
+  // own centre button.
   const hint = $derived(
-    run ? `${STEPS[step]?.bar ?? "Playing"} · ${run.paused ? "paused" : "playing"}`
-    : node.kind === "priority" ? `${STEPS[step]?.bar ?? "Your turn"} · your move`
-    : node.kind === "end" ? "The turn is over · lock in your play"
+    run || node.kind === "priority" || node.kind === "end" ? ""
     : node.kind === "attackers" ? "Choose attackers · click your creatures"
     : prompt(node),
   );
@@ -251,8 +273,11 @@
     const options = cardOptions(puzzle, node, c.id);
     const mana = node.kind === "priority" && seat === "expert" && view.expert.battlefield.some((x) => x.id === c.id) && tappable(puzzle, c);
     if (!options.length) return mana ? () => tapLand(group[0] as number) : undefined;
-    return (e) =>
-      options.length === 1 && !mana ? take(options[0]) : (picked = { at: here, ids: [], menu: { options, ...anchor(e), tap: mana ? (group[0] as number) : undefined } });
+    return (e) => {
+      const from = (e.currentTarget as HTMLElement).closest("[data-card]")?.getBoundingClientRect();
+      if (options.length === 1 && !mana) take(options[0], from);
+      else picked = { at: here, ids: [], menu: { options, ...anchor(e), tap: mana ? (group[0] as number) : undefined, from } };
+    };
   }
 
   // A second click on a tapped land untaps it. Identical lands in a pile are interchangeable, so the pile's first stands in.
@@ -314,7 +339,7 @@
       if (!options.length) return;
       const t = table!.getBoundingClientRect();
       const [x, y] = [(e.clientX || 0) - t.left, (e.clientY || 0) - t.top];
-      picked = { at: here, ids: [], menu: { options, x, y, above: y > t.height / 2 } };
+      picked = { at: here, ids: [], menu: { options, x, y, above: y > t.height / 2, from: box } };
     },
   };
 
@@ -607,7 +632,7 @@
   <p class="notice">
     The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.
   </p>
-  <Controls bind:walk bind:speed {node} running={!!run} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
+  <Controls bind:walk bind:speed running={!!run} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
 </header>
 
 <div class="arena" style:--table-h="{tableH}px">
@@ -615,7 +640,8 @@
     <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows={fit.rows}>
       {@render side("opponent")}
       <div class="centre">
-        <span class="hint">{hint}</span>
+        {#if hint}<span class="hint">{hint}</span>{/if}
+        {#if !run && node.kind === "end"}<button type="button" class="lock-centre" onclick={() => { stopRun(); onlock(); }}>Lock in my play</button>{/if}
         {#if items.length}<div class="choice"><ChoicePanel {items} /></div>{/if}
       </div>
       {@render side("expert")}
@@ -671,7 +697,7 @@
 
     {#if menu}
       <div class="menu popover" class:above={menu.above} style:left="{menu.x}px" style:top="{menu.y}px">
-        {#each menu.options as o (o.index)}<button type="button" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>{/each}
+        {#each menu.options as o (o.index)}<button type="button" onclick={() => take(o, menu.from)}>{describe(o, node, puzzle)}</button>{/each}
         {#if menu.tap !== undefined}<button type="button" onclick={() => tapLand(menu.tap!)}>Tap for mana</button>{/if}
         <button type="button" class="close" onclick={() => (picked = { at: here, ids: selected, menu: null })}>Close</button>
       </div>
@@ -1340,7 +1366,8 @@
        above it never move between frames. Its content hangs from the bottom, where the button always sat. */
     height: 8.5rem;
   }
-  .go-btn {
+  .go-btn,
+  .lock-centre {
     padding: 10px 14px 8px;
     border: 0;
     border-radius: 99px;
@@ -1351,8 +1378,26 @@
     text-shadow: 0 1px 0 #ffe2a666;
     cursor: pointer;
   }
-  .go-btn:hover:not(:disabled) {
+  .go-btn:hover:not(:disabled),
+  .lock-centre:hover {
     filter: brightness(1.08);
+  }
+  /* On the midline where the hint sits, out of flow so appearing never moves a card. At the end of the turn it is all
+     there is to do, so it is the phase button's gold, larger, and pulses. */
+  .lock-centre {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 61;
+    translate: -50% -50%;
+    padding: 14px 34px 12px;
+    font-size: 2rem;
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      box-shadow: 0 0 0 2px #3a2208, 0 0 0 3.5px #f5c46c99, 0 0 30px 8px #f5c46cb3;
+    }
   }
   .go-btn.attack {
     background: linear-gradient(#ff9a72, #de4a2c 55%, #b5321a);
