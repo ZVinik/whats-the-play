@@ -3,7 +3,7 @@
 Shared orientation for agents working on the helper or reading Forge source. **Read this before searching Forge source**, and **append what you learn** (a short section headed with the plan and task, e.g. "Plan 3c Task 5 findings") before you report. Keep entries to facts with file paths. This file is tracked so findings outlive each plan's gitignored workspace.
 
 ## Where things are
-- Forge source (pinned 2.0.15): `vendor/forge/`. Engine: `vendor/forge/forge-game/src/main/java/forge/game/`. AI: `vendor/forge/forge-ai/`. Card scripts: `vendor/forge/forge-gui/res/cardsfolder/<letter>/<name>.txt`. Grep a card script to learn how Forge implements it, e.g. Trigger vs Static, `OptionalDecider$` for "may".
+- Forge source (pinned 2.0.15, plus the official fix commits in `forge-helper/patches/`, applied by `setup-forge.sh`): `vendor/forge/`. Engine: `vendor/forge/forge-game/src/main/java/forge/game/`. AI: `vendor/forge/forge-ai/`. Card scripts: `vendor/forge/forge-gui/res/cardsfolder/<letter>/<name>.txt`. Grep a card script to learn how Forge implements it, e.g. Trigger vs Static, `OptionalDecider$` for "may".
 - Helper: `forge-helper/src/main/java/wtp/helper/`. Tests: `forge-helper/src/test/java/wtp/helper/`.
 - Game events: `forge/game/event/` (e.g. `GameEventSpellAbilityCast.java`). The helper already subscribes to events in `Combat.java` (~line 217: `l.game().subscribeToEvents(this)`). Copy that pattern.
 - The helper's controller is split (2026-10-29). `EnumeratingController` holds the decisions it enumerates or routes. `RefusingController`, its base class, holds the overrides that take the only candidate or throw `Unsupported`. Its helpers:
@@ -171,3 +171,10 @@ Shared orientation for agents working on the helper or reading Forge source. **R
 ## Plan 4b-1 Task 5 findings
 
 - **HOB-031 (Bard's Company shown 4/3 in hand):** not a helper bug. Forge's card script (`bards_company.txt`) has `PT:4/3`, while Scryfall (our `cards`) prints 2/3, so `getNetPower` is right for Forge's own data. The site now badges a changed P/T on the battlefield only (a star P/T card shows Forge's value anywhere); `View.java` is unchanged.
+
+## Plan 4b-1 Task 7 findings
+
+- **Patch on the pin:** `forge-helper/patches/2f90918a90-card-scripts.patch` is upstream commit 2f90918a90 (Forge issue #12150, 2026-10-06) verbatim: three card scripts only (Bard's Company `PT:2/3`, Voice of Victory type Bard, Yip Yip! `Creature.YouCtrl`). `git fetch --depth 2 origin <hash>` leaves `vendor/forge` HEAD at 4ec5f1a2; the patch is a dirty working tree there.
+- **No rebuild needed:** Forge reads `res/cardsfolder/` scripts at run time (`CardStorageReader`; the jars embed none), so a patched script is live at once. `setup-forge.sh` still re-runs Maven's install (about 30 s, offline from cache).
+- **Guard:** `wtp.forge.check_patches` runs `git apply --reverse --check` per patch, once per process, only for the default `cmd`/`cwd`.
+- **Test:** `PositionTest.bardsCompanyIsTwoThreeAndPumpsOthersOnly` (Bard's Company 2/3, a Grizzly Bears 3/3).

@@ -15,7 +15,7 @@ from conftest import (
     write_oracle_jsonl,
     write_replay,
 )
-from wtp import cli, paths
+from wtp import cli, forge, paths
 from wtp.cards import AbilityDb, CardDb
 from wtp.filters import Lookups
 from wtp.forge import ForgeHelper, HelperError, TooSlow, build_graph, deadline, missing_cards
@@ -1003,3 +1003,65 @@ def test_helper_jar_env_var_overrides_the_default(monkeypatch, tmp_path):
     # Absolute, so the helper's working directory can't change which jar it names.
     assert paths.helper_jar() == (tmp_path / "copy.jar").resolve()
     assert ForgeHelper()._cmd == ["java", "-jar", str((tmp_path / "copy.jar").resolve())]
+
+
+def _git(repo: Path, *args: str) -> str:
+    out = subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return out.stdout
+
+
+def _patched_repo(tmp_path: Path) -> tuple[Path, Path]:
+    """A TST checkout with one patch (a.txt: old -> new) that is not applied yet."""
+    repo = tmp_path / "forge"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "a.txt").write_text("old\n")
+    _git(repo, "add", "a.txt")
+    _git(repo, "commit", "-qm", "base")
+    (repo / "a.txt").write_text("new\n")
+    patches = tmp_path / "patches"
+    patches.mkdir()
+    (patches / "abc123-tst.patch").write_text(_git(repo, "diff"), newline="\n")
+    _git(repo, "checkout", "--", "a.txt")
+    return repo, patches
+
+
+def test_patch_guard_raises_when_a_patch_is_not_applied(tmp_path):
+    repo, patches = _patched_repo(tmp_path)
+    with pytest.raises(
+        HelperError, match=r"Forge patch abc123-tst\.patch not applied.*setup-forge\.sh"
+    ):
+        forge.check_patches(repo, patches)
+
+
+def test_patch_guard_passes_when_applied(tmp_path):
+    repo, patches = _patched_repo(tmp_path)
+    _git(repo, "apply", str(patches / "abc123-tst.patch"))
+    forge.check_patches(repo, patches)
+
+
+def test_patch_guard_runs_once_per_process_for_the_real_checkout(monkeypatch):
+    calls = []
+    monkeypatch.setattr(forge, "_patches_ok", False)
+    monkeypatch.setattr(forge, "check_patches", lambda *a: calls.append(a))
+    monkeypatch.setattr(forge.procjob, "start", lambda *a, **k: (_Dead(), None))
+    monkeypatch.setattr(forge.threading, "Thread", lambda *a, **k: _Dead())
+    for _ in range(2):
+        ForgeHelper().__enter__()
+    assert len(calls) == 1
+
+
+def test_a_custom_helper_skips_the_patch_guard(monkeypatch, fake):
+    monkeypatch.setattr(forge, "_patches_ok", False)
+    monkeypatch.setattr(forge, "check_patches", lambda *a: pytest.fail("guard ran"))
+    with fake("echo"):
+        pass
+
+
+class _Dead:
+    def start(self) -> None: ...
