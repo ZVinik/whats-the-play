@@ -37,10 +37,10 @@
   | `cast` | A spell or activated ability is put on the stack (not a trigger) | `player`, `card` (host ID) | "You cast Shock on Grizzly Bears" / "The opponent casts …"; an ability: "You activate X" |
   | `trigger` | A trigger is put on the stack | `fired` (the firing, as in `fired`), `card` (host ID) | `firingText(fired)`, as 4a |
   | `resolve` | A stack object has left the stack after resolving or fizzling | `card` (host ID), `fizzled: true` when it did | "Shock resolves" (or "… fizzles") |
-  | `deaths` | A state-based-action check moved cards off the battlefield | `cards` (their IDs) | none of its own: the notes say "X died" |
+  | `deaths` | A state-based-action check outside combat damage moved cards off the battlefield (a -2/-2 resolving) | `cards` (their IDs) | none of its own: the notes say "X died" |
   | `attackers` | Attackers are declared | | the attack lines, as 4a ("X attacks") |
   | `blockers` | Blocks are declared, or Forge skips the declaration because nothing can block | | "X blocked by Y" / "X unblocked", then the simulated-blocks label when it applies |
-  | `damage` | Combat damage has been dealt, before state-based actions | `first_strike: true` for the first-strike step | "First-strike damage" / "Combat damage" |
+  | `damage` | Combat damage has been dealt *and* the state-based actions after it are done: no player can act in between (user, 2026-11-05), so a creature with lethal damage is never shown alive | `first_strike: true` for the first-strike step; `cards`, the IDs that left the battlefield | "First-strike damage" / "Combat damage"; the notes say who died |
   | `combat_end` | End of combat | | "End of combat" |
   | `phase` | Any other phase or step begins: `UNTAP`, `UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP` | `phase` | the phase name, from `STEPS` column 2 in `site/src/lib/text.ts` (~line 144) |
 
@@ -111,8 +111,8 @@
   - `GameEventSpellAbilityCast` (`isTrigger()` separates `cast` from `trigger`);
   - `GameEventSpellResolved` fires *before* `finishResolving` moves the card off the stack (MagicStack ~line 635), so `resolve` needs a later point, e.g. `GameEventSpellRemovedFromStack` (~line 767);
   - `GameEventTurnPhase`, `GameEventAttackersDeclared`, `GameEventBlockersDeclared`, `GameEventCombatEnded`.
-  - **`damage` has no event of its own:** `PlayerDamaged` and `CardDamaged` fire inside `dealDamage`. Find a point after the whole damage event and before state-based actions, and say where in NOTES.
-  - **`deaths`:** one step per state-based-action check that moved cards off the battlefield, viewed after the check.
+  - **`damage` has no event of its own**, and needs none between damage and deaths: it is viewed after the first state-based-action check that follows combat damage in that step (before any trigger goes on the stack), and that check's deaths belong to it, not to a `deaths` step. Say in NOTES which hook gives that point.
+  - **`deaths`:** one step per other state-based-action check that moved cards off the battlefield, viewed after the check.
 - **A view that throws inside an event** rejects the run with `step_unread`, as `firing_unread` does. It happens only when steps are asked for.
 
 - [ ] **Step 1: Write the failing tests** in `StepsTest.java`, each on a synthetic position (GraphTest's string fixtures, e.g. `PRIDEMATE`, `DOOM_BLADE`):
@@ -123,7 +123,7 @@
     - the pass edge after it holds `resolve`, then `trigger` (the Pridemate's, `fired` equal to `PRIDEMATE_FIRED`), then a second `resolve`;
     - the kinds come in exactly that order.
   - `removalThenDeath`: Doom Blade on Grizzly Bears. The resolving edge's steps include `resolve`, and the Bears is in the opponent's graveyard in the view of that step or the next `deaths`, never later.
-  - `lethalDamageGivesDamageThenDeaths`: the expert's 3/3 attacks into an untapped opponent 2/2 that blocks (a block override). The steps are `attackers`, `blockers`, `damage` (the 2/2 has 3 damage and is still on the battlefield), `deaths` (`cards` holds the 2/2's ID), `combat_end`, `phase` `MAIN2`, in that order.
+  - `lethalDamageGivesDamageThenDeaths`: the expert's 3/3 attacks into an untapped opponent 2/2 that blocks (a block override). The steps are `attackers`, `blockers`, `damage` (the 2/2 is already in the opponent's graveyard and `cards` holds its ID; no step shows it on the battlefield with lethal damage), `combat_end`, `phase` `MAIN2`, in that order.
   - `firstStrikeHasItsOwnDamageStep`: a first striker gives `damage` with `first_strike: true`, then `damage` without.
   - `unblockableCombatStillGivesBlockers`: no untapped opposing creature. Still a `blockers` step, with an empty `combat` blockers list.
   - `rootStepsFromAnUntapLoad`: `rootFiredHoldsUpkeepTriggers`' position (GraphTest ~line 537). `root_start.phase` is `UNTAP`; `root_steps` hold `phase` `UPKEEP`, the Arena's `trigger` and `resolve`, `phase` `DRAW` and `phase` `MAIN1`, in order.
@@ -139,7 +139,7 @@
 - [ ] **Step 4: Run the helper suite.**
   Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test`
   Expected: all pass, the existing graph tests unchanged.
-- [ ] **Step 5: Append** "Plan 4b-2 Task 1 findings" to NOTES.md: the event-to-kind mapping, the damage and deaths hooks, and anything surprising.
+- [ ] **Step 5: Append** "Plan 4b-2 Task 1 findings" to NOTES.md: the event-to-kind mapping, the hook for the damage step's point, and anything surprising.
 - [ ] **Step 6: Commit** `git commit -m "feat(helper): graphs record each edge's steps on request"`
 
 ### Task 2: Steps into the puzzle file (format 2)
@@ -243,7 +243,7 @@
   - `an edge without steps gives one frame`: the child node alone.
   - `frames from 0 start at root_start`.
   - `a payment the site chose gives no frame of its own`: a cast, auto payment, priority.
-  - `pauses before every boundary but the first frame`. The steps `attackers`, `trigger`, `blockers`, `damage`, `deaths`, `combat_end`, `phase MAIN2` (frames 0–6, then the node) pause after frames 1, 2, 4 and 5 (before `blockers`, `damage`, `combat_end`, `phase`), and after nothing else.
+  - `pauses before every boundary but the first frame`. The steps `attackers`, `trigger`, `blockers`, `damage`, `combat_end`, `phase MAIN2` (frames 0–5, then the node) pause after frames 1, 2, 3 and 4 (before `blockers`, `damage`, `combat_end`, `phase`), and after nothing else.
   - `log lines in event order`: a pass that resolves Pridemate's Blessing gives the resolve line, the trigger's line, the life note and the second resolve line, in that order.
   - `the log lists root triggers`: `root_steps` with a trigger give its line before main 1's heading.
   - `the simulated label follows the blockers step`.
@@ -320,7 +320,7 @@
   - `onframe` (Task 4) calls `motion.ts`;
   - `depart`/`land` (~lines 107–159) are replaced, keeping their rules: a dragged cast starts at the drop point; stack items are found by name;
   - the zone rail (~lines 540–560) gets `data-zone="<seat>-<zone>"` on each zone's label for ghosts to fly to.
-- Modify: `site/src/components/Card.svelte`: a damage flash when `damage` rises between frames (the builder's call: a red flash and the number).
+- Modify: `site/src/components/Card.svelte`: a damage flash when `damage` rises between frames, on survivors (the builder's call: a red flash and the number). A creature that died to the damage is gone in the `damage` frame, so its ghost flashes red as it leaves for the graveyard.
 - Test: a new `site/src/lib/motion.test.ts`; "Board motion" in `Board.test.ts` (~line 847), with `el.animate` mocked.
 
 **Read first:** Task 4's Interfaces. `Board.svelte` lines 100–160 and 290–360 (layout and combat positions). `events.ts` `entries` (~line 8). docs/mockups/arena/. The design's Anti-goals ("A board that jumps", "Tedium").
@@ -337,7 +337,7 @@
   - **Before a new frame's motion,** the last frame's running animations are finished (`getAnimations().forEach(a => a.finish())`) and their ghosts removed.
   - **Reduced motion:** `prefers-reduced-motion` skips every animation and ghost, and the steps still play.
 - **Arrows:** `Arrows.svelte` draws a line from the stack's top item's card to each of its targets (cards by `data-card`; players by their life emblem). It shows whenever the shown view's stack holds an item with targets, mid-run or at a node, and is re-measured on each frame and on resize. Opponent items' arrows are shown too.
-- **Combat motion comes from pairing:** attackers stepping forward and blockers moving into place are FLIP of the same IDs into 4a's combat positions. Combat damage shows by the damage flash and the life emblems' change.
+- **Combat motion comes from pairing:** attackers stepping forward and blockers moving into place are FLIP of the same IDs into 4a's combat positions. Combat damage shows by the damage flash on survivors, the red-flashing ghosts of those it killed, and the life emblems' change, all in the one `damage` frame.
 
 - [ ] **Step 1: Write the failing tests:**
   - `motion.test.ts`:
