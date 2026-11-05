@@ -1,4 +1,4 @@
-import type { Puzzle, PuzzleNode, View } from "./puzzle";
+import type { Option, Puzzle, PuzzleNode, View } from "./puzzle";
 import { isCreature } from "./text";
 
 type Reveal = "blocks" | "library";
@@ -43,6 +43,15 @@ export function choose(w: Walk, index: number): Walk {
 
 // Its own function, not a flag on choose: callers pass choose to reduce, which would hand it an array index as the flag.
 export const chooseAuto = (w: Walk, index: number): Walk => ({ ...choose(w, index), auto: [...w.auto, w.path.length] });
+
+// The option to take when the player has nothing to decide: a lone pass, or a lone empty attack. A must-attack
+// declaration or a single legal target is still shown: the player should see what was chosen. A node offering any play
+// (a land, a spell) has a second option, so holding priority is never skipped past.
+export function forced(n: PuzzleNode): Option | undefined {
+  const [only] = n.options;
+  if (n.options.length !== 1) return undefined;
+  return (n.kind === "priority" && only.label.action === "pass") || (n.kind === "attackers" && only.label.attackers?.length === 0) ? only : undefined;
+}
 
 const sampledIds = (v: View) =>
   new Set([v.expert, v.opponent].flatMap((p) => [p.hand, p.battlefield, p.graveyard, p.exile, p.library]).flat().filter((c) => c.sampled).map((c) => c.id));

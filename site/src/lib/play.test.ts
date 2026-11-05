@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { card, fixture, node, puzzle, view } from "../test/fixture";
 import type { Option, Puzzle, View } from "./puzzle";
 import { loadPuzzle } from "./puzzle";
-import { applyStep, frames, logLines, pausesAfter, type Diff, type RunStep } from "./play";
+import { applyStep, frames, logLines, pausesAfter, SPEEDS,type Diff, type RunStep } from "./play";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
 const item = (name: string, targets: (number | string)[] = [], controller: "expert" | "opponent" = "expert") => ({ name, controller, targets });
@@ -51,11 +51,12 @@ describe("frames", () => {
     expect(frames(edge(start, [], resolved), [0], 0)).toEqual([{ view: resolved, edge: 0, final: true }]);
   });
 
-  it("from 0 start at root_start, then root_steps; a later start leaves them out", () => {
+  it("from 0 start at root_start, then its root_steps that show something; a later start leaves them out", () => {
     const p = edge(start, steps, resolved, {}, { root_start: view({ phase: "UNTAP" }), root_steps: [step("phase", { phase: "UPKEEP" }, { phase: "UPKEEP" })] });
-    expect(frames(p, [0], 0).map((f) => [f.view.phase, f.edge, f.final])).toEqual([["UNTAP", -1, false], ["UPKEEP", -1, false], ["MAIN1", 0, false], ["MAIN1", 0, true]]);
+    // The empty upkeep step changes nothing but the phase, so it has no frame of its own: the next one carries it.
+    expect(frames(p, [0], 0).map((f) => [f.view.phase, f.edge, f.final])).toEqual([["UNTAP", -1, false], ["MAIN1", 0, false], ["MAIN1", 0, true]]);
     expect(frames(p, [0], 1).map((f) => [f.edge, f.final])).toEqual([[0, true]]); // the edge before `from` is not replayed
-    expect(frames(p, [], 0).map((f) => [f.edge, f.final])).toEqual([[-1, false], [-1, false], [-1, true]]);
+    expect(frames(p, [], 0).map((f) => [f.edge, f.final])).toEqual([[-1, false], [-1, true]]);
   });
 
   it("give a payment the site chose no frame of its own", () => {
@@ -69,6 +70,65 @@ describe("frames", () => {
     p.nodes[0].options[0].steps = [step("cast", { expert: { hand: [] }, stack: [item("Shock")] }, { player: "expert", card: 3 })];
     p.nodes[2].options[0].steps = [step("resolve", { stack: [], expert: { graveyard: [shock] } }, { card: 3 })];
     expect(frames(p, [0, 0, 0], 0).map((f) => [f.step?.kind, f.edge, f.final])).toEqual([["cast", 0, false], ["resolve", 2, false], [undefined, 2, true]]);
+  });
+});
+
+describe("merged frames", () => {
+  const sourceView = view({ phase: "DRAW" });
+  const cast = step("cast", { stack: [item("Shock")] }, { player: "expert", card: 3 });
+  const main1 = step("phase", { phase: "MAIN1" }, { phase: "MAIN1" });
+
+  it("leaves out a phase-only frame and keeps its heading in the log", () => {
+    const p = edge(sourceView, [main1, cast], view({ stack: [item("Shock")] }));
+    const fs = frames(p, [0], 0);
+    expect(fs).toHaveLength(2); // the cast and the child; unmerged there would be three
+    expect(fs[0].merged).toEqual([main1]);
+    expect(text(p, [0])).toEqual(["Main 1", "You cast Shock"]);
+  });
+
+  it("is the same from any start", () => {
+    const p = puzzle([
+      node(0, "priority", sourceView, [[0, { action: "pass" }, 1]]),
+      node(1, "priority", view({ stack: [item("Shock")] }), [[0, { action: "pass" }, 2]]),
+      node(2, "priority", view({ phase: "MAIN2" })),
+    ]);
+    p.nodes[0].options[0].steps = [main1, cast];
+    p.nodes[1].options[0].steps = [step("resolve", { stack: [] }, { card: 3 }), step("phase", { phase: "MAIN2" }, { phase: "MAIN2" })];
+    const all = frames(p, [0, 0], 0);
+    expect(all).toHaveLength(3);
+    for (const from of [0, 1, 2]) {
+      const [head, ...rest] = frames(p, [0, 0], from);
+      const [tailHead, ...tail] = all.slice(all.length - 1 - rest.length);
+      // A step merged at the end of an edge before `from` is not replayed, so only the first frame's `merged` may differ.
+      expect({ ...head, merged: 0 }).toEqual({ ...tailHead, merged: 0 });
+      expect(rest).toEqual(tail);
+    }
+  });
+
+  it("keeps the frame of a draw", () => {
+    const draw = step("phase", { phase: "DRAW", expert: { hand: [shock] } }, { phase: "DRAW" });
+    const fs = frames(edge(view({ phase: "UPKEEP" }), [draw], view({ phase: "DRAW" })), [0], 0);
+    expect(fs.map((f) => f.step?.kind)).toEqual(["phase", undefined]);
+  });
+
+  const resolveThenTrigger = () =>
+    edge(
+      view({ stack: [item("Bears")] }),
+      [step("resolve", { stack: [], expert: { battlefield: [bears] } }, { card: 4 }), step("trigger", { stack: [item("Bears")] }, { card: 4, fired: { player: "expert", card: "Bears" } })],
+      view({ stack: [item("Bears")], expert: { battlefield: [bears] } }),
+    );
+
+  it("shares a trigger's frame with its cause and logs both lines in order", () => {
+    const p = resolveThenTrigger();
+    expect(frames(p, [0], 0).map((f) => f.step?.kind)).toEqual(["trigger", undefined]);
+    const lines = text(p, [0]);
+    expect(lines.indexOf("Bears resolves")).toBeGreaterThanOrEqual(0);
+    expect(lines.indexOf("Your Bears's trigger")).toBeGreaterThan(lines.indexOf("Bears resolves"));
+  });
+
+  it("counts a cut in the frames returned: the absorbed step's line shows with its frame", () => {
+    const shown = logLines(resolveThenTrigger(), [0], { from: 0, i: 0 }).map((l) => l.text);
+    expect(shown).toEqual(expect.arrayContaining(["Bears resolves", "Your Bears's trigger"]));
   });
 });
 
@@ -87,7 +147,8 @@ describe("pausesAfter", () => {
       step("combat_end", { phase: "COMBAT_END" }),
       step("phase", { phase: "MAIN2" }, { phase: "MAIN2" }),
     ];
-    expect(run(steps)).toEqual([false, true, true, false, true, false, false]);
+    // The attackers step joins the trigger's frame; the empty combat end and Main 2 join the last frame, which is no boundary.
+    expect(run(steps)).toEqual([true, true, false, false]);
   });
 
   it("follows an opponent's targeted trigger, not an untargeted one or the expert's", () => {
@@ -99,7 +160,8 @@ describe("pausesAfter", () => {
 
   it("compares a run's first pause with the board it started from", () => {
     const first = view({ phase: "MAIN1" });
-    const p = edge(first, [step("phase", { phase: "COMBAT_BEGIN" }, { phase: "COMBAT_BEGIN" }), step("phase", { phase: "MAIN2" }, { phase: "MAIN2" })], view({ phase: "MAIN2" }));
+    // The first step is a resolve that changed only the phase, so it keeps its frame; the second shows a draw.
+    const p = edge(first, [step("resolve", { phase: "COMBAT_BEGIN" }), step("phase", { phase: "MAIN2", expert: { hand: [shock] } }, { phase: "MAIN2" })], view({ phase: "MAIN2" }));
     const fs = frames(p, [0], 0);
     expect(pausesAfter(fs, 0)).toBe(true); // no known start: never skipped
     expect(pausesAfter(fs, 0, first)).toBe(false);
@@ -120,7 +182,38 @@ describe("pausesAfter", () => {
       ],
     });
     const fs = frames(p, [], 0);
-    expect(fs.map((_, k) => pausesAfter(fs, k))).toEqual([false, false, true, false, false]);
+    // The upkeep and Main 1 steps change only the phase and join the next frame, so nothing is left to pause for.
+    expect(fs).toHaveLength(3);
+    expect(fs.map((_, k) => pausesAfter(fs, k))).toEqual([false, false, false]);
+  });
+
+  const cut = (steps: RunStep[]) => {
+    const fs = frames(edge(view(), steps, view({ phase: "MAIN2" })), [0], 0);
+    return fs.map((_, k) => pausesAfter(fs, k));
+  };
+
+  it("holds before a damage frame merged with a death trigger", () => {
+    const steps = [
+      step("blockers", { combat: [{ attacker: 4, blockers: [20] }] }),
+      step("damage", { opponent: { life: 18 } }),
+      step("trigger", { stack: [item("Wolf")] }, { fired: { player: "opponent", card: "Wolf" } }),
+      step("phase", { stack: [], phase: "MAIN2" }, { phase: "MAIN2" }),
+    ];
+    expect(cut(steps)).toEqual([true, true, false, false]);
+  });
+
+  it("still counts an attackers frame merged with an attack trigger as a boundary", () => {
+    const steps = [
+      step("resolve", { expert: { life: 19 } }),
+      step("attackers", { combat: [{ attacker: 4, blockers: [] }] }),
+      step("trigger", { stack: [item("Sword")] }, { fired: { player: "expert", card: "Sword" } }),
+      step("resolve", { stack: [] }),
+    ];
+    expect(cut(steps)).toEqual([true, false, false, false]);
+  });
+
+  it("counts a merged phase step as no boundary", () => {
+    expect(cut([step("resolve", { expert: { life: 19 } }), step("phase", { phase: "COMBAT_BEGIN" }, { phase: "COMBAT_BEGIN" })])).toEqual([false, false]);
   });
 });
 
@@ -175,6 +268,70 @@ describe("logLines", () => {
       "Shock doesn't resolve (no legal target)",
       "The opponent casts Shock",
     ]);
+  });
+
+  it("leaves out end of combat when a phase follows, and keeps it when a trigger or a stop follows", () => {
+    const dmg = step("damage", { opponent: { life: 18 } });
+    const ending = step("combat_end", { phase: "COMBAT_END" });
+    const trig = step("trigger", { stack: [item("Wolf")] }, { fired: { player: "expert", card: "Wolf" } });
+    const to = view({ phase: "MAIN2" });
+    expect(text(edge(view(), [dmg, ending, step("phase", { phase: "MAIN2" }, { phase: "MAIN2" })], to), [0])).not.toContain("End of combat");
+    expect(text(edge(view(), [dmg, ending, trig], to), [0])).toContain("End of combat");
+    expect(text(edge(view(), [dmg, ending], view({ phase: "COMBAT_END", opponent: { life: 18 } })), [0])).toContain("End of combat");
+    expect(text(edge(view(), [dmg, ending], to), [0])).not.toContain("End of combat");
+  });
+
+  it("names an Adventure's resolve by the stack item, not the host card", () => {
+    const gollum = card(5, "Gollum, Silent Slinker");
+    const p = edge(view({ stack: [item("Meager Meal")], expert: { exile: [gollum] } }), [step("resolve", { stack: [] }, { card: 5 })], view({ expert: { exile: [gollum] } }));
+    expect(text(p, [0])).toEqual(["Meager Meal resolves"]);
+  });
+
+  it("names a resolve from the previous step's board, not the previous frame's", () => {
+    const wolf = step("trigger", { stack: [item("Shock"), item("Wolf")] }, { card: 9, fired: { player: "expert", card: "Wolf" } });
+    const p = edge(
+      view(),
+      [step("cast", { stack: [item("Shock")] }, { player: "expert", card: 3 }), wolf, step("resolve", { stack: [item("Shock")] }, { card: 9, trigger: true }), step("resolve", { stack: [] }, { card: 3 })],
+      view(),
+    );
+    expect(text(p, [0])).toEqual(["You cast Shock", "Your Wolf's trigger", "Wolf's trigger resolves", "Shock resolves"]);
+  });
+
+  it("never shows an ID for a resolve with no name", () => {
+    const steps = [step("resolve", { stack: [] }, { card: 99 }), step("resolve", { stack: [] }, { card: 98, ability: true }), step("resolve", { stack: [] }, { card: 97, trigger: true }), step("resolve", { stack: [] }, { card: 96, countered: true })];
+    expect(text(edge(view(), steps, view()), [0])).toEqual(["A spell resolves", "An ability resolves", "A trigger resolves", "A spell is countered"]);
+  });
+
+  it("says targets in the plural when a fizzled item had several", () => {
+    const wolf = card(20, "Wolf");
+    const p = edge(view({ stack: [item("Quarrel", [4, 20])], expert: { battlefield: [bears] }, opponent: { battlefield: [wolf] } }), [step("resolve", { stack: [] }, { card: 6, fizzled: true })], view());
+    expect(text(p, [0])[0]).toBe("Quarrel doesn't resolve (no legal targets)");
+  });
+
+  const meal = card(5, "Meager Meal", { power: 0, toughness: 0 });
+  const warg = card(40, "Ravening Warg");
+  const twoTargets = (withStep: boolean) => {
+    const base = { expert: { hand: [meal], battlefield: [warg] } };
+    const p = puzzle([
+      node(0, "priority", view(base), [[0, { action: "cast", card: 5, face: "Meager Meal" }, 1]]),
+      node(1, "targets", view(base), [[0, { targets: [40] }, 2]]),
+      node(2, "targets", view(base), [[0, { targets: ["expert"] }, 3]]),
+      node(3, "priority", view({ stack: [item("Meager Meal", [40, "expert"])], expert: { battlefield: [warg] } })),
+    ]);
+    if (withStep) p.nodes[2].options[0].steps = [step("cast", { expert: { hand: [] }, stack: [item("Meager Meal", [40, "expert"])] }, { player: "expert", card: 5 })];
+    return p;
+  };
+
+  it("logs a cast with two target choices once, naming both targets", () => {
+    for (const withStep of [true, false]) expect(text(twoTargets(withStep), [0, 0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg and you"]);
+    expect(text(twoTargets(false), [0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg"]);
+    expect(text(twoTargets(false), [0])).toEqual(["You cast Meager Meal"]);
+  });
+
+  it("joins three targets with commas and 'and' before the last", () => {
+    const p = twoTargets(true);
+    p.nodes[2].options[0].steps![0].diff.stack = [item("Meager Meal", [40, "expert", "opponent"])];
+    expect(text(p, [0, 0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg, you and the opponent"]);
   });
 
   it("logs an edge without steps as 4a did", () => {
@@ -239,6 +396,12 @@ describe("logLines", () => {
       lines[at],
     ]);
     expect(at).toBeGreaterThan(3);
+  });
+});
+
+describe("SPEEDS", () => {
+  it("are the pacing the player asked for", () => {
+    expect(SPEEDS).toEqual({ Slow: 1000, Normal: 500, Fast: 300 });
   });
 });
 

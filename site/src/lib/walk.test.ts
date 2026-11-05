@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
 import { loadPuzzle } from "./puzzle";
-import { choose, chooseAuto, crossesReveal, current, nodesOf, reset, start, undo, undoSteps, type Walk } from "./walk";
+import { choose, chooseAuto, crossesReveal, current, forced, nodesOf, reset, start, undo, undoSteps, type Walk } from "./walk";
 
 const follow = (w: Walk, ...indices: number[]) => indices.reduce(choose, w);
 const root = () => start(fixture);
@@ -137,5 +137,30 @@ describe("undo across an auto payment", () => {
   it("a spell without targets goes back before the cast", () => {
     const paid = chooseAuto(follow(w, 2), 0);
     expect(current(undo(paid)).id).toBe(0);
+  });
+});
+
+describe("forced", () => {
+  const option = (n: ReturnType<typeof node>) => forced(n)?.index;
+
+  it("a pass-only priority node is forced", () => {
+    expect(option(node(0, "priority", view(), [[3, { action: "pass" }, 1]]))).toBe(3);
+  });
+
+  it("a node with a land drop is not forced", () => {
+    expect(forced(node(0, "priority", view(), [[0, { action: "play_land", card: 1 }, 1], [1, { action: "pass" }, 2]]))).toBeUndefined();
+    expect(forced(node(0, "priority", view(), [[0, { action: "play_land", card: 1 }, 1]]))).toBeUndefined();
+  });
+
+  it("an attackers node with only no attack is forced", () => {
+    expect(option(node(0, "attackers", view(), [[0, { attackers: [] }, 1]]))).toBe(0);
+  });
+
+  it("a must-attack declaration is not forced", () => {
+    expect(forced(node(0, "attackers", view(), [[0, { attackers: [1] }, 1]]))).toBeUndefined();
+  });
+
+  it("a single legal target is not forced", () => {
+    expect(forced(node(0, "targets", view(), [[0, { targets: [4] }, 1]]))).toBeUndefined();
   });
 });

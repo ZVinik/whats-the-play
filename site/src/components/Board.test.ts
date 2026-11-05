@@ -2,6 +2,7 @@ import "../test/resize"; // before Board mounts: bind:clientWidth needs ResizeOb
 import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SPEEDS } from "../lib/play";
 import { choose, start, type Walk } from "../lib/walk";
 import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view } from "../test/fixture";
 import type { Option, Puzzle, PuzzleNode, RunStep, ViewCard } from "../lib/puzzle";
@@ -1212,11 +1213,11 @@ describe("Board playback", () => {
     const r = render([], run(resolves));
     pass();
     expect(life()).toBe("19");
-    after(999);
+    after(SPEEDS.Normal - 1);
     expect(life()).toBe("19");
     after(1);
     expect(life()).toBe("18");
-    after(1000);
+    after(SPEEDS.Normal);
     expect(life()).toBe("16");
     expect(r.walk.path).toEqual([0]);
   });
@@ -1283,14 +1284,14 @@ describe("Board playback", () => {
     expect((target.querySelector('select[aria-label="Speed"]') as HTMLSelectElement).value).toBe("Normal");
     pick("Fast");
     pass();
-    after(499);
+    after(SPEEDS.Fast - 1);
     expect(life()).toBe("19");
     after(1);
     expect(life()).toBe("18");
     click(button("Undo"));
     pick("Slow");
     pass();
-    after(1599);
+    after(SPEEDS.Slow - 1);
     expect(life()).toBe("19");
     after(1);
     expect(life()).toBe("18");
@@ -1378,9 +1379,7 @@ describe("Board playback", () => {
     render([], run(steps));
     pass();
     expect(button("Continue to attackers")).toBeNull();
-    expect(life()).toBe("20");
-    after(1000);
-    expect(life()).toBe("19");
+    expect(life()).toBe("19"); // the phase-only step has no frame, so the first beat is the attackers frame
   });
 
   it("the root run does not pause on its first frame either", () => {
@@ -1396,12 +1395,12 @@ describe("Board playback", () => {
   it("an old run's timer does not fire early in the next run (Undo)", () => {
     render([], run(resolves));
     pass();
-    after(500);
+    after(SPEEDS.Normal / 2);
     click(button("Undo"));
     pass();
-    after(500);
+    after(SPEEDS.Normal / 2);
     expect(life()).toBe("19");
-    after(500);
+    after(SPEEDS.Normal / 2);
     expect(life()).toBe("18");
   });
 
@@ -1410,13 +1409,13 @@ describe("Board playback", () => {
     p.nodes[1].state.expert.library_count = 29; // a card was drawn, so going back asks first
     render([], p);
     pass();
-    after(500);
+    after(SPEEDS.Normal / 2);
     click(button("Reset"));
     click(button("Go back"));
     pass();
-    after(500);
+    after(SPEEDS.Normal / 2);
     expect(life()).toBe("19");
-    after(500);
+    after(SPEEDS.Normal / 2);
     expect(life()).toBe("18");
   });
 
