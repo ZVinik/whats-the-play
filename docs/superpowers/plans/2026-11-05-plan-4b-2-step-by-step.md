@@ -28,7 +28,7 @@
   - There is no separate pause at end of combat.
   - Pause after an opponent's targeted play.
   - Skip a mid-run pause where nothing but the phase changed; always stop where the player can act.
-  - Label every opponent choice Forge's AI made, which is every one except recorded blocks.
+  - **Pending (not yet ruled):** whether to label the opponent's choices Forge's AI made. The user said yes only *if* the AI made the decision; the finding that it makes every one except recorded blocks awaits their answer.
 
 ## Global Constraints
 
@@ -68,7 +68,7 @@
   - **After an opponent's play that targets:** an opponent `cast`, or an opponent `trigger` whose stack item has targets. The player sees what the opponent chose, with its arrow, before it resolves (user, 2026-11-05).
   - **At the node the run reaches, always.** That is wherever the player can act (user, 2026-11-05).
   - **A mid-run pause is skipped** when the board is unchanged since the last stop apart from `phase`. A mid-run pause is never a point where the player can act: a priority window where only passing is possible is no node.
-- **Forge's AI's choices are labelled** (user, 2026-11-05). The helper replaces only the opponent's block declaration, and only where a block override applies. Every other opponent choice is made by Forge's AI (`Combat.Opponent extends PlayerControllerAi`): a target, a sacrifice, a discard, a mode. The record doesn't name those choices, even on the expert's line. A step in which the AI chose one gets `ai_chose: true`, and its log line ends " (chosen by Forge's AI)". Simulated blocks keep their own label.
+- **Forge's AI's choices are labelled.** PENDING the user's ruling: this bullet and `ai_chose` in Tasks 1 and 3 are proposed, not decided. The helper replaces only the opponent's block declaration, and only where a block override applies. Every other opponent choice is made by Forge's AI (`Combat.Opponent extends PlayerControllerAi`): a target, a sacrifice, a discard, a mode. The record doesn't name those choices, even on the expert's line. A step in which the AI chose one gets `ai_chose: true`, and its log line ends " (chosen by Forge's AI)". Simulated blocks keep their own label.
 - **Speeds** (Claude's call, design): Slow 1.6 s, Normal 1.0 s, Fast 0.5 s per step. Normal is the default. The setting is held for the session only, with no storage.
 - **Size limit:** stop and revisit if the largest puzzle passes 300 KB gzipped (design).
 
