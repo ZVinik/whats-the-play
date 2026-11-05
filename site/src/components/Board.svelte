@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { tick, untrack, type Snippet } from "svelte";
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
+  import { glide, settle, slide, snap, type Snap } from "../lib/motion";
   import { frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
   import type { Option, View, ViewCard, ViewPlayer } from "../lib/puzzle";
   import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, nodesOf, type Walk } from "../lib/walk";
+  import Arrows from "./Arrows.svelte";
   import Card from "./Card.svelte";
   import ChoicePanel from "./ChoicePanel.svelte";
   import Controls from "./Controls.svelte";
@@ -37,20 +39,28 @@
   // untracked: a change takes effect at the next step, not by restarting this one.
   function stopRun() {
     play = null;
+    settle();
   }
+  onDestroy(settle);
   function begin(fs: Frame[], at: string, from: number, lead: number, start?: View) {
     play = fs.length > 1 ? { at, fs, i: 0, paused: pausesAfter(fs, 0, start), from, lead, start } : null;
   }
-  // The hook Task 5's motion hangs on: called once an advance has rendered, with the card rects from just before it.
-  const onframe = (_before: Map<number, DOMRect>, _prev: Frame, _next: Frame): void => {};
-  async function advance() {
+  // A slide is shorter than a step, so at Fast it is done before the next frame starts.
+  const ms = () => Math.min(350, SPEEDS[speed] * 0.6);
+  // Motion into a frame: the last frame's animations are finished and the cards measured before the frame shows
+  // (`snap`), and played once it has rendered (`glide`). The final frame is the node, which pairs by description.
+  async function moveTo(prev: View, next: Frame, show: () => void, skip?: Set<number>) {
+    settle();
+    const s: Snap | undefined = table && snap(table, prev, next);
+    show();
+    await tick();
+    if (s && table) glide(table, s, prev, next, ms(), skip);
+  }
+  function advance() {
     const r = play;
     if (!r) return;
-    const before = new Map([...(table?.querySelectorAll("[data-card]") ?? [])].map((e) => [Number(e.getAttribute("data-card")), e.getBoundingClientRect()]));
     const i = r.i + 1;
-    play = i === r.fs.length - 1 ? null : { ...r, i, paused: pausesAfter(r.fs, i, r.start) };
-    await tick();
-    onframe(before, r.fs[r.i], r.fs[i]);
+    return moveTo(r.fs[r.i].view, r.fs[i], () => (play = i === r.fs.length - 1 ? null : { ...r, i, paused: pausesAfter(r.fs, i, r.start) }));
   }
   $effect(() => {
     if (!run || run.paused) return;
@@ -125,8 +135,12 @@
     notice = untap ? { at: w.path.join(), text: "Unspent mana: lands untapped" } : { at: "", text: "" };
     const [source, was] = [node.state, walk.path.length];
     const lead = was ? 0 : frames(puzzle, [], 0).length - 1;
-    walk = w;
-    begin(frames(puzzle, w.path, was).slice(lead), w.path.join(), was, lead, source);
+    const fs = frames(puzzle, w.path, was).slice(lead);
+    const claimed = new Set(move?.id == null ? [] : [move.id]); // the cast or land play `land` slides itself
+    void moveTo(source, fs[0], () => {
+      walk = w;
+      begin(fs, w.path.join(), was, lead, source);
+    }, claimed);
     if (move) move.at ??= w.path;
     land();
   }
@@ -177,12 +191,7 @@
       return;
     }
     move = null;
-    if (typeof el.animate !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    const to = el.getBoundingClientRect();
-    const dx = m.from.left + m.from.width / 2 - (to.left + to.width / 2);
-    const dy = m.from.top + m.from.height / 2 - (to.top + to.height / 2);
-    const scale = to.width ? m.from.width / to.width : 1;
-    el.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${scale})` }, { transform: "none" }], { duration: 350, easing: "ease-out" });
+    slide(el, m.from, ms());
   }
   const step = $derived(phaseStep(view.phase));
   const isLand = (c: ViewCard) => !!c.name && !!puzzle.cards[c.name]?.land;
@@ -474,7 +483,7 @@
   {@const facts = [`${p.hand.length} in hand`, ...(seat === view.active ? [dropText(p.lands_played)] : [])]}
   <div class="edge" style:--edge={EDGE} style:--edge-h={fit.edges[seat]} style:--backs={BACKS}>
     {#if seat === "opponent"}
-      <div class="backs" inert style:--count={p.hand.length}>
+      <div class="backs" data-zone="opponent-hand" inert style:--count={p.hand.length}>
         {#each p.hand as c, i (c.id)}
           <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
         {/each}
@@ -534,7 +543,7 @@
     {#if seat === "expert"}
       {@const n = p.hand.length + beside.length}
       <div class="bottom">
-        <div class="hand" style:--count={n}>
+        <div class="hand" data-zone="expert-hand" style:--count={n}>
           {#each p.hand as c, i (c.id)}
             <div class="fan" style:--o={i - (n - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
           {/each}
@@ -552,7 +561,7 @@
   {@const who = seat === "expert" ? "Your" : "The opponent's"}
   <div class="zones {seat}" inert={!!run}>
     <div class="zone">
-      <div class="library"><img src={CARD_BACK} alt="" /><span>{p.library_count}</span></div>
+      <div class="library" data-zone="{seat}-library"><img src={CARD_BACK} alt="" /><span>{p.library_count}</span></div>
       <span class="label">Library</span>
     </div>
     {#each ["graveyard", "exile"] as const as zone}
@@ -565,6 +574,7 @@
         <button
           type="button"
           class="pile"
+          data-zone={key}
           class:empty={!top}
           class:tgt={holds}
           aria-label="{who} {zone}"
@@ -656,6 +666,8 @@
         {/if}
       </div>
     </aside>
+
+    <Arrows {table} {view} />
 
     {#if menu}
       <div class="menu popover" class:above={menu.above} style:left="{menu.x}px" style:top="{menu.y}px">

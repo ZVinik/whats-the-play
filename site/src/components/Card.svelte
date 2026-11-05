@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { CARD_BACK, imageFor } from "../lib/interact";
+  import { still } from "../lib/motion";
   import type { Puzzle, ViewCard } from "../lib/puzzle";
   import { counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
 
@@ -40,6 +42,16 @@
   const counters = $derived(Object.entries(card.counters ?? {}).filter(([, n]) => n > 0));
   // The copies under a pile's top card: deepest first, so each paints under the one after it.
   const under = $derived(Array.from({ length: count - 1 }, (_, i) => count - 1 - i));
+
+  // A red flash on the face when damage rises while the card is shown, as a step deals it. A card that appears already
+  // damaged does not flash: `seen` starts at its damage. Through Web Animations, so no style attribute is written.
+  let box: HTMLElement | undefined;
+  let seen = untrack(() => card.damage ?? 0);
+  $effect(() => {
+    const d = card.damage ?? 0;
+    if (d > seen && !still()) box?.querySelector(".face")?.animate([{ boxShadow: "0 0 0 3px #ff4a3a, 0 0 26px 8px #ff4a3a" }, { boxShadow: "0 0 0 0 #ff4a3a00, 0 0 0 0 #ff4a3a00" }], { duration: 700, easing: "ease-out" });
+    seen = d;
+  });
 </script>
 
 {#snippet marks()}
@@ -86,6 +98,7 @@
   class:clickable={!!onclick && !card.hidden}
   style:--n={count - 1}
   data-card={card.id}
+  bind:this={box}
   data-name={card.name}
   role="presentation"
   onmouseenter={(e) => {
