@@ -63,11 +63,12 @@
     untrack(() => (p.root_steps?.length ? begin(frames(p, [], 0), "", 0, 0) : stopRun()));
   });
 
-  // What the Continue button says the run is going on to: the next boundary step, named as the log and bar name it.
+  // What the Continue button says the run is going on to: the next frame's boundary, named as the log and bar name it. A
+  // pause after an opponent's targeted play resumes into the resolution, so it names nothing.
   const BOUNDARY = ["phase", "attackers", "blockers", "damage"];
   const upNext = $derived.by(() => {
-    const s = run?.fs.slice(run.i + 1).find((f) => BOUNDARY.includes(f.step?.kind ?? ""))?.step;
-    if (!s) return "";
+    const s = run?.fs[run.i + 1]?.step;
+    if (!s || !BOUNDARY.includes(s.kind)) return "";
     if (s.kind === "phase") return (STEPS[phaseStep(s.phase ?? "")]?.arena ?? "").toLowerCase();
     return s.kind === "attackers" ? "attackers" : s.kind === "blockers" ? "blocks" : s.first_strike ? "first-strike damage" : "combat damage";
   });
@@ -668,7 +669,10 @@
   <section class="log" aria-label="What happened">
     <h2>What happened</h2>
     {#if log.length}
-      <ol>{#each log as line}<li class:heading={line.heading}>{line.text}</li>{/each}</ol>
+      <ol>{#each log as line, i}
+          <!-- An explicit number: the headings are list items too, and would otherwise take one. -->
+          <li class:heading={line.heading} value={log.slice(0, i + 1).filter((l) => !l.heading).length}>{line.text}</li>
+        {/each}</ol>
     {:else}
       <p class="none">Nothing yet. Your plays show up here.</p>
     {/if}
@@ -1316,9 +1320,13 @@
     position: relative;
     display: flex;
     flex-direction: column;
+    justify-content: flex-end;
     align-items: stretch;
     gap: 6px;
     padding-bottom: 6px;
+    /* One height whatever it holds (Continue on three lines, Attack and No attack, Other actions, nothing), so the zones
+       above it never move between frames. Its content hangs from the bottom, where the button always sat. */
+    height: 8.5rem;
   }
   .go-btn {
     padding: 10px 14px 8px;

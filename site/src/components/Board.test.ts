@@ -1222,6 +1222,82 @@ describe("Board playback", () => {
     after(1000);
     expect(log()).toContain("Bears's ability resolves");
   });
+  // `start` is the board the player acted at. Without it a run that begins with a step could not tell that its first
+  // frame changed only the phase, and would stop on an empty phase-only board.
+  it("a forward run does not pause on a first frame that only changed the phase", () => {
+    const steps = [
+      { kind: "phase" as const, phase: "COMBAT_BEGIN", diff: { phase: "COMBAT_BEGIN" } },
+      step("attackers", 19, { diff: { combat: [{ attacker: 4, blockers: [] }] } }),
+    ];
+    render([], run(steps));
+    pass();
+    expect(button("Continue to attackers")).toBeNull();
+    expect(life()).toBe("20");
+    after(1000);
+    expect(life()).toBe("19");
+  });
+
+  it("the root run does not pause on its first frame either", () => {
+    const rootSteps = [{ kind: "phase" as const, phase: "UPKEEP", diff: { phase: "UPKEEP", opponent: { life: 19 } } }];
+    render([], run([], { root_start: board({ phase: "UNTAP", opponent: { life: 20 } }), root_steps: rootSteps }));
+    expect(button("Continue to upkeep")).toBeNull();
+    after(1000);
+    expect(life()).toBe("19");
+    after(1000);
+    expect(life()).toBe("20");
+  });
+
+  it("an old run's timer does not fire early in the next run (Undo)", () => {
+    render([], run(resolves));
+    pass();
+    after(500);
+    click(button("Undo"));
+    pass();
+    after(500);
+    expect(life()).toBe("19");
+    after(500);
+    expect(life()).toBe("18");
+  });
+
+  it("an old run's timer does not fire early in the next run (Reset, confirmed)", () => {
+    const p = run(resolves);
+    p.nodes[1].state.expert.library_count = 29; // a card was drawn, so going back asks first
+    render([], p);
+    pass();
+    after(500);
+    click(button("Reset"));
+    click(button("Go back"));
+    pass();
+    after(500);
+    expect(life()).toBe("19");
+    after(500);
+    expect(life()).toBe("18");
+  });
+
+  // After an opponent's targeted play the run resumes into its resolution, not into the next boundary.
+  it("Continue names a boundary only when the next frame is one", () => {
+    const stack = [{ name: "Shock", controller: "opponent" as const, targets: [4] }];
+    const steps = [
+      step("cast", 20, { player: "opponent", card: 20, diff: { stack } }),
+      step("resolve", 20, { card: 20, diff: { stack: [] } }),
+      step("attackers", 19, { diff: { combat: [{ attacker: 4, blockers: [] }] } }),
+    ];
+    render([], run(steps));
+    pass();
+    expect(button("Continue")).not.toBeNull();
+    expect(target.querySelector(".go-btn")!.textContent!.trim()).toBe("Continue");
+  });
+
+  it("numbers the log's events without counting its phase headings", () => {
+    const steps = [{ kind: "phase" as const, phase: "COMBAT_BEGIN", diff: { phase: "COMBAT_BEGIN" } }, ...resolves];
+    render([], run(steps));
+    pass();
+    click(button("Skip"));
+    const items = [...target.querySelectorAll<HTMLLIElement>(".log li")];
+    expect(items.some((li) => li.classList.contains("heading"))).toBe(true);
+    const numbered = items.filter((li) => !li.classList.contains("heading"));
+    expect(numbered.map((li) => li.value)).toEqual(numbered.map((_, i) => i + 1));
+  });
 });
 
 describe("Board playback highlights", () => {

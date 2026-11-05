@@ -33,7 +33,7 @@
   <select class="btn" aria-label="Speed" bind:value={speed}>
     {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
   </select>
-  <button type="button" class="btn lock"class:pulse={node.kind === "end"} onclick={onlock}>Lock in my play</button>
+  <button type="button" class="btn lock" class:pulse={node.kind === "end"} onclick={onlock}>Lock in my play</button>
   {#if pending}
     <div class="confirm popover" role="alertdialog" aria-label="Going back">
       {#each pending.lines as line}<p>{line}</p>{/each}
