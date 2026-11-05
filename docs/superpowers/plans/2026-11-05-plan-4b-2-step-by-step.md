@@ -193,6 +193,59 @@
 - [ ] **Step 5: Append** "Plan 4b-2 Task 1 findings" to NOTES.md: the event-to-kind mapping, the hook for the damage step's point, and anything surprising.
 - [ ] **Step 6: Commit** `git commit -m "feat(helper): graphs record each edge's steps on request"`
 
+### Task 1b (amendment, 2026-11-05): a step's board is taken after its turn-based actions
+
+**Why (user, 2026-11-05: "as close to an actual Magic game as possible"):** Gate A showed that a `phase` step's view is taken at `GameEventTurnPhase`, when the step begins and before its turn-based actions. A real game never shows those moments, since no player gets priority before them:
+- the draw step's card is drawn first (CR 504.1), but the `DRAW` step showed the hand without it;
+- untap has no priority (CR 502), but an UNTAP load's `root_start` showed last turn's tapped permanents;
+- cleanup removes damage and ends "this turn" effects (CR 514.2), but the `CLEANUP` step still showed them. This caused most of Gate A's 1638 end-node mismatches.
+
+It also settles the pre-flight scan's open item: Task 3's `skips a pause where only the phase changed` (pause at draw and main 1, never at upkeep) holds as written.
+
+**Files:**
+- Modify: `forge-helper/src/main/java/wtp/helper/TurnRunner.java`, `StepLog`:
+  - `onPhase` (~line 365) stops taking the view at once;
+  - `flush` (~line 277) takes a pending phase step;
+  - the `start` field and its UNTAP capture (~lines 218, 239, 367).
+- Modify: `forge-helper/README.md`, the "Steps" section (the `phase` row and `root_start`).
+- Modify: `forge-helper/NOTES.md`, new heading "Plan 4b-2 Task 1b findings".
+- Test: `forge-helper/src/test/java/wtp/helper/StepsTest.java`.
+
+**Read first:** `StepLog` whole (TurnRunner ~lines 195–445) and its class comment. NOTES "Plan 4b-2 Task 1 findings". Forge `phase/PhaseHandler.java` `onPhaseBegin` (UNTAP, DRAW, CLEANUP turn-based actions) and the step-advance loop.
+
+**Interfaces (changed):**
+- **A `phase` step's view is the board once that step's turn-based actions are done:** the draw drawn, the cleanup's damage removed and "this turn" effects ended. It is the board at the first point a player could get priority in the step, or where the step ends if none does.
+  - **How:** mark the phase step pending, as damage and deaths are marked today. The pending step keeps its `phase` from the event.
+  - **When it is recorded:** at the first of the existing flush points:
+    - a trigger's cast event, using its view minus the pushed item;
+    - entry to `chooseSpellAbilityToPlay`;
+    - the `NeedChoice` catch;
+    - the run's end;
+    - any later step's event, recorded before that step: the next phase event, a declaration, a cast, a removal.
+  - **Order in `flush`:** a pending damage or deaths step is recorded before a pending phase step, since it happened earlier. `onPhase` flushes what is pending, then marks the new phase pending.
+- **`root_start` for an UNTAP load is the board after the untap.** It has the untapped permanents, the expert active and the position's turn.
+  - **Its `phase` is `"UNTAP"`.** It is captured at the next point the run reaches, normally `GameEventTurnPhase(UPKEEP)`, before anything else runs. That view's `phase` field is set to `"UNTAP"`, so the root frame names the step it shows.
+  - **A MAIN1 load is unchanged:** `root_start` is the view at load.
+- **Unchanged:** the kinds and their fields, `NO_PHASE_STEP`, prefix gating, `ai_chose`, `step_unread`, and everything outside steps. Gate A's equality checks must still hold.
+
+- [ ] **Step 1: Write the failing tests** in `StepsTest.java`:
+  - `theDrawStepShowsTheDrawnCard`: in `rootStepsFromAnUntapLoad`'s position, the `phase` `DRAW` step's expert hand has one more card than the `phase` `UPKEEP` step's, and `library_count` one fewer. With today's code, the counts are equal.
+  - `rootStartIsAfterTheUntap`: an UNTAP-load fixture with a tapped land of the expert's. In `root_start` the land is untapped and `phase` is `UNTAP`.
+  - `cleanupShowsDamageGone`: an edge that ends the turn after combat damage to a surviving creature. Its `phase` `CLEANUP` step shows that creature with no damage.
+  - `rootStepsFromAnUntapLoad` stays as written: kinds and order unchanged.
+  - Update any existing `StepsTest` assertion that pinned a step-begin view, and say which and why in the report.
+- [ ] **Step 2: Run them to verify they fail.**
+  Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test -Dtest=StepsTest`
+- [ ] **Step 3: Implement**, then the README "Steps" text: `phase` "the board once the step's turn-based actions are done", and `root_start`.
+- [ ] **Step 4: Run the helper suite.** Run: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test`. Expected: all pass.
+- [ ] **Step 5: Append** "Plan 4b-2 Task 1b findings" to NOTES.md. Say where each pending phase step was actually recorded for DRAW and CLEANUP, and anything surprising.
+- [ ] **Step 6: Commit** `git commit -m "fix(helper): a step's board is taken after its turn-based actions"`
+
+**Then Gate A again (controller):**
+- Rebuild the jar and regenerate.
+- Re-run `gateA/compare.py` and `gateA/graph_eq.py`. Both checks must still pass.
+- **Expected:** end-node mismatches fall well below 1638 of 4656. The rest are explained.
+
 ### Task 2: Steps into the puzzle file (format 2)
 
 **Files:**
