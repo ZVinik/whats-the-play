@@ -5,7 +5,7 @@
   import { glide, settle, slide, snap, type Snap } from "../lib/motion";
   import { boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
   import type { Option, View, ViewCard, ViewPlayer } from "../lib/puzzle";
-  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, type Seat } from "../lib/text";
+  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, top, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, forced, nodesOf, type Walk } from "../lib/walk";
   import Arrows from "./Arrows.svelte";
   import Card from "./Card.svelte";
@@ -186,9 +186,9 @@
       const box = from ?? table.querySelector(`[data-card="${l.card}"]`)?.getBoundingClientRect();
       const name = l.face ?? find(view, l.card)?.card.name;
       if (box && name) move = { id: l.card, name, from: box };
-    } else if (l.action === "pass" && view.stack.at(-1)?.controller === "expert") {
-      const el = [...table.querySelectorAll(".stack-card")].at(-1);
-      const name = view.stack.at(-1)!.name;
+    } else if (l.action === "pass" && top(view)?.controller === "expert") {
+      const el = table.querySelector(".stack-card");
+      const name = top(view)!.name;
       const before = view.expert.battlefield.filter((c) => c.name === name).map((c) => c.id);
       if (el) move = { name, from: el.getBoundingClientRect(), before };
     }
@@ -208,7 +208,7 @@
       .filter((e) => !m.before?.includes(Number(e.getAttribute("data-card"))))
       .sort((a, b) => Number(b.getAttribute("data-card")) - Number(a.getAttribute("data-card")));
     const found = [...table.querySelectorAll(`[data-card="${m.id}"]`)].find((e) => !e.closest(".hand"));
-    const el = m.id != null ? (found ?? named(".stack-card").at(-1) ?? field[0]) : field[0];
+    const el = m.id != null ? (found ?? named(".stack-card")[0] ?? field[0]) : field[0];
     if (!el) {
       if (node.kind === "priority") move = null;
       return;
@@ -633,7 +633,7 @@
   <p class="notice">
     The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.
   </p>
-  <Controls bind:walk bind:speed running={!!run} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
+  <Controls bind:walk bind:speed running={!!run} shown={run ? { from: run.from, frames: run.fs.slice(0, run.i + 1) } : undefined} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
 </header>
 
 <div class="arena" style:--table-h="{tableH}px">
@@ -656,13 +656,13 @@
             <div class="stack-cards" style:--n={view.stack.length - 1}>
               {#each view.stack as item, i}
                 {@const img = imageFor(puzzle, { id: -1, name: item.name })}
-                <div class="stack-card" data-name={item.name} style:--d={view.stack.length - 1 - i}>
+                <div class="stack-card" data-name={item.name} style:--d={i}>
                   {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
                 </div>
               {/each}
             </div>
             <ol class="stack-text">
-              {#each view.stack.toReversed() as item}
+              {#each view.stack as item}
                 <li>
                   {item.name} ({item.controller === "expert" ? "yours" : "opponent's"}){#if item.targets.length}
                     targeting {item.targets.map((t) => cardName(view, t)).join(", ")}{/if}
@@ -1324,7 +1324,7 @@
     align-items: center;
     gap: 6px;
   }
-  /* Newest on top and highest; each older card lower and behind, its bottom strip showing. */
+  /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
   .stack-cards {
     --w: 8.5rem;
     --h: calc(var(--w) * 680 / 488);
@@ -1337,6 +1337,7 @@
     position: absolute;
     left: 0;
     top: calc(var(--d) * var(--step));
+    z-index: calc(var(--n) - var(--d));
     width: 100%;
     height: var(--h);
     border-radius: 4.5% / 3.2%;

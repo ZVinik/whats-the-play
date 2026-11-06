@@ -1,12 +1,13 @@
 <script lang="ts">
   import { SPEEDS, type Speed } from "../lib/play";
-  import { crossesReveal, lead, reset, undo, undoSteps, type Walk } from "../lib/walk";
+  import { crossesReveal, lead, reset, undo, undoSteps, type Shown, type Walk } from "../lib/walk";
 
   // The top bar's buttons. The phase button (pass, Attack) is the Board's: it sits on the table.
   // `onstop` drops the run: Skip is that alone, and Undo and Reset do it before the walk moves back, since a retaken option
-  // recreates the same path and the run could not tell.
-  type Props = { walk: Walk; running: boolean; speed: Speed; onstop: () => void; onlock: () => void };
-  let { walk = $bindable(), running, speed = $bindable(), onstop, onlock }: Props = $props();
+  // recreates the same path and the run could not tell. `shown` is the run's frames on screen: Undo and Reset flag only
+  // the reveals those held.
+  type Props = { walk: Walk; running: boolean; shown?: Shown; speed: Speed; onstop: () => void; onlock: () => void };
+  let { walk = $bindable(), running, shown, speed = $bindable(), onstop, onlock }: Props = $props();
 
   const LINES = {
     blocks: "You've seen the blocks. Going back will flag this attempt.",
@@ -15,12 +16,14 @@
   // undo and reset add the crossed reveals to `explored` themselves, so confirming only has to call them.
   let pending: { go: (w: Walk) => Walk; lines: string[] } | null = $state(null);
 
-  function back(go: (w: Walk) => Walk, steps: number) {
-    const lines = [...crossesReveal(walk, steps)].map((k) => LINES[k]);
-    if (lines.length) pending = { go, lines };
+  function back(go: typeof undo, steps: number) {
+    const seen = shown; // the dialog may stay open while the run moves on, so the frames it judged are the ones it goes back with
+    const goBack = (w: Walk) => go(w, seen);
+    const lines = [...crossesReveal(walk, steps, seen)].map((k) => LINES[k]);
+    if (lines.length) pending = { go: goBack, lines };
     else {
       onstop();
-      walk = go(walk);
+      walk = goBack(walk);
     }
   }
 </script>

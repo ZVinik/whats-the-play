@@ -1,6 +1,6 @@
 import { entries, events } from "./events";
 import type { Label, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
-import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, phaseStep, slotList, slotOf, SLOT_TEXT, type Seat } from "./text";
+import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, phaseStep, slotList, slotOf, SLOT_TEXT, top, type Seat } from "./text";
 import { nodesOf } from "./walk";
 
 export type Decision = {
@@ -56,8 +56,8 @@ const whose = (player: string) => (player === "expert" ? "your" : "the opponent'
 // else the spell on the node's own stack.
 function choiceName(n: PuzzleNode, passed: PuzzleNode | null): string {
   if (n.source) return `${whose(n.source.player)} ${n.source.card}'s trigger`;
-  const top = passed?.state.stack.at(-1) ?? n.state.stack.at(-1);
-  return top ? `${whose(top.controller)} ${top.name}` : n.kind;
+  const item = top((passed ?? n).state) ?? top(n.state);
+  return item ? `${whose(item.controller)} ${item.name}` : n.kind;
 }
 
 // Damage and trigger order are graded by what happened, never by the exact split or order.

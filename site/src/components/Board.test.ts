@@ -1265,6 +1265,42 @@ describe("Board playback", () => {
     expect(ladder()).toBe("Main 2");
   });
 
+  describe("Undo mid-run", () => {
+    // The attackers edge carries the run, so Undo crosses the edge whose blocks the run has not shown yet.
+    const attacking = () => {
+      const p = run(attack);
+      p.nodes[0] = node(0, "attackers", board({ opponent: { life: 20 } }), [[0, { attackers: [4] }, 1], [1, { attackers: [] }, 1]]);
+      p.nodes[0].options[0].steps = attack;
+      return p;
+    };
+    const declare = (r: { walk: Walk }) => {
+      click(cardEl(4).querySelector("button"));
+      click(button("Attack"));
+      expect(r.walk.path).toEqual([0]);
+    };
+
+    it("at the pause before blocks needs no confirmation and flags nothing", () => {
+      const r = render([], attacking());
+      declare(r);
+      expect(button("Continue to blocks")).not.toBeNull();
+      click(button("Undo"));
+      expect(target.textContent).not.toContain("Going back will flag");
+      expect(r.walk.path).toEqual([]);
+      expect(r.walk.explored.size).toBe(0);
+    });
+
+    it("once the blockers frame has shown still confirms and flags blocks", () => {
+      const r = render([], attacking());
+      declare(r);
+      click(button("Continue to blocks"));
+      click(button("Undo"));
+      expect(target.textContent).toContain("You've seen the blocks. Going back will flag this attempt.");
+      click(button("Go back"));
+      expect(r.walk.path).toEqual([]);
+      expect([...r.walk.explored]).toEqual(["blocks"]);
+    });
+  });
+
   it("prompts are hidden mid-run", () => {
     render([], run(resolves));
     pass();
@@ -1429,8 +1465,9 @@ describe("Board playback", () => {
   });
 
   it("an old run's timer does not fire early in the next run (Reset, confirmed)", () => {
-    const p = run(resolves);
-    p.nodes[1].state.expert.library_count = 29; // a card was drawn, so going back asks first
+    // A card was drawn, and the first frame shows it, so going back asks first.
+    const p = run([step("resolve", 19, { card: 3, diff: { expert: { library_count: 29 } } }), resolves[1]]);
+    p.nodes[1].state.expert.library_count = 29;
     render([], p);
     pass();
     after(SPEEDS.Normal / 2);

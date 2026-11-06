@@ -111,6 +111,16 @@ describe("crossesReveal", () => {
     expect([...reset(w).explored]).toEqual(["blocks"]);
   });
 
+  it("an edge still running flags only what the frames shown so far reveal", () => {
+    const p = puzzle([node(0, "priority", view({ expert: { library_count: 30 } }), [[0, { action: "pass" }, 1]]), node(1, "priority", view({ expert: { library_count: 29 } }))]);
+    const w = follow(start(p), 0);
+    const draw = { kind: "phase" as const, diff: { expert: { library_count: 29 } } };
+    const frame = (v: ReturnType<typeof view>, step?: typeof draw) => ({ view: v, step, edge: 0, final: false });
+    expect([...crossesReveal(w, 1)]).toEqual(["library"]);
+    expect(crossesReveal(w, 1, { from: 0, frames: [frame(view({ expert: { library_count: 30 } }))] }).size).toBe(0);
+    expect([...crossesReveal(w, 1, { from: 0, frames: [frame(view({ expert: { library_count: 29 } }), draw)] })]).toEqual(["library"]);
+  });
+
   it("reset counts every step it pops", () => {
     expect([...crossesReveal(attacked(), 99)]).toEqual(["blocks"]);
   });

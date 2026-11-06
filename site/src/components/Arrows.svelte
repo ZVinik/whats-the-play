@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { View } from "../lib/puzzle";
+  import { top } from "../lib/text";
 
   // Targeting arrows: from the stack's top item to each of its targets, in the table's own coordinates. It measures the
   // rendered board, so it re-measures whenever the shown view changes (an effect runs after the DOM has updated) and on
@@ -12,8 +13,8 @@
   let resized = $state(0);
 
   function measure(): Line[] {
-    const item = view.stack.at(-1);
-    const source = [...(table?.querySelectorAll(".stack-card") ?? [])].at(-1);
+    const item = top(view);
+    const source = table?.querySelector(".stack-card"); // Board renders the stack top first, like the view
     if (!table || !item?.targets.length || !source) return [];
     const t = table.getBoundingClientRect();
     const centre = (el: Element) => {

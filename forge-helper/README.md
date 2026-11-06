@@ -410,7 +410,7 @@ an Adventure in exile has `"on_adventure":true`, and the effect that lets its cr
 `command`: casting the adventure and loading an `on_adventure` card make that permission with different wording.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
 can't block this turn", as `{"id","name","text":[...],"affects":[...]}` (`text` the effect's rules text,
-`affects` the card IDs or `"expert"`/`"opponent"` it applies to). A stack object's `targets` are card IDs
+`affects` the card IDs or `"expert"`/`"opponent"` it applies to). `stack` is top first (`stack[0]` resolves next, as Forge pushes with `addFirst`). A stack object's `targets` are card IDs
 or players, in target order, sub-abilities' included.
 
 The fingerprint is the SHA-256 of the view with IDs removed: zones other than the library are sorted as

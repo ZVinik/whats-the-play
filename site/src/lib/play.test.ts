@@ -175,6 +175,12 @@ describe("pausesAfter", () => {
     expect(run(cast)).toEqual([true, false, false]);
   });
 
+  it("reads the opponent's targets from the stack's top, index 0", () => {
+    const cast = (stack: ReturnType<typeof item>[]) => [step("cast", { stack }, { player: "opponent", card: 3 }), step("resolve", { stack: [] })];
+    expect(run(cast([item("Shock", [], "opponent"), item("Bolt", [4], "opponent")]))).toEqual([false, false, false]);
+    expect(run(cast([item("Bolt", [4], "opponent"), item("Shock", [], "opponent")]))).toEqual([true, false, false]);
+  });
+
   it("skips a pause where only the phase changed", () => {
     const p = edge(view(), [], view(), {}, {
       root_start: view({ phase: "UNTAP" }),
@@ -359,7 +365,7 @@ describe("logLines", () => {
     const p = puzzle(nodes);
     p.nodes[castOn].options[0].steps = [
       step("cast", { expert: { hand: [] }, stack: onStack.stack }, { player: "expert", card: 5 }),
-      step("trigger", { stack: [...onStack.stack, item("Wolf")] }, { fired: { player: "expert", card: "Wolf" } }),
+      step("trigger", { stack: [item("Wolf"), ...onStack.stack] }, { fired: { player: "expert", card: "Wolf" } }),
     ];
     return p;
   };
@@ -391,6 +397,19 @@ describe("logLines", () => {
     ]);
     p.nodes[1].options[0].steps = [step("cast", { stack: [item("Shock", [20])] }, { player: "expert", card: 3 })];
     expect(text(p, [0, 0])).toEqual(["You cast Shock on the opponent's Wolf"]);
+  });
+
+  it("names a cast by the stack's top, index 0, and its targets", () => {
+    const wolf = card(20, "Wolf");
+    const bear = card(21, "Bear");
+    const start = view({ expert: { hand: [shock] }, opponent: { battlefield: [wolf, bear] } });
+    const p = edge(start, [step("cast", { stack: [item("Shock", [20]), item("Giant Growth", [21])] }, { player: "expert", card: 3 })], start);
+    expect(text(p, [0])).toEqual(["You cast Shock on the opponent's Wolf"]);
+  });
+
+  it("names a resolve by the item that left the top", () => {
+    const p = edge(view({ stack: [item("Shock"), item("Giant Growth")] }), [step("resolve", { stack: [item("Giant Growth")] })], view({ stack: [item("Giant Growth")] }));
+    expect(text(p, [0])).toEqual(["Shock resolves"]);
   });
 
   it("lists root triggers before main 1's heading", () => {

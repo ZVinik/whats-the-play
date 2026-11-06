@@ -20,7 +20,7 @@ function draw(v: View) {
     for (const [k, val] of Object.entries(attrs)) el.setAttribute(k, val);
     return el;
   };
-  add(table, "stack-card");
+  for (const _ of v.stack) add(table, "stack-card");
   add(table, "card", { "data-card": "20" });
   add(add(table, "opponent"), "life");
   app = mount(Arrows, { target: table, props: { table, view: v } });
@@ -32,6 +32,14 @@ describe("Arrows", () => {
   it("an arrow per target", () => {
     const stack = [{ name: "Shock", controller: "expert" as const, targets: [20, "opponent"] }];
     expect(draw(view({ stack, opponent: { battlefield: [card(20, "Bears")] } })).length).toBe(2);
+  });
+
+  it("starts from the stack's top item, index 0, and its targets", () => {
+    const stack = [
+      { name: "Shock", controller: "expert" as const, targets: ["opponent"] },
+      { name: "Bolt", controller: "expert" as const, targets: [20, "opponent"] },
+    ];
+    expect(draw(view({ stack, opponent: { battlefield: [card(20, "Bears")] } })).length).toBe(1);
   });
 
   it("no arrows without targets", () => {

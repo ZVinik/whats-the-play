@@ -15,6 +15,9 @@ export const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 // IDs are unique within one view only, so every lookup goes through the view it came from.
 const indexes = new WeakMap<View, Map<number, Found>>();
 
+// Forge pushes onto the front of its stack, so `stack[0]` is the top (the item that resolves next). Never read `.at(-1)`.
+export const top = (v: View) => v.stack[0];
+
 export function find(view: View, id: Id): Found | undefined {
   let byId = indexes.get(view);
   if (!byId) {
@@ -209,7 +212,7 @@ const NEXT_STEP: Record<string, string> = {
 };
 
 function pass(v: View): string {
-  if (v.stack.length) return `Resolve ${v.stack[v.stack.length - 1].name}`;
+  if (v.stack.length) return `Resolve ${top(v).name}`;
   if (v.phase === "MAIN1") return "Go to combat";
   if (v.phase === "MAIN2") return "End turn";
   const next = NEXT_STEP[v.phase.replace(/^COMBAT_/, "")];
@@ -260,9 +263,8 @@ export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state
 // pipeline's firing); a spell's choice names the stack top; anything else gets a generic question.
 export function prompt(n: PuzzleNode): string {
   const v = n.state;
-  const top = v.stack.at(-1)?.name;
   const src = n.source && `${n.source.player === "expert" ? "Your" : "The opponent's"} ${n.source.card}'s trigger`;
-  const from = src ?? top;
+  const from = src ?? top(v)?.name;
   const of = (ask: string) => (from ? `${from}: ${ask}` : cap(ask));
   switch (n.kind) {
     case "targets":

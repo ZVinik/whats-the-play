@@ -1,7 +1,7 @@
 import { blocksStep, decisions, realBlocks } from "./compare";
 import { steps as notes } from "./events";
 import type { Option, Puzzle, PuzzleNode, RunStep, StackItem, View, ViewCard } from "./puzzle";
-import { cardName, find, firingText, phaseStep, SEATS, STEPS, ZONES } from "./text";
+import { cardName, find, firingText, phaseStep, SEATS, STEPS, top, ZONES } from "./text";
 import { nodesOf } from "./walk";
 
 export type { Diff, RunStep } from "./puzzle";
@@ -35,7 +35,8 @@ export type Frame = { view: View; step?: RunStep; edge: number; final: boolean; 
 
 const optionAt = (n: PuzzleNode, index: number): Option | undefined => n.options.find((o) => o.index === index);
 
-// Key order matters here: applyStep's spreads keep it, and node states are never compared. Phase aside: a step into an empty upkeep changes nothing the player could see on the board.
+// Boards are compared as JSON, which is safe because applyStep's spreads keep key order and node states are never compared.
+// The phase is left out because a step into an empty upkeep changes nothing the player could see.
 const sameBoard = (a: View, b: View) => JSON.stringify({ ...a, phase: "" }) === JSON.stringify({ ...b, phase: "" });
 
 // A step with the boards around it. `prev` is the board the step was applied to: the step before it in its edge, else the
@@ -99,12 +100,11 @@ export const boundaryStep = ({ step, merged = [] }: Frame): RunStep | undefined 
 
 // A merged step's own view is gone, so its stack is the diff's.
 const opponentTargets = ({ step: s, view, merged = [] }: Frame) =>
-  (!!s && opponentPlay(s) && !!view.stack.at(-1)?.targets.length) || merged.some((m) => opponentPlay(m) && !!m.diff.stack?.at(-1)?.targets.length);
+  (!!s && opponentPlay(s) && !!top(view)?.targets.length) || merged.some((m) => opponentPlay(m) && !!m.diff.stack?.[0]?.targets.length);
 
 // Whether playback holds on frame k (a node's own pause is not asked here: it always stops). The last stop is found by
-// replaying the rule from the first frame. A run that begins with a step starts
-// from a board `fs` doesn't hold (the node before it): `start` is that board, the last stop before the run, and
-// without it the first pause is never skipped. A run that begins at `root_start` starts from that board.
+// replaying the rule from the first frame. A run that begins with a step starts from a board `fs` doesn't hold (the node
+// before it), so `start` is that board; without it the first pause is never skipped. A run from `root_start` begins at its own board.
 export function pausesAfter(fs: Frame[], k: number, start?: View): boolean {
   let last = start ?? (fs[0].step ? undefined : fs[0].view);
   for (let j = 0; ; j++) {
@@ -130,13 +130,13 @@ const END_COMBAT = phaseStep("COMBAT_END");
 const joinAnd = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs.join(""));
 const onTargets = (names: string[]) => (names.length ? ` on ${joinAnd(names)}` : "");
 
-const targetsOf = (v: View) => onTargets((v.stack.at(-1)?.targets ?? []).map((id) => cardName(v, id)));
+const targetsOf = (v: View) => onTargets((top(v)?.targets ?? []).map((id) => cardName(v, id)));
 
 // The stack item a resolve took off: the top-most one of `prev` (the board the step was applied to) that `view` lacks.
 // Matched by name and controller, so a duplicate of the same card on the stack removes only one.
 function removed(prev: View, view: View): StackItem | undefined {
   const rest = [...view.stack];
-  return [...prev.stack].reverse().find((it) => {
+  return prev.stack.find((it) => {
     const i = rest.findIndex((r) => r.name === it.name && r.controller === it.controller);
     if (i >= 0) rest.splice(i, 1);
     return i < 0;
@@ -148,7 +148,7 @@ function removed(prev: View, view: View): StackItem | undefined {
 // only the fallback, and the generic noun the last: the line never shows an ID.
 function stepLine(s: RunStep, prev: View, view: View, o: Option | undefined, keepEnd: boolean): Line | undefined {
   // A cast's object is the stack's top: the card has left every zone, and a targets edge's own view may not hold it.
-  const name = () => (s.player !== "opponent" && o?.label.action === "cast" && o.label.card === s.card && o.label.face) || view.stack.at(-1)?.name || host(s.card!, prev, view);
+  const name = () => (s.player !== "opponent" && o?.label.action === "cast" && o.label.card === s.card && o.label.face) || top(view)?.name || host(s.card!, prev, view);
   switch (s.kind) {
     case "cast": {
       const opp = s.player === "opponent";

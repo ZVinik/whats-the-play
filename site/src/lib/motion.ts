@@ -124,6 +124,9 @@ export function snap(table: HTMLElement, prev: View, next: Frame): Snap {
   return { rects, ghosts };
 }
 
+// A damage step merged into a death trigger's frame (play.ts `absorbed`) is not `step`, so `merged` is read too.
+export const flashesRed = ({ step, merged = [] }: Frame) => [step, ...merged].some((s) => s?.kind === "damage");
+
 // Plays the move from the board `s` was taken on to the one now shown: draws come out of the library pile, cards that
 // left fly (as the ghosts) to their zone, and every other card whose place changed slides from where it was. `skip` is
 // for cards another animation already moves. A death in the damage step flashes red.
@@ -140,7 +143,7 @@ export function glide(table: HTMLElement, s: Snap, prev: View, next: Frame, ms: 
     const [el, from] = [cardEl(table, b), s.rects.get(a)];
     if (el && from && !done.has(b) && moved(el, from)) slide(el, from, ms);
   }
-  const red = next.step?.kind === "damage";
+  const red = flashesRed(next);
   for (const [id, { el: ghost, to: key }] of s.ghosts) {
     const dest = zone(key)?.getBoundingClientRect();
     if (!dest) continue;

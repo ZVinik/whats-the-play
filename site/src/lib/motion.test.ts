@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { card, hidden, land, view } from "../test/fixture";
-import { drawn, leaving, pairs } from "./motion";
+import { drawn, flashesRed, leaving, pairs } from "./motion";
 import type { Frame } from "./play";
 
 const frame = (v: ReturnType<typeof view>, final = false): Frame => ({ view: v, edge: 0, final });
@@ -88,5 +88,15 @@ describe("drawn", () => {
     const prev = hand(card(12, "Bear"));
     const next = hand(card(40, "Bear"), card(41, "Forest"));
     expect(drawn(prev, next, true)).toEqual([{ id: 41, seat: "expert" }]);
+  });
+});
+
+describe("flashesRed", () => {
+  const step = (kind: "damage" | "trigger" | "resolve") => ({ kind, diff: {} });
+  it("is a damage step's frame, or one a damage step merged into", () => {
+    expect(flashesRed({ ...frame(view()), step: step("damage") })).toBe(true);
+    expect(flashesRed({ ...frame(view()), step: step("trigger"), merged: [step("damage")] })).toBe(true);
+    expect(flashesRed({ ...frame(view()), step: step("resolve") })).toBe(false);
+    expect(flashesRed(frame(view()))).toBe(false);
   });
 });
