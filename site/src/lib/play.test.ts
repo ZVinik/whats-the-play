@@ -398,12 +398,12 @@ describe("logLines", () => {
 
   const ph = (phase: string, diff: Diff = {}) => step("phase", { phase, ...diff }, { phase });
 
-  it("puts all of combat under one Combat heading and cleanup under the End step", () => {
+  it("puts all of combat under one Combat heading, and shows Cleanup only when something happens in it", () => {
     const steps = ["BEGIN_COMBAT", "COMBAT_DECLARE_ATTACKERS", "COMBAT_DECLARE_BLOCKERS", "COMBAT_DAMAGE", "COMBAT_END", "MAIN2", "END_OF_TURN", "CLEANUP"].map((x) => ph(x));
     const p = edge(view({ phase: "MAIN1" }), steps, view({ phase: "CLEANUP" }));
     expect(logLines(p, [0]).filter((l) => l.heading).map((l) => l.text)).toEqual(["Combat", "Main 2", "End step"]);
     const bare = edge(view({ phase: "MAIN2" }), [ph("CLEANUP")], view({ phase: "CLEANUP" }));
-    expect(logLines(bare, [0])).toEqual([{ text: "End step", heading: true }]);
+    expect(logLines(bare, [0])).toEqual([]);
   });
 
   const plains = card(7, "Plains", { power: 0, toughness: 0 });
@@ -433,7 +433,7 @@ describe("logLines", () => {
   it("says an effect wearing off at cleanup ends, not gets", () => {
     const [up, down] = [card(4, "Bears", { power: 3, toughness: 3 }), card(4, "Bears")];
     const p = edge(view({ phase: "END_OF_TURN", expert: { battlefield: [up] } }), [ph("CLEANUP", { expert: { battlefield: [down] } })], view({ phase: "CLEANUP", expert: { battlefield: [down] } }));
-    expect(text(p, [0])).toEqual(["End step", "Your Bears' +1/+1 ends"]);
+    expect(text(p, [0])).toEqual(["Cleanup", "Your Bears' +1/+1 ends"]);
   });
 
   it("tells a creature at 0/0 died, by its name seen elsewhere in the walk with a power", () => {

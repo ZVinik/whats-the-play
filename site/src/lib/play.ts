@@ -137,10 +137,11 @@ const END_COMBAT = phaseStep("COMBAT_END");
 const [BEGIN_COMBAT, END_STEP, CLEANUP] = [phaseStep("BEGIN_COMBAT"), phaseStep("END_OF_TURN"), phaseStep("CLEANUP")];
 
 // The log's headings are coarser than the phase bar and the comparison's step names (STEPS stays as it is): all of
-// combat is one heading, and cleanup, which has no priority, is part of the end step.
+// combat is one heading. Cleanup keeps its own (user, 2026-11-06: a wear-off happens there, not in the end step), but
+// only over something that happened in it, or every turn would end on an empty heading.
 function headingOf(phase: string): string {
   const i = phaseStep(phase);
-  return i >= BEGIN_COMBAT && i <= END_COMBAT ? "Combat" : i === CLEANUP ? STEPS[END_STEP].arena : STEPS[i]?.arena ?? phase;
+  return i >= BEGIN_COMBAT && i <= END_COMBAT ? "Combat" : STEPS[i]?.arena ?? phase;
 }
 
 // "a, b and c": the last target joins with "and".
@@ -296,11 +297,11 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
 
   const from = cut?.from ?? 0;
   const shown = cut ? all.length - frames(p, path, cut.from).length + cut.i : all.length - 1;
-  // A heading that repeats the one before it (combat's steps, the end step and cleanup) is dropped.
+  // A heading that repeats the one before it (combat's steps) is dropped.
   const out: Line[] = [];
   for (const l of segments.filter((g) => g.k <= shown || (g.edge ?? from) < from).flatMap((g) => g.lines))
     if (!l.heading || l.text !== out.findLast((x) => x.heading)?.text) out.push(l);
-  return out;
+  return out.filter((l, i) => !l.heading || l.text !== STEPS[CLEANUP].arena || (out[i + 1] && !out[i + 1].heading));
 }
 
 // Milliseconds per step. Normal is the default; the choice is session state in App, never stored.
