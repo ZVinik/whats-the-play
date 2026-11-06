@@ -126,6 +126,10 @@ Plan 3 is split four ways. Each detailed plan is written just before it starts, 
   - `wtp puzzles`: the index sorts IDs as strings (TST-1000 < TST-999); stale files are listed without a warning; an all-skipped run exits 0; the ID map write isn't atomic (temp + `os.replace`); a helper reply missing `fingerprint` or `held_up` would raise a KeyError; `cli` imports the private `history._play_text`.
   - Helper: `blockKeyIgnoresWhichLandIsTapped` lacks a no-override control; `onCast` reads the stack's first item as the newest (untested with a pending opponent trigger); `aCastWhoseTargetsWereAskedRecordsNone` passes with the feature absent; two block declarations are unit-tested only.
 
+### From plan 4b-2's joint review (user, 2026-11-06: roadmap, not now)
+
+- [ ] **Land piles squeezed past reading:** a half that holds only lands counts as one pile wide (`measure` in Board.svelte), so with many piles in a narrow window each squeezed pile could show 0.15–0.2 of a card, hiding its count and leaving a tiny click target. On the 43 HOB openings the worst is 0.45 of a card (HOB-030, 3 piles, 1000×900); boards later in a turn weren't measured, and tapping splits a pile. Fix when real puzzles show it (more sets, the 500-turn run): give each extra pile a minimum strip (e.g. widest pile + 0.35 per extra pile, capped at their full sum), with a test that a 6-pile half widens `--cols`. It shrinks every card a little on such boards, against the squeeze-instead-of-shrink rule (docs/workflow.md), so check with the user.
+
 ### From plan 3d's Gate 2 (user, 2026-11-04)
 - [x] HOB-023: not a bug (the ability was offered); nothing marked a tapped attacker as usable. Fixed with an Arena-style blue glow on every usable card (hand, battlefield, lands; the dragged card turns gold).
 - [x] HOB-025: the scry's row is labelled not compared.
