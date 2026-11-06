@@ -436,6 +436,20 @@ describe("logLines", () => {
     expect(text(p, [0])).toEqual(["Cleanup", "Your Bears' +1/+1 ends"]);
   });
 
+  it("drops an empty Cleanup heading before the next heading, and shows it mid-run only with its first line", () => {
+    const quiet = edge(view({ phase: "MAIN2" }), ["END_OF_TURN", "CLEANUP", "UPKEEP"].map((x) => ph(x)), view({ phase: "UPKEEP" }));
+    expect(text(quiet, [0])).not.toContain("Cleanup");
+    const [bears, gone] = [card(4, "Bears"), card(4, "Bears")];
+    const p = edge(
+      view({ phase: "END_OF_TURN", expert: { battlefield: [bears] } }),
+      [step("resolve", { stack: [] }, { card: 9 }), ph("CLEANUP"), step("deaths", { expert: { battlefield: [], graveyard: [gone] } })],
+      view({ phase: "CLEANUP", expert: { graveyard: [gone] } }),
+    );
+    p.nodes[0].state.stack = [item("Shock")];
+    expect(logLines(p, [0], { from: 0, i: 0 }).map((l) => l.text)).not.toContain("Cleanup");
+    expect(logLines(p, [0]).map((l) => l.text).slice(-2)).toEqual(["Cleanup", "Your Bears died"]);
+  });
+
   it("tells a creature at 0/0 died, by its name seen elsewhere in the walk with a power", () => {
     const [pair, flat] = [card(4, "Pair"), card(4, "Pair", { power: 0, toughness: 0 })];
     const p = edge(view({ expert: { battlefield: [pair] } }), [step("deaths", { expert: { battlefield: [flat] } }), step("deaths", { expert: { battlefield: [], graveyard: [flat] } })], view({ expert: { graveyard: [flat] } }));

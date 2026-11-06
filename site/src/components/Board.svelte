@@ -398,13 +398,14 @@
   // over every board it can show), so nothing resizes on a play, and a row only takes room its board can use; the room
   // a board leaves shows between its lands and creatures, with at least ROW_GAP there. Land piles never widen the
   // board: they overlap in their half when it is full (Lands.svelte), so a half of lands counts only its widest pile.
-  // Creatures and the other permanents are never overlapped, so they count at full width. All are in card widths,
-  // so resizing the window still rescales. Widths and heights are in card widths; FRAME, STRIP
-  // and SHIFT mirror Card.svelte's --h, --step and --dx (5px on a card about 88px wide) and GAP the rows' gap in
-  // Board's CSS below. Change them together. Combat takes no height: an attacker steps into the centre line's strip.
+  // Creatures and the other permanents are never overlapped, so they count at full width. Widths and heights are in
+  // card widths, so resizing the window still rescales. FRAME, STRIP and SHIFT mirror Card.svelte's --h, --step and
+  // --dx (5px on a card about 88px wide) and GAP the rows' gap in Board's CSS below. Change them together. Combat takes
+  // no height: an attacker steps into the centre line's strip.
   // `rows` is each side's height, which its half of the table is drawn at (see .side in Board's CSS), so the opponent's
-  // half takes only what their board needs and the centre line holds still. Your hand isn't counted: it has its own size (--hand), never the battlefield's. EDGE is
-  // the life emblem's column at the centre of each back row, and `edges` its height per seat, which Board's CSS draws from (--edge, --edge-h): everything in it is sized in em of a
+  // half takes only what their board needs and the centre line holds still. Your hand isn't counted: it has its own
+  // size (--hand), never the battlefield's. EDGE is the life emblem's column at the centre of each back row, and
+  // `edges` its height per seat, which Board's CSS draws from (--edge, --edge-h): everything in it is sized in em of a
   // font that is 0.12 card widths (an emblem about 1 card width across), so it scales with the cards and always fits.
   // EDGE + 2 GAP puts each half's inner card 1 card width from the centre, as in Arena.
   // - Your column ends BAND below your tallest back-row card (the cards hang from the row's top), with the emblem at its

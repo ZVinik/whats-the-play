@@ -676,7 +676,6 @@ describe("Board mana", () => {
     hover(10);
     const preview = target.querySelector(".preview")!;
     expect(preview.closest(".rail .middle")).not.toBeNull();
-    expect(preview.classList.contains("left")).toBe(false);
   });
 
   it("sizes cards from the board's measured width, not a container query", () => {

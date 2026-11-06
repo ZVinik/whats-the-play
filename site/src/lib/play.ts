@@ -81,11 +81,6 @@ function build(p: Puzzle, path: number[]) {
   return { fs, list, owner };
 }
 
-// The frames of path positions `from` on: each edge's step views from that edge's source node, then the last node.
-// Always built from the root and cut, so they are exactly the tail of `frames(p, path, 0)`, `merged` included: a step
-// merged at the end of an edge before `from` stays with the frame that absorbed it.
-// Intermediate nodes (a payment the site chose, a targets node) give none: no player acts there, and the next edge's
-// steps start from that node's state anyway. `from` 0 adds the root's run first.
 // Every board a puzzle can show, branches the player never takes included: the root's run, each node's state and each
 // step of each option. Board sizes its rows to the tallest of them, so no row grows mid-puzzle.
 export function boards(p: Puzzle): View[] {
@@ -96,6 +91,11 @@ export function boards(p: Puzzle): View[] {
   return out;
 }
 
+// The frames of path positions `from` on: each edge's step views from that edge's source node, then the last node.
+// Always built from the root and cut, so they are exactly the tail of `frames(p, path, 0)`, `merged` included: a step
+// merged at the end of an edge before `from` stays with the frame that absorbed it.
+// Intermediate nodes (a payment the site chose, a targets node) give none: no player acts there, and the next edge's
+// steps start from that node's state anyway. `from` 0 adds the root's run first.
 export const frames = (p: Puzzle, path: number[], from: number): Frame[] => build(p, path).fs.filter((f) => !from || f.final || f.edge >= from);
 
 const BOUNDARY = new Set<string>(["phase", "attackers", "blockers", "damage"]);
