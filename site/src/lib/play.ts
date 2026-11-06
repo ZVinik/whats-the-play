@@ -170,14 +170,18 @@ function stepLine(s: RunStep, prev: View, view: View, o: Option | undefined, kee
   }
 }
 
-// A cast's line comes once, on the last edge of the cast: the edge out of the priority node, then one edge per targets
-// node (Meager Meal asks for a creature, then a player). It is left to the cast step when an edge of the cast holds one.
+// Between the cast choice and the spell reaching the stack Forge asks for targets (one node per choice: Meager Meal
+// takes a creature, then a player) and payment.
+const asking = (n: PuzzleNode) => n.kind === "targets" || n.kind === "payment";
+
+// A cast's line comes once, on the last edge of the cast: the edge out of the priority node, then one edge per node
+// asked. It is left to the cast step when an edge of the cast holds one, which also keeps it before the triggers it caused.
 // Targets are the option's own, else those chosen at the targets nodes on the path. They are read from the option on
 // the path: an instant's repeat on every priority node that offers the cast.
 function castLine(nodes: PuzzleNode[], path: number[], i: number): string[] {
-  if (i + 1 < path.length && nodes[i + 1].kind === "targets") return [];
+  if (i + 1 < path.length && asking(nodes[i + 1])) return [];
   let from = i;
-  while (from > 0 && nodes[from].kind === "targets") from--;
+  while (from > 0 && asking(nodes[from])) from--;
   const o = optionAt(nodes[from], path[from]);
   const chain = path.slice(from, i + 1).map((x, j) => optionAt(nodes[from + j], x));
   if (o?.label.action !== "cast" || chain.some((c) => c?.steps?.[0]?.kind === "cast")) return [];

@@ -347,6 +347,28 @@ describe("logLines", () => {
     expect(text(p, [0, 0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg, you and the opponent"]);
   });
 
+  // Forge asks for targets, then payment, before the spell is on the stack: the cast step lands on whichever edge is last.
+  const castChain = (kinds: ("targets" | "payment")[], castOn: number) => {
+    const base = { expert: { hand: [meal], battlefield: [warg] } };
+    const onStack = view({ stack: [item("Meager Meal", kinds[0] === "targets" ? [40] : [])], expert: { battlefield: [warg] } });
+    const nodes = [
+      node(0, "priority", view(base), [[0, { action: "cast", card: 5, face: "Meager Meal" }, 1]]),
+      ...kinds.map((k, j) => node(j + 1, k, view(base), [[0, k === "targets" ? { targets: [40] } : { use: [1] }, j + 2]])),
+      node(kinds.length + 1, "priority", onStack),
+    ];
+    const p = puzzle(nodes);
+    p.nodes[castOn].options[0].steps = [
+      step("cast", { expert: { hand: [] }, stack: onStack.stack }, { player: "expert", card: 5 }),
+      step("trigger", { stack: [...onStack.stack, item("Wolf")] }, { fired: { player: "expert", card: "Wolf" } }),
+    ];
+    return p;
+  };
+
+  it("logs one cast line when the cast step is on the payment edge, before the triggers it caused", () => {
+    expect(text(castChain(["payment"], 1), [0, 0])).toEqual(["You cast Meager Meal", "Your Wolf's trigger"]);
+    expect(text(castChain(["targets", "payment"], 2), [0, 0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg", "Your Wolf's trigger"]);
+  });
+
   it("logs an edge without steps as 4a did", () => {
     const wolf = card(20, "Wolf");
     const targeted = puzzle([
