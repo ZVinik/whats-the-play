@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** After Lock in, the board replays the turn. While your line and the expert's agree, one board plays it ("Both of you"). At the first difference it splits into "Your turn" and "Expert's turn", side by side, moving in step through the phases and combat steps. Play stops wherever the lines differ, with a factual note. Under the boards, both lines' decisions sit as two rows of chips that jump the boards to that decision.
+**Goal:** After Lock in, the board replays the turn. While your line and the expert's agree, one board plays it ("Both of you"). At the first difference it splits into "Your turn" and "Expert's turn", side by side, moving in step through the phases and combat steps. They merge back if the lines meet again. Play stops where the differences change, with a factual note. Beside the boards, a branch strip shows where the lines split and meet. Under them, both lines' decisions sit as two rows of chips that jump the boards to that decision.
 
 **Architecture:**
 - **Site only.** No helper, pipeline or puzzle-format change: 4b-2's steps already hold every board the Reveal shows.
@@ -10,34 +10,74 @@
   - each line's frames: the frames play would show, plus each decision node's board;
   - a list of *beats*, each naming one frame of each line, whether the boards are split, whether play pauses there, and the notes and labels to show.
 - **`Board.svelte` gets a display mode** (`show` prop). It draws a given frame with the same layout, sizing and motion, and takes no clicks.
-- **A new `Reveal.svelte`** holds one or two display Boards, the note, the controls and the decision rows. It replaces the play board once the play is locked in.
+- **A new `Reveal.svelte`** holds one or two display Boards, the note, the controls, the branch strip (`Branches.svelte`) and the decision rows. It replaces the play board once the play is locked in.
 - **`Comparison.svelte`'s table becomes the decision rows.** The summary, the end-of-turn table and the held-up plays stay.
 
 **Tech Stack:** Svelte 5 + TypeScript (site, vitest + jsdom). Headless Edge for the screenshot and stability checks.
 
 **Spec:** [docs/superpowers/specs/2026-11-04-plan-4b-part-1-design.md](../specs/2026-11-04-plan-4b-part-1-design.md): Goal 5, Anti-goals, section "4b-3", and "Claude's calls" (read all of them first). Project spec: Reveal, in [the design](../specs/2026-10-23-whats-the-play-design.md). Structure prototype: `.superpowers/brainstorm/3699-1793821870/content/reveal-proto.html` ("Split at the difference").
 
+**Plan reviews (2026-11-06), both "ready after fixes", all folded in:**
+- **Technical:** 1 blocker, 6 should-fix.
+  - The blocker: step frames have no `at`, so the split and the chip jumps landed on beat 0 on every real puzzle. Fixed in `frameOf`, with a test on a puzzle with an opening run.
+  - The split note now reads the decision that spans the split, so a different target finds its row.
+  - Display mode also gates the hover glow and drops a stale preview.
+  - The tests check that a display board has no card buttons.
+  - The size floor no longer reaches into Board's private `fit`.
+  - The page keeps its title after Lock in.
+- **Limited:** 9 should-fix.
+  - A stop never shows a blank note.
+  - The notes add the graveyard, exile, the opponent's hand, untapped lands and copy counts.
+  - "On your board only" replaces "on your battlefield only".
+  - A creature that stayed home reads "untapped".
+  - An order-swap split names both moves.
+  - "Timing not recorded" lasts until the play's latest provable step has passed.
+  - Sampled cards stay labelled and are left out of the notes.
+  - A waiting board says which step it skips.
+- **User's rulings (2026-11-06):**
+  - Stop only where the differences change; where the boards differ the same way as at the last stop, play goes on.
+  - The lines merge back into one board where they meet again. A branch strip beside the boards shows the split and the merge, like a git branch graph.
+  - "Timing not recorded" stays on until the latest step the play could have been cast in has passed.
+  - Cards stay as big as in play wherever possible (Claude's call 6).
+
 ## Claude's calls in this plan (check these)
 
-1. **Where the lines split: the first move that differs, not the first comparison row that isn't "Same".** The lines agree at a path position when both nodes there are payments, or both options read the same (`describeKey`; an `alike` pick counts as its group's first option). The spec said "the first decision row that isn't the same". Rows can't place a difference in time. A "Same" row can also sit on a different board: two plays in swapped order both read "Same", but the boards between them differ. One board can only honestly show both lines while their moves are equal, step for step. A different land tapped never splits (payment isn't graded).
-2. **The "Both of you" board shows your line.** Before the split the two lines differ at most in which lands paid.
-3. **On Lock in, the Reveal starts playing at once** from the start of the turn, at the session's speed. Controls: Restart, Back, Play/Pause, Next, and the speed. **Next** jumps to the next stop and **Back** to the previous one, without animating. Play resumes from wherever the Reveal is. In play, Continue resumes and Skip finishes the run, so Play and Next are their counterparts here.
-4. **The Reveal replaces the play board.** The locked, frozen board of 4a is gone after Lock in. Undo and Reset go with it: Lock in is final, as today.
+1. **Where the lines split: the first move that differs, not the first comparison row that isn't "Same".**
+   - The lines agree at a path position when both nodes there are payments, or both options read the same (`describeKey`; an `alike` pick counts as its group's first option). A different land tapped never splits, since payment isn't graded.
+   - The spec said "the first decision row that isn't the same". Rows can't place a difference in time, and a "Same" row can sit on a different board: two plays in swapped order both read "Same", but the boards between them differ.
+   - **They merge back** (user's ruling, replacing the spec's "once split, stay split"). That happens at the first pair of decision boards where the boards match (`endKey`) and the rest of both paths agree move for move. After that they never split again.
+2. **The "Both of you" board shows your line.** While joined, the two lines differ at most in which lands paid.
+3. **On Lock in, the Reveal starts playing at once** from the start of the turn, at the session's speed.
+   - Controls: Restart, Back, Play/Pause, Next, and the speed.
+   - **Next** jumps to the next stop and **Back** to the previous one, without animating. Play resumes from wherever the Reveal is.
+   - In play, Continue resumes and Skip finishes the run, so Play and Next are their counterparts here.
+4. **The Reveal replaces the play board.** The locked, frozen board of 4a is gone after Lock in, and Undo and Reset go with it: Lock in is final, as today. The page keeps a top bar with the title, the puzzle pill and the Reveal's controls.
 5. **A caption under each board's title:** the "What happened" lines new at the current frame, e.g. "You cast Shock on Grizzly Bears". Without them, nothing on a replayed board says what a step was.
+   - The opponent's choices Forge's AI made off the real line keep the log's "(simulated by Forge's AI)" there. That covers what the "Blocks simulated" tag doesn't.
+   - A board waiting while the other line plays a step it never reaches reads "This line skips Declare attackers" (the step's name).
 6. **Cards stay as big as in play wherever possible** (user, 2026-11-06: the board views and card sizing at the end of 4b-2 are what they want; keep cards big and readable).
-   - The "Both of you" board is drawn as the play board is, at least as big: it also gets the log's column.
-   - Side by side, each board has about half the width, so cards shrink. This is the one place the Reveal may make them smaller, and only once, at the split. Every beat after that keeps the split size, taken from the widest board in the puzzle, as in play.
-   - **A size floor decides side by side or stacked.** The boards sit side by side only while their cards stay at least a floor fraction of the play board's card width. Below the floor they stack, each at full width, so they keep the play size. In display mode the rail narrows before the floor is checked, to win back width.
-   - The floor is set from Task 4's measurement and the user's look at its screenshots, before Task 4 is committed. Proposed: 75%.
-7. **Note wording**, one fact per line, at most 4 lines and then "And N more differences". The note never says why:
-   - "The opponent's life: 18 on your board; 17 on the expert's"
+   - The branch strip takes the place of play's log column, so the "Both of you" board is exactly as big as the play board.
+   - Side by side, each board gets about half the width, so cards shrink. This is the one place the Reveal may make them smaller, and only at a split. While split, every beat keeps the same size, taken from the widest board in the puzzle, as in play.
+   - **A size floor decides side by side or stacked.** The boards sit side by side only while their cards stay at least `FLOOR` × the play board's card width. Below the floor they stack, each at full width, so they keep the play size. Side by side, the boards' rails narrow (`compact`) to win back width.
+   - `FLOOR` starts at the proposed 0.75. The card-size gate measures it on real puzzles, and the user sets the final value.
+7. **Note wording:** one fact per line, at most 4 lines and then "And N more differences". The note never says why. "Your board" is your line's board and "the expert's" is the expert's; the player's seat is "you" on one and the expert on the other.
+   - "Life: 20 on your board; 18 on the expert's" / "The opponent's life: 18 on your board; 17 on the expert's"
+   - "Untapped lands: 3 on your board; 1 on the expert's" (held-up mana)
+   - "The opponent's cards in hand: 2 on your board; 1 on the expert's"
    - "Grizzly Bears: as printed on your board; +1/+1 counter, 3/3 on the expert's"
-   - "Patient Instructor: on the expert's battlefield only"
-   - "Cards in hand: 2 on your board; 1 on the expert's"
+   - "Grizzly Bears: tapped on your board; untapped on the expert's"
+   - "Grizzly Bears: 2 on your board; 1 on the expert's"
+   - "Patient Instructor: on the expert's board only"
+   - "Shock, in the graveyard: on the expert's board only"
+   - When the boards differ only where no line names (the library, the pool): "The boards also differ in the library or mana pool".
 
-   A decision's note is its comparison row's note, unchanged. Which land is tapped is never a difference.
-8. **The decision rows** have one column per comparison row, in the comparison's order, with the step name above. Each column has a You chip, an Expert chip ("—" when that side has none) and the result pill. The row's note is the chips' tooltip. Clicking a chip shows the note under the boards. 4a's "The expert's line" list goes: the Expert row replaces it.
-9. **Groups also break where the phase moves on without a boundary step** (an edge with no steps). Real format-2 puzzles always have the steps, so this only keeps the alignment sane on older or synthetic data.
+   A decision's note is its comparison row's note, unchanged. Which land is tapped is never a difference, though how many are untapped is. Sampled and hidden cards are left out (the board marks sampled cards "simulated").
+8. **The decision rows** have one column per comparison row, in the comparison's order, with the step name above.
+   - Each column has a You chip, an Expert chip ("—" when that side has none) and the result pill.
+   - The row's note is the chips' tooltip, and clicking a chip shows the note under the boards.
+   - 4a's "The expert's line" list goes: the Expert row replaces it.
+9. **Groups also break where the phase moves on without a boundary step** (an edge with no steps). Real format-2 puzzles always have the steps, so this only keeps the alignment sane on synthetic data.
+10. **The branch strip** has one dot per stop, top to bottom in turn order: one lane while joined, two after a split (yours left, the expert's right), meeting again where the lines merge. Each dot is labelled with its step's name, its notes are its tooltip, and clicking it jumps there. The current dot is highlighted. The strip scrolls on its own and is drawn with plain Svelte SVG markup.
 
 ## Global Constraints
 
@@ -48,15 +88,17 @@
 - **Site safety:**
   - Puzzle content renders as text only (no `innerHTML`, `{@html}` or similar).
   - Images only from `cards.scryfall.io` and `backs.scryfall.io`.
-  - The CSP (`site/vite.config.ts`, `style-src 'self'`) holds: style through Svelte's `style:` and `el.animate`, never a `style` attribute in markup.
+  - The CSP (`site/vite.config.ts`, `style-src 'self'`) holds: style through Svelte's `style:` and `el.animate`, never a `style` attribute in markup. SVG geometry attributes (`cx`, `y1`) are attributes, not style.
 - **Anti-goals (spec):**
   - Notes state facts side by side, never a cause. No "so", "because", "too late", "was the difference", "better", "should".
   - No timing the data doesn't prove shown as fact. Hence the "Timing not recorded" label.
   - No game rules in the browser.
   - No board that jumps.
-  - No tedium: adjustable speed, and Next skips ahead.
-- **Layout stability (docs/workflow.md):** after the split, no beat changes the card size. Check at 2000×1064, 1600×1000, 1280×720, 1000×900, and at scale 1.5.
-- **Card size (user, 2026-11-06):** the play board's look and card sizing from the end of 4b-2 stay exactly as they are. Task 3 must not change them (its stability check proves it). The Reveal's boards are as big as the size floor allows (Claude's call 6). Readability beats fitting two boards on one screen.
+  - No tedium: adjustable speed, Next skips ahead, and a difference that hasn't changed doesn't stop play.
+- **Layout stability (docs/workflow.md):** no beat changes the card size except a split or a merge. Check at 2000×1064, 1600×1000, 1280×720, 1000×900, and at scale 1.5.
+- **Card size (user, 2026-11-06; docs/workflow.md):**
+  - The play board's look and card sizing from the end of 4b-2 stay exactly as they are; Task 3 must not change them, and its stability check proves it.
+  - The Reveal's boards are as big as the size floor allows. Readability beats fitting two boards on one screen.
 - **Line endings:** LF.
 - **Models:** implementers and per-task reviewers on Sonnet. Plan reviews, the Limited review and the final review on Opus.
 - **UI briefs:** the visual references are the prototype above (structure) and [docs/mockups/arena/](../../mockups/arena/) (the look). The implementer and the controller look at headless-Edge screenshots of real puzzles before the user does.
@@ -66,11 +108,11 @@
 
 The inputs most likely to break the Reveal that no task's main tests exercise. Each one's test is added to the task that owns it.
 
-1. **You locked in before the end of the turn.** Your board holds its last board, labelled "You locked in here", while the expert's plays on. *Task 2: `locks in early`.*
-2. **The same plays with another land tapped.** The Reveal never splits, and says the lines matched. *Task 2: `never splits over a payment`.*
-3. **The expert attacked and you didn't** (combat steps on one side only). Your board waits through attackers, blocks and damage, and both meet at the next shared step. *Task 1: `inStep` test.*
-4. **The same plays in another order.** It splits at the first move, and the note says "Your line and the expert's split here", since no row differs. *Task 2: `splits on an order swap`.*
-5. **A chip jump, then Play.** The boards jump with no slide from a far board, and Play goes on from there. *Task 4: `a chip jumps to its decision at once, and Play goes on from there`, plus the screenshot step for the slide.*
+1. **A real puzzle's opening run.** Step frames carry no decision, and the Reveal must still open joined and split only at the first differing move. *Task 2: `opens joined on a puzzle with an opening run`.*
+2. **You locked in before the end of the turn.** Your board holds its last board, labelled "You locked in here", while the expert's plays on. *Task 2: `locks in early`.*
+3. **The same plays in another order.** It splits at the first move, the note names both moves, and the boards merge once the lines meet. *Task 2: `splits on an order swap, names both moves, and merges where the lines meet`.*
+4. **A difference that persists.** A creature cast in main 1 on one line only differs at every later step; play stops once, not at each. *Task 2: `stops where the differences change, not at every step`.*
+5. **A chip or dot jump, then Play.** The boards jump with no slide from a far board, and Play goes on from there. *Task 4: `a chip jumps to its decision at once, and Play goes on from there`; the slide in the screenshot step.*
 
 ---
 
@@ -93,8 +135,10 @@ The inputs most likely to break the Reveal that no task's main tests exercise. E
   // the decision whose run this frame plays (undefined in the opening). `caption`: "What happened" lines new at this frame.
   export type LineFrame = Frame & { at?: number; decision?: number; pause: Pause; caption: string[] };
   export function lineFrames(p: Puzzle, path: number[]): LineFrame[];
-  export type Paired = { you: number; expert: number; pause: Pause; end: boolean };
-  export function inStep(you: LineFrame[], expert: LineFrame[], differ: (a: View, b: View) => boolean): Paired[];
+  // `end`: the pair is its merged rank's last. `rank`: that rank, so the timeline can name a step one side skips.
+  export type Paired = { you: number; expert: number; pause: Pause; end: boolean; rank: number };
+  export function inStep(you: LineFrame[], expert: LineFrame[]): Paired[];
+  export const rankStep = (rank: number) => Math.floor(rank / 4); // the STEPS index a rank is in
   ```
 
 **`lineFrames`:**
@@ -103,28 +147,29 @@ The inputs most likely to break the Reveal that no task's main tests exercise. E
   - run 0 is `frames(p, path.slice(0, d₀), 0)`;
   - run k is `frames(p, path.slice(0, d_k), d_{k−1})`;
   - the last run is `frames(p, path, d_last)`.
-  
-  A run from position 0 other than the first drops the root's frames, as `take` does: `.slice(lead)` with `lead = frames(p, [], 0).length - 1`.
-  
+
+  A run from position 0 other than the first drops the root's frames, as `take` does: `.slice(lead)` with `lead = frames(p, [], 0).length - 1`. Elsewhere `lead` is 0.
+
   With no decisions at all, the line is one run, `frames(p, path, 0)`.
 - **Fields:**
   - `at`: run k's last frame (a node's own board) gets `at = d_k`. The path's last frame has none.
   - `decision`: every frame of run k > 0 gets `decision = d_{k−1}`.
 - **`pause`:** a run's last frame is `"stop"`. Any other frame j is `pausesAfter(run, j, start)`, with `start` the run's source node's state (undefined for run 0). It is `"stop"` where that holds, else `"step"`. The opening run, and a last run that ends at an `end` node, are *watched* runs, as in play: their `"stop"`s become `"hold"`, except their last frame.
 - **`caption`:** the non-heading lines of the line's log at this frame that the previous frame's log lacked, past their longest common prefix.
+  - The log at run 0's frame j is `logLines(p, prefix_0, { from: 0, i: j })`.
   - The log at run k's frame j is `logLines(p, prefix_k, { from: d_{k−1}, i: j + lead })`.
-  - At run k's last frame it is `logLines(p, prefix_k)`.
+  - At any run's last frame, it is `logLines(p, prefix_k)`.
 
 **`inStep`** (both lists start at the boards where the lines split):
 - **Groups:** a frame j > 0 starts a new group when `boundaryStep(f)` is set or `phaseStep(f.view.phase)` is later than the previous frame's.
-- **Rank:** a group's rank is its first frame's, `4 * phaseStep(view.phase) + sub`. `sub` is 1 for an `attackers` boundary, 2 for `blockers` or a first-strike `damage`, 3 for other `damage`, and 0 otherwise. A group whose rank isn't above the one before it joins that one.
+- **Rank:** a group's rank is its first frame's, `4 * phaseStep(view.phase) + sub`. `sub` is 1 for an `attackers` boundary, 2 for `blockers` or a first-strike `damage`, 3 for other `damage`, and 0 otherwise. A group whose rank isn't above the one before it joins that one. "Group" below means after this joining.
 - **Merging by rank:**
   - A rank both lines have pairs their frames one by one. The shorter side holds its last frame.
   - A rank only one side has pairs its frames with the other side's current frame.
 - **`end`:** the last pair of each merged rank.
-- **`pause` of pair k:**
-  - `"stop"` if a side that moved at k reached a frame whose own `pause` is `"stop"`, and that frame is a decision board (`at` set) or not the last of its line's group. A line's stop before a boundary waits for the other line.
-  - `"stop"` if `end` holds and either side's current frame's `pause` is `"stop"`, or `differ(youView, expertView)`.
+- **`pause` of pair k** (from the frames alone; the timeline adds difference stops):
+  - `"stop"` if a side that moved at k reached a frame whose own `pause` is `"stop"`, and that frame is a decision board (`at` set) or not the last of its line's group.
+  - `"stop"` if `end` holds and a side that reached its current frame within this rank has that frame at `"stop"`. A line's stop before a boundary waits for the other line. A line that finished earlier doesn't stop every later rank.
   - Otherwise `"hold"` if a side that moved reached a `"hold"` frame, else `"step"`.
   - The last pair is always `"stop"`.
 
@@ -159,84 +204,121 @@ it("captions each frame with the log lines new at it, and all of them together a
 it("pairs the lines by step: a combat only you had waits on the expert's board, and both meet at main 2", () => {
   const you = [lf("MAIN1"), lf("MAIN1"), lf("BEGIN_COMBAT", "phase"), lf("DECLARE_ATTACKERS", "attackers"), lf("DECLARE_BLOCKERS", "blockers"), lf("COMBAT_DAMAGE", "damage"), lf("MAIN2", "phase"), lf("MAIN2")];
   const expert = [lf("MAIN1"), lf("MAIN1"), lf("MAIN1"), lf("MAIN2", "phase"), lf("END_OF_TURN", "phase")];
-  const out = inStep(you, expert, () => false);
+  const out = inStep(you, expert);
   expect(out.map((x) => [x.you, x.expert])).toEqual([[0, 0], [1, 1], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2], [6, 3], [7, 3], [7, 4]]);
   expect(out.map((x) => x.end)).toEqual([false, false, true, true, true, true, true, false, true, true]);
+  expect(rankStep(out[4].rank)).toBe(phaseStep("DECLARE_ATTACKERS"));
 });
 
 it("moves a line's stop before a boundary to the end of the group, where both wait", () => {
   const you = [lf("MAIN1"), lf("MAIN1", undefined, { pause: "stop" }), lf("MAIN2", "phase")];
   const expert = [lf("MAIN1"), lf("MAIN1"), lf("MAIN1"), lf("MAIN2", "phase")];
-  expect(inStep(you, expert, () => false).map((x) => x.pause)).toEqual(["step", "step", "stop", "stop"]);
+  expect(inStep(you, expert).map((x) => x.pause)).toEqual(["step", "step", "stop", "stop"]);
 });
 
-it("stops at a decision board mid-group, and at every group end where the boards differ", () => {
+it("stops at a decision board mid-group", () => {
   const you = [lf("MAIN1"), lf("MAIN1", undefined, { at: 3, pause: "stop" }), lf("MAIN1"), lf("MAIN2", "phase"), lf("MAIN2")];
   const expert = [lf("MAIN1"), lf("MAIN1"), lf("MAIN1"), lf("MAIN2", "phase"), lf("MAIN2")];
-  expect(inStep(you, expert, () => false).map((x) => x.pause)).toEqual(["step", "stop", "step", "step", "stop"]);
-  expect(inStep(you, expert, () => true).map((x) => x.pause)).toEqual(["step", "stop", "stop", "step", "stop"]);
+  expect(inStep(you, expert).map((x) => x.pause)).toEqual(["step", "stop", "step", "step", "stop"]);
+});
+
+it("doesn't stop every later rank for a line that finished early", () => {
+  const you = [lf("MAIN1"), lf("MAIN1", undefined, { pause: "stop" })]; // locked in: its last frame stops
+  const expert = [lf("MAIN1"), lf("MAIN1"), lf("BEGIN_COMBAT", "phase"), lf("MAIN2", "phase"), lf("MAIN2")];
+  expect(inStep(you, expert).map((x) => x.pause)).toEqual(["step", "stop", "step", "step", "stop"]);
 });
 ```
 
-`stepsPuzzle` and `castPuzzle` are built in the test file, as described in the comments, with play.test.ts's `step` and `edge` helpers copied locally. Node 0 of `stepsPuzzle` gets a second option (`activate`) so it is a decision.
+`stepsPuzzle` and `castPuzzle` are built in the test file, as described in the comments, with play.test.ts's `step` and `edge` helpers copied locally. Node 0 of `stepsPuzzle` gets a second option (`activate`, to the same end node) so it is a decision.
 
 - [ ] **Step 2: Run** `cd site && npx vitest run src/lib/reveal.test.ts`. Expected: FAIL (no module `./reveal`).
 - [ ] **Step 3: Implement `lineFrames` and `inStep`** in `site/src/lib/reveal.ts`. Comment why runs mirror `take` (the Reveal shows the boards play showed). Also comment why a line's stop before a boundary is deferred.
 - [ ] **Step 4: Run the site checks** (Global Constraints). Expected: all pass.
 - [ ] **Step 5: Commit** `feat(site): each line's Reveal frames and the two lines in step`.
 
-### Task 2: The timeline: split, notes, labels, jumps
+### Task 2: The timeline: split, merge, notes, labels, jumps
 
 **Files:**
-- Modify: `site/src/lib/reveal.ts`; `site/src/lib/compare.ts` (export `endKey`, ~line 242, unchanged).
+- Modify:
+  - `site/src/lib/reveal.ts`;
+  - `site/src/lib/compare.ts`: export `endKey`, ~line 242, unchanged;
+  - `site/src/lib/text.ts`: export `SLOT_ORDER = SLOTS.map(([slot]) => slot)`, ~line 172.
 - Test: `site/src/lib/reveal.test.ts`
 - Read:
   - `site/src/lib/compare.ts`: `decisions` ~81, `compare` ~295 (`rows`, `blocksReal`), `Row`, `Decision` (`step`, `fits`).
-  - `site/src/lib/text.ts`: `describeKey` ~263, `cardText` ~124, `find`.
+  - `site/src/lib/text.ts`: `describeKey` ~263, `describe` ~261, `cardText` ~124, `slotOf` ~204, `STEPS` ~150, `find`.
 
 **Interfaces:**
-- Consumes: Task 1's `lineFrames`, `inStep`, `LineFrame`, `Pause`; `compare`, `decisions`, `endKey`, `type Row`, `type Decision` (compare.ts).
+- Consumes: Task 1's `lineFrames`, `inStep`, `rankStep`, `LineFrame`, `Pause`; `compare`, `decisions`, `endKey`, `type Row`, `type Decision` (compare.ts); `describe`, `describeKey`, `cardText`, `slotOf`, `SLOT_ORDER`, `STEPS` (text.ts).
 - Produces:
   ```ts
   export type Side = "you" | "expert";
-  export type Beat = { you: number; expert: number; split: boolean; pause: Pause; notes: string[]; tags: Record<Side, string[]> };
+  // `captions`: extra caption lines for a board that waits (a step it skips).
+  export type Beat = { you: number; expert: number; split: boolean; pause: Pause; notes: string[]; tags: Record<Side, string[]>; captions: Record<Side, string[]> };
   export type Timeline = { you: LineFrame[]; expert: LineFrame[]; beats: Beat[]; rows: Row[] };
   export function timeline(p: Puzzle, userPath: number[]): Timeline;
   export function boardNotes(p: Puzzle, you: View, expert: View): string[];
+  export function frameOf(frames: LineFrame[], step: number): number;
   export function beatOf(t: Timeline, side: Side, step: number): number; // a decision's beat; `step` is Decision.step
   export const MATCHED = "You and the expert made the same plays all turn";
-  export const SPLIT = "Your line and the expert's split here";
+  export const MERGED = "Your line and the expert's meet again here";
+  export const ELSEWHERE = "The boards also differ in the library or mana pool";
   export const LOCKED = "You locked in here", SIMULATED = "Blocks simulated", UNTIMED = "Timing not recorded";
   ```
 
+**`frameOf(frames, step)`:** the first index whose `at` is defined and `>= step`, else the last index. Step frames carry no `at`, so only decision boards count.
+
 **`timeline`:**
-- **The split position** `s`: the first position where the paths disagree (Claude's call 1). If one path is a prefix of the other, `s` is the shorter path's length. If both paths have the same length and agree throughout, the lines never split.
-- **The split frames:**
-  - `uS` is the first index in `you` whose `(at ?? Infinity) >= s`, or its last index if none; `eS` likewise in `expert`.
-  - For k < uS, beat k is `{ you: k, expert: min(k, eS), split: false }`, with the frame's own pause.
-  - Beat uS is the first split beat. Its pause is `"stop"`; its notes are the notes of the rows whose `you` or `expert` decision has `step === s` and status `"same"` excluded, else `[SPLIT]`.
-  - From there, `inStep(you.slice(uS), expert.slice(eS), (a, b) => endKey(p, a) !== endKey(p, b))` gives the beats after it, with indexes shifted back.
-- **A timeline that never splits** is the `you` frames alone, each beat `{ you: k, expert: min(k, last expert index), split: false }`. The last beat's notes are `[MATCHED]`.
-- **Notes after the split:**
-  - Where a side reaches `frameOf(side, d.step)` for one of its decisions `d`, that decision's row note (status not `"same"`, note not empty). `frameOf` is the first frame index whose `(at ?? Infinity) >= step`. A forced empty attack has no frame of its own, so its note goes with the next decision board.
-  - At a stop that is a group's `end` with differing boards, `boardNotes(p, youView, expertView)`.
-  - Duplicate lines are dropped.
+- **Agreement** at position i (Claude's call 1):
+  - both nodes are payments; or
+  - both options' `describeKey` (an `alike` pick read as its group's first option) are equal.
+- **The split position** `s`: the first position where the paths disagree. If one path is a prefix of the other, `s` is the shorter path's length. If both paths have the same length and agree throughout, the lines never split.
+- **Joined beats before the split:** with `uS = frameOf(you, s)` and `eS = frameOf(expert, s)`, beat k < uS is `{ you: k, expert: min(k, eS), split: false }`, with the `you` frame's pause.
+- **The split beat** is beat uS. Its pause is `"stop"`.
+  - **Its notes** start with the two moves, `You: ${describe(your option at s)}. The expert: ${describe(theirs)}`. A side whose path ended there reads `locked in`.
+  - Then come the notes of the rows whose decision on either side spans `s`: the last decision on that side with `step <= s`. Rows with status `"same"` and empty notes are skipped.
+- **The split beats:** from there, `inStep(you.slice(uS), expert.slice(eS))`, with indexes shifted back.
+- **Merging:** check each split pair `(iu, ie)` in order. The lines merge there if:
+  - both frames are decision boards (`at` set);
+  - `endKey(p, youView) === endKey(p, expertView)`;
+  - `userPath.slice(at_u)` and `p.expert_path.slice(at_e)` have equal length and agree at every position.
+
+  If so, that beat and every one after are joined (`split: false`), walking both lines' remaining frames one by one: `you` from `iu`, `expert` from `ie`, the shorter holding its last frame. The merge beat stops with notes `[MERGED]`. The lines never split again after a merge.
+- **A timeline that never splits** is the `you` frames alone, each beat `{ you: k, expert: min(k, last expert index), split: false }`. The last beat's notes are `[MATCHED]`, plus an "Untapped lands" line when the end boards' untapped-land counts differ.
+- **Difference stops while split** (user's ruling): at a pair that ends a rank, where `endKey` differs, compute `boardNotes`.
+  - The beat becomes `"stop"` only if that list differs from the notes of the last difference stop (none before the first). Otherwise it keeps `inStep`'s pause.
+  - A stop's notes are never empty. If `endKey` differs but `boardNotes` is empty, the line is `[ELSEWHERE]`.
+- **Decision notes:**
+  - A side reaching `frameOf(side, d.step)` for one of its decisions `d` adds that decision's row note (status not `"same"`, note not empty).
+  - A forced empty attack has no frame of its own, so `frameOf` gives its note to the next decision board.
+  - A decision note makes the beat `"stop"`.
+  - Duplicate lines in one beat are dropped.
+- **Captions:** `captions[side]` gets `This line skips ${STEPS[rankStep(rank)].arena}` on beats where that side holds through a rank only the other side has.
 - **Tags:**
-  - `tags.you` gets `LOCKED` on beats where `you` is the line's last frame and the user's last node isn't `end`.
-  - `tags.you` gets `SIMULATED` when `compare(...).blocksReal` is false, from the first `you` frame with a `blockers` step (its own or merged) on.
-  - `tags.expert` gets `UNTIMED` where the expert frame's `decision` belongs to a cast or activation with `fits.length >= 2`. The decision is the last of `decisions(p, p.expert_path)` with `step <= decision`.
-- **`beatOf(t, side, step)`:** the first beat whose `side` index is `frameOf(side, step)`.
+  - **`LOCKED`** (on `tags.you`): beats where `you` is the line's last frame and the user's last node isn't `end`.
+  - **`SIMULATED`** (on `tags.you`): when `compare(...).blocksReal` is false, from the first `you` frame with a `blockers` step (its own or merged) on.
+  - **`UNTIMED`** (on `tags.expert`; user's ruling): for each of the expert's casts and activations D with `fits.length >= 2`, it goes on the expert beats:
+    - starting at the first expert frame whose `decision` is `D.step`, or a position D folds in (a target) before the next priority choice;
+    - ending at the first expert frame whose slot comes after D's last fitting slot, in `SLOT_ORDER`. A frame with no slot (cleanup) counts as after.
+- **`beatOf(t, side, step)`:** the first beat whose `side` index is `>= frameOf(t[side], step)`.
 
 **`boardNotes`:**
 - **What is compared:**
-  - lands are read untapped (as `endKey`);
-  - the seat `expert` is the player in both games ("your board" is the user's line, "the expert's" the expert's line).
+  - lands are read untapped (as `endKey`), though the untapped-land count is its own line;
+  - sampled and hidden cards are left out;
+  - the seat `expert` is the player in both games (Claude's call 7).
 - **Lines, in this order:**
   1. **Life:** "Life: A on your board; B on the expert's", then "The opponent's life: …".
-  2. **Your hand size:** "Cards in hand: A on your board; B on the expert's".
-  3. **Battlefield cards, by name, your seat then the opponent's, names sorted.** An opponent's card is prefixed "The opponent's ".
-     - On one board only: "Name: on the expert's battlefield only" / "Name: on your battlefield only".
-     - On both, with different states: "Name: X on your board; Y on the expert's". X and Y are each copy's `cardText` details (the part in parentheses, else "as printed"), sorted and joined with " and ".
+  2. **Your untapped lands:** "Untapped lands: A on your board; B on the expert's". These are non-creature lands, by the card data's `land`.
+  3. **The opponent's hand size:** "The opponent's cards in hand: …".
+  4. **Cards by name and zone:** your seat then the opponent's; names sorted; zones in the order battlefield, hand, graveyard, exile.
+     - **Labels:** an opponent's card is prefixed "The opponent's ". A zone other than the battlefield is added as ", in hand", ", in the graveyard" or ", in exile".
+     - **On one board only:** "Name[, zone]: on your board only" / "…: on the expert's board only".
+     - **Different counts:** "Name[, zone]: 2 on your board; 1 on the expert's".
+     - **Same count, different states** (battlefield only): "Name: X on your board; Y on the expert's".
+       - Each copy reads as its `cardText` details, the part in parentheses.
+       - A copy with none reads "untapped" if some copy of that name on either board is tapped, else "as printed".
+       - Several copies are sorted and joined with " and ".
 - **Cap:** more than 4 lines become the first 4 plus "And N more differences".
 
 - [ ] **Step 1: Write the failing tests** in `reveal.test.ts`:
@@ -261,13 +343,31 @@ it("splits at the first move that differs and moves the lines in step after it",
   const x = t([1, 1, 0]); // Mountain, then pass instead of Shock, then no attack
   expect(sides(x)).toEqual([[0, 0, false], [1, 1, true], [1, 2, true], [1, 3, true], [1, 4, true], [2, 5, true], [2, 6, true], [3, 7, true]]);
   expect(x.beats[1].pause).toBe("stop");
+  expect(x.beats[1].notes[0]).toMatch(/^You: .*\. The expert: .*Shock/);
   expect(x.beats[1].notes.join("\n")).toMatch(/^Only the expert: Cast .*Shock/m);
 });
 
-it("splits on an order swap, with the plain split note", () => {
-  const x = t([0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0]); // Shock, then Mountain: every row "Same"
-  expect(x.beats[0].split).toBe(true);
-  expect(x.beats[0].notes).toEqual([SPLIT]);
+it("opens joined on a puzzle with an opening run", () => {
+  // stepsPuzzle (Task 1) with the expert's line through node 0's second option: they split at node 0, after the opening.
+  const x = timeline({ ...stepsPuzzle, expert_path: [1] }, [0]);
+  expect(x.beats.findIndex((b) => b.split)).toBe(2); // the opening's two frames are joined; node 0's board splits
+  expect(beatOf(x, "expert", 0)).toBe(2);
+});
+
+it("splits on an order swap, names both moves, and merges where the lines meet", () => {
+  const x = t([0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0]); // Shock, then Mountain: both reach node 9
+  expect(sides(x)).toEqual([[0, 0, true], [1, 1, true], [2, 2, true], [3, 3, false], [4, 4, false], [5, 5, false], [6, 6, false], [7, 7, false]]);
+  expect(x.beats[0].notes[0]).toMatch(/^You: .*Shock.*\. The expert: .*Mountain/);
+  expect(x.beats[3].notes).toEqual([MERGED]);
+});
+
+it("stops where the differences change, not at every step", () => {
+  // twoLines: node 0 (MAIN1, Bears in hand) casts Bears (steps: cast, resolve), or passes. Both lines then pass through
+  // MAIN2 and END_OF_TURN steps that each take 1 of the opponent's life, so each keeps its frame.
+  const x = timeline({ ...twoLines, expert_path: [0, 0] }, [1]);
+  expect(x.beats[2].pause).toBe("stop"); // Bears resolved: the first difference
+  expect(x.beats[2].notes).toContain("Grizzly Bears: on the expert's board only");
+  expect(x.beats[3].pause).not.toBe("stop"); // main 2: the same difference
 });
 
 it("locks in early: your board holds its last board, labelled, while the expert's plays on", () => {
@@ -283,11 +383,11 @@ it("finds each side's decision beat", () => {
   expect(beatOf(x, "you", 2)).toBe(5); // no attack, at node 45
 });
 
-it("tags the expert's unproven timing on that play's run only", () => {
-  const p = { ...fixture, timing: { "1": ["main1", "main2"] } }; // the Shock
+it("tags the expert's unproven timing from the play until its last fitting slot has passed", () => {
+  const p = { ...fixture, timing: { "1": ["main1", "before_blocks"] } }; // the Shock
   const x = timeline(p, [1, 1, 0]);
-  const tagged = x.beats.filter((b) => b.tags.expert.includes(UNTIMED)).map((b) => x.expert[b.expert].decision);
-  expect(new Set(tagged)).toEqual(new Set([1, 2])); // the cast and its target belong to one decision
+  const tagged = x.beats.filter((b) => b.tags.expert.includes(UNTIMED)).map((b) => b.expert);
+  expect(new Set(tagged)).toEqual(new Set([2, 3, 4, 5])); // nodes 6, 9, 13, 35; node 14 is at blocks
 });
 
 it("words the boards' differences as facts side by side", () => {
@@ -298,19 +398,41 @@ it("words the boards' differences as facts side by side", () => {
   expect(boardNotes(p, you, expert)).toEqual([
     "The opponent's life: 18 on your board; 17 on the expert's",
     "Grizzly Bears: as printed on your board; +1/+1 counter, 3/3 on the expert's",
-    "Patient Instructor: on the expert's battlefield only",
+    "Patient Instructor: on the expert's board only",
   ]);
 });
 
-it("never words a tapped land as a difference, and caps the note at four lines", () => {
-  const p = puzzle([node(0, "end", view())], { cards: { Mountain: { ...info("Mountain"), land: true } } });
-  const mountain = (tapped: boolean) => view({ expert: { battlefield: [land(11, "Mountain", { tapped })] } });
-  expect(boardNotes(p, mountain(true), mountain(false))).toEqual([]);
+it("words counts, zones and a creature that stayed home", () => {
+  const cards = { "Grizzly Bears": info("Grizzly Bears"), Shock: { ...info("Shock"), power: [""], toughness: [""] } };
+  const p = puzzle([node(0, "end", view())], { cards });
+  const shock = card(3, "Shock", { power: 0, toughness: 0 });
+  const you = view({ expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Grizzly Bears")], hand: [shock] } });
+  const expert = view({ expert: { battlefield: [card(4, "Grizzly Bears")], graveyard: [shock] } });
+  expect(boardNotes(p, you, expert)).toEqual([
+    "Grizzly Bears: 2 on your board; 1 on the expert's",
+    "Shock, in hand: on your board only",
+    "Shock, in the graveyard: on the expert's board only",
+  ]);
+  const tapped = view({ expert: { battlefield: [card(4, "Grizzly Bears", { tapped: true })] } });
+  expect(boardNotes(p, tapped, view({ expert: { battlefield: [card(4, "Grizzly Bears")] } }))).toEqual(["Grizzly Bears: tapped on your board; untapped on the expert's"]);
+});
+
+it("counts untapped lands but never words which land is tapped, and caps the note at four lines", () => {
+  const p = puzzle([node(0, "end", view())], { cards: { Mountain: { ...info("Mountain"), land: true }, Forest: { ...info("Forest"), land: true } } });
+  const lands = (tapped: number) => view({ expert: { battlefield: [land(11, "Mountain", { tapped: tapped === 11 }), land(12, "Forest", { tapped: tapped === 12 })] } });
+  expect(boardNotes(p, lands(11), lands(12))).toEqual([]);
+  expect(boardNotes(p, lands(11), lands(0))).toEqual(["Untapped lands: 1 on your board; 2 on the expert's"]);
   const six = view({ expert: { battlefield: ["A", "B", "C", "D", "E", "F"].map((n, i) => card(30 + i, n)) } });
   const notes = boardNotes(p, six, view());
   expect(notes).toHaveLength(5);
-  expect(notes[0]).toBe("A: on your battlefield only");
+  expect(notes[0]).toBe("A: on your board only");
   expect(notes[4]).toBe("And 2 more differences");
+});
+
+it("leaves sampled and hidden cards out of the notes", () => {
+  const p = puzzle([node(0, "end", view())]);
+  const you = view({ expert: { exile: [card(41, "Island", { sampled: true })] }, opponent: { hand: [hidden(21)] } });
+  expect(boardNotes(p, you, view({ opponent: { hand: [hidden(21)] } }))).toEqual([]);
 });
 
 it("never gives a reason in any note", () => {
@@ -319,10 +441,12 @@ it("never gives a reason in any note", () => {
 });
 ```
 
+`twoLines` is built in the test file as its comment says, with a Grizzly Bears card entry. The pass is option 1 of node 0, and node 0's cast leads to a pass-only node, then the end.
+
 - [ ] **Step 2: Run** `cd site && npx vitest run src/lib/reveal.test.ts`. Expected: the new tests FAIL.
-- [ ] **Step 3: Implement** `timeline`, `boardNotes`, `beatOf` and the constants. Export `endKey` from compare.ts, unchanged. (The Shock-first path walks nodes 0, 1, 5, 7, 9, 12, 13, 17, 35, 14, 19 to 20; the payment path walks 0, 2, 6, 8, 11, 23, 24, 25, 26, 27, 15, 16 to 44.)
+- [ ] **Step 3: Implement** `timeline`, `boardNotes`, `frameOf`, `beatOf` and the constants. Export `endKey` and `SLOT_ORDER` unchanged in behaviour. The Shock-first path walks nodes 0, 1, 5, 7, 9, 12, 13, 17, 35, 14, 19 to 20; the payment path walks 0, 2, 6, 8, 11, 23, 24, 25, 26, 27, 15, 16 to 44.
 - [ ] **Step 4: Run the site checks.** Expected: all pass.
-- [ ] **Step 5: Commit** `feat(site): the Reveal's timeline, split, notes and labels`.
+- [ ] **Step 5: Commit** `feat(site): the Reveal's timeline: split, merge, notes and labels`.
 
 ### Task 3: Board's display mode
 
@@ -334,9 +458,11 @@ it("never gives a reason in any note", () => {
   - `run`/`view`/`log` ~33–39;
   - `moveTo` ~59;
   - the opening `$effect.pre` ~81–90;
+  - `hovered`/`preview` ~119;
   - `take` ~136;
   - the option deriveds ~222–245;
-  - `pick` ~267, `playable` ~301, `drag` ~314, `beside` ~355;
+  - `pick` ~267;
+  - `glow` ~293, `playable` ~301, `unpayable` ~306, `drag` ~314, `beside` ~355;
   - `zones` ~612–655 (`inert` ~615, `holds` ~623);
   - top bar ~657–664;
   - `.main` `inert` ~668, the centre ~670–674, `.middle` `inert` ~681, `.go` ~705–723;
@@ -345,35 +471,38 @@ it("never gives a reason in any note", () => {
 
 **Interfaces:**
 - Consumes: `type Frame` (play.ts).
-- Produces: Board's props `show?: { frame: Frame; animate: boolean }` and `compact?: boolean` (a narrower rail, display mode only; Task 4 sets it). When `show` is set:
+- Produces: Board's props `show?: { frame: Frame; animate: boolean }` and `compact?: boolean`. `compact` is a narrower rail, used in display mode only; Task 4 sets it. When `show` is set:
   - Board draws `frame.view` with the same layout, `fit` and motion;
   - it renders no top bar, Controls, centre prompts, `.go` buttons or log, and the table takes the log's column;
-  - it never calls `take`, and no card has a click handler or drag;
-  - card hover and the hover preview work, and the graveyard and exile piles open their lists (reading cards in a replay).
+  - it never calls `take`, and no card has a click handler, drag or gold glow (so Card renders no `<button>` in it);
+  - card hover and the hover preview work, and the graveyard and exile piles open their lists (reading cards in a replay);
+  - sampled cards keep their "simulated" mark.
 
-  `walk` is still passed (Reveal passes `start(puzzle)`) and is never changed.
+  `walk` is still passed (Reveal passes `start(puzzle)`) and is never changed. `speed` is passed too, so slides keep the session's pace.
 
 **Approach:**
 - A derived `busy = !!run || !!show` replaces `run` in every guard that hides prompts, glows and handlers:
   - `pass`, `attack`, `noAttack`, `others`, `board`, `items`, `hint`;
+  - `glow` and `unpayable` (empty when busy);
   - `playable`, `beside`, `drag`, the zones' `holds`;
   - `take`'s early return;
   - `pick`, which returns undefined.
 - `inert` on `.main`, `.middle` and the zones stays `!!run`, so hover works in display mode.
 - The opening `$effect.pre` returns at once when `show` is set.
-- The shown frame is internal state. An effect on `show` does one of two things:
-  - with `animate` true and a frame already shown, `moveTo(shownView, frame, () => (shown = frame))`;
-  - otherwise `settle()` and set it directly.
-  
-  `view` reads it when `show` is set. Comment why the frame is copied into state: the snap must measure the old board before it re-renders.
+- **The shown frame** is internal `$state.raw`. Raw, because a deep proxy over a View is slow and breaks the identity the motion code compares.
+  - An effect on `show` reads the shown frame untracked, clears `hovered` (a hovered card may have left the board, and mouseleave never fires then), and does one of two things:
+    - with `animate` true and a frame already shown, `moveTo(shownView, frame, () => (shown = frame))`;
+    - otherwise `settle()` and set it directly.
+  - `view` reads it when `show` is set. Comment why the frame is copied into state: the snap must measure the old board before it re-renders.
 
 - [ ] **Step 1: Write the failing tests** in Board.test.ts, mounting as the file's existing tests do:
   - `"in display mode draws the given frame and nothing to act with"`:
     - with `show = { frame: { view: <node 9's state>, edge: 0, final: true }, animate: false }`, Giant `[data-card="8"]` and the opponent's Bears C `[data-card="20"]` are drawn;
-    - there is no `.controls`, `.log`, `.go-btn` or `.topbar`;
-    - clicking `[data-card="4"] button` leaves the passed `walk` unchanged and opens no `.menu`.
-  - `"in display mode shows the hover preview"`: `mouseenter` on `[data-card="4"]` gives a `.preview`.
+    - there is no `.controls`, `.log`, `.go-btn`, `.topbar` or `.menu`, and no `[data-card] button`;
+    - the passed `walk`'s path is still `[]`.
+  - `"in display mode shows the hover preview, and drops it on a new frame"`: `mouseenter` on `[data-card="4"]` gives a `.preview`, and changing `show` to another frame removes it.
   - `"in display mode follows a new frame"`: changing `show` to node 20's state removes `[data-card="20"]` (Bears C died) and draws the Soldier `[data-card="60"]`.
+  - `"in display mode keeps a sampled card's mark"`: a frame with a sampled library card shown in exile draws its "simulated" mark.
   - `"compact narrows only the rail"`: the `compact` class is on the board root only when the prop is set, and Board.svelte's `?raw` style narrows the rail's piles and stack card under it.
   - `"in display mode never starts the opening run"`:
     - setup: the fixture with `root_start: view({ phase: "UPKEEP" })` and one `root_steps` phase step to `MAIN1`, shown at node 0's state;
@@ -393,82 +522,132 @@ it("never gives a reason in any note", () => {
 - Test: `site/src/components/App.test.ts`, `site/src/components/Comparison.test.ts`
 
 **Interfaces:**
-- Consumes: Tasks 1–2's `timeline`, `beatOf`, `Beat`, `Timeline`, `Side`; Task 3's `show` prop; `SPEEDS`, `type Speed` (play.ts); `start` (walk.ts).
+- Consumes: Tasks 1–2's `timeline`, `beatOf`, `Beat`, `Timeline`, `Side`; Task 3's `show` and `compact` props; `SPEEDS`, `type Speed` (play.ts); `start` (walk.ts).
 - Produces:
-  - `Reveal.svelte` props `{ walk: Walk; speed: Speed (bindable) }`.
+  - `Reveal.svelte` props `{ walk: Walk; speed: Speed (bindable); children?: Snippet }`, with `children` the page title, as Board takes it. Inside, a `jump(beat: number)` function (no slide, stops playing) serves the controls, the chips and Task 5's strip.
   - `Comparison.svelte` props `{ walk: Walk; onjump?: (side: Side, d: Decision | undefined) => void; current?: number }`. `d` is undefined for the held-up column, which jumps to the last beat. `current` is the highlighted column's index into `rows`.
 
 **Reveal.svelte:**
-- **State:** `t = timeline(puzzle, walk.path)` (derived once); `beat` (index); `playing` (starts true); `animate`; and `focus` (a jumped-to row's note, cleared on the next beat).
-- **Timer:** an effect as Board's. While `playing`, after `SPEEDS[speed]`, or `max(2 × beat, 1200)` on a `"hold"`, it moves to beat + 1 with `animate = true`. It stops playing on reaching a `"stop"` beat or the last one.
+- **Top bar:** the title (`children`), the puzzle pill as Board's ("HOB-009 · Turn 5, your turn"), and the controls.
+- **State:**
+  - `t = timeline(puzzle, walk.path)`, derived once;
+  - `beat` (an index);
+  - `playing` (starts true);
+  - `animate`;
+  - `focus`: a jumped-to row's note, cleared on the next beat.
+- **Timer:** an effect as Board's. While `playing`, it waits `SPEEDS[speed]` (on a `"hold"`, `max(2 × SPEEDS[speed], 1200)`), then moves to beat + 1 with `animate = true`. It stops playing on reaching a `"stop"` beat or the last one.
 - **Boards:**
-  - unsplit: one display Board titled "Both of you" on the `you` frame;
-  - split: "Your turn" on the `you` frame and "Expert's turn" on the `expert` frame, in a two-column grid.
-  
-  Each title is followed by its tags as pills: both sides' tags on the "Both" board. The current frame's `caption` sits under the title as text lines.
+  - joined: one display Board titled "Both of you" on the `you` frame;
+  - split: "Your turn" on the `you` frame and "Expert's turn" on the `expert` frame.
+
+  Each title is followed by its tags as pills: both sides' tags on the "Both" board. Under the title sit the current frame's `caption`, then the beat's `captions` for that side, as text lines.
 - **Side by side or stacked:** by the size floor (Claude's call 6), not a fixed breakpoint.
-  - Reveal measures its width (`bind:clientWidth`, as Board's `.main`).
-  - It stacks the split boards when a half-width board's card width (that width ÷ Board's `fit.cols`, minus the narrowed rail) would fall below `FLOOR` × the full-width card width.
-  - `FLOOR` is one named constant, with a comment pointing at docs/workflow.md.
-- **Display mode's narrow rail:** when split side by side, Board takes a `compact` prop. The rail's piles and stack card shrink, so the table gets the width. Play mode never sets it.
+  - Reveal measures its boards' area width `W` (`bind:clientWidth`).
+  - It stacks the split boards when `(W − GAP) / 2 − RAIL_COMPACT < FLOOR × (W − RAIL_FULL)`. Both sides divide by the same column count, so card widths compare as table widths. When stacked, each board gets the full width `W − RAIL_FULL`.
+  - `GAP`, `RAIL_FULL` and `RAIL_COMPACT` mirror Board's CSS, as Board's own layout constants do, with a comment saying to change them together.
+  - `FLOOR = 0.75`, one named constant, with a comment pointing at docs/workflow.md. The card-size gate sets its final value.
+  - Side by side, both Boards get `compact`.
 - **The note** (`focus`, else the beat's `notes`) shows between the boards and the controls, as text with `white-space: pre-line`.
-- **Controls:** Restart (beat 0, playing), Back (the previous `"stop"` beat before the current one, else 0), Play/Pause, Next (the next `"stop"` beat after the current one, else the last), and the speed `<select>` bound to `speed`. Back, Next, Restart and a chip jump set `animate = false` and stop playing, except Restart, which plays.
-- **Under the controls:** `<Comparison {walk} onjump current />`. `onjump(side, d)` sets `beat = beatOf(t, side, d.step)` (or the last beat), `focus = that row's note`, `animate = false`, `playing = false`. `current` is the last row whose earliest chip beat is at or before `beat`.
+- **Controls:**
+  - **Restart:** beat 0, and plays.
+  - **Back:** the previous `"stop"` beat before the current one, else 0.
+  - **Play/Pause.**
+  - **Next:** the next `"stop"` beat after the current one, else the last.
+  - **Speed:** the `<select>`, bound to `speed`.
+
+  Back, Next, a chip jump and a strip jump set `animate = false` and stop playing.
+- **Under the controls:** `<Comparison {walk} onjump current />`.
+  - `onjump(side, d)` sets `beat = beatOf(t, side, d.step)` (or the last beat), `focus = that row's note`, `animate = false` and `playing = false`.
+  - `current` is the row whose earliest chip beat is the largest one at or before `beat`.
 
 **Comparison.svelte:**
 - The header, the end-of-turn table, the counter-target note and the held-up plays stay.
 - The `<table>` of rows becomes the decision rows: a horizontally scrolling grid with one column per row and a step name on top (`stepOf`, as now). Under it:
   - a You chip and an Expert chip: buttons whose text is `said(d)`, `title` the row's note, class the row's status; "—" and disabled when that side has none;
   - the result pill (`LABEL`).
-  
+
   The `current` column gets a gold outline.
 - "The expert's line" block goes. Its "simulated" tag is covered by the chip's "Not graded" pill and its note.
 - Comparison.test.ts's `.note` pre-line test moves to Reveal.test.ts, as the note's style there.
 
-**App.svelte:** when `locked`, render `<Reveal {walk} bind:speed />` in place of the fieldset and Board. Comparison now renders inside Reveal. The fieldset stays for the unlocked board: 4a's freeze-on-lock tests no longer apply.
+**App.svelte:** when `locked`, render `<Reveal {walk} bind:speed>{@render title()}</Reveal>` in place of the fieldset and Board. Comparison now renders inside Reveal. The fieldset stays for the unlocked board; 4a's freeze-on-lock tests no longer apply.
 
 - [ ] **Step 1: Write the failing tests.**
   - Reveal.test.ts (fixture walk with path `[1, 1, 0]`, fake timers):
-    - `"shows one board, Both of you, then splits into Your turn and Expert's turn"`: beat 0 has one `.reveal-board` whose title is "Both of you". After Next, two, titled "Your turn" and "Expert's turn", and the note contains "Only the expert".
+    - `"shows one board, Both of you, then splits into Your turn and Expert's turn"`: beat 0 has one `.reveal-board` whose title is "Both of you". After Next, there are two, titled "Your turn" and "Expert's turn", and the note contains "Only the expert".
     - `"plays at the chosen speed and stops at a stop"`: the Reveal's root `.reveal` carries `data-beat`. It starts at 0. With speed Fast, `vi.advanceTimersByTime(SPEEDS.Fast)` makes it 1. Every fixture beat is a stop (the fixture has no steps), so the Play button then reads "Play", and advancing again leaves it at 1.
     - `"Next and Back jump between stops; Restart goes to the start and plays"`: `data-beat` after each matches the stop indexes of `timeline(fixture, [1, 1, 0]).beats`.
     - `"a chip jumps to its decision at once, and Play goes on from there"`:
-      - Clicking the Expert chip of the Adventure cast sets `data-beat` to `beatOf(t, "expert", 5)`, with no timer advanced.
-      - The expert board draws node 9's cards, and the note is the row's note.
+      - clicking the Expert chip of the Adventure cast sets `data-beat` to `beatOf(t, "expert", 5)`, with no timer advanced;
+      - the expert board draws node 9's cards, and the note is the row's note;
       - Play then advances to the next beat.
       - jsdom has no Web Animations, so whether the jump slides is checked in the screenshot step (the code passes `animate: false`).
     - `"a fully matched turn never splits and says so"`: on `fixture.expert_path`, Next to the last beat. There is one board throughout, and the note is `MATCHED`.
-    - `"labels: You locked in here, Timing not recorded"`: on path `[1]` the last beat's "Your turn" title shows "You locked in here". With `timing: { "1": ["main1", "main2"] }`, the expert's Shock run shows "Timing not recorded".
+    - `"merges back into one board where the lines meet"`: on the Shock-first path, Next until `data-beat` is 3. There is one board, titled "Both of you", and the note is `MERGED`.
+    - `"labels: You locked in here, Timing not recorded"`: on path `[1]`, the last beat's "Your turn" title shows "You locked in here". With `timing: { "1": ["main1", "main2"] }`, the expert's Shock run shows "Timing not recorded".
+    - `"keeps the page title and the puzzle pill"`: the title snippet and "TST-001" show in `.reveal`'s top bar.
     - `"the note keeps its line breaks"`: Reveal.svelte's `?raw` style has `white-space: pre-line` on the note.
-    - `"a reveal board takes no clicks"`: clicking any `[data-card] button` in a `.reveal-board` changes no beat and opens no `.menu`.
+    - `"a reveal board has no card buttons"`: no `.reveal-board [data-card] button` exists.
+    - `"stacks below the size floor"`: `.boards` gets the `stacked` class when `W` is set (by a test hook on the measured width) so the floor fails, and not when it holds. Compute both widths from the constants in the test.
   - App.test.ts:
     - Replace "Lock in freezes the board", "Lock in refuses a drop", "Lock in freezes the lands" and "drops the centre Lock in once the play is locked" with one test, `"Lock in replaces the board with the Reveal"`. After Lock in there are no Undo, Reset or "Lock in my play" buttons, a `.reveal` section shows, and "Matched N of M" still shows.
     - Keep "the expert's own line matches in full" with its Matched check.
   - Comparison.test.ts: `"one column per row, each chip calls onjump with its side and decision"`, mounting Comparison with a spy.
 - [ ] **Step 2: Run** `cd site && npx vitest run`. Expected: the new tests FAIL.
-- [ ] **Step 3: Implement** Reveal.svelte, the Comparison changes and App's switch. Style from docs/mockups/arena/ and Board's tokens (`--panel`, `--gold`, `--line`, `--diff`). Titles and tags follow the prototype's board headers.
+- [ ] **Step 3: Implement** Reveal.svelte, the Comparison changes and App's switch. Style from docs/mockups/arena/ and Board's tokens (`--panel`, `--gold`, `--line`, `--diff`). Titles and tags follow the prototype's board headers. Leave the strip's column empty at its final width (Task 5 fills it), so the floor math is already final.
 - [ ] **Step 4: Run the site checks.** Expected: all pass, 0 errors.
 - [ ] **Step 5: Screenshot check (implementer, then controller).** Headless Edge at 1600×1000 on HOB-009 and HOB-003, locked in at once (the user's line ends at the first decision, so it splits there). Capture:
   - the first beat;
   - the split beat;
   - a combat stop;
   - the last beat.
-  
-  Compare with the prototype and docs/mockups/arena/. Then at 1000×900: the boards are stacked and nothing overlaps.
-- [ ] **Step 5b: Card-size measurement and the user's look (stop point).**
-  - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
-    - the play board;
-    - the "Both of you" board;
-    - a split board side by side (rail narrowed);
-    - a split board stacked.
-  - **Report** the table and screenshots to the user with the proposed floor's effect: which sizes go side by side.
-  - The user sets `FLOOR`. Nothing is committed before that.
-- [ ] **Step 6: Reveal stability check (controller).** Extend the scratch stability script.
-  - For all 43 puzzles, lock in at once, Next to the split beat, then Next through every stop.
-  - At each, record every `[data-card]` box's width in each board.
-  - Passes when the width is the same at every beat after the split, at the four window sizes and scale 1.5.
-- [ ] **Step 7: Commit** `feat(site): the Reveal replays both lines after Lock in`.
 
-### Gate: the user's look
+  Compare with the prototype and docs/mockups/arena/. Check that a Next or chip jump doesn't slide. Then at 1000×900: stacked or side by side as the floor says, and nothing overlaps.
+- [ ] **Step 6: Commit** `feat(site): the Reveal replays both lines after Lock in`.
 
-Stop. The user locks in a few real puzzles, some with a different line, and watches the Reveal. Fixes they rule go in as amendments with the two plan reviewers (docs/workflow.md). Then come the final whole-branch review (engineering and Limited), the joint review, and the PR. The roadmap's 4b row is updated when the plan starts, at the gate, and when it lands.
+### Task 5: The branch strip
+
+**Files:**
+- Create: `site/src/components/Branches.svelte`, `site/src/components/Branches.test.ts`
+- Modify: `site/src/components/Reveal.svelte` (the strip's column from Task 4)
+
+**Interfaces:**
+- Consumes: `Timeline`, `Beat` (Task 2); Reveal's `jump(beat)` (Task 4); `STEPS`, `phaseStep` (text.ts).
+- Produces: `Branches.svelte` props `{ t: Timeline; beat: number; onjump: (beat: number) => void }`.
+
+**Approach** (Claude's call 10):
+- A vertical SVG in a scrolling column, the width of play's log column.
+- **Dots:** one row per `"stop"` beat, plus beat 0. A joined beat has one dot in the centre lane. A split beat has two: yours left, the expert's right.
+- **Lines:** each dot links to the previous row's dot(s) in its lane. The split row links the centre to both lanes; a merge row links both lanes back to the centre.
+- **Labels and states:**
+  - each row is labelled with its step's name (`STEPS[phaseStep(view.phase)].arena`);
+  - a `<title>` holds the beat's notes, as text;
+  - a row that is a different-boards stop gets the `diff` class;
+  - the row at or before `beat` gets `current`, and is scrolled into view when it changes.
+- **Clicking** a row's dot or label calls `onjump(beatIndex)`. Reveal's `jump` sets the beat with `animate = false` and stops playing.
+- Every row is a `<g>` with a `<button>`-equivalent: `role="button"`, `tabindex="0"`, Enter and Space call `onjump`.
+
+- [ ] **Step 1: Write the failing tests** in Branches.test.ts:
+  - `"one row per stop, one lane joined and two split"`: on `timeline(fixture, [1, 1, 0])`, the row count equals the stop beats (beat 0 included). Row 0 has one dot; the split row and after have two.
+  - `"merges back to one lane where the lines meet"`: on the Shock-first path, the row of beat 3 has one dot, and the rows before it two.
+  - `"a click or Enter on a row jumps to its beat"`: `onjump` is called with that row's beat index.
+  - `"marks the current row"`: with `beat` set to a beat between two stops, the earlier stop's row has `current`.
+  - `"labels rows with the step name and holds the notes as text"`: the split row's label is "Main 1", and its `<title>` text equals the beat's notes joined by newlines.
+- [ ] **Step 2: Run** `cd site && npx vitest run src/components/Branches.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Implement** Branches.svelte and place it in Reveal's strip column, passing `jump`. Style: lanes in `--line`, dots in `--gold` (current) and `--diff` (difference stops), matching the Arena look.
+- [ ] **Step 4: Run the site checks,** then a screenshot of HOB-003 and HOB-009 with the strip beside the boards at 1600×1000 and 1000×900.
+- [ ] **Step 5: Commit** `feat(site): a branch strip of the Reveal's stops`.
+
+### Gate A: card size (stop point)
+
+- **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
+  - the play board;
+  - the "Both of you" board (must equal play's);
+  - a split board side by side (rail narrowed);
+  - a split board stacked.
+- **Stability:** extend the scratch stability script. For all 43 puzzles, lock in at once, then Next through every stop. At each stop, record every `[data-card]` box's width in each board. It passes when the width changes only at a split or merge beat, at the four window sizes and scale 1.5.
+- **Report** the table and screenshots to the user, with the proposed floor's effect: which window sizes go side by side. The user sets `FLOOR`; a one-line commit changes it if needed.
+
+### Gate B: the user's look
+
+Stop. The user locks in a few real puzzles, some with a different line, and watches the Reveal. Fixes they rule go in as amendments with the two plan reviewers (docs/workflow.md). Then come the final whole-branch review (engineering and Limited), the joint review, and the PR. The roadmap's 4b row is updated when the plan starts, at each gate, and when it lands.
