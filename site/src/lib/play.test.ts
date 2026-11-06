@@ -380,6 +380,64 @@ describe("logLines", () => {
     expect(text(castChain(["targets", "cost"], 1), [0, 0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg", "Your Wolf's trigger"]);
   });
 
+  const ph = (phase: string, diff: Diff = {}) => step("phase", { phase, ...diff }, { phase });
+
+  it("puts all of combat under one Combat heading and cleanup under the End step", () => {
+    const steps = ["BEGIN_COMBAT", "COMBAT_DECLARE_ATTACKERS", "COMBAT_DECLARE_BLOCKERS", "COMBAT_DAMAGE", "COMBAT_END", "MAIN2", "END_OF_TURN", "CLEANUP"].map((x) => ph(x));
+    const p = edge(view({ phase: "MAIN1" }), steps, view({ phase: "CLEANUP" }));
+    expect(logLines(p, [0]).filter((l) => l.heading).map((l) => l.text)).toEqual(["Combat", "Main 2", "End step"]);
+    const bare = edge(view({ phase: "MAIN2" }), [ph("CLEANUP")], view({ phase: "CLEANUP" }));
+    expect(logLines(bare, [0])).toEqual([{ text: "End step", heading: true }]);
+  });
+
+  const plains = card(7, "Plains", { power: 0, toughness: 0 });
+  const landEdge = (steps: RunStep[], end: View) => {
+    const p = puzzle([node(0, "priority", view({ expert: { hand: [plains] }, phase: "MAIN2" }), [[0, { action: "play_land", card: 7 }, 1]]), node(1, "priority", end)]);
+    p.nodes[0].options[0].steps = steps;
+    return p;
+  };
+
+  it("logs a land play before the landfall trigger it caused", () => {
+    const wolf = card(8, "Wolf");
+    const onBf = { expert: { hand: [], battlefield: [wolf, plains] } };
+    const p = landEdge(
+      [step("trigger", { ...onBf, stack: [item("Wolf")] }, { card: 8, fired: { player: "expert", card: "Wolf" } }), step("resolve", { stack: [] }, { card: 8, trigger: true })],
+      view(onBf),
+    );
+    p.nodes[0].state.expert.battlefield = [wolf];
+    expect(text(p, [0])).toEqual(["Your Plains entered the battlefield", "Your Wolf's trigger", "Wolf's trigger resolves"]);
+  });
+
+  it("logs a land play before the phase steps that follow it", () => {
+    const end = view({ expert: { battlefield: [plains] }, phase: "END_OF_TURN" });
+    const p = landEdge([ph("END_OF_TURN", { expert: { hand: [], battlefield: [plains] } })], end);
+    expect(text(p, [0])).toEqual(["Your Plains entered the battlefield", "End step"]);
+  });
+
+  it("says an effect wearing off at cleanup ends, not gets", () => {
+    const [up, down] = [card(4, "Bears", { power: 3, toughness: 3 }), card(4, "Bears")];
+    const p = edge(view({ phase: "END_OF_TURN", expert: { battlefield: [up] } }), [ph("CLEANUP", { expert: { battlefield: [down] } })], view({ phase: "CLEANUP", expert: { battlefield: [down] } }));
+    expect(text(p, [0])).toEqual(["End step", "Your Bears' +1/+1 ends"]);
+  });
+
+  it("tells a creature at 0/0 died, by its name seen elsewhere in the walk with a power", () => {
+    const [pair, flat] = [card(4, "Pair"), card(4, "Pair", { power: 0, toughness: 0 })];
+    const p = edge(view({ expert: { battlefield: [pair] } }), [step("deaths", { expert: { battlefield: [flat] } }), step("deaths", { expert: { battlefield: [], graveyard: [flat] } })], view({ expert: { graveyard: [flat] } }));
+    expect(text(p, [0])).toEqual(["Your Pair gets -2/-2", "Your Pair died"]);
+  });
+
+  it("says a trigger resolves before the choice it stops for", () => {
+    const [drawn, extra] = [card(5, "Swamp", { power: 0, toughness: 0 }), card(6, "Wolf")];
+    const p = puzzle([
+      node(0, "priority", view({ expert: { library_count: 31, hand: [extra] } }), [[0, { action: "pass" }, 1]]),
+      node(1, "discard", view({ stack: [item("Instructor")], expert: { hand: [drawn, extra] } }), [[0, { card: 6 }, 2]]),
+      node(2, "priority", view({ expert: { hand: [drawn], graveyard: [extra] } })),
+    ]);
+    p.nodes[0].options[0].steps = [step("trigger", { stack: [item("Instructor")] }, { card: 9, fired: { player: "expert", card: "Instructor" } })];
+    p.nodes[1].options[0].steps = [step("resolve", { stack: [], expert: { hand: [drawn], graveyard: [extra] } }, { card: 9, trigger: true })];
+    expect(text(p, [0, 0])).toEqual(["Your Instructor's trigger", "Instructor's trigger resolves", "You drew Swamp", "You discarded Wolf"]);
+  });
+
   it("logs an edge without steps as 4a did", () => {
     const wolf = card(20, "Wolf");
     const targeted = puzzle([

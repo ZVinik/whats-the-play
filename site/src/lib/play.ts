@@ -1,7 +1,7 @@
 import { blocksStep, decisions, realBlocks } from "./compare";
 import { steps as notes } from "./events";
 import type { Option, Puzzle, PuzzleNode, RunStep, StackItem, View, ViewCard } from "./puzzle";
-import { cardName, find, firingText, phaseStep, possessive, SEATS, STEPS, top, ZONES } from "./text";
+import { cap, cardName, find, firingText, phaseStep, possessive, SEATS, STEPS, top, ZONES } from "./text";
 import { nodesOf } from "./walk";
 
 export type { Diff, RunStep } from "./puzzle";
@@ -123,8 +123,15 @@ const AI_CHOSE = " (simulated by Forge's AI)";
 const hostName = (id: number, ...views: View[]) => views.map((v) => find(v, id)?.card.name).find(Boolean);
 const host = (id: number, ...views: View[]) => hostName(id, ...views) ?? `#${id}`;
 
-const phaseName = (phase: string) => STEPS[phaseStep(phase)]?.arena ?? phase;
 const END_COMBAT = phaseStep("COMBAT_END");
+const [BEGIN_COMBAT, END_STEP, CLEANUP] = [phaseStep("BEGIN_COMBAT"), phaseStep("END_OF_TURN"), phaseStep("CLEANUP")];
+
+// The log's headings are coarser than the phase bar and the comparison's step names (STEPS stays as it is): all of
+// combat is one heading, and cleanup, which has no priority, is part of the end step.
+function headingOf(phase: string): string {
+  const i = phaseStep(phase);
+  return i >= BEGIN_COMBAT && i <= END_COMBAT ? "Combat" : i === CLEANUP ? STEPS[END_STEP].arena : STEPS[i]?.arena ?? phase;
+}
 
 // "a, b and c": the last target joins with "and".
 const joinAnd = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs.join(""));
@@ -170,7 +177,7 @@ function stepLine(s: RunStep, prev: View, view: View, o: Option | undefined, kee
     }
     case "damage": return { text: s.first_strike ? "First-strike damage" : "Combat damage" };
     case "combat_end": return keepEnd ? { text: "End of combat" } : undefined;
-    case "phase": return { text: phaseName(s.phase ?? view.phase), heading: true };
+    case "phase": return { text: headingOf(s.phase ?? view.phase), heading: true };
   }
 }
 
@@ -196,12 +203,12 @@ function castLine(nodes: PuzzleNode[], path: number[], i: number): string[] {
 // An edge with no steps (a choice, a payment) keeps the log 4a built from its two nodes. An attack's triggers go on the
 // stack once attackers are declared, before blocks; any other step's fire after it. Forge asks for a cast's targets
 // before the spell is on the stack, so the cast step can sit on a targets edge after: then that step says "cast".
-function plainEdge(nodes: PuzzleNode[], path: number[], i: number, simulated: number): string[] {
+function plainEdge(nodes: PuzzleNode[], path: number[], i: number, simulated: number, creatures: Set<string>, early: string[]): string[] {
   const o = optionAt(nodes[i], path[i]);
-  const { attacks, combat, rest } = notes(nodes[i].state, nodes[i + 1].state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, ending: nodes[i + 1].kind === "end" });
+  const { attacks, combat, rest } = notes(nodes[i].state, nodes[i + 1].state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, ending: nodes[i + 1].kind === "end", creatures });
   const fired = (o?.fired ?? []).map(firingText);
   const attack = !!o?.label.attackers?.length;
-  return [...castLine(nodes, path, i), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...rest, ...(attack ? [] : fired)];
+  return [...castLine(nodes, path, i), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...early, ...rest, ...(attack ? [] : fired)];
 }
 
 const lines = (texts: string[]): Line[] => texts.map((text) => ({ text }));
@@ -222,17 +229,41 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
   // The AI's choices read as simulated once the walk has left the expert's line.
   const offLine = (edge: number) => path.slice(0, edge + 1).some((x, j) => x !== p.expert_path[j]);
 
-  const stepLines = ({ step: s, view, prev, edge, next }: Entry): Line[] => {
+  // A creature shrunk to 0/0 looks like a land in its own view, so its death is told by a name seen with a power anywhere.
+  const creatures = new Set(
+    [...nodes.map((n) => n.state), ...list.flatMap((x) => [x.prev, x.view])].flatMap((v) => SEATS.flatMap((seat) => ZONES.flatMap((z) => v[seat][z]))).filter((c) => c.power || c.toughness).map((c) => c.name!),
+  );
+
+  // A resolve that comes first after a choice node (a discard the effect asks for) belongs before what the effect did
+  // up to the choice: the edge into the node logs "X resolves" ahead of its remaining notes, and the resolve step stays quiet.
+  const moved = new Set<number>();
+  const early = new Map<number, string[]>();
+  for (let e = -1; e < path.length - 1; e++) {
+    const i = list.findIndex((x) => x.edge === e + 1);
+    if (i < 0 || list[i].step.kind !== "resolve" || nodes[e + 1].kind === "priority") continue;
+    const line = stepLine(list[i].step, list[i].prev, list[i].view, optionOf(e + 1), false);
+    if (line) early.set(e, [line.text]);
+    moved.add(i);
+  }
+
+  // `land`: the text of the land play's line, which the first step's notes would otherwise hold (the play has no step
+  // of its own), so it lands after the step's heading or trigger line.
+  const stepLines = ({ step: s, view, prev, edge, next }: Entry, quiet: boolean, land?: string): Line[] => {
     const o = optionOf(edge);
     const n = notes(prev, view, {
+      ending: s.kind === "phase" && phaseStep(s.phase ?? view.phase) >= END_STEP,
+      creatures,
       attackers: s.kind === "attackers" ? view.combat.map((c) => c.attacker) : [],
       blocks: s.kind === "blockers" ? o?.blocks ?? Object.fromEntries(view.combat.map((c) => [c.attacker, c.blockers])) : {},
       cast: (s.kind === "cast" || s.kind === "resolve") && o?.label.action === "cast" ? o.label.card : undefined,
     });
     const line = stepLine(s, prev, view, o, next ? next.kind !== "phase" : phaseStep(nodes[edge + 1].state.phase) === END_COMBAT);
-    const head = s.kind === "attackers" ? lines(n.attacks) : s.kind === "blockers" ? lines(n.combat) : line ? [line] : [];
+    const head = s.kind === "attackers" ? lines(n.attacks) : s.kind === "blockers" ? lines(n.combat) : line && !quiet ? [line] : [];
     if (s.ai_chose && head.length && offLine(edge)) head[0] = { ...head[0], text: head[0].text + AI_CHOSE };
-    return [...head, ...(edge === simulated && s.kind === "blockers" ? lines([SIMULATED]) : []), ...lines(n.rest)];
+    const at = land ? n.rest.indexOf(land) : -1;
+    const rest = lines(at < 0 ? n.rest : n.rest.filter((_, k) => k !== at));
+    // A trigger's other notes happened before it went on the stack.
+    return [...(at < 0 ? [] : lines([land!])), ...(s.kind === "trigger" ? [...rest, ...head] : [...head, ...(edge === simulated && s.kind === "blockers" ? lines([SIMULATED]) : []), ...rest])];
   };
 
   // Chronological, each segment tagged with the frame it shows with; `edge` marks 4a's lines for an edge without steps.
@@ -240,19 +271,26 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
   for (let e = -1; e < path.length; e++) {
     const mine = list.flatMap((x, i) => (x.edge === e ? [i] : []));
     if (mine.length) {
-      mine.forEach((i) => segments.push({ k: owner[i], lines: stepLines(list[i]) }));
+      const o = optionOf(e);
+      const land = o?.label.action === "play_land" ? `${cap(cardName(list[mine[0]].view, o.label.card!))} entered the battlefield` : undefined;
+      mine.forEach((i, j) => segments.push({ k: owner[i], lines: stepLines(list[i], moved.has(i), j ? undefined : land) }));
       const last = mine[mine.length - 1];
-      const rest = notes(list[last].view, nodes[e + 1].state, { ending: nodes[e + 1].kind === "end" }).rest;
-      segments.push({ k: e === path.length - 1 ? all.length - 1 : owner[last], lines: lines(rest) });
+      const ending = nodes[e + 1].kind === "end" || phaseStep(list[last].view.phase) >= END_STEP;
+      const rest = notes(list[last].view, nodes[e + 1].state, { ending, creatures }).rest;
+      segments.push({ k: e === path.length - 1 ? all.length - 1 : owner[last], lines: lines([...(early.get(e) ?? []), ...rest]) });
     } else if (e >= 0) {
       const k = all.findIndex((f) => f.edge > e);
-      segments.push({ k: k < 0 ? all.length - 1 : k, lines: lines(plainEdge(nodes, path, e, simulated)), edge: e });
+      segments.push({ k: k < 0 ? all.length - 1 : k, lines: lines(plainEdge(nodes, path, e, simulated, creatures, early.get(e) ?? [])), edge: e });
     }
   }
 
   const from = cut?.from ?? 0;
   const shown = cut ? all.length - frames(p, path, cut.from).length + cut.i : all.length - 1;
-  return segments.filter((g) => g.k <= shown || (g.edge ?? from) < from).flatMap((g) => g.lines);
+  // A heading that repeats the one before it (combat's steps, the end step and cleanup) is dropped.
+  const out: Line[] = [];
+  for (const l of segments.filter((g) => g.k <= shown || (g.edge ?? from) < from).flatMap((g) => g.lines))
+    if (!l.heading || l.text !== out.findLast((x) => x.heading)?.text) out.push(l);
+  return out;
 }
 
 // Milliseconds per step. Normal is the default; the choice is session state in App, never stored.
