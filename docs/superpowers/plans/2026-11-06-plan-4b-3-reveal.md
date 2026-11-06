@@ -24,7 +24,11 @@
 3. **On Lock in, the Reveal starts playing at once** from the start of the turn, at the session's speed. Controls: Restart, Back, Play/Pause, Next, and the speed. **Next** jumps to the next stop and **Back** to the previous one, without animating. Play resumes from wherever the Reveal is. In play, Continue resumes and Skip finishes the run, so Play and Next are their counterparts here.
 4. **The Reveal replaces the play board.** The locked, frozen board of 4a is gone after Lock in. Undo and Reset go with it: Lock in is final, as today.
 5. **A caption under each board's title:** the "What happened" lines new at the current frame, e.g. "You cast Shock on Grizzly Bears". Without them, nothing on a replayed board says what a step was.
-6. **The card size changes once, at the split** (one full-width board becomes two half-width ones). Every beat after it keeps that size, from the widest board in the puzzle, as in play (docs/workflow.md, "Battlefield cards as big as possible"). Below 1200 px the boards stack, each at full width, so the size doesn't change there.
+6. **Cards stay as big as in play wherever possible** (user, 2026-11-06: the board views and card sizing at the end of 4b-2 are what they want; keep cards big and readable).
+   - The "Both of you" board is drawn as the play board is, at least as big: it also gets the log's column.
+   - Side by side, each board has about half the width, so cards shrink. This is the one place the Reveal may make them smaller, and only once, at the split. Every beat after that keeps the split size, taken from the widest board in the puzzle, as in play.
+   - **A size floor decides side by side or stacked.** The boards sit side by side only while their cards stay at least a floor fraction of the play board's card width. Below the floor they stack, each at full width, so they keep the play size. In display mode the rail narrows before the floor is checked, to win back width.
+   - The floor is set from Task 4's measurement and the user's look at its screenshots, before Task 4 is committed. Proposed: 75%.
 7. **Note wording**, one fact per line, at most 4 lines and then "And N more differences". The note never says why:
    - "The opponent's life: 18 on your board; 17 on the expert's"
    - "Grizzly Bears: as printed on your board; +1/+1 counter, 3/3 on the expert's"
@@ -52,6 +56,7 @@
   - No board that jumps.
   - No tedium: adjustable speed, and Next skips ahead.
 - **Layout stability (docs/workflow.md):** after the split, no beat changes the card size. Check at 2000×1064, 1600×1000, 1280×720, 1000×900, and at scale 1.5.
+- **Card size (user, 2026-11-06):** the play board's look and card sizing from the end of 4b-2 stay exactly as they are. Task 3 must not change them (its stability check proves it). The Reveal's boards are as big as the size floor allows (Claude's call 6). Readability beats fitting two boards on one screen.
 - **Line endings:** LF.
 - **Models:** implementers and per-task reviewers on Sonnet. Plan reviews, the Limited review and the final review on Opus.
 - **UI briefs:** the visual references are the prototype above (structure) and [docs/mockups/arena/](../../mockups/arena/) (the look). The implementer and the controller look at headless-Edge screenshots of real puzzles before the user does.
@@ -340,7 +345,7 @@ it("never gives a reason in any note", () => {
 
 **Interfaces:**
 - Consumes: `type Frame` (play.ts).
-- Produces: Board's prop `show?: { frame: Frame; animate: boolean }`. When it is set:
+- Produces: Board's props `show?: { frame: Frame; animate: boolean }` and `compact?: boolean` (a narrower rail, display mode only; Task 4 sets it). When `show` is set:
   - Board draws `frame.view` with the same layout, `fit` and motion;
   - it renders no top bar, Controls, centre prompts, `.go` buttons or log, and the table takes the log's column;
   - it never calls `take`, and no card has a click handler or drag;
@@ -369,6 +374,7 @@ it("never gives a reason in any note", () => {
     - clicking `[data-card="4"] button` leaves the passed `walk` unchanged and opens no `.menu`.
   - `"in display mode shows the hover preview"`: `mouseenter` on `[data-card="4"]` gives a `.preview`.
   - `"in display mode follows a new frame"`: changing `show` to node 20's state removes `[data-card="20"]` (Bears C died) and draws the Soldier `[data-card="60"]`.
+  - `"compact narrows only the rail"`: the `compact` class is on the board root only when the prop is set, and Board.svelte's `?raw` style narrows the rail's piles and stack card under it.
   - `"in display mode never starts the opening run"`:
     - setup: the fixture with `root_start: view({ phase: "UPKEEP" })` and one `root_steps` phase step to `MAIN1`, shown at node 0's state;
     - with fake timers advanced 5 s, the step ladder's `.now` item is still titled "Main 1", and `walk.path` is still `[]`.
@@ -400,7 +406,11 @@ it("never gives a reason in any note", () => {
   - split: "Your turn" on the `you` frame and "Expert's turn" on the `expert` frame, in a two-column grid.
   
   Each title is followed by its tags as pills: both sides' tags on the "Both" board. The current frame's `caption` sits under the title as text lines.
-- **Below 1200 px** the two boards stack (`@media (max-width: 1200px)`, one column).
+- **Side by side or stacked:** by the size floor (Claude's call 6), not a fixed breakpoint.
+  - Reveal measures its width (`bind:clientWidth`, as Board's `.main`).
+  - It stacks the split boards when a half-width board's card width (that width ÷ Board's `fit.cols`, minus the narrowed rail) would fall below `FLOOR` × the full-width card width.
+  - `FLOOR` is one named constant, with a comment pointing at docs/workflow.md.
+- **Display mode's narrow rail:** when split side by side, Board takes a `compact` prop. The rail's piles and stack card shrink, so the table gets the width. Play mode never sets it.
 - **The note** (`focus`, else the beat's `notes`) shows between the boards and the controls, as text with `white-space: pre-line`.
 - **Controls:** Restart (beat 0, playing), Back (the previous `"stop"` beat before the current one, else 0), Play/Pause, Next (the next `"stop"` beat after the current one, else the last), and the speed `<select>` bound to `speed`. Back, Next, Restart and a chip jump set `animate = false` and stop playing, except Restart, which plays.
 - **Under the controls:** `<Comparison {walk} onjump current />`. `onjump(side, d)` sets `beat = beatOf(t, side, d.step)` (or the last beat), `focus = that row's note`, `animate = false`, `playing = false`. `current` is the last row whose earliest chip beat is at or before `beat`.
@@ -445,6 +455,14 @@ it("never gives a reason in any note", () => {
   - the last beat.
   
   Compare with the prototype and docs/mockups/arena/. Then at 1000×900: the boards are stacked and nothing overlaps.
+- [ ] **Step 5b: Card-size measurement and the user's look (stop point).**
+  - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
+    - the play board;
+    - the "Both of you" board;
+    - a split board side by side (rail narrowed);
+    - a split board stacked.
+  - **Report** the table and screenshots to the user with the proposed floor's effect: which sizes go side by side.
+  - The user sets `FLOOR`. Nothing is committed before that.
 - [ ] **Step 6: Reveal stability check (controller).** Extend the scratch stability script.
   - For all 43 puzzles, lock in at once, Next to the split beat, then Next through every stop.
   - At each, record every `[data-card]` box's width in each board.
