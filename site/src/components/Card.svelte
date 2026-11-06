@@ -22,7 +22,7 @@
     ondragstart?: (e: DragEvent) => void;
     ondragend?: () => void;
     onclick?: (e: MouseEvent) => void;
-    onhover?: (large: string | null, el: HTMLElement) => void; // the Board draws the preview, outside any rotation
+    onhover?: (large: string | null) => void; // the Board draws the preview, outside any rotation
     onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
   };
   let { puzzle, card, count = 1, tag, inPlay = false, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
@@ -103,12 +103,12 @@
   bind:this={box}
   data-name={card.name}
   role="presentation"
-  onmouseenter={(e) => {
-    onhover?.(image?.large ?? null, e.currentTarget);
+  onmouseenter={() => {
+    onhover?.(image?.large ?? null);
     onaim?.(true);
   }}
-  onmouseleave={(e) => {
-    onhover?.(null, e.currentTarget);
+  onmouseleave={() => {
+    onhover?.(null);
     onaim?.(false);
   }}
 >

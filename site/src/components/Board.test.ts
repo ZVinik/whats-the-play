@@ -34,7 +34,7 @@ function render(path: number[] = [], puzzle: Puzzle = fixture, onlock: () => voi
     },
   });
   flushSync(); // bind:this (the table a menu is placed against) is set by an effect
-  return { get walk() { return held.get("walk")!; } };
+  return { get walk() { return held.get("walk")!; }, set walk(w: Walk) { held.set("walk", w); flushSync(); } };
 }
 
 const click = (el: Element | null) => {
@@ -671,18 +671,12 @@ describe("Board mana", () => {
     expect(target.querySelector(".preview")).toBeNull();
   });
 
-  it("the preview opens on the side of the table away from the hovered card", () => {
+  it("the preview opens in the rail's middle, between the piles, wherever the hovered card is", () => {
     render([], manaPuzzle);
-    const at = (el: Element, x: number, width: number) =>
-      vi.spyOn(el, "getBoundingClientRect").mockReturnValue(new DOMRect(x, 0, width, 100));
-    at(target.querySelector(".table")!, 0, 1000);
-    at(cardEl(10), 800, 100);
     hover(10);
-    expect(target.querySelector(".preview")!.classList.contains("left")).toBe(true);
-    cardEl(10).dispatchEvent(new MouseEvent("mouseleave"));
-    at(cardEl(10), 100, 100);
-    hover(10);
-    expect(target.querySelector(".preview")!.classList.contains("left")).toBe(false);
+    const preview = target.querySelector(".preview")!;
+    expect(preview.closest(".rail .middle")).not.toBeNull();
+    expect(preview.classList.contains("left")).toBe(false);
   });
 
   it("sizes cards from the board's measured width, not a container query", () => {
@@ -1162,12 +1156,81 @@ describe("Board edges", () => {
     }
   });
 
-  it("a row counts both halves as wide as its wider half, so a wide land row shrinks cards and never pushes the emblem", () => {
-    const four = cols(4, 0);
-    expect(cols(4, 3)).toBeCloseTo(four); // the Relics fit in the half the lands already claim
-    const five = cols(5, 0);
-    expect(five).toBeCloseTo(four + 2 * (1 + 0.14));
-    expect(cols(1, 5, true)).toBeCloseTo(five); // and the other way round
+  it("land piles squeeze into their half and never shrink the cards; the rest of the row counts at full width, twice", () => {
+    expect(cols(5, 0)).toBeCloseTo(cols(1, 0)); // five piles overlap where one fits
+    const relics = cols(1, 5);
+    expect(relics).toBeCloseTo(2 * (5 + 4 * 0.14) + 1.72 + 2 * 0.14 + 0.1); // both halves as wide as the Relics' half
+    expect(cols(5, 5, true)).toBeCloseTo(relics);
+  });
+
+  it("each land pile sits in a slot of its own, which is what lets the piles overlap when their half is full", () => {
+    render([], edges(3, 0));
+    const lands = target.querySelector(".expert .back .lands")!;
+    expect([...lands.children].map((e) => [e.className.split(" ")[0], e.querySelectorAll("[data-card]").length])).toEqual([["slot", 1], ["slot", 1], ["slot", 1]]);
+  });
+
+  it("each side's rows in card widths are its own battlefield and a gap between its rows: no fixed room, no hand", () => {
+    render([], puzzle([node(0, "end", view())]));
+    const rows = (seat: string) => Number(target.querySelector<HTMLElement>(".main")!.style.getPropertyValue(`--rows-${seat}`));
+    const FRAME = 680 / 488;
+    // Your back row's card and the band under it, the opponent's backs and facts column, each front row's card, and
+    // the 0.25 gap between each side's lands and creatures. The opponent's half is only as tall as their board.
+    expect(rows("you")).toBeCloseTo(FRAME + 0.3 + 0.25 + FRAME);
+    expect(rows("opp")).toBeCloseTo(0.5 + 0.98 + 0.25 + FRAME);
+  });
+
+  // Node 0 shows `now` and offers two moves: option 0 reaches `later`, option 1 an end showing `now` again.
+  const later = (now: ViewCard[], then: ViewCard[]) => {
+    const cards = { Mountain: { ...info("Mountain"), land: true } };
+    const pass = [[0, { action: "pass" }, 1], [1, { action: "pass" }, 2]] as [number, { action: string }, number][];
+    return puzzle([node(0, "priority", view({ expert: { battlefield: now } }), pass), node(1, "end", view({ expert: { battlefield: then } })), node(2, "end", view({ expert: { battlefield: now } }))], { cards });
+  };
+  const style = (name: string, sel = ".main") => Number(target.querySelector<HTMLElement>(sel)!.style.getPropertyValue(name));
+
+  it("the rows hold the tallest board anywhere in the puzzle, so an Equipment attaching later changes no size", () => {
+    const p = later([card(4, "Bears")], [card(4, "Bears"), land(50, "Mail", { attached_to: 4 })]);
+    const r = render([], p);
+    const before = style("--rows-you");
+    expect(before).toBeCloseTo(2 * (680 / 488) + 0.3 + 0.25 + 0.2); // counts the Mail's strip before it attaches
+    r.walk = choose(r.walk, 0);
+    expect(style("--rows-you")).toBeCloseTo(before);
+  });
+
+  it("combat takes no row height on either side: an attacker steps into the centre line's strip, not into kept room", () => {
+    const rows = (combat: { attacker: number; blockers: number[] }[]) => {
+      render([], puzzle([node(0, "end", view({ expert: { battlefield: [card(4, "Bears")] }, opponent: { battlefield: [card(20, "Wolf")] }, combat }))]));
+      const n = [style("--rows-you"), style("--rows-opp")];
+      unmount(app);
+      target.remove();
+      return n;
+    };
+    const calm = rows([]);
+    expect(rows([{ attacker: 4, blockers: [20] }])).toEqual(calm);
+    render([], edges(1, 0)); // for afterEach
+  });
+
+  it("your emblem's column holds the tallest pile the puzzle reaches, so a pile growing moves neither your lands nor the emblem", () => {
+    const r = render([], later([land(1)], [land(1), land(2), land(3), land(4)]));
+    const before = style("--edge-h", ".expert .edge");
+    expect(before).toBeCloseTo(680 / 488 + 3 * 0.11 + 0.3);
+    r.walk = choose(r.walk, 0);
+    expect(style("--edge-h", ".expert .edge")).toBeCloseTo(before);
+  });
+
+  it("the width holds the puzzle's widest row from the start, so a play never changes the card size", () => {
+    const alone = cols(2, 0);
+    const p = edges(2, 0);
+    const narrow = p.nodes[0].state;
+    const pass = (a: number, b: number) => [[0, { action: "pass" }, a], [1, { action: "pass" }, b]] as [number, { action: string }, number][];
+    p.nodes = [node(0, "priority", narrow, pass(1, 3)), node(1, "priority", edges(2, 4).nodes[0].state, pass(2, 3)), node(2, "end", narrow), node(3, "end", narrow)];
+    const r = render([], p);
+    const at = () => Number(target.querySelector<HTMLElement>(".main")!.style.getPropertyValue("--cols"));
+    const before = at();
+    expect(before).toBeGreaterThan(alone); // node 0 is sized for the four Relics option 0 reaches
+    r.walk = choose(r.walk, 0);
+    expect(at()).toBeCloseTo(before);
+    r.walk = choose(r.walk, 0);
+    expect(at()).toBeCloseTo(before);
   });
 
   it("both halves of each back row pack toward the emblem: lands to its left end, the rest from its right", () => {
@@ -1182,7 +1245,7 @@ describe("Board edges", () => {
     const rows = (copies: number) => {
       const battlefield = Array.from({ length: copies }, (_, i) => land(i + 1, "Land 0"));
       render([], puzzle([node(0, "end", view({ expert: { battlefield } }))], { cards: { "Land 0": { ...info("Land 0"), land: true } } }));
-      const n = Number(target.querySelector<HTMLElement>(".main")!.style.getPropertyValue("--rows"));
+      const n = Number(target.querySelector<HTMLElement>(".main")!.style.getPropertyValue("--rows-you"));
       unmount(app);
       target.remove();
       return n;

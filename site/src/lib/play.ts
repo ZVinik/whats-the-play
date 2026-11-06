@@ -86,6 +86,16 @@ function build(p: Puzzle, path: number[]) {
 // merged at the end of an edge before `from` stays with the frame that absorbed it.
 // Intermediate nodes (a payment the site chose, a targets node) give none: no player acts there, and the next edge's
 // steps start from that node's state anyway. `from` 0 adds the root's run first.
+// Every board a puzzle can show, branches the player never takes included: the root's run, each node's state and each
+// step of each option. Board sizes its rows to the tallest of them, so no row grows mid-puzzle.
+export function boards(p: Puzzle): View[] {
+  const out: View[] = [];
+  const run = (view: View, steps: RunStep[] = []) => out.push(...steps.map((s) => (view = applyStep(view, s))));
+  if (p.root_start) out.push(p.root_start), run(p.root_start, p.root_steps);
+  for (const n of p.nodes) out.push(n.state), n.options.forEach((o) => run(n.state, o.steps));
+  return out;
+}
+
 export const frames = (p: Puzzle, path: number[], from: number): Frame[] => build(p, path).fs.filter((f) => !from || f.final || f.edge >= from);
 
 const BOUNDARY = new Set<string>(["phase", "attackers", "blockers", "damage"]);

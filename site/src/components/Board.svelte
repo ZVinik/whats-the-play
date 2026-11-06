@@ -3,7 +3,7 @@
   import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
   import { glide, settle, slide, snap, type Snap } from "../lib/motion";
-  import { boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
+  import { boards, boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
   import type { Option, View, ViewCard, ViewPlayer } from "../lib/puzzle";
   import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, top, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, forced, nodesOf, type Walk } from "../lib/walk";
@@ -114,10 +114,9 @@
   // The board's width, measured: as a size container (100cqi), Chromium lost the layout of every card inside it when a
   // hover split a land pile.
   let width = $state(0);
-  let tableH = $state(0);
   // Kept with its path like `picked`: mouseleave never fires on a card that leaves the DOM (cast, played), so a
   // preview from an earlier node must read as gone.
-  let hovered = $state<{ at: string; src: string; left: boolean } | null>(null);
+  let hovered = $state<{ at: string; src: string } | null>(null);
   const preview = $derived(hovered?.at === here ? hovered : null);
 
   // The lands the user tapped by hand (card IDs), kept with the priority node they were tapped at, and not with `here`:
@@ -344,12 +343,9 @@
     },
   };
 
-  // A drag closes the preview and keeps it shut: it would cover the board under the pointer. `left` is for narrow
-  // windows, where the preview sits over the table: it opens on the half away from the hovered card, as in Arena.
-  function hover(large: string | null, el: HTMLElement) {
-    const [c, t] = [el.getBoundingClientRect(), table!.getBoundingClientRect()];
-    const left = c.left + c.width / 2 > t.left + t.width / 2;
-    hovered = large && dragging === null ? { at: here, src: large, left } : null;
+  // A drag closes the preview and keeps it shut, so it never shows a card other than the one being played.
+  function hover(large: string | null) {
+    hovered = large && dragging === null ? { at: here, src: large } : null;
   }
 
   const toggle = (key: string) => (open = open.includes(key) ? open.filter((k) => k !== key) : [key]);
@@ -371,18 +367,19 @@
   // The back row holds what isn't a creature: lands, piled by name and state, then the rest. A land that hosts an
   // attachment stays a single card so the attachment can tuck under it. A card attached to a host in the other seat's
   // row has nothing to tuck under, so it is drawn on its own. Creatures (animated lands too) face the centre line; those
-  // in combat are drawn in their fight's column instead, so a blocker sits opposite its attacker.
-  function layout(p: ViewPlayer) {
+  // in combat are drawn in their fight's column instead, so a blocker sits opposite its attacker. `held` is the lands
+  // tapped by hand, which only the shown board has.
+  function layout(p: ViewPlayer, v: View, held: number[]) {
     const ids = new Set(p.battlefield.map((c) => c.id));
     const hosts = new Set(p.battlefield.map((c) => c.attached_to));
-    const fighting = new Set(view.combat.flatMap((c) => [c.attacker, ...c.blockers]));
+    const fighting = new Set(v.combat.flatMap((c) => [c.attacker, ...c.blockers]));
     const loose = p.battlefield.filter((c) => c.attached_to == null || !ids.has(c.attached_to));
     const back = loose.filter((c) => !isCreature(c) && !fighting.has(c.id));
     const piled = (c: ViewCard) => isLand(c) && c.attached_to == null && !hosts.has(c.id);
     const piles = new Map<string, { card: ViewCard; ids: number[] }>();
     for (const c of back.filter(piled)) {
       // cardText holds everything that sets a land apart (tapped, counters, damage); options match on it too.
-      const key = cardText(puzzle, view, c.id) + (pool.includes(c.id) ? "|pool" : "");
+      const key = cardText(puzzle, v, c.id) + (held.includes(c.id) ? "|pool" : "");
       // The newest copy is the pile's top (ids[0]), so a land just played lands on top, where its slide shows.
       piles.set(key, { card: c, ids: [c.id, ...(piles.get(key)?.ids ?? [])] });
     }
@@ -391,17 +388,23 @@
   }
   // Piles never key on the hover or drag glow: a glow that moved or resized the board would end the hover under the
   // pointer and loop (in Chromium it once dropped the whole board). Only the user's own actions may change the layout.
-  const lays = $derived({ expert: layout(view.expert), opponent: layout(view.opponent) });
-  const byId = (id: number) => SEATS.flatMap((s) => view[s].battlefield.map((c) => ({ c, s }))).find((x) => x.c.id === id);
-  const attachedTo = (s: Seat, id: number) => view[s].battlefield.filter((x) => x.attached_to === id);
+  const lays = $derived({ expert: layout(view.expert, view, pool), opponent: layout(view.opponent, view, pool) });
+  const byId = (id: number, v = view) => SEATS.flatMap((s) => v[s].battlefield.map((c) => ({ c, s }))).find((x) => x.c.id === id);
+  const attachedTo = (s: Seat, id: number, v = view) => v[s].battlefield.filter((x) => x.attached_to === id);
   const dropText = (n: number) => (n ? `${n} land${n > 1 ? "s" : ""} played` : "No land played");
 
-  // The fit: one card width for the whole battlefield, from the widest row and the tallest pair of rows, so a bigger
-  // board shrinks every card rather than clipping or scrolling. Widths and heights are in card widths; FRAME, STRIP
-  // and SHIFT mirror Card.svelte's --h, --step and --dx (5px on a card about 88px wide), GAP the rows' gap and
-  // FORWARD the room attackers step into (only while there is combat), both in Board's CSS below. Change them together.
-  // HAND is your hand's row with its fan room. EDGE is the life emblem's column at the centre of each back row, and
-  // `edges` its height per seat, which Board's CSS draws from (--edge, --edge-h): everything in it is sized in em of a
+  // The fit: one card width for the whole battlefield, as big as the window allows without a play ever changing it
+  // (user, 2026-11-06; docs/workflow.md). Every row is as wide and as tall as it gets anywhere in the puzzle (`whole`,
+  // over every board it can show), so nothing resizes on a play, and a row only takes room its board can use; the room
+  // a board leaves shows between its lands and creatures, with at least ROW_GAP there. Land piles never widen the
+  // board: they overlap in their half when it is full (Lands.svelte), so a half of lands counts only its widest pile.
+  // Creatures and the other permanents are never overlapped, so they count at full width. All are in card widths,
+  // so resizing the window still rescales. Widths and heights are in card widths; FRAME, STRIP
+  // and SHIFT mirror Card.svelte's --h, --step and --dx (5px on a card about 88px wide) and GAP the rows' gap in
+  // Board's CSS below. Change them together. Combat takes no height: an attacker steps into the centre line's strip.
+  // `rows` is each side's height, which its half of the table is drawn at (see .side in Board's CSS), so the opponent's
+  // half takes only what their board needs and the centre line holds still. Your hand isn't counted: it has its own size (--hand), never the battlefield's. EDGE is
+  // the life emblem's column at the centre of each back row, and `edges` its height per seat, which Board's CSS draws from (--edge, --edge-h): everything in it is sized in em of a
   // font that is 0.12 card widths (an emblem about 1 card width across), so it scales with the cards and always fits.
   // EDGE + 2 GAP puts each half's inner card 1 card width from the centre, as in Arena.
   // - Your column ends BAND below your tallest back-row card (the cards hang from the row's top), with the emblem at its
@@ -410,41 +413,64 @@
   // - The opponent's column is the strip of their hand's backs (BACKS of it visible), the emblem pulled up over it, and
   //   two lines of facts: OPP_EDGE after the strip.
   // PILL is one more pill (a floating pool, an effect), three lines at most.
-  const FRAME = 680 / 488, STRIP = 0.11, SHIFT = 0.06, GAP = 0.14, FORWARD = 0.3, TUCK = 0.2, HAND = FRAME + 0.2;
+  const FRAME = 680 / 488, STRIP = 0.11, SHIFT = 0.06, GAP = 0.14, TUCK = 0.2;
+  const ROW_GAP = 0.25;
   const EDGE = 1.72, BAND = 0.3, BAND_W = 5.8, BACKS = 0.5, OPP_EDGE = 0.98, PILL = 0.45;
-  const turned = (c: ViewCard) => !!c.tapped || pool.includes(c.id);
-  const across = (c: ViewCard, n = 1) => (turned(c) ? FRAME + STRIP * (n - 1) : 1 + SHIFT * (n - 1));
-  const down = (c: ViewCard, n = 1) => (turned(c) ? 1 + SHIFT * (n - 1) : FRAME + STRIP * (n - 1));
+  const turned = (c: ViewCard, held: number[]) => !!c.tapped || held.includes(c.id);
+  const across = (c: ViewCard, held: number[], n = 1) => (turned(c, held) ? FRAME + STRIP * (n - 1) : 1 + SHIFT * (n - 1));
+  const down = (c: ViewCard, held: number[], n = 1) => (turned(c, held) ? 1 + SHIFT * (n - 1) : FRAME + STRIP * (n - 1));
   const row = (ws: number[]) => ws.reduce((a, b) => a + b, 0) + GAP * Math.max(0, ws.length - 1);
   // A fight's column is as wide as its attacker or its blockers side by side, the same on both sides of the line.
-  const fights = $derived(
-    view.combat.map((f) => {
-      const width = (ids: number[]) => row(ids.flatMap((id) => byId(id) ?? []).map((x) => across(x.c)));
+  const spans = (v: View, held: number[]) =>
+    v.combat.map((f) => {
+      const width = (ids: number[]) => row(ids.flatMap((id) => byId(id, v) ?? []).map((x) => across(x.c, held)));
       return { ...f, span: Math.max(1, width([f.attacker]), width(f.blockers)) };
-    }),
-  );
-  const fit = $derived.by(() => {
-    const sides = SEATS.map((s) => {
-      const { lands, others, front } = lays[s];
-      const tuck = (c: ViewCard) => TUCK * attachedTo(s, c.id).length;
-      const fronts = row(front.map((c) => across(c)));
-      // Both halves are as wide as the wider, so the column stays at the centre and a wide half shrinks the cards.
-      const halves = 2 * Math.max(row(lands.map((p) => across(p.card, p.ids.length))), row(others.map((c) => across(c)))) + EDGE + 2 * GAP;
+    });
+  const fights = $derived(spans(view, pool));
+  // Per side, in card widths: the widest row, the back row's cards (`tall`), the emblem's column and the front row.
+  function measure(v: View, held: number[]) {
+    const fights = spans(v, held);
+    return SEATS.map((s) => {
+      const { lands, others, front } = layout(v[s], v, held);
+      const tuck = (c: ViewCard) => TUCK * attachedTo(s, c.id, v).length;
+      const fronts = row(front.map((c) => across(c, held)));
+      // Both halves are as wide as the wider, so the column stays at the centre. Lands count their widest pile only.
+      const halves = 2 * Math.max(0, ...lands.map((p) => across(p.card, held, p.ids.length)), row(others.map((c) => across(c, held)))) + EDGE + 2 * GAP;
       const backW = Math.max(halves, s === "expert" ? BAND_W : 0);
       const frontW = fights.length ? 2 * fronts + row(fights.map((f) => f.span)) + 2 * GAP : fronts;
-      const tall = Math.max(FRAME, ...lands.map((p) => down(p.card, p.ids.length)), ...others.map((c) => down(c) + tuck(c)));
-      const pills = PILL * ((view[s].pool.length ? 1 : 0) + view[s].command.length);
-      const edge = (s === "expert" ? tall + BAND : BACKS + OPP_EDGE) + pills;
-      const backH = Math.max(tall, edge);
-      const fighters = view.combat.flatMap((f) => [f.attacker, ...f.blockers]).flatMap((id) => byId(id) ?? []).filter((x) => x.s === s).map((x) => x.c);
-      const frontH = Math.max(FRAME, ...[...front, ...fighters].map((c) => down(c) + tuck(c))) + (fights.length ? FORWARD : 0);
-      return { width: Math.max(backW, frontW), height: backH + frontH, edge };
+      const tall = Math.max(FRAME, ...lands.map((p) => down(p.card, held, p.ids.length)), ...others.map((c) => down(c, held) + tuck(c)));
+      const pills = PILL * ((v[s].pool.length ? 1 : 0) + v[s].command.length);
+      const fighters = v.combat.flatMap((f) => [f.attacker, ...f.blockers]).flatMap((id) => byId(id, v) ?? []).filter((x) => x.s === s).map((x) => x.c);
+      return {
+        width: Math.max(backW, frontW),
+        tall,
+        pills,
+        front: Math.max(FRAME, ...[...front, ...fighters].map((c) => down(c, held) + tuck(c))),
+      };
     });
+  }
+  type Measure = ReturnType<typeof measure>[number];
+  const most = (ms: Measure[]): Measure => ({
+    width: Math.max(...ms.map((m) => m.width)),
+    tall: Math.max(...ms.map((m) => m.tall)),
+    pills: Math.max(...ms.map((m) => m.pills)),
+    front: Math.max(...ms.map((m) => m.front)),
+  });
+  const whole = $derived.by(() => {
+    const all = boards(puzzle).map((b) => measure(b, []));
+    return SEATS.map((_, i) => most(all.map((m) => m[i])));
+  });
+  const fit = $derived.by(() => {
+    // The shown board counts too: lands tapped by hand are on no stored board.
+    const sides = measure(view, pool).map((m, i) => most([m, whole[i]]));
+    // Your column ends BAND below the tallest back row; the opponent's is their backs and facts.
+    const edges = sides.map((x, i) => (SEATS[i] === "expert" ? x.tall + BAND : BACKS + OPP_EDGE) + x.pills);
+    const heights = sides.map((x, i) => Math.max(x.tall, edges[i]) + ROW_GAP + x.front);
     // A little slack, so rounding never squeezes a fight column and breaks its line-up with the other side.
     return {
       cols: Math.max(1, ...sides.map((x) => x.width)) + 0.1,
-      rows: sides.reduce((a, x) => a + x.height, HAND),
-      edges: Object.fromEntries(SEATS.map((s, i) => [s, sides[i].edge])) as Record<Seat, number>,
+      rows: Object.fromEntries(SEATS.map((s, i) => [s, heights[i]])) as Record<Seat, number>,
+      edges: Object.fromEntries(SEATS.map((s, i) => [s, edges[i]])) as Record<Seat, number>,
     };
   });
 </script>
@@ -636,11 +662,11 @@
   <Controls bind:walk bind:speed running={!!run} shown={run ? { from: run.from, frames: run.fs.slice(0, run.i + 1) } : undefined} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
 </header>
 
-<div class="arena" style:--table-h="{tableH}px">
-  <div class="table" bind:this={table} bind:clientHeight={tableH}>
-    <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows={fit.rows}>
+<div class="arena">
+  <div class="table" bind:this={table}>
+    <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows-you={fit.rows.expert} style:--rows-opp={fit.rows.opponent}>
       {@render side("opponent")}
-      <div class="centre">
+      <div class="centre" class:combat={fights.length > 0}>
         {#if hint}<span class="hint">{hint}</span>{/if}
         {#if !run && !locked && node.kind === "end"}<button type="button" class="lock-centre" onclick={() => { stopRun(); onlock(); }}>Lock in my play</button>{/if}
         {#if items.length}<div class="choice"><ChoicePanel {items} /></div>{/if}
@@ -650,7 +676,9 @@
 
     <aside class="rail">
       {@render zones("opponent")}
+      <!-- The hover preview opens here, between the piles, over the stack while it shows: never over the board. -->
       <div class="middle" inert={!!run}>
+        {#if preview}<img class="preview" src={preview.src} alt="" />{/if}
         {#if view.stack.length}
           <div class="stack" aria-label="The stack">
             <div class="stack-cards" style:--n={view.stack.length - 1}>
@@ -716,7 +744,6 @@
       <p class="none">Nothing yet. Your plays show up here.</p>
     {/if}
   </section>
-  {#if preview}<img class="preview" class:left={preview.left} src={preview.src} alt="" />{/if}
 </div>
 
 
@@ -749,10 +776,17 @@
   }
 
   /* The playmat: slate lit warm at the centre, darker toward a vignette, with a faint line where the halves meet. */
+  /* The table fills the window's height whatever it holds, so the battlefield's cards resizing never moves the
+     table's edges, your hand or the piles. It only grows when the cards are at their smallest and still don't fit.
+     3.5rem is the page's top bar. */
   .table {
     position: relative;
+    min-height: calc(100vh - 3.5rem);
+    box-sizing: border-box;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 9.5rem;
+    /* The piles take their size from the window, like your hand, so the rail is three of them wide. */
+    --pile: clamp(3.1rem, 9vh, 6.5rem);
+    grid-template-columns: minmax(0, 1fr) max(9.5rem, calc(3 * var(--pile) + 16px));
     gap: 0 12px;
     padding: 6px 14px 8px;
     border-radius: 14px;
@@ -766,29 +800,52 @@
     user-select: none;
   }
   /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest row
-     (--cols) and the viewport's height against its rows (--rows: the four rows and your hand), both in card widths from
-     `fit`. 8.25rem is the rest of the height at 1600x1000: the page's top bar, the table's padding, the centre line
-     and the hand's fan room. */
+     (--cols) and the table above your hand against both sides' rows (--rows-you, --rows-opp), all in card widths from
+     `fit`. 3.9rem is the table's padding, the centre line and both back rows' padding. 14rem only stops a huge
+     window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so 244px at 2x). Your hand's card width (--hand) comes
+     from the window alone, as in Arena, and its row (--hand-row) is the 62% of the card that shows above the table's
+     edge (name, art and type line; the hover preview shows the rest), with .bottom's and .hand's padding. */
   .main {
+    --hand: clamp(3.5rem, 10vh, 6.75rem);
+    --hand-row: calc(var(--hand) * 680 / 488 * 0.62 + 0.4rem + 4px);
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
   .side {
-    --w: max(2.5rem, min(9.5rem, calc(var(--width) / var(--cols)), calc((100vh - 8.25rem) / var(--rows))));
+    --w: max(2.5rem, min(14rem, calc(var(--width) / var(--cols)), calc((100vh - 3.5rem - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
     flex-direction: column;
+  }
+  /* Each side starts from its own rows (yours with the hand's row) and any room the width leaves is shared equally,
+     so the opponent's half is only as tall as it needs and, since `fit`'s rows only grow, the centre line holds still.
+     That room goes between each side's rows: creatures stay at the centre line, lands at the edges. */
+  .opponent.side {
+    flex: 1 1 calc(var(--w) * var(--rows-opp));
+  }
+  .opponent .front {
+    margin-top: auto;
   }
   .expert .front {
     order: 1;
   }
   .expert .back {
     order: 2;
+    margin-top: auto;
   }
+  .expert.side {
+    flex: 1 1 calc(var(--w) * var(--rows-you) + var(--hand-row));
+  }
+  /* The hand runs off the table's bottom edge, as in Arena: .bottom reaches over the table's 8px padding to that edge
+     and clips what hangs below it, but nothing above, so a hovered card rises clear. */
   .expert .bottom {
     order: 3;
+    height: calc(var(--hand-row) + 8px);
+    margin-bottom: -8px;
+    box-sizing: border-box;
+    clip-path: inset(-100vh -100vw 0 -100vw);
   }
 
   /* The emblem's column: fixed in card widths by `fit`, with everything in it in em of a font 0.12 card widths tall,
@@ -1036,12 +1093,6 @@
   .expert .front {
     align-items: flex-end;
   }
-  .opponent .front.combat {
-    padding-bottom: calc(var(--w) * 0.3);
-  }
-  .expert .front.combat {
-    padding-top: calc(var(--w) * 0.3);
-  }
   /* In combat each fight is a column of the same width on both sides of the line, so a blocker sits opposite its
      attacker; the creatures not in combat wait to the left. */
   .front.combat {
@@ -1087,7 +1138,8 @@
     left: 0;
     top: calc(var(--j) * var(--w) * 0.2);
   }
-  /* An attacker steps forward into the row's spare room toward the line, under a red chevron that points the way. */
+  /* An attacker steps forward into the centre line's strip, stopping short of the line (the strip is 40px, half each
+     side), under a red chevron that points the way. Nothing else moves, and no row keeps room for it. */
   .attacking {
     --toward: -1;
   }
@@ -1095,7 +1147,7 @@
     --toward: 1;
   }
   .attacking {
-    translate: 0 calc(var(--toward) * var(--w) * 0.3);
+    translate: 0 calc(var(--toward) * min(var(--w) * 0.3, 1.1rem));
   }
   .attacking::before {
     content: "";
@@ -1125,12 +1177,12 @@
     padding-top: 4px;
   }
   .expert .hand {
-    /* Battlefield size, unless the row can't hold that many: never overlapped, since overlap would cover strips. */
-    --w: min(var(--wfield), calc(var(--width) / var(--count, 8) - 8px));
+    /* Its own size, unless the row can't hold that many: never overlapped, since overlap would cover strips. */
+    --w: min(var(--hand), calc(var(--width) / var(--count, 8) - 8px));
     display: flex;
     justify-content: center;
     gap: 8px;
-    padding: 0.4rem 0 1.1rem;
+    padding: 0.4rem 0 0;
   }
   /* The fan: each card tilts by its distance from the middle and drops a little at the ends. */
   .fan {
@@ -1142,9 +1194,10 @@
   .apart {
     margin-left: 0.8rem;
   }
-  .fan:hover {
+  /* A hovered hand card rises until all of it shows. */
+  .hand .fan:hover {
     z-index: 5;
-    translate: 0 -1.2rem;
+    translate: 0 calc(var(--hand) * 680 / 488 * -0.38 - 0.4rem);
   }
 
   /* The strip holds a one-line hint (28.2px) between 6px paddings, but the hint is empty at priority, at the end and mid-run.
@@ -1165,6 +1218,11 @@
     top: 50%;
     height: 1px;
     background: linear-gradient(90deg, transparent, #c8a45a59 20%, #c8a45a59 80%, transparent);
+  }
+  /* In combat the fights fill the strip's middle, so the hint moves to its right end, clear of a stepping attacker. */
+  .centre.combat {
+    align-items: flex-end;
+    padding-right: 1rem;
   }
   .hint {
     position: relative;
@@ -1191,8 +1249,12 @@
     gap: 10px;
     padding-top: 6px;
   }
+  /* Never taller than the room the piles leave (min-height 0), so a deep stack overhangs the piles below rather than
+     moving them. */
   .middle {
+    position: relative;
     flex: 1;
+    min-height: 0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1216,8 +1278,8 @@
   .library,
   .pile {
     position: relative;
-    width: 3.1rem;
-    height: calc(3.1rem * 680 / 488);
+    width: var(--pile);
+    height: calc(var(--pile) * 680 / 488);
     border-radius: 5px;
   }
   /* The gradient shows until the back loads. */
@@ -1325,10 +1387,13 @@
     gap: 6px;
   }
   /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
+  /* Sized from the piles, as the rail is, so the stack fills most of the rail's width like the preview does, but no
+     wider than lets two items and their text (1.56 card widths and about 3.2rem) fit the rail's middle, which is the
+     window's height less the top bar, the paddings and gaps, the phase button and two zones (17rem and 2.79 piles). */
   .stack-cards {
-    --w: 8.5rem;
+    --w: min(calc(var(--pile) * 2.4), calc((100vh - 20.25rem - var(--pile) * 2.79) / 1.56));
     --h: calc(var(--w) * 680 / 488);
-    --step: 1.4rem;
+    --step: calc(var(--w) * 0.165);
     position: relative;
     width: var(--w);
     height: calc(var(--h) + var(--n) * var(--step));
@@ -1492,30 +1557,18 @@
     margin-left: -1.2rem;
   }
 
-  /* Upright and whole, over the bottom of the log column at its width: the column is beside the table, so the preview
-     never covers a card. Below 1200px the column drops under the table, so the preview sits over the table instead,
-     centred on its height and on the half away from the hovered card (user, 2026-11-03): a log column beside the board
-     there would shrink the cards by a third. Out of flow either way, so it never moves the board. */
+  /* Upright and whole in the rail's middle, between the piles, as large as that space allows: beside the board, so it
+     never covers a card at any window size, and out of flow, so it never moves anything. */
   .preview {
     position: absolute;
-    right: 0;
-    bottom: 0;
+    top: 50%;
+    left: 50%;
     z-index: 100;
-    width: 18rem;
+    max-width: 100%;
+    max-height: 100%;
+    translate: -50% -50%;
     border-radius: 4.5% / 3.2%;
     box-shadow: 0 10px 40px #000;
     pointer-events: none;
-  }
-  @media (max-width: 1200px) {
-    .preview {
-      top: calc(var(--table-h) / 2);
-      bottom: auto;
-      right: 1.5rem;
-      transform: translateY(-50%);
-    }
-    .preview.left {
-      right: auto;
-      left: 1.5rem;
-    }
   }
 </style>

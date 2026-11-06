@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { card, fixture, node, puzzle, view } from "../test/fixture";
 import type { Option, Puzzle, View } from "./puzzle";
 import { loadPuzzle } from "./puzzle";
-import { applyStep, frames, logLines, pausesAfter, SPEEDS, type Diff, type RunStep } from "./play";
+import { applyStep, boards, frames, logLines, pausesAfter, SPEEDS, type Diff, type RunStep } from "./play";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
 const item = (name: string, targets: (number | string)[] = [], controller: "expert" | "opponent" = "expert") => ({ name, controller, targets });
@@ -33,6 +33,22 @@ describe("applyStep", () => {
     const after = applyStep(before, step("phase", { phase: "MAIN2", expert: { life: 17 } }));
     expect(after).toEqual({ ...before, phase: "MAIN2", expert: { ...before.expert, life: 17 } });
     expect(before).toEqual(copy);
+  });
+});
+
+describe("boards", () => {
+  it("is every board the puzzle can show: the root's run, each node, and each step of each option, branches untaken too", () => {
+    const relic = card(50, "Relic", { power: 0, toughness: 0 });
+    const p = edge(view(), [step("resolve", { expert: { battlefield: [relic] } })], view({ expert: { battlefield: [] } }), {}, {
+      root_start: view({ turn: 2 }),
+      root_steps: [step("phase", { phase: "UPKEEP" })],
+    });
+    p.nodes[0].options.push({ index: 1, label: { action: "pass" }, child: 1, steps: [step("phase", { phase: "END" })] });
+    expect(boards(p).map((b) => [b.turn, b.phase, b.expert.battlefield.length])).toEqual([
+      [2, "MAIN1", 0], [2, "UPKEEP", 0], // the root's run
+      [3, "MAIN1", 0], [3, "MAIN1", 1], [3, "END", 0], // node 0 and its two options' steps
+      [3, "MAIN1", 0], // node 1
+    ]);
   });
 });
 

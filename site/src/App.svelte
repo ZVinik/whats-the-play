@@ -23,7 +23,9 @@
   const ids = (json: unknown) =>
     (Array.isArray(json) ? json : []).map((x) => x?.id).filter((id): id is string => typeof id === "string" && parseRoute(`#/p/${id}`).page === "puzzle");
 
-  let walk: Walk | null = $state(null);
+  // Raw: a walk is never changed in place (every move makes a new one), and a deep proxy would put every read of the
+  // puzzle, which Board reads thousands of times to size its rows, through Svelte's proxy.
+  let walk: Walk | null = $state.raw(null);
   let speed: Speed = $state("Normal");
   let locked = $state(false);
   let error = $state("");
@@ -78,8 +80,9 @@
 </main>
 
 <style>
+  /* No max width: on a puzzle the board's width is what lets its cards grow (Board's `fit`). The puzzle list keeps
+     its own (.list). */
   main {
-    max-width: 1560px;
     margin: 0 auto;
     padding: 8px 20px 24px;
   }
