@@ -247,7 +247,7 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
   }
 
   // `land`: the text of the land play's line, which the first step's notes would otherwise hold (the play has no step
-  // of its own), so it lands after the step's heading or trigger line.
+  // of its own). It goes before the step's heading or trigger line: the land was played first, and may be what fired it.
   const stepLines = ({ step: s, view, prev, edge, next }: Entry, quiet: boolean, land?: string): Line[] => {
     const o = optionOf(edge);
     const n = notes(prev, view, {
