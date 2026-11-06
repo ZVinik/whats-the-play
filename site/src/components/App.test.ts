@@ -235,6 +235,20 @@ describe("App, simulated blocks", () => {
   });
 });
 
+describe("App, locked in", () => {
+  it("drops the centre Lock in once the play is locked", async () => {
+    vi.stubGlobal("fetch", async (url: string) => ({ ok: true, json: async () => (url.endsWith("index.json") ? [{ id: "TST-001" }] : puzzle) }));
+    await render("#/p/TST-001");
+    click(cardButton(8));
+    click(cardButton(4));
+    click(button("Attack"));
+    click(target.querySelector(".choices button"));
+    expect(target.querySelector(".lock-centre")).not.toBeNull();
+    click(target.querySelector(".lock-centre"));
+    expect(target.querySelector(".lock-centre")).toBeNull();
+  });
+});
+
 describe("App, a guessed counter target", () => {
   const lockedIn = async (guessed?: string[]) => {
     const p = { ...puzzle, guessed };

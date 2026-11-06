@@ -16,7 +16,8 @@
   // `children` is the page title: App passes it in so the top bar is one row, with the controls inside the
   // fieldset that Lock in disables.
   // `speed` is the session's pace, held by App so it outlives a puzzle.
-  let { walk = $bindable(), onlock, speed = $bindable("Normal"), children }: { walk: Walk; onlock: () => void; speed?: Speed; children?: Snippet } = $props();
+  // `locked` hides the centre Lock in: the fieldset only disables it, and a pulsing button that does nothing reads as a prompt.
+  let { walk = $bindable(), onlock, locked = false, speed = $bindable("Normal"), children }: { walk: Walk; onlock: () => void; locked?: boolean; speed?: Speed; children?: Snippet } = $props();
 
   const puzzle = $derived(walk.puzzle);
   const node = $derived(current(walk));
@@ -641,7 +642,7 @@
       {@render side("opponent")}
       <div class="centre">
         {#if hint}<span class="hint">{hint}</span>{/if}
-        {#if !run && node.kind === "end"}<button type="button" class="lock-centre" onclick={() => { stopRun(); onlock(); }}>Lock in my play</button>{/if}
+        {#if !run && !locked && node.kind === "end"}<button type="button" class="lock-centre" onclick={() => { stopRun(); onlock(); }}>Lock in my play</button>{/if}
         {#if items.length}<div class="choice"><ChoicePanel {items} /></div>{/if}
       </div>
       {@render side("expert")}

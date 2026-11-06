@@ -49,7 +49,7 @@
   {#if route.page === "puzzle" && walk && !error}
     <!-- A disabled fieldset disables every button inside, so Lock in freezes the board without Board knowing. -->
     <fieldset disabled={locked}>
-      <Board bind:walk bind:speed onlock={() => (locked = true)}>{@render title()}</Board>
+      <Board bind:walk bind:speed {locked} onlock={() => (locked = true)}>{@render title()}</Board>
     </fieldset>
     {#if locked}<Comparison {walk} />{/if}
   {:else}
