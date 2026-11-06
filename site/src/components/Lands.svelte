@@ -11,7 +11,9 @@
   // other permanents that aren't creatures to its right, as in Arena. Board draws every card through its own snippets
   // (`card` for a pile, `place` for a permanent with its attachments), so clicks, drags, picks and glows stay in Board;
   // this component only places them. Board's `fit` counts this row as the emblem's column between two halves as wide as
-  // the wider of the lands and the rest, so the column always sits at the board's centre.
+  // the wider of the lands and the rest, so the column always sits at the board's centre. The lands' half counts only
+  // its widest pile: when its piles don't fit they overlap, as in Arena, rather than shrink every card on the board
+  // (user, 2026-11-06). Only lands do: the other permanents are never covered.
   type Props = {
     seat: Seat;
     piles: { card: ViewCard; ids: number[] }[];
@@ -24,7 +26,7 @@
 </script>
 
 <div class="row">
-  <div class="lands" data-pack="end">{#each piles as pile (pile.card.id)}{@render card(seat, pile.card, { group: pile.ids })}{/each}</div>
+  <div class="lands" data-pack="end">{#each piles as pile (pile.card.id)}<div class="slot">{@render card(seat, pile.card, { group: pile.ids })}</div>{/each}</div>
   {@render edge(seat)}
   <div class="others" data-pack="start">{#each others as c (c.id)}{@render place(seat, c)}{/each}</div>
 </div>
@@ -50,6 +52,19 @@
   }
   [data-pack="end"] {
     justify-content: flex-end;
+  }
+  /* A slot can shrink below its pile, which then overhangs the next slot and is drawn under it (later slots paint on
+     top), so each pile keeps its left part, count badge included, in view. The last pile, by the emblem, never shrinks:
+     its overhang would cover the emblem's column. Hovering a pile lifts it above its neighbours. */
+  .slot {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .slot:last-child {
+    flex-shrink: 0;
+  }
+  .slot:hover {
+    z-index: 3;
   }
   [data-pack="start"] {
     justify-content: flex-start;

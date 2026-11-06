@@ -83,7 +83,15 @@ public final class Main {
                 throw new BadRequest("seed and max_nodes must be integers");
             }
             if (maxNodes < 1) throw new BadRequest("max_nodes must be at least 1");
-            return GraphBuilder.build(Position.fromJson(req.getAsJsonObject("position")), seed, maxNodes, blockOverrides(req));
+            boolean steps = false;
+            if (req.has("steps")) {
+                // getAsBoolean would take the string "true" and a bare 1 as booleans; only a JSON boolean is one.
+                if (!req.get("steps").isJsonPrimitive() || !req.get("steps").getAsJsonPrimitive().isBoolean()) {
+                    throw new BadRequest("steps must be a boolean");
+                }
+                steps = req.get("steps").getAsBoolean();
+            }
+            return GraphBuilder.build(Position.fromJson(req.getAsJsonObject("position")), seed, maxNodes, blockOverrides(req), steps);
         });
         register("step", req -> {
             List<Integer> path = path(req);

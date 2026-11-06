@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, info, node, puzzle, view } from "../test/fixture";
 import type { Label, Option, PuzzleNode } from "./puzzle";
-import { cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, grantedKeywords, isCreature, keywordText, phaseStep, printedPT, prompt, STEPS } from "./text";
+import { cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, possessive, grantedKeywords, isCreature, keywordText, phaseStep, printedPT, prompt, STEPS } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
 const opt = (label: Label): Option => ({ index: 0, label, child: 0 });
@@ -214,6 +214,15 @@ describe("phaseStep", () => {
     expect(name("COMBAT_END").bar).toBe("End combat");
     expect(name("END_OF_TURN").arena).toBe("End step");
     expect(phaseStep("SOMETHING_NEW")).toBe(-1);
+  });
+});
+
+describe("possessive", () => {
+  it("takes a bare apostrophe after an s", () => {
+    expect(possessive("Wolf")).toBe("Wolf's");
+    expect(possessive("Front Porch Sentries")).toBe("Front Porch Sentries'");
+    expect(firingText({ player: "expert", card: "Stony-Voiced Goblins" })).toBe("Your Stony-Voiced Goblins' trigger");
+    expect(prompt(node(1, "targets", view(), [], { source: { player: "opponent", card: "Sentries" } }))).toBe("The opponent's Sentries' trigger: choose targets");
   });
 });
 

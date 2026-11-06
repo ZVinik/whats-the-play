@@ -1080,3 +1080,10 @@ def test_a_custom_helper_skips_the_patch_guard(monkeypatch, fake):
 
 class _Dead:
     def start(self) -> None: ...
+
+
+def test_build_graph_asks_for_steps_only_when_told(fake):
+    factory, _ = _sequential(fake, "1", "1")
+    assert "steps" not in build_graph({}, 2, verify=False, helper_factory=factory)["request"]
+    asked = build_graph({}, 2, verify=False, steps=True, helper_factory=factory)["request"]
+    assert asked["steps"] is True

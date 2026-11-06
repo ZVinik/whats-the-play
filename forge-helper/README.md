@@ -201,6 +201,44 @@ stack and are never reported:
 
 If 17Lands logged one of these, the line shows `trigger_unfired`, and the evidence audit gate lists those.
 
+### Steps
+
+`{"cmd":"graph", ..., "steps": true}` (a boolean; anything else is `bad_request`) adds, to each option,
+`"steps":[step, ...]`, possibly `[]`: one board view per game event in the run after that option's choice, which
+is what a click replays. The graph also gets `"root_start"`, the view the root run starts from (the load itself,
+or for an `UNTAP` position the board after the untap with `"phase":"UNTAP"`, since such a position loads as the previous turn's
+cleanup), and `"root_steps"`, the steps up to the first decision. Without `steps`, none of these keys exist.
+
+A step is `{"kind":<kind>, <extra fields>, "view":<view>}`, the view being the board just after the event:
+
+| `kind` | When | Extra fields |
+|---|---|---|
+| `cast` | A spell or activated ability goes on the stack (after its payment) | `player`, `card` (host ID), `ability: true` for an activated ability |
+| `trigger` | A trigger goes on the stack | `fired` (the firing, as in `fired`), `card` (host ID) |
+| `resolve` | A stack object has left the stack | `card`; `ability: true` / `trigger: true`; `countered: true` when something countered it; `fizzled: true` when every target was illegal (it did not resolve, and was not countered) |
+| `deaths` | A state-based-action check outside combat damage moved cards off the battlefield | `cards`, their IDs |
+| `attackers` | Attackers are declared; "no attack" gives none | |
+| `blockers` | Blocks are declared, also when nothing can block | |
+| `damage` | Combat damage was dealt and the state-based actions after it have run | `first_strike: true` for the first-strike step; `cards`, the IDs that left the battlefield |
+| `combat_end` | End of a combat in which creatures attacked (even if all of them died), whichever edge declared the attack | |
+| `phase` | The board once the step's turn-based actions are done (the draw drawn, cleanup's damage removed), at the first point a player could get priority in it (`UPKEEP`, `DRAW`, `MAIN1`, `COMBAT_BEGIN`, `MAIN2`, `END_OF_TURN`, `CLEANUP`); the combat steps and `UNTAP` give none | `phase` |
+
+Any step may also carry `ai_chose: true`: Forge's AI chose something for the opponent (a target, a sacrifice, a
+discard, a mode, an optional cost, a "may") between the previous step and this one. The record never names those
+choices. A block declaration is not one.
+
+Steps are evidence like firings: outside the view, `fingerprint` and `merge_key`, and they never change which
+nodes or options exist or their order. An edge's steps depend only on its parent position and option. Their IDs
+are the run's own, which are the source node's view IDs (as for `targets`), so a step's `card` can be named
+with the source node's view. The last step need not equal the child's `state`: a cast's card moves to the stack
+before payment with no event, and a merged child has other IDs. A step whose view can't be read rejects the run
+as `step_unread`.
+
+Combat damage and the state-based actions after it have no event of their own, so a `damage` or `deaths` step is
+taken at the first of: a trigger's cast event (its view without the new stack item), the expert's next priority,
+the next phase event, and the run's stop. A trigger that goes on the stack during a state-based-action check
+therefore ends the step, and what that check does after it shows in the next step's view.
+
 ### Looking at a graph
 
 To click through a turn: `python -m wtp graph POS.json --seed 1 --out g.json`, open
@@ -372,7 +410,7 @@ an Adventure in exile has `"on_adventure":true`, and the effect that lets its cr
 `command`: casting the adventure and loading an `on_adventure` card make that permission with different wording.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
 can't block this turn", as `{"id","name","text":[...],"affects":[...]}` (`text` the effect's rules text,
-`affects` the card IDs or `"expert"`/`"opponent"` it applies to). A stack object's `targets` are card IDs
+`affects` the card IDs or `"expert"`/`"opponent"` it applies to). `stack` is top first (`stack[0]` resolves next, as Forge pushes with `addFirst`). A stack object's `targets` are card IDs
 or players, in target order, sub-abilities' included.
 
 The fingerprint is the SHA-256 of the view with IDs removed: zones other than the library are sorted as

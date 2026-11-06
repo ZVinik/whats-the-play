@@ -2,7 +2,7 @@ import "../test/resize"; // before Board mounts: bind:clientWidth needs ResizeOb
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compare } from "../lib/compare";
-import { fixture, manaPuzzle } from "../test/fixture";
+import { fixture, manaPuzzle, withStops } from "../test/fixture";
 import App from "../App.svelte";
 
 // The fixture's attackers node 35 as the root: the expert attacks with Bears A and Giant, assigns Giant's damage, passes.
@@ -57,7 +57,6 @@ describe("App", () => {
     click(cardButton(4));
     click(button("Attack"));
     click(target.querySelector(".choices button"));
-    click(target.querySelector(".go-btn")); // the pass
     click(button("Lock in my play"));
     const { total } = compare(puzzle, puzzle.expert_path);
     expect(target.textContent).toContain(`Matched ${total} of ${total}`);
@@ -101,7 +100,7 @@ describe("App", () => {
 
   // Fetched puzzle files are untrusted: a bad one must end in a message, never a page stuck on "Loading".
   it("shows an error for a puzzle of an unsupported format", async () => {
-    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ format: 2 }) }));
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ format: 1 }) }));
     location.hash = "#/p/TST-001";
     target = document.body.appendChild(document.createElement("div"));
     app = mount(App, { target });
@@ -119,7 +118,8 @@ describe("App", () => {
 });
 
 describe("App choices on the board", () => {
-  beforeEach(() => vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => fixture })));
+  // Node 5 (Shock on the stack) offers a second option, or the site would pass it and Shock would never show.
+  beforeEach(() => vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => withStops(fixture, 5) })));
 
   it("Shock, then a click on the opponent's Bears, puts Shock on the stack", async () => {
     await render("#/p/TST-001");
@@ -141,7 +141,8 @@ describe("App choices on the board", () => {
 });
 
 describe("App mana", () => {
-  beforeEach(() => vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => manaPuzzle })));
+  // The nodes with a cast on the stack get a second option, or the site would pass them and no "Resolve" button shows.
+  beforeEach(() => vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => withStops(manaPuzzle, 3, 4, 7, 8, 10) })));
   // Mountains 1 and 2 pile together with the newest, 2, on top, so an untapped Mountain 1 is drawn as that pile. Piles
   // split by tapped state, so the top shows a hidden card's state, and a click on it taps a Mountain that stands in.
   const land = (id: number) => target.querySelector(`[data-card="${id}"]`) ?? (id === 1 ? target.querySelector('[data-card="2"]') : null);
@@ -228,10 +229,23 @@ describe("App, simulated blocks", () => {
     click(cardButton(8));
     click(cardButton(4));
     click(button("Attack"));
-    click(target.querySelector(".choices button"));
-    click(target.querySelector(".go-btn"));
+    click(target.querySelector(".choices button")); // the lone pass after it is the site's
     click(button("Lock in my play"));
     expect(target.textContent).toContain("Same final position (blocks simulated)");
+  });
+});
+
+describe("App, locked in", () => {
+  it("drops the centre Lock in once the play is locked", async () => {
+    vi.stubGlobal("fetch", async (url: string) => ({ ok: true, json: async () => (url.endsWith("index.json") ? [{ id: "TST-001" }] : puzzle) }));
+    await render("#/p/TST-001");
+    click(cardButton(8));
+    click(cardButton(4));
+    click(button("Attack"));
+    click(target.querySelector(".choices button"));
+    expect(target.querySelector(".lock-centre")).not.toBeNull();
+    click(target.querySelector(".lock-centre"));
+    expect(target.querySelector(".lock-centre")).toBeNull();
   });
 });
 
@@ -259,8 +273,7 @@ describe("App, a guessed counter target", () => {
     click(cardButton(8));
     click(cardButton(4));
     click(button("Attack"));
-    click(target.querySelector(".choices button"));
-    click(target.querySelector(".go-btn"));
+    click(target.querySelector(".choices button")); // the lone pass after it is the site's
     click(button("Lock in my play"));
     expect(target.textContent).toContain("Same final position");
     expect(target.textContent).toContain(LINE);

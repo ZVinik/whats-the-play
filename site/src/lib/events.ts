@@ -1,5 +1,5 @@
 import type { View, ViewCard } from "./puzzle";
-import { SEATS, cap, cardName, counterText, isCreature, keywordText, type Seat, type Zone } from "./text";
+import { SEATS, cap, cardName, counterText, isCreature, keywordText, possessive, type Seat, type Zone } from "./text";
 
 type Entry = { card: ViewCard; seat: Seat; zone: Zone; desc: string; group: string };
 
@@ -20,8 +20,14 @@ export function entries(v: View): Entry[] {
 
 const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
 
+// Magic writes a zero component with the other's sign: "+1/+0", "-1/-0".
+const pt = (p: number, t: number) => {
+  const zero = (other: number) => (other < 0 ? "-0" : "+0");
+  return `${p ? sign(p) : zero(t)}/${t ? sign(t) : zero(p)}`;
+};
+
 // The parts of one note for a card that stayed. The +1/+1 counter shift is taken out of the P/T change so a counter
-// isn't reported twice.
+// isn't reported twice; what a counter doesn't explain (a +1/+0 equipment beside it) still shows.
 function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking: boolean, ending: boolean): { parts: string[]; ended?: string } {
   const parts: string[] = [];
   let shift = 0;
@@ -34,9 +40,10 @@ function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking:
   const [dp, dt] = [(a.power ?? 0) - (b.power ?? 0), (a.toughness ?? 0) - (b.toughness ?? 0)];
   // At the end of the turn a drop no counter explains is an effect wearing off (a landfall +1/+1), said as the effect.
   let ended: string | undefined;
-  if ((dp || dt) && (dp !== shift || dt !== shift)) {
-    if (ending && dp <= 0 && dt <= 0) ended = `${sign(-dp)}/${sign(-dt)}`;
-    else parts.push(`gets ${sign(dp)}/${sign(dt)}`);
+  const [rp, rt] = [dp - shift, dt - shift];
+  if (rp || rt) {
+    if (ending && rp <= 0 && rt <= 0) ended = pt(-rp, -rt);
+    else parts.push(`gets ${pt(rp, rt)}`);
   }
   const [kb, ka] = [b.keywords ?? [], a.keywords ?? []];
   const said = (k: string) => keywordText(k, a.name ?? "");
@@ -57,11 +64,13 @@ export const events = (before: View, after: View): string[] => Object.values(ste
 // one step can hold a whole combat, and the end view no longer shows who attacked, so they read "attacks", never
 // "taps". `blocks` is the option's block declaration; the views' `combat` is empty on most attack edges, so it is
 // never read. `cast` is the card the option casts: whatever it did in its own edge, it was not discarded. `ending`: the step runs into the end of the turn, where a pump wearing off shows as a P/T drop.
-export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; ending?: boolean };
+// `creatures`: names seen with a power or toughness anywhere in the walk. A creature shrunk to 0/0 reads as a land in its
+// own view (isCreature), so its death is told by name; the views carry no types.
+export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; ending?: boolean; creatures?: Set<string> };
 
 // A step's notes in Magic's order, in parts so the log can put an attack's triggers and the simulated-blocks label
 // between them.
-export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, ending = false }: Step = {}) {
+export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, ending = false, creatures }: Step = {}) {
   const [bs, as] = [entries(before), entries(after)];
   let left: Entry[] = [];
   let entered: Entry[] = [];
@@ -97,7 +106,7 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
     ...left.filter((e) => e.zone === "battlefield").map((e): [Entry, undefined] => [e, undefined]),
   ];
   for (const [from, to] of gone) {
-    const creature = isCreature(from.card);
+    const creature = isCreature(from.card) || creatures?.has(from.card.name ?? "") === true;
     const fate = !to
       ? from.card.token && creature ? "died" : "left the battlefield"
       : to.zone === "graveyard" ? (creature ? "died" : "went to the graveyard")
@@ -105,16 +114,6 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
       : to.zone === "exile" ? (to.card.until_leaves != null ? `was exiled until ${cardName(after, to.card.until_leaves)} leaves` : "was exiled")
       : "went to the library";
     out.push(`${cap(cardName(before, from.card.id))} ${fate}`);
-  }
-
-  const arrived = [...moves.map(([, t]) => t), ...entered].filter((e) => e.zone === "battlefield");
-  for (const e of arrived) out.push(`${cap(cardName(after, e.card.id))} ${e.card.token ? "was created" : "entered the battlefield"}`);
-
-  for (const [b, a] of stayed.filter(([b]) => b.zone === "battlefield")) {
-    const { parts, ended } = changes(before, after, b.card, a.card, attackers.includes(b.card.id), ending);
-    const name = cap(cardName(after, a.card.id));
-    if (parts.length) out.push(`${name} ${parts.join(", ")}`);
-    if (ended) out.push(`${name}'s ${ended} ends`);
   }
 
   for (const seat of SEATS) {
@@ -136,6 +135,16 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
     if (drawn.length) out.push(`${who} drew ${what(drawn)}`);
     if (discarded.length) out.push(`${who} discarded ${what(discarded)}`);
     if (milled.length) out.push(`${who} milled ${what(milled)}`);
+  }
+
+  const arrived = [...moves.map(([, t]) => t), ...entered].filter((e) => e.zone === "battlefield");
+  for (const e of arrived) out.push(`${cap(cardName(after, e.card.id))} ${e.card.token ? "was created" : "entered the battlefield"}`);
+
+  for (const [b, a] of stayed.filter(([b]) => b.zone === "battlefield")) {
+    const { parts, ended } = changes(before, after, b.card, a.card, attackers.includes(b.card.id), ending);
+    const name = cap(cardName(after, a.card.id));
+    if (parts.length) out.push(`${name} ${parts.join(", ")}`);
+    if (ended) out.push(`${possessive(name)} ${ended} ends`);
   }
 
   for (const seat of SEATS)

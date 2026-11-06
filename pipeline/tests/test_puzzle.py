@@ -1,8 +1,18 @@
 import json
+from copy import deepcopy
 
 import pytest
 from wtp.oracle import OracleCard, OracleDb
-from wtp.puzzle import PuzzleError, _card_entry, add_held, build_puzzle
+from wtp.puzzle import (
+    PuzzleError,
+    _card_entry,
+    _trim_view,
+    _view_cards,
+    add_held,
+    apply_step,
+    build_puzzle,
+    encode_steps,
+)
 
 SECRETS = ("Secret Alpha", "Secret Beta", "Secret Gamma", "Secret Delta")
 
@@ -107,7 +117,7 @@ def test_puzzle_has_no_17lands_ids():
         "cards",
         "nodes",
     ]
-    assert (puzzle["format"], puzzle["id"], puzzle["expert_path"]) == (1, "TST-001", [0, 0])
+    assert (puzzle["format"], puzzle["id"], puzzle["expert_path"]) == (2, "TST-001", [0, 0])
 
 
 def test_library_trimmed_to_named_cards():
@@ -332,3 +342,137 @@ def test_counter_fallback_marks_the_end_guessed():
     ]
     assert "guessed" not in build(synthetic_row() | {"detail": "later_turns"})
     assert "guessed" not in build()
+
+
+def _step(kind: str, view: dict, **extra) -> dict:
+    return {"kind": kind, **extra, "view": view}
+
+
+def _with(view: dict, **top) -> dict:
+    return {**deepcopy(view), **top}
+
+
+def _expected(view: dict, cards) -> dict:
+    """What a stored step must decode to: the view trimmed as a node, abilities gone where `cards`
+    has the name."""
+    out = _trim_view(view, set())
+    for c in _view_cards(out):
+        if c.get("name") in cards:
+            c.pop("abilities", None)
+    return out
+
+
+def _graph_with_steps(steps: list[dict]) -> dict:
+    graph = synthetic_graph()
+    graph["nodes"][0]["options"][0]["steps"] = steps
+    return graph
+
+
+def test_steps_round_trip():
+    v0 = _view(0)
+    cast = _with(v0, stack=[{"card": "Bear", "player": "expert"}])
+    cast["expert"]["hand"] = []
+    resolved = _with(cast, stack=[])
+    resolved["expert"]["battlefield"].append(_view_card(12, "Bear", abilities=["Vanilla text"]))
+    died = _with(resolved, phase="MAIN2")
+    died["expert"]["graveyard"] = [died["expert"]["battlefield"].pop(0)]
+    steps = [
+        _step("cast", cast, player="expert", card=12),
+        _step("resolve", resolved, card=12),
+        _step("deaths", died, cards=[20]),
+    ]
+    puzzle = build(graph=_graph_with_steps(steps))
+    node = puzzle["nodes"][0]
+    stored = node["options"][0]["steps"]
+    assert [(s["kind"], s.get("card"), s.get("player")) for s in stored] == [
+        ("cast", 12, "expert"), ("resolve", 12, None), ("deaths", None, None)
+    ]  # fmt: skip
+    assert stored[2]["cards"] == [20] and all("view" not in s for s in stored)
+    state = node["state"]
+    for s, raw in zip(stored, steps, strict=True):
+        state = apply_step(state, s)
+        assert state == _expected(raw["view"], puzzle["cards"])
+    assert "steps" not in node["options"][1]
+
+
+def test_unchanged_card_is_its_id():
+    # The helper's views carry the library; the stored diff is against trimmed ones.
+    before, after = _trim_view(_view(0), set()), _view(0)
+    after["expert"]["battlefield"][0]["tapped"] = True
+    (stored,) = encode_steps(before, [_step("phase", after, phase="MAIN1")], set())
+    battlefield = stored["diff"]["expert"]["battlefield"]
+    assert battlefield[0] == after["expert"]["battlefield"][0] and battlefield[1] == 21
+    assert stored["diff"] == {"expert": {"battlefield": battlefield}}
+
+
+def test_a_card_that_changed_zone_is_still_its_id():
+    before, after = _trim_view(_view(0), set()), _view(0)
+    after["expert"]["graveyard"] = [after["expert"]["battlefield"].pop(0)]
+    (stored,) = encode_steps(before, [_step("deaths", after, cards=[20])], set())
+    assert stored["diff"]["expert"]["graveyard"] == [20]
+    assert apply_step(before, stored) == _trim_view(after, set())
+
+
+def test_step_views_are_trimmed():
+    before = _trim_view(_view(0), set())
+    before["expert"]["library"] = [_view_card(41, "Lib Bear")]
+    before["expert"]["library_count"] = 0
+    (stored,) = encode_steps(before, [_step("phase", _view(0), phase="DRAW")], set())
+    assert stored["diff"]["expert"]["library_count"] == 5
+    assert stored["diff"]["expert"]["library"] == []
+    assert not any(name in json.dumps(stored) for name in SECRETS)
+
+
+def test_hidden_cards_stay_hidden_in_steps():
+    view = _view(0)
+    view["opponent"]["hand"] = [{"id": 9, "hidden": True}]
+    puzzle = build(graph=_graph_with_steps([_step("phase", view, phase="DRAW")]))
+    (stored,) = puzzle["nodes"][0]["options"][0]["steps"]
+    assert stored["diff"]["opponent"]["hand"] == [{"id": 9, "hidden": True}]
+    assert set(puzzle["cards"]) == {"Bear", "Lib Bear", "Soldier Token"}
+
+
+def test_abilities_dropped_in_steps():
+    view = _view(0)
+    view["expert"]["battlefield"] += [
+        _view_card(22, "Bear", abilities=["Vanilla text"]),
+        _view_card(23, "Goblin Token", token=True, abilities=["Goblin text"]),
+    ]
+    puzzle = build(graph=_graph_with_steps([_step("resolve", view, card=12)]))
+    (stored,) = puzzle["nodes"][0]["options"][0]["steps"]
+    _, _, bear, goblin = stored["diff"]["expert"]["battlefield"]
+    assert "abilities" not in bear and goblin["abilities"] == ["Goblin text"]
+
+
+def test_card_only_in_a_step_gets_an_entry():
+    spirit = OracleCard("Spirit", "", "Creature", "", (), "token", ("Spirit",),
+                        images=("https://cards.scryfall.io/normal/front/Spirit.jpg",),
+                        large_images=("https://cards.scryfall.io/large/front/Spirit.jpg",),
+                        face_power=("1",), face_toughness=("1",))  # fmt: skip
+    made = _view(0)
+    made["expert"]["battlefield"].append(_view_card(60, "Spirit Token", token=True))
+    steps = [_step("resolve", made, card=12), _step("deaths", _view(0), cards=[60])]
+    puzzle = build_puzzle(
+        synthetic_row(), _graph_with_steps(steps), synthetic_oracle([spirit]), "TST-001"
+    )
+    assert "Spirit Token" in puzzle["cards"]
+    assert "Spirit Token" not in json.dumps(puzzle["nodes"][0]["state"])
+
+
+def test_root_steps():
+    start = _view(0)
+    start["phase"] = "UNTAP"
+    start["expert"]["hand"][0]["abilities"] = ["Vanilla text"]
+    upkeep = _with(start, phase="UPKEEP")
+    steps = [_step("phase", upkeep, phase="UPKEEP")]
+    puzzle = build(graph=synthetic_graph() | {"root_start": start, "root_steps": steps})
+    assert puzzle["root_start"] == _expected(start, puzzle["cards"])
+    (stored,) = puzzle["root_steps"]
+    assert stored["phase"] == "UPKEEP" and stored["diff"] == {"phase": "UPKEEP"}
+    assert apply_step(puzzle["root_start"], stored) == _expected(upkeep, puzzle["cards"])
+
+
+def test_no_steps_no_fields():
+    puzzle = build()
+    assert puzzle["format"] == 2
+    assert not {"steps", "root_start", "root_steps"} & set(_keys(puzzle))

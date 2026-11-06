@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { CARD_BACK, imageFor } from "../lib/interact";
+  import { keep, still } from "../lib/motion";
   import type { Puzzle, ViewCard } from "../lib/puzzle";
   import { counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
 
@@ -20,7 +22,7 @@
     ondragstart?: (e: DragEvent) => void;
     ondragend?: () => void;
     onclick?: (e: MouseEvent) => void;
-    onhover?: (large: string | null, el: HTMLElement) => void; // the Board draws the preview, outside any rotation
+    onhover?: (large: string | null) => void; // the Board draws the preview, outside any rotation
     onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
   };
   let { puzzle, card, count = 1, tag, inPlay = false, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
@@ -40,6 +42,18 @@
   const counters = $derived(Object.entries(card.counters ?? {}).filter(([, n]) => n > 0));
   // The copies under a pile's top card: deepest first, so each paints under the one after it.
   const under = $derived(Array.from({ length: count - 1 }, (_, i) => count - 1 - i));
+
+  // A red flash on the face when damage rises while the card is shown, as a step deals it. A card that appears already
+  // damaged does not flash: `seen` starts at its damage. Through Web Animations, so no style attribute is written.
+  let box: HTMLElement | undefined;
+  let seen = untrack(() => card.damage ?? 0);
+  $effect(() => {
+    const d = card.damage ?? 0;
+    const face = d > seen && !still() ? box?.querySelector(".face") : null;
+    // Kept like the board's slides, so the next frame finishes it.
+    if (face) keep(face.animate([{ boxShadow: "0 0 0 3px #ff4a3a, 0 0 26px 8px #ff4a3a" }, { boxShadow: "0 0 0 0 #ff4a3a00, 0 0 0 0 #ff4a3a00" }], { duration: 700, easing: "ease-out" }));
+    seen = d;
+  });
 </script>
 
 {#snippet marks()}
@@ -58,7 +72,7 @@
   {#if card.hidden}
     <img class="back" src={CARD_BACK} alt="" />
   {:else if image}
-    <img src={image.src} alt={card.name} />
+    <img decoding="sync" src={image.src} alt={card.name} />
     {@render marks()}
   {:else}
     <span class="text">
@@ -86,14 +100,15 @@
   class:clickable={!!onclick && !card.hidden}
   style:--n={count - 1}
   data-card={card.id}
+  bind:this={box}
   data-name={card.name}
   role="presentation"
-  onmouseenter={(e) => {
-    onhover?.(image?.large ?? null, e.currentTarget);
+  onmouseenter={() => {
+    onhover?.(image?.large ?? null);
     onaim?.(true);
   }}
-  onmouseleave={(e) => {
-    onhover?.(null, e.currentTarget);
+  onmouseleave={() => {
+    onhover?.(null);
     onaim?.(false);
   }}
 >

@@ -122,6 +122,32 @@ describe("events", () => {
     expect(steps(view({ opponent: { battlefield: [counter] } }), a, { ending: true }).rest).toEqual(["The opponent's Attercop loses a +1/+1 counter"]);
   });
 
+  it("takes a +1/+1 counter out of a P/T change only as far as it explains it", () => {
+    const [b, a] = [view({ expert: { battlefield: [card(1, "Army")] } }), view({ expert: { battlefield: [card(1, "Army", { counters: { P1P1: 1 }, power: 4, toughness: 3 })] } })];
+    expect(events(b, a)).toEqual(["Your Army gets a +1/+1 counter, gets +1/+0"]);
+  });
+
+  it("gives a zero P/T component the other's sign, in a change and in an effect ending", () => {
+    const [up, down] = [card(1, "Attercop", { power: 3, toughness: 2 }), card(1, "Attercop")];
+    const [b, a] = [view({ opponent: { battlefield: [up] } }), view({ opponent: { battlefield: [down] } })];
+    expect(steps(b, a).rest).toEqual(["The opponent's Attercop gets -1/-0"]);
+    expect(steps(b, a, { ending: true }).rest).toEqual(["The opponent's Attercop's +1/+0 ends"]);
+    expect(steps(a, b).rest).toEqual(["The opponent's Attercop gets +1/+0"]);
+  });
+
+  it("says a creature that dropped to 0/0 died when the caller knows its name is a creature", () => {
+    const [zero, land0] = [card(1, "Pair", { power: 0, toughness: 0 }), card(2, "Forest", { power: 0, toughness: 0 })];
+    const [b, a] = [view({ expert: { battlefield: [zero, land0] } }), view({ expert: { graveyard: [zero, land0] } })];
+    expect(steps(b, a).rest).toEqual(["Your Pair went to the graveyard", "Your Forest went to the graveyard"]);
+    expect(steps(b, a, { creatures: new Set(["Pair"]) }).rest).toEqual(["Your Pair died", "Your Forest went to the graveyard"]);
+  });
+
+  it("lists discards before the tokens a discard made", () => {
+    const [wolf, token] = [card(5, "Wolf"), card(9, "Goblin Army Token", { token: true })];
+    const [b, a] = [view({ expert: { hand: [wolf] } }), view({ expert: { graveyard: [wolf], battlefield: [token] } })];
+    expect(steps(b, a).rest).toEqual(["You discarded Wolf", "Your Goblin Army was created"]);
+  });
+
   it("follows a card across zones", () => {
     const g = card(1, "Giant");
     const away = (zone: "hand" | "exile") => events(view({ expert: { battlefield: [g] } }), view({ expert: { [zone]: [g] } }));

@@ -7,12 +7,23 @@ import com.google.gson.JsonObject;
 import com.google.common.eventbus.Subscribe;
 import forge.ai.PlayerControllerAi;
 import forge.game.Game;
+import forge.game.GameEntity;
 import forge.game.card.Card;
+import forge.game.card.CardCollection;
+import forge.game.card.CardCollectionView;
 import forge.game.combat.CombatUtil;
 import forge.game.event.GameEventTurnPhase;
 import forge.game.phase.PhaseType;
+import forge.game.player.DelayedReveal;
 import forge.game.player.Player;
+import forge.game.player.PlayerActionConfirmMode;
+import forge.game.replacement.ReplacementEffect;
+import forge.game.spellability.AbilitySub;
+import forge.game.spellability.OptionalCostValue;
+import forge.game.spellability.SpellAbility;
+import forge.game.trigger.WrappedAbility;
 import forge.util.MyRandom;
+import forge.util.collect.FCollectionView;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -205,6 +216,8 @@ public final class Combat {
 
         /** The run's firings, set by TurnRunner.drive, which subscribes after this controller is built. */
         TurnRunner.Firings fired;
+        /** The run's step recorder, or null; the AI's choices below mark it. */
+        TurnRunner.StepLog steps;
 
         Opponent(Games.Loaded l, long seed, Map<String, JsonObject> overrides, Chooser stopAfter) {
             super(l.game(), l.opponent(), l.opponent().getController().getLobbyPlayer());
@@ -232,7 +245,7 @@ public final class Combat {
         TurnRunner.AtChoice unblockable(Chooser chooser) {
             return unasked == null ? null
                     : new TurnRunner.AtChoice(unasked, unaskedKey, View.blockKey(l, unasked), unaskedFired, null, null, new Choice("blocks", "opponent", List.of(new Choice.Option(label(Map.of())))),
-                            chooser.consumed());
+                            chooser.consumed(), null, null);
         }
 
         @Override
@@ -258,6 +271,84 @@ public final class Combat {
         /** Whether this run records its block declarations (the blocks command's own stop is none). */
         boolean declares() {
             return stopAfter == null;
+        }
+
+        // Everything below is Forge's AI choosing for the opponent, as the label "simulated by Forge's AI" says: the
+        // record never names these choices, even on the expert's line. Each marks the step it leads to (StepLog.aiChose)
+        // and calls super. A call with nothing to choose between (one candidate, a mandatory trigger) is no choice.
+        // Block declarations are left out: a recorded block has its own label and the AI's block is not "ai_chose".
+        private void chose(boolean real) {
+            if (real && steps != null) steps.aiChose();
+        }
+
+        @Override
+        public boolean chooseTargetsFor(SpellAbility currentAbility) {
+            chose(true);
+            return super.chooseTargetsFor(currentAbility);
+        }
+
+        @Override
+        public <T extends GameEntity> T chooseSingleEntityForEffect(FCollectionView<T> optionList, DelayedReveal delayedReveal,
+                SpellAbility sa, String title, boolean isOptional, Player targetedPlayer, Map<String, Object> params) {
+            chose(optionList.size() > 1 || isOptional);
+            return super.chooseSingleEntityForEffect(optionList, delayedReveal, sa, title, isOptional, targetedPlayer, params);
+        }
+
+        @Override
+        public CardCollectionView chooseCardsForEffect(CardCollectionView sourceList, SpellAbility sa, String title, int min, int max,
+                boolean isOptional, Map<String, Object> params) {
+            chose(sourceList.size() > min);
+            return super.chooseCardsForEffect(sourceList, sa, title, min, max, isOptional, params);
+        }
+
+        @Override
+        public CardCollectionView choosePermanentsToSacrifice(SpellAbility sa, int min, int max, CardCollectionView validTargets, String message) {
+            chose(validTargets.size() > min);
+            return super.choosePermanentsToSacrifice(sa, min, max, validTargets, message);
+        }
+
+        @Override
+        public CardCollectionView choosePermanentsToDestroy(SpellAbility sa, int min, int max, CardCollectionView validTargets, String message) {
+            chose(validTargets.size() > min);
+            return super.choosePermanentsToDestroy(sa, min, max, validTargets, message);
+        }
+
+        @Override
+        public CardCollection chooseCardsToDiscardFrom(Player p, SpellAbility sa, CardCollection validCards, int min, int max,
+                CardCollectionView visibleToChooser) {
+            chose(validCards.size() > min);
+            return super.chooseCardsToDiscardFrom(p, sa, validCards, min, max, visibleToChooser);
+        }
+
+        @Override
+        public List<AbilitySub> chooseModeForAbility(SpellAbility sa, List<AbilitySub> possible, int min, int num, boolean allowRepeat) {
+            chose(possible.size() > min);
+            return super.chooseModeForAbility(sa, possible, min, num, allowRepeat);
+        }
+
+        @Override
+        public List<OptionalCostValue> chooseOptionalCosts(SpellAbility chosen, List<OptionalCostValue> optionalCostValues) {
+            chose(true);
+            return super.chooseOptionalCosts(chosen, optionalCostValues);
+        }
+
+        @Override
+        public boolean confirmAction(SpellAbility sa, PlayerActionConfirmMode mode, String message, List<String> options, Card cardToShow,
+                Map<String, Object> params) {
+            chose(true);
+            return super.confirmAction(sa, mode, message, options, cardToShow, params);
+        }
+
+        @Override
+        public boolean confirmTrigger(WrappedAbility wrapper) {
+            chose(!wrapper.isMandatory());
+            return super.confirmTrigger(wrapper);
+        }
+
+        @Override
+        public boolean confirmReplacementEffect(ReplacementEffect replacementEffect, SpellAbility effectSA, GameEntity affected, String question) {
+            chose(true);
+            return super.confirmReplacementEffect(replacementEffect, effectSA, affected, question);
         }
     }
 }

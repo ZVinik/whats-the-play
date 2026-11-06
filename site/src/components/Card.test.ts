@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { flushSync, mount, unmount } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { card, node, puzzle, view } from "../test/fixture";
+import { settle } from "../lib/motion";
+import Card from "./Card.svelte";
 import source from "./Card.svelte?raw";
 
 describe("Card styles", () => {
@@ -11,5 +16,69 @@ describe("Card styles", () => {
     const boxes = rules.filter(([sel]) => sel.split(",").some((s) => /\.(face|copy)(:[\w-]+(\([^)]*\))?)*$/.test(s.trim())));
     expect(boxes.length).toBeGreaterThan(3);
     expect(boxes.filter(([, body]) => /(^|[;\s])filter\s*:/.test(body)).map(([sel]) => sel)).toEqual([]);
+  });
+});
+
+// The flash runs on .face through the Web Animations API (no style attribute, so the CSP holds); jsdom has neither
+// animate nor matchMedia, so a stub records it.
+describe("Card damage flash", () => {
+  const flashes: Element[] = [];
+  const done = vi.fn();
+  beforeEach(() => {
+    flashes.length = 0;
+    done.mockClear();
+    Element.prototype.animate = vi.fn(function (this: Element) {
+      flashes.push(this);
+      return { finish: done } as unknown as Animation;
+    }) as unknown as Element["animate"];
+    window.matchMedia = vi.fn(() => ({ matches: false })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).animate;
+    delete (window as Partial<Window>).matchMedia;
+  });
+
+  // A reactive map stands in for the parent's state, as in Board.test.
+  const show = (damage: number) => {
+    const held = new SvelteMap([["card", card(1, "Bear", { damage })]]);
+    const p = puzzle([node(0, "end", view())]);
+    const target = document.body.appendChild(document.createElement("div"));
+    const app = mount(Card, { target, props: { puzzle: p, get card() { return held.get("card")!; } } });
+    flushSync();
+    return { set: (d: number) => (held.set("card", card(1, "Bear", { damage: d })), flushSync()), done: () => (unmount(app), target.remove()) };
+  };
+
+  it("flashes when damage rises, not when the card first appears or damage is healed", () => {
+    const { set, done } = show(0);
+    expect(flashes.length).toBe(0);
+    set(2);
+    expect(flashes.length).toBe(1);
+    expect(flashes[0].classList.contains("face")).toBe(true);
+    set(0);
+    expect(flashes.length).toBe(1);
+    done();
+  });
+
+  it("the board's next frame finishes the flash", () => {
+    const { set, done: gone } = show(0);
+    settle(); // an earlier test's flash is still kept
+    done.mockClear();
+    set(2);
+    settle();
+    expect(done).toHaveBeenCalledOnce();
+    gone();
+  });
+
+  it("a card that appears already damaged does not flash", () => {
+    show(3).done();
+    expect(flashes.length).toBe(0);
+  });
+});
+
+// A card that moves between rows is a new element (the front row and a fight's column key differently), and an async
+// decode painted its face solid black for the whole slide in Edge: the face decodes synchronously.
+describe("Card face image", () => {
+  it("decodes synchronously so a moving card never slides as a black box", () => {
+    expect(source).toMatch(/<img decoding="sync" src=\{image\.src\} alt=\{card\.name\}/);
   });
 });
