@@ -1425,9 +1425,9 @@ describe("Board playback", () => {
     pass();
     const log = () => target.querySelector(".log")!.textContent!;
     expect(log()).toContain("Shock resolves");
-    expect(log()).not.toContain("Bears's ability resolves");
+    expect(log()).not.toContain("Bears' ability resolves");
     after(SPEEDS.Normal);
-    expect(log()).toContain("Bears's ability resolves");
+    expect(log()).toContain("Bears' ability resolves");
   });
   // A step that changed only the phase has no frame of its own, so a forward run starts on the next frame and never
   // offers a Continue for the empty phase.

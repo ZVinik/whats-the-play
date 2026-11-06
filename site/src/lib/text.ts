@@ -41,7 +41,10 @@ export function cardName(view: View, id: Id): string {
   return f.card.hidden || !f.card.name ? "a hidden card" : `${f.seat === "expert" ? "your" : "the opponent's"} ${f.card.token ? f.card.name.replace(NO_TOKEN, "") : f.card.name}`;
 }
 
-export const firingText = (f: Firing) => `${f.player === "expert" ? "Your" : "The opponent's"} ${f.card.replace(NO_TOKEN, "")}'s trigger`;
+// A name ending in s takes a bare apostrophe ("Sentries' trigger"). Every log and prompt possessive of a card name goes through here.
+export const possessive = (name: string) => (name.endsWith("s") ? `${name}'` : `${name}'s`);
+
+export const firingText = (f: Firing) => `${f.player === "expert" ? "Your" : "The opponent's"} ${possessive(f.card.replace(NO_TOKEN, ""))} trigger`;
 
 const plain = (view: View, id: Id) => find(view, id)?.card.name ?? cardName(view, id);
 
@@ -263,7 +266,7 @@ export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state
 // pipeline's firing); a spell's choice names the stack top; anything else gets a generic question.
 export function prompt(n: PuzzleNode): string {
   const v = n.state;
-  const src = n.source && `${n.source.player === "expert" ? "Your" : "The opponent's"} ${n.source.card}'s trigger`;
+  const src = n.source && `${n.source.player === "expert" ? "Your" : "The opponent's"} ${possessive(n.source.card)} trigger`;
   const from = src ?? top(v)?.name;
   const of = (ask: string) => (from ? `${from}: ${ask}` : cap(ask));
   switch (n.kind) {
@@ -284,7 +287,7 @@ export function prompt(n: PuzzleNode): string {
     case "damage": {
       const blocker = Number(Object.keys((n.options[0]?.label.assign as object) ?? {})[0]);
       const attacker = v.combat.find((c) => c.blockers.includes(blocker))?.attacker;
-      return attacker === undefined ? "Assign damage" : `Assign ${plain(v, attacker)}'s damage`;
+      return attacker === undefined ? "Assign damage" : `Assign ${possessive(plain(v, attacker))} damage`;
     }
     default:
       return `Choose (${n.kind})`;

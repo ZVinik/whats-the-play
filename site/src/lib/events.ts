@@ -1,5 +1,5 @@
 import type { View, ViewCard } from "./puzzle";
-import { SEATS, cap, cardName, counterText, isCreature, keywordText, type Seat, type Zone } from "./text";
+import { SEATS, cap, cardName, counterText, isCreature, keywordText, possessive, type Seat, type Zone } from "./text";
 
 type Entry = { card: ViewCard; seat: Seat; zone: Zone; desc: string; group: string };
 
@@ -114,7 +114,7 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
     const { parts, ended } = changes(before, after, b.card, a.card, attackers.includes(b.card.id), ending);
     const name = cap(cardName(after, a.card.id));
     if (parts.length) out.push(`${name} ${parts.join(", ")}`);
-    if (ended) out.push(`${name}'s ${ended} ends`);
+    if (ended) out.push(`${possessive(name)} ${ended} ends`);
   }
 
   for (const seat of SEATS) {

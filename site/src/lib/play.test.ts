@@ -120,12 +120,12 @@ describe("merged frames", () => {
     expect(frames(p, [0], 0).map((f) => f.step?.kind)).toEqual(["trigger", undefined]);
     const lines = text(p, [0]);
     expect(lines.indexOf("Bears resolves")).toBeGreaterThanOrEqual(0);
-    expect(lines.indexOf("Your Bears's trigger")).toBeGreaterThan(lines.indexOf("Bears resolves"));
+    expect(lines.indexOf("Your Bears' trigger")).toBeGreaterThan(lines.indexOf("Bears resolves"));
   });
 
   it("counts a cut in the frames returned: the absorbed step's line shows with its frame", () => {
     const shown = logLines(resolveThenTrigger(), [0], { from: 0, i: 0 }).map((l) => l.text);
-    expect(shown).toEqual(expect.arrayContaining(["Bears resolves", "Your Bears's trigger"]));
+    expect(shown).toEqual(expect.arrayContaining(["Bears resolves", "Your Bears' trigger"]));
     // From a later start the count is of that run's frames: the earlier edge shows whole, then the run's frames up to i.
     const two = edge(view(), [step("resolve", { stack: [] }, { card: 3 })], view());
     two.nodes[1].options.push({ index: 0, label: { action: "pass" }, child: 2, steps: [step("resolve", { stack: [] }, { card: 3 })] });
@@ -281,8 +281,8 @@ describe("logLines", () => {
       step("cast", { stack: [item("Shock", [], "opponent")] }, { player: "opponent", card: 3 }),
     ];
     expect(text(edge(v, steps, v), [0])).toEqual([
-      "You activate Bears's ability",
-      "Bears's ability resolves",
+      "You activate Bears' ability",
+      "Bears' ability resolves",
       "Shock is countered",
       "Shock doesn't resolve (no legal target)",
       "The opponent casts Shock",
@@ -354,12 +354,12 @@ describe("logLines", () => {
   });
 
   // Forge asks for targets, then payment, before the spell is on the stack: the cast step lands on whichever edge is last.
-  const castChain = (kinds: ("targets" | "payment")[], castOn: number) => {
+  const castChain = (kinds: ("targets" | "cost" | "payment")[], castOn: number) => {
     const base = { expert: { hand: [meal], battlefield: [warg] } };
     const onStack = view({ stack: [item("Meager Meal", kinds[0] === "targets" ? [40] : [])], expert: { battlefield: [warg] } });
     const nodes = [
       node(0, "priority", view(base), [[0, { action: "cast", card: 5, face: "Meager Meal" }, 1]]),
-      ...kinds.map((k, j) => node(j + 1, k, view(base), [[0, k === "targets" ? { targets: [40] } : { use: [1] }, j + 2]])),
+      ...kinds.map((k, j) => node(j + 1, k, j + 1 <= castOn ? view(base) : onStack, [[0, k === "targets" ? { targets: [40] } : k === "cost" ? { cards: [41] } : { use: [1] }, j + 2]])),
       node(kinds.length + 1, "priority", onStack),
     ];
     const p = puzzle(nodes);
@@ -373,6 +373,11 @@ describe("logLines", () => {
   it("logs one cast line when the cast step is on the payment edge, before the triggers it caused", () => {
     expect(text(castChain(["payment"], 1), [0, 0])).toEqual(["You cast Meager Meal", "Your Wolf's trigger"]);
     expect(text(castChain(["targets", "payment"], 2), [0, 0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg", "Your Wolf's trigger"]);
+  });
+
+  it("logs a cast once whatever nodes sit between the choice and the stack, a cost included", () => {
+    for (const castOn of [1, 2, 3]) expect(text(castChain(["targets", "cost", "payment"], castOn), [0, 0, 0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg", "Your Wolf's trigger"]);
+    expect(text(castChain(["targets", "cost"], 1), [0, 0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg", "Your Wolf's trigger"]);
   });
 
   it("logs an edge without steps as 4a did", () => {
@@ -405,6 +410,13 @@ describe("logLines", () => {
     const start = view({ expert: { hand: [shock] }, opponent: { battlefield: [wolf, bear] } });
     const p = edge(start, [step("cast", { stack: [item("Shock", [20]), item("Giant Growth", [21])] }, { player: "expert", card: 3 })], start);
     expect(text(p, [0])).toEqual(["You cast Shock on the opponent's Wolf"]);
+  });
+
+  it("names a cast's target that the cost removed from the view, never by ID", () => {
+    const token = card(40, "Goblin Army Token", { token: true });
+    const start = view({ expert: { hand: [shock], battlefield: [token] } });
+    const p = edge(start, [step("cast", { expert: { hand: [], battlefield: [] }, stack: [item("Shock", [40])] }, { player: "expert", card: 3 })], view({ stack: [item("Shock", [40])] }));
+    expect(text(p, [0])).toEqual(["You cast Shock on your Goblin Army", "Your Goblin Army died"]);
   });
 
   it("names a resolve by the item that left the top", () => {

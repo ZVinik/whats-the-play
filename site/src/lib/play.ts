@@ -1,7 +1,7 @@
 import { blocksStep, decisions, realBlocks } from "./compare";
 import { steps as notes } from "./events";
 import type { Option, Puzzle, PuzzleNode, RunStep, StackItem, View, ViewCard } from "./puzzle";
-import { cardName, find, firingText, phaseStep, SEATS, STEPS, top, ZONES } from "./text";
+import { cardName, find, firingText, phaseStep, possessive, SEATS, STEPS, top, ZONES } from "./text";
 import { nodesOf } from "./walk";
 
 export type { Diff, RunStep } from "./puzzle";
@@ -130,7 +130,11 @@ const END_COMBAT = phaseStep("COMBAT_END");
 const joinAnd = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs.join(""));
 const onTargets = (names: string[]) => (names.length ? ` on ${joinAnd(names)}` : "");
 
-const targetsOf = (v: View) => onTargets((top(v)?.targets ?? []).map((id) => cardName(v, id)));
+// A target the cast's cost removed (a sacrificed token, legal: targets are chosen before costs) is gone from the cast
+// step's own view, so the names come from the earliest view that still has the card, never as an ID.
+const nameIn = (id: number | string, ...views: View[]) => cardName(views.find((v) => find(v, id)) ?? views[0], id);
+
+const targetsOf = (v: View, ...before: View[]) => onTargets((top(v)?.targets ?? []).map((id) => nameIn(id, v, ...before)));
 
 // The stack item a resolve took off: the top-most one of `prev` (the board the step was applied to) that `view` lacks.
 // Matched by name and controller, so a duplicate of the same card on the stack removes only one.
@@ -152,8 +156,8 @@ function stepLine(s: RunStep, prev: View, view: View, o: Option | undefined, kee
   switch (s.kind) {
     case "cast": {
       const opp = s.player === "opponent";
-      const what = s.ability ? `${opp ? "activates" : "activate"} ${name()}'s ability` : `${opp ? "casts" : "cast"} ${name()}`;
-      return { text: `${opp ? "The opponent" : "You"} ${what}${targetsOf(view)}` };
+      const what = s.ability ? `${opp ? "activates" : "activate"} ${possessive(name())} ability` : `${opp ? "casts" : "cast"} ${name()}`;
+      return { text: `${opp ? "The opponent" : "You"} ${what}${targetsOf(view, prev)}` };
     }
     case "trigger": return { text: firingText(s.fired!) };
     case "resolve": {
@@ -162,7 +166,7 @@ function stepLine(s: RunStep, prev: View, view: View, o: Option | undefined, kee
       const generic = s.ability ? "An ability" : s.trigger ? "A trigger" : "A spell";
       if (s.countered) return { text: `${n ?? generic} is countered` };
       if (s.fizzled) return { text: `${n ?? generic} doesn't resolve (no legal target${(item?.targets.length ?? 0) > 1 ? "s" : ""})` };
-      return { text: `${n ? n + (s.ability ? "'s ability" : s.trigger ? "'s trigger" : "") : generic} resolves` };
+      return { text: `${n ? (s.ability ? `${possessive(n)} ability` : s.trigger ? `${possessive(n)} trigger` : n) : generic} resolves` };
     }
     case "damage": return { text: s.first_strike ? "First-strike damage" : "Combat damage" };
     case "combat_end": return keepEnd ? { text: "End of combat" } : undefined;
@@ -171,8 +175,8 @@ function stepLine(s: RunStep, prev: View, view: View, o: Option | undefined, kee
 }
 
 // Between the cast choice and the spell reaching the stack Forge asks for targets (one node per choice: Meager Meal
-// takes a creature, then a player) and payment.
-const asking = (n: PuzzleNode) => n.kind === "targets" || n.kind === "payment";
+// takes a creature, then a player), a sacrificed or tapped cost, and payment.
+const asking = (n: PuzzleNode) => ["targets", "cost", "payment"].includes(n.kind);
 
 // A cast's line comes once, on the last edge of the cast: the edge out of the priority node, then one edge per node
 // asked. It is left to the cast step when an edge of the cast holds one, which also keeps it before the triggers it caused.
@@ -186,7 +190,7 @@ function castLine(nodes: PuzzleNode[], path: number[], i: number): string[] {
   const chain = path.slice(from, i + 1).map((x, j) => optionAt(nodes[from + j], x));
   if (o?.label.action !== "cast" || chain.some((c) => c?.steps?.[0]?.kind === "cast")) return [];
   const [ids, v] = o.targets ? [o.targets, nodes[from].state] : [chain.slice(1).flatMap((c) => (c?.label.targets as (number | string)[] | undefined) ?? []), nodes[i].state];
-  return [`You cast ${o.label.face ?? find(nodes[from].state, o.label.card!)?.card.name}${onTargets(ids.map((id) => cardName(v, id)))}`];
+  return [`You cast ${o.label.face ?? find(nodes[from].state, o.label.card!)?.card.name}${onTargets(ids.map((id) => nameIn(id, v, nodes[from].state, nodes[i].state)))}`];
 }
 
 // An edge with no steps (a choice, a payment) keeps the log 4a built from its two nodes. An attack's triggers go on the
