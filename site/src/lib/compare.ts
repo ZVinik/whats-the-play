@@ -239,7 +239,7 @@ function heldRow(p: Puzzle, end: PuzzleNode): Row {
 
 // A tapped land is ignored (which land paid is payment); a creature, mana rock or Treasure still counts. The view has
 // no types, so the card data says what is a land; an animated land (it has power) still counts.
-function endKey(p: Puzzle, v: View): string {
+export function endKey(p: Puzzle, v: View): string {
   const flat = { ...v };
   for (const s of SEATS) {
     const side: Record<string, unknown> = { ...v[s] };

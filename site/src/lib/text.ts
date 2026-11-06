@@ -179,6 +179,7 @@ const SLOTS = [
   ["end", "end step", /END_OF_TURN/],
 ] as const;
 
+export const SLOT_ORDER = SLOTS.map(([slot]) => slot);
 export const SLOT_TEXT: Record<string, string> = Object.fromEntries(SLOTS.map(([slot, text]) => [slot, text]));
 
 const COMBAT = ["before_blocks", "blocks", "first_strike", "after_damage"];
