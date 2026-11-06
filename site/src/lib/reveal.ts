@@ -125,8 +125,8 @@ const landsLine = (p: Puzzle, you: View, expert: View) => {
   return a === b ? [] : [versus("Untapped lands", a, b)];
 };
 
-// A land is read untapped, as endKey reads it: which land paid is payment, and the count has its own line.
-const settle = (p: Puzzle, v: View): View => ({ ...v, expert: { ...v.expert, battlefield: v.expert.battlefield.map((c) => (isLand(p, c) ? { ...c, tapped: false } : c)) } });
+// A land is read untapped on both seats, as endKey reads it: which land paid is payment, and your count has its own line.
+const settle = (p: Puzzle, v: View): View => ({ ...v, ...Object.fromEntries(SEATS.map((s) => [s, { ...v[s], battlefield: v[s].battlefield.map((c) => (isLand(p, c) ? { ...c, tapped: false } : c)) }])) });
 
 const SHOWN = ["battlefield", "hand", "graveyard", "exile"] as const;
 const IN_ZONE = { battlefield: "", hand: ", in hand", graveyard: ", in the graveyard", exile: ", in exile" };
@@ -218,7 +218,8 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
     (merge < 0 ? pairs : pairs.slice(0, merge)).forEach((x, k) => {
       const b = beat(x.you, x.expert, true, x.pause);
       beats.push(b);
-      SIDES.forEach((side, i) => ranks[i].has(x.rank) || b.captions[side].push(`This line skips ${STEPS[rankStep(x.rank)].arena}`));
+      const name = STEPS[rankStep(x.rank)]?.arena; // a phase the table lacks has no name to give
+      SIDES.forEach((side, i) => name === undefined || ranks[i].has(x.rank) || b.captions[side].push(`This line skips ${name}`));
       if (!k) {
         b.pause = "stop";
         add(b, `You: ${said(uNodes, userPath)}. The expert: ${said(eNodes, expertPath)}`);

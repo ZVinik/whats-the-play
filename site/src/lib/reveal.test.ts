@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
+import { endKey } from "./compare";
 import { logLines, type Diff, type RunStep } from "./play";
 import type { Option, Puzzle, View } from "./puzzle";
-import { beatOf, boardNotes, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, timeline, UNTIMED, type LineFrame, type Timeline } from "./reveal";
+import { beatOf, boardNotes, ELSEWHERE, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, SIMULATED, timeline, UNTIMED, type LineFrame, type Timeline } from "./reveal";
 import { phaseStep } from "./text";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
@@ -234,5 +235,138 @@ describe("boardNotes", () => {
     const p = puzzle([node(0, "end", view())]);
     const you = view({ expert: { exile: [card(41, "Island", { sampled: true })] }, opponent: { hand: [hidden(21)] } });
     expect(boardNotes(p, you, view({ opponent: { hand: [hidden(21)] } }))).toEqual([]);
+  });
+});
+
+// Review fixes: the branches the first tests left unpinned. Each puzzle is the smallest that reaches its branch.
+const landCards = { Mountain: { ...info("Mountain"), land: true }, Forest: { ...info("Forest"), land: true } };
+const use = (card: number) => ({ use: [{ card, ability: "{T}: Add {R}." }] });
+
+// Two paths that read alike (the payment differs) and end with different counts of untapped lands.
+const payTwo: Puzzle = puzzle(
+  [
+    node(0, "priority", view({ expert: { hand: [grizzly], battlefield: [land(11), land(12, "Forest")] } }), [[0, { action: "cast", card: 4 }, 1]]),
+    node(1, "payment", view({ expert: { battlefield: [land(11), land(12, "Forest")] } }), [[0, use(11), 2], [1, use(12), 3]]),
+    node(2, "end", view({ expert: { battlefield: [land(11, "Mountain", { tapped: true }), land(12, "Forest")] } })),
+    node(3, "end", view({ expert: { battlefield: [land(11, "Mountain", { tapped: true }), land(12, "Forest", { tapped: true })] } })),
+  ],
+  { cards: { ...landCards, "Grizzly Bears": info("Grizzly Bears") }, expert_path: [0, 0] },
+);
+
+// The ends differ only in the library's size, which no note words.
+const libLines: Puzzle = puzzle(
+  [
+    node(0, "priority", view({ expert: { hand: [elk] } }), [[0, { action: "pass" }, 1], [1, { action: "activate", card: 7, ability: "x" }, 2]]),
+    node(1, "end", view({ expert: { hand: [elk] } })),
+    node(2, "end", view({ expert: { hand: [elk], library_count: 29 } })),
+  ],
+  { expert_path: [1] },
+);
+
+// Node 0 declares attackers; option 1 (the user's) goes through declare attackers and blockers, option 0 (the expert's) straight to main 2.
+const crew = [grizzly, card(5, "Grizzly Bears")];
+const wolf = card(20, "Wolf");
+const combat = (phase: string, blockers: number[] = []) => view({ phase, expert: { battlefield: crew }, opponent: { battlefield: [wolf] }, combat: [{ attacker: 4, blockers }, { attacker: 5, blockers: [] }] });
+const attackLines: Puzzle = puzzle(
+  [
+    node(0, "attackers", view({ phase: "BEGIN_COMBAT", expert: { battlefield: crew }, opponent: { battlefield: [wolf] } }), [[0, { attackers: [4] }, 1], [1, { attackers: [4, 5] }, 2]]),
+    node(1, "end", view({ phase: "MAIN2", expert: { battlefield: crew }, opponent: { battlefield: [wolf] } })),
+    node(2, "end", view({ phase: "MAIN2", expert: { battlefield: crew }, opponent: { battlefield: [wolf] } })),
+  ],
+  { cards: { "Grizzly Bears": info("Grizzly Bears"), Wolf: info("Wolf") }, expert_path: [0] },
+);
+attackLines.nodes[0].options[1].steps = [step("attackers", { phase: "DECLARE_ATTACKERS", combat: combat("").combat }), step("blockers", { phase: "DECLARE_BLOCKERS", combat: combat("", [20]).combat })];
+
+// A phase the step table doesn't know (pipeline data is untrusted), and a step only the user's line has in it.
+const oddLines: Puzzle = puzzle(
+  [
+    node(0, "priority", view({ phase: "ODD", expert: { hand: [elk], battlefield: [grizzly] } }), [[0, { action: "pass" }, 1], [1, { action: "activate", card: 7, ability: "x" }, 2]]),
+    node(1, "end", view({ phase: "ODD", expert: { hand: [elk], battlefield: [grizzly] } })),
+    node(2, "end", view({ phase: "ODD2", expert: { hand: [elk], battlefield: [grizzly] } })),
+  ],
+  { expert_path: [0] },
+);
+oddLines.nodes[0].options[1].steps = [step("attackers", { phase: "ODD2", combat: [{ attacker: 4, blockers: [] }] })];
+
+// Two options that read alike lead to different nodes; the user's ends the walk short of the end.
+const twin: Puzzle = puzzle(
+  [
+    node(0, "priority", view(), [[0, { action: "pass" }, 1], [1, { action: "pass" }, 2]]),
+    node(1, "end", view()),
+    node(2, "priority", view()),
+  ],
+  { expert_path: [0] },
+);
+
+describe("review fixes", () => {
+  it("reads lands untapped on both seats: a tapped opponent land is no difference", () => {
+    const p = puzzle([node(0, "end", view())], { cards: landCards });
+    const lands = (tapped: boolean) => view({ opponent: { battlefield: [land(31, "Mountain", { tapped })] } });
+    expect(boardNotes(p, lands(true), lands(false))).toEqual([]);
+  });
+
+  it("adds the untapped-lands line to the matched note when the end boards' counts differ", () => {
+    const x = timeline(payTwo, [0, 1]);
+    expect(x.beats.every((b) => !b.split)).toBe(true);
+    expect(x.beats.at(-1)!.notes).toEqual([MATCHED, "Untapped lands: 0 on your board; 1 on the expert's"]);
+  });
+
+  it("says the boards differ elsewhere when no note words the difference", () => {
+    const x = timeline(libLines, [0]);
+    expect(x.beats.at(-1)!.notes).toEqual([ELSEWHERE]);
+  });
+
+  it("labels the user's blocks simulated from the first frame with a blockers step, and only when they are", () => {
+    const x = timeline(attackLines, [1]);
+    const first = x.you.findIndex((f) => f.step?.kind === "blockers");
+    expect(first).toBe(2);
+    expect(x.beats.filter((b) => b.you >= first).every((b) => b.tags.you.includes(SIMULATED))).toBe(true);
+    expect(x.beats.filter((b) => b.you < first).some((b) => b.tags.you.includes(SIMULATED))).toBe(false);
+    expect(timeline({ ...attackLines, expert_path: [1] }, [1]).beats.some((b) => b.tags.you.includes(SIMULATED))).toBe(false);
+  });
+
+  it("captions the board that waits through a step only the other line has", () => {
+    const x = timeline(attackLines, [1]);
+    expect(x.beats.flatMap((b) => b.captions.expert)).toEqual(["This line skips Declare attackers", "This line skips Declare blockers"]);
+    expect(x.beats.flatMap((b) => b.captions.you)).toEqual([]);
+  });
+
+  it("leaves out the caption for a step the table doesn't know", () => {
+    const x = timeline(oddLines, [1]);
+    expect(x.beats.flatMap((b) => b.captions.expert)).toEqual([]);
+  });
+
+  it("labels a line that locked in even where the lines never split", () => {
+    const x = timeline(twin, [1]);
+    expect(x.beats.every((b) => !b.split)).toBe(true);
+    expect(x.beats.at(-1)!.tags.you).toContain(LOCKED);
+  });
+
+  it("puts a decision's note on its own beat and stops there, after the split beat", () => {
+    const x = t([0, 2, 0, 0, 0, 0, 0, 0, 1]); // Shock first, then the smaller attack
+    const row = x.rows.find((r) => r.you?.kind === "attack")!;
+    expect(row.status).toBe("different");
+    const i = beatOf(x, "you", 8);
+    expect(i).toBeGreaterThan(0);
+    expect(x.beats[i].notes).toContain(row.note);
+    expect(x.beats[i].pause).toBe("stop");
+    expect(x.beats[0].notes).not.toContain(row.note);
+  });
+
+  it("stops again when the list of differences changes, not only the first time", () => {
+    const p = structuredClone(twoLines);
+    p.nodes[1].options[0].steps = [step("phase", { phase: "MAIN2", opponent: { life: 18 } }, { phase: "MAIN2" }), step("phase", { phase: "END_OF_TURN", opponent: { life: 17 } }, { phase: "END_OF_TURN" })];
+    const x = timeline({ ...p, expert_path: [0, 0] }, [1]);
+    expect(x.beats[2].notes).not.toContain("The opponent's life: 19 on your board; 18 on the expert's");
+    expect(x.beats[3].pause).toBe("stop"); // main 2: the opponent's life now differs too
+    expect(x.beats[3].notes).toContain("The opponent's life: 19 on your board; 18 on the expert's");
+  });
+
+  it("stays split where the boards match but the plays left differ", () => {
+    // Shock first, the trigger on the Wolf instead of Bears, and 3 damage to Bears: the boards at node 13 match, the plays after don't.
+    const x = t([0, 2, 0, 0, 0, 0, 1, 0, 2, 1, 0]);
+    expect(endKey(fixture, x.you[4].view)).toBe(endKey(fixture, x.expert[4].view));
+    expect(x.beats.every((b) => b.split)).toBe(true);
+    expect(x.beats.some((b) => b.notes.includes(MERGED))).toBe(false);
   });
 });
