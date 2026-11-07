@@ -730,6 +730,22 @@ Every helper brief says: read forge-helper/NOTES.md before searching Forge sourc
 
 **Reviews (2026-11-06, Opus), both "ready after fixes", folded in above.** Technical: `si.isSpell()`; the existing activated fixture; the lane's kind as its own element; Step 5 strips only inside `stack` and checks its baseline; docs. Limited: the `copy` flag; face-down and Adventure names checked. Deferred (Limited, optional): the ability's text on the stack (Forge's `getStackDescription()`), X and kicker on spells: a later amendment, as it publishes Forge-generated text.
 
+### Amendment 3 (2026-11-06, after Task 4c): the branch graph as a scroll bar
+
+**Why.** Looking at Task 4's stand-in in the side column, the user (2026-11-06) wanted the graph to look like GitHub's branch graph, and to be "much more a scroll than full information": the note above it already says what happened, so the graph must not repeat it. A mockup was drawn and approved ("I love this"): **docs/mockups/reveal-graph.html** is Task 5's visual reference. Its stops are illustrative; take its layout, geometry and CSS, not its script (Branches.svelte draws the same SVG as Svelte markup, text through `{…}` and `title`, never `{@html}`).
+
+**Replaces Task 5's Approach "Labels and states" and Amendment 1's "Task 5 changes" where they differ:**
+- **No text on the rows.** Each stop is a dot; its notes are the dot's tooltip (on hover and on keyboard focus) and its `aria-label`, never a row label.
+- **Lanes, GitHub-style.** One lane in the centre while joined (grey, "Both"); at a split, curves (cubic Béziers, as the mockup's `path`) into two lanes, yours left in `--tgt` blue and the expert's right in `--gold`; where the lines meet, curves back into one. Each split or merge curve takes its side's colour. A small legend above the graph: You · Expert · Both · Boards differ.
+- **A track** (a rounded groove in `--raised`) behind the lanes, so it reads as a scroll bar.
+- **Phase marks** at the left edge (Beginning, Main 1, Combat, Main 2, End, as Amendment 1 grouped them), one at each phase's first row, with a faint `--line` rule across the graph where a phase starts.
+- **Boards differ:** a faint `--diff` band across the track on a different-boards stop (opacity about 0.16), not a ring on the dot (a `--diff` ring read as the expert's gold).
+- **Current stop:** a ring around the current dot (on a split row, around your dot), in the lane's colour; scrolled into view when it changes.
+- **Scrubbing:** clicking a dot, or Enter or Space on it, jumps there (`onjump`); dragging along the graph (pointer capture) jumps to the nearest row's beat as the pointer moves. Every jump lands at once (`animate = false`), as call 8 says.
+- **Sizes:** rows 34px apart, the graph about 200px wide, centred in the 18rem side column, which scrolls when the graph is taller than its box.
+
+**Tests change:** `"labels rows with the step name …"` becomes `"phase marks: one at each phase's first row, none on other rows"` and `"a dot's tooltip and aria-label hold its notes as text"`; add `"a different-boards stop has a band"`, `"split and merge rows draw curves in the side's colour"` (path count and stroke per lane), and `"dragging along the graph jumps to the nearest row"` (pointer events in jsdom, `getBoundingClientRect` stubbed). Step 4's screenshots are checked beside the mockup.
+
 ### Task 5: The branch strip
 
 **Files:**
