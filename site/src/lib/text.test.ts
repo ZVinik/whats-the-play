@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, info, node, puzzle, view } from "../test/fixture";
 import type { Label, Option, PuzzleNode } from "./puzzle";
-import { cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, possessive, grantedKeywords, isCreature, keywordText, phaseStep, printedPT, prompt, STEPS } from "./text";
+import { cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, possessive, grantedKeywords, isCreature, keywordText, phaseStep, printedPT, prompt, stackKind, stackName, STEPS } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
 const opt = (label: Label): Option => ({ index: 0, label, child: 0 });
@@ -22,6 +22,22 @@ describe("cardName", () => {
     expect(cardName(rv, 20)).toBe("the opponent's Grizzly Bears");
     expect(cardName(rv, 21)).toBe("a hidden card");
     expect(cardName(rv, 99)).toBe("#99");
+  });
+});
+
+describe("stackKind", () => {
+  const item = (more: object) => ({ name: "Wolf", controller: "opponent" as const, targets: [], ...more });
+  it("gives the long and short words for each kind, and null for a spell", () => {
+    expect(stackKind(item({ trigger: true }))).toEqual({ long: "Triggered ability", short: "Trigger" });
+    expect(stackKind(item({ ability: true }))).toEqual({ long: "Activated ability", short: "Activated" });
+    expect(stackKind(item({ copy: true }))).toEqual({ long: "Copy", short: "Copy" });
+    expect(stackKind(item({}))).toBeNull();
+  });
+  it("names the item in the long form", () => {
+    expect(stackName(item({ trigger: true }))).toBe("Triggered ability: Wolf");
+    expect(stackName(item({ ability: true }))).toBe("Activated ability: Wolf");
+    expect(stackName(item({ copy: true }))).toBe("Copy of Wolf");
+    expect(stackName(item({}))).toBe("Wolf");
   });
 });
 

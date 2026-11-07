@@ -363,6 +363,37 @@ public class PositionTest extends ForgeTest {
         assertTrue(c.has("exiled_with"), c.toString());
     }
 
+    /** A trigger, an activated ability and a copy of the same card with the same targets resolve differently, so they never merge. */
+    @Test
+    public void stackItemKindsAreDifferentPositions() {
+        JsonArray none = new JsonArray();
+        java.util.Set<String> fps = new java.util.HashSet<>();
+        for (String flag : new String[] {null, "trigger", "ability", "copy"}) {
+            JsonObject item = spell(8, "Shock");
+            if (flag != null) item.addProperty(flag, true);
+            fps.add(viewFp(none, arr(item)));
+        }
+        assertEquals(fps.size(), 4);
+    }
+
+    /**
+     * A copied spell keeps the original's name, so only `copy` tells them apart. The helper refuses every copy a game can
+     * make (storm and the like: orderAndPlaySimultaneousSa; Twincast: stack_targets), so the copy is made by hand, as
+     * Forge's CopySpellAbilityEffect does.
+     */
+    @Test
+    public void aCopiedSpellIsMarked() {
+        Games.Loaded l = Games.load(pos("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Shock\"}]},\"opponent\":{}}"), 1);
+        forge.game.card.Card shock = l.expert().getCardsIn(forge.game.zone.ZoneType.Hand).get(0);
+        forge.game.spellability.SpellAbility sa = shock.getSpells().get(0);
+        sa.setActivatingPlayer(l.expert());
+        l.game().getStack().add(forge.game.card.CardFactory.copySpellAbilityAndPossiblyHost(sa, sa, l.expert()));
+        JsonObject item = View.of(l).getAsJsonArray("stack").get(0).getAsJsonObject();
+        assertEquals(item.get("name").getAsString(), "Shock");
+        assertTrue(item.get("copy").getAsBoolean(), item.toString());
+        assertFalse(item.has("trigger") || item.has("ability"), item.toString());
+    }
+
     /** Pins the canonical form: a change here changes every stored fingerprint and block override key. */
     @Test
     public void goldenFingerprint() {

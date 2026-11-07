@@ -5,7 +5,7 @@
   import { glide, settle, slide, snap, type Snap } from "../lib/motion";
   import { boards, boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
   import type { Option, View, ViewCard, ViewPlayer } from "../lib/puzzle";
-  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, top, type Seat } from "../lib/text";
+  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, stackKind, stackName, STEPS, top, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, forced, nodesOf, type Walk } from "../lib/walk";
   import Arrows from "./Arrows.svelte";
   import Card from "./Card.svelte";
@@ -738,11 +738,13 @@
         {#each view.stack as item}
           {@const img = imageFor(puzzle, { id: -1, name: item.name })}
           {@const label = item.targets.length ? `→ ${item.targets.map((t) => cardName(view, t).replace(/^(your|the opponent's) /, "")).join(", ")}` : ""}
+          {@const kind = stackKind(item)}
           <div class="lane-item">
             <div class="stack-card" data-name={item.name}>
               {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
             </div>
-            {#if label}<span class="lane-label" title="{item.name}: {label}">{label}</span>{/if}
+            {#if kind}<span class="lane-kind" title={stackName(item)}>{kind.short}</span>{/if}
+            {#if label}<span class="lane-label" title="{stackName(item)}: {label}">{label}</span>{/if}
           </div>
         {/each}
         </div>
@@ -767,8 +769,7 @@
             <ol class="stack-text">
               {#each view.stack as item}
                 <li>
-                  {item.name} ({item.controller === "expert" ? "yours" : "opponent's"}){#if item.targets.length}
-                    targeting {item.targets.map((t) => cardName(view, t)).join(", ")}{/if}
+                  {stackName(item)} ({item.controller === "expert" ? "yours" : "opponent's"}){#if item.targets.length}{" "}targeting {item.targets.map((t) => cardName(view, t)).join(", ")}{/if}
                 </li>
               {/each}
             </ol>
@@ -960,6 +961,13 @@
     z-index: auto;
     width: var(--stack-w);
     height: calc(var(--stack-w) * 680 / 488);
+  }
+  .lane-kind {
+    font-size: 11px;
+    line-height: 13px;
+    font-weight: 600;
+    text-align: center;
+    max-width: 100%;
   }
   .lane-label {
     display: -webkit-box;

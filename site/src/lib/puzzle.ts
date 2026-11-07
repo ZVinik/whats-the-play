@@ -34,7 +34,15 @@ export type ViewPlayer = {
   command: CommandEffect[];
 };
 
-export type StackItem = { name: string; controller: "expert" | "opponent"; targets: (number | string)[] };
+// A spell has none of the flags. A copy keeps its original's name, so `copy` is all that tells it apart.
+export type StackItem = {
+  name: string;
+  controller: "expert" | "opponent";
+  targets: (number | string)[];
+  trigger?: true;
+  ability?: true;
+  copy?: true;
+};
 
 export type View = {
   turn: number;

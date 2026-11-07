@@ -1,4 +1,4 @@
-import type { Firing, Label, Option, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
+import type { Firing, Label, Option, Puzzle, PuzzleNode, StackItem, View, ViewCard } from "./puzzle";
 
 // The site holds no rules: this only words what the puzzle file says. Display and comparison read the same
 // words, so a change here changes what counts as "the same play" (see cardKey and describeKey).
@@ -17,6 +17,19 @@ const indexes = new WeakMap<View, Map<number, Found>>();
 
 // Forge pushes onto the front of its stack, so `stack[0]` is the top (the item that resolves next). Never read `.at(-1)`.
 export const top = (v: View) => v.stack[0];
+
+// What a stack item is, when it isn't a plain spell: the long form heads play's stack list and the lane's tooltip, the
+// short one fits the split boards' narrow lane. An ability wins over `copy`, as the puzzle format lists them.
+export function stackKind(item: StackItem): { long: string; short: string } | null {
+  if (item.trigger) return { long: "Triggered ability", short: "Trigger" };
+  if (item.ability) return { long: "Activated ability", short: "Activated" };
+  return item.copy ? { long: "Copy", short: "Copy" } : null;
+}
+
+export const stackName = (item: StackItem) => {
+  const kind = stackKind(item);
+  return !kind ? item.name : item.copy && !item.trigger && !item.ability ? `Copy of ${item.name}` : `${kind.long}: ${item.name}`;
+};
 
 export function find(view: View, id: Id): Found | undefined {
   let byId = indexes.get(view);

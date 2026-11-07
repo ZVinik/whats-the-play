@@ -1887,6 +1887,39 @@ describe("Board display mode", () => {
     expect(items.map((i) => i.querySelector(".stack-card")!.getAttribute("data-name"))).toEqual(["Shock", "Fae Adventurer"]);
   });
 
+  it("the stack lane shows an item's kind in its own element above the label; spells get none", () => {
+    compactBoard(view({
+      stack: [
+        { name: "Wolf", controller: "opponent", targets: [20], trigger: true },
+        { name: "Prodigal Sorcerer", controller: "expert", targets: [], ability: true },
+        { name: "Shock", controller: "expert", targets: [] },
+      ],
+      opponent: { battlefield: [card(20, "Grizzly Bears")] },
+    }));
+    const items = [...target.querySelectorAll(".lane .lane-item")];
+    expect(items.map((i) => i.querySelector(".lane-kind")?.textContent ?? null)).toEqual(["Trigger", "Activated", null]);
+    expect(items.map((i) => i.querySelector(".lane-label")?.textContent ?? null)).toEqual(["→ Grizzly Bears", null, null]);
+    expect(items[0].querySelector(".lane-label")!.getAttribute("title")).toBe("Triggered ability: Wolf: → Grizzly Bears");
+    expect(items[1].querySelector(".lane-kind")!.getAttribute("title")).toBe("Activated ability: Prodigal Sorcerer");
+  });
+
+  it("play's stack list says triggered or activated ability, or a copy", () => {
+    display(framed(view({
+      stack: [
+        { name: "Wolf", controller: "opponent", targets: [], trigger: true },
+        { name: "Shock", controller: "expert", targets: [20], copy: true },
+        { name: "Shock", controller: "expert", targets: [20] },
+      ],
+      opponent: { battlefield: [card(20, "Grizzly Bears")] },
+    })));
+    const lines = [...target.querySelectorAll(".stack-text li")].map((li) => li.textContent!.replace(/\s+/g, " ").trim());
+    expect(lines).toEqual([
+      "Triggered ability: Wolf (opponent's)",
+      "Copy of Shock (yours) targeting the opponent's Grizzly Bears",
+      "Shock (yours) targeting the opponent's Grizzly Bears",
+    ]);
+  });
+
   it("onpreview gets the hovered card, and null on leave and on a new frame; no preview drawn", () => {
     const seen: (string | null)[] = [];
     const r = compactBoard(stateOf(9), { onpreview: (src) => seen.push(src) });
