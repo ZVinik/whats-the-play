@@ -1831,10 +1831,10 @@ describe("Board display mode", () => {
     expect(cardEl(70).textContent).toContain("simulated");
   });
 
-  // A split Reveal board has no rail: the piles become a counts bar outside the table, and the stack gets a lane of fixed width.
+  // A split Reveal board has no rail: its lane holds the opponent's piles as buttons, the stack, then yours.
   const compactBoard = (v: View, extra: { onpreview?: (src: string | null) => void; differs?: string[] } = {}) => display(framed(v), fixture, { compact: true, ...extra });
 
-  it("compact: no rail, a counts bar with each zone's data-zone, the stack lane", () => {
+  it("compact: no rail; the lane holds the opponent's count buttons, the stack, then yours, each with its data-zone", () => {
     display(framed(stateOf(9)));
     expect(target.querySelector(".arena")!.classList.contains("compact")).toBe(false);
     expect(target.querySelector(".rail")).not.toBeNull();
@@ -1844,27 +1844,31 @@ describe("Board display mode", () => {
     compactBoard(stateOf(9));
     expect(target.querySelector(".arena")!.classList.contains("compact")).toBe(true);
     for (const sel of [".rail", ".zones", ".go", ".pile"]) expect(target.querySelector(sel), sel).toBeNull();
-    const bar = target.querySelector(".counts")!;
-    expect(bar.nextElementSibling!.classList.contains("main")).toBe(true); // above the battlefield, so `fit` is untouched
-    for (const key of ["opponent-library", "opponent-graveyard", "opponent-exile", "expert-library", "expert-graveyard", "expert-exile"]) expect(bar.querySelector(`[data-zone="${key}"]`), key).not.toBeNull();
-    expect(bar.textContent).toMatch(/Opponent:\s*Library \d+\s*Graveyard \d+\s*Exile \d+\s*You:\s*Library/);
-    expect(target.querySelector(".table .lane")).not.toBeNull();
+    const lane = target.querySelector(".table > .lane")!;
+    const keys = ["opponent-library", "opponent-graveyard", "opponent-exile", "expert-library", "expert-graveyard", "expert-exile"];
+    const counts = keys.map((key) => lane.querySelector(`button.count[data-zone="${key}"]`)!);
+    counts.forEach((c, i) => expect(c, keys[i]).not.toBeNull());
+    expect(counts.map((c) => c.textContent!.replace(/\s+/g, " ").trim().replace(/ \d+$/, ""))).toEqual(["Library", "Graveyard", "Exile", "Library", "Graveyard", "Exile"]);
+    const stack = lane.querySelector(".lane-stack")!;
+    const before = (x: Element, y: Element) => !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(counts[2], stack) && before(stack, counts[3])).toBe(true);
+    expect(target.querySelector(".counts")!.closest(".main")).toBeNull();
   });
 
   it("compact: a count opens its list", () => {
     compactBoard(view({ expert: { graveyard: [card(70, "Shock")] } }));
-    const count = target.querySelector('.counts [data-zone="expert-graveyard"]')!;
+    const count = target.querySelector('.lane [data-zone="expert-graveyard"]')!;
     expect(count.textContent).toContain("1");
     expect(target.querySelector(".zone-list")).toBeNull();
     click(count);
-    expect(target.querySelector(".counts .zone-list [data-card='70']")).not.toBeNull();
+    expect(target.querySelector(".lane .zone-list [data-card='70']")).not.toBeNull();
     click(count);
     expect(target.querySelector(".zone-list")).toBeNull();
   });
 
   it("compact: a count that differs from the other board's is tinted", () => {
     compactBoard(stateOf(9), { differs: ["opponent-graveyard"] });
-    expect([...target.querySelectorAll(".counts .diff")].map((e) => e.getAttribute("data-zone"))).toEqual(["opponent-graveyard"]);
+    expect([...target.querySelectorAll(".lane .diff")].map((e) => e.getAttribute("data-zone"))).toEqual(["opponent-graveyard"]);
   });
 
   it("the stack lane is present when the stack is empty, and labels each item with its targets", () => {
@@ -1879,7 +1883,7 @@ describe("Board display mode", () => {
     });
     compactBoard(stacked);
     const items = [...target.querySelectorAll(".lane .lane-item")];
-    expect(items.map((i) => i.querySelector(".lane-label")!.textContent)).toEqual(["→ Grizzly Bears", "No target"]);
+    expect(items.map((i) => i.querySelector(".lane-label")?.textContent ?? null)).toEqual(["→ Grizzly Bears", null]);
     expect(items.map((i) => i.querySelector(".stack-card")!.getAttribute("data-name"))).toEqual(["Shock", "Fae Adventurer"]);
   });
 
@@ -1914,5 +1918,20 @@ describe("Board display mode", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// A Reveal board sits under the page's bar, a head and a captions block: it passes their height as --chrome, which the table's
+// height and its card width's height cap take off (so the hand shows whole). Play sets none, so nothing changes there.
+describe("Board in a Reveal's window", () => {
+  const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+  it("takes --chrome off the table's height and the card width's height cap, defaulting to none", () => {
+    expect(style).toMatch(/\.table\s*\{[^}]*min-height:\s*calc\(100vh - 3\.5rem - var\(--chrome, 0px\)\)/);
+    expect(style).toMatch(/\.side\s*\{[^}]*100vh - 3\.5rem - var\(--chrome, 0px\)/);
+  });
+  it("a split board's table is as tall as its rows, and its stack is centred between the piles", () => {
+    expect(style).toMatch(/\.compact \.table\s*\{[^}]*min-height:\s*0/);
+    expect(style).toMatch(/\.lane-stack > :first-child\s*\{[^}]*margin-top:\s*auto/);
+    expect(style).toMatch(/\.lane-stack > :last-child\s*\{[^}]*margin-bottom:\s*auto/);
   });
 });

@@ -192,6 +192,24 @@ describe("timeline", () => {
   });
 });
 
+describe("stops", () => {
+  it("never show a blank note, and filling it adds no stop", () => {
+    for (const path of [fixture.expert_path, [1, 1, 0], [1], [0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0], [0, 2, 0, 0, 0, 0, 0, 0, 1], [0, 2, 0, 0, 0, 0, 1, 0, 2, 1, 0]]) {
+      const x = t(path);
+      const stops = x.beats.filter((b) => b.pause === "stop");
+      expect(stops.length).toBeGreaterThan(0);
+      for (const b of stops) expect(b.notes.length, path.join()).toBeGreaterThan(0);
+    }
+  });
+
+  it("a split stop with identical boards says so", () => {
+    const x = timeline(libLines, [0]);
+    expect(x.beats.at(-1)!.notes).toEqual([ELSEWHERE]);
+    const same = timeline(twin, [1]);
+    expect(same.beats.filter((b) => b.pause === "stop").every((b) => b.notes.length > 0)).toBe(true);
+  });
+});
+
 describe("boardNotes", () => {
   it("words the boards' differences as facts side by side", () => {
     const cards = { "Grizzly Bears": info("Grizzly Bears"), "Patient Instructor": info("Patient Instructor", "1", "3") };

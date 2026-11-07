@@ -108,6 +108,7 @@ export const MATCHED = "You and the expert made the same plays all turn";
 export const MERGED = "Your line and the expert's meet again here";
 export const ELSEWHERE = "The boards also differ in the library or mana pool";
 export const SPLIT = "Lines split here";
+export const SAME = "The boards are the same here";
 export const LOCKED = "You locked in here", SIMULATED = "Blocks simulated", UNTIMED = "Timing not recorded";
 
 // Step frames carry no `at`, so only a decision board answers a path position. A decision that has no board of its own
@@ -279,5 +280,12 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
       b.pause = "stop";
     }
   beats.at(-1)!.pause = "stop";
+  // A stop never shows a blank note: one that no rule above spoke for states where the two boards stand.
+  for (const b of beats) {
+    if (b.pause !== "stop" || b.notes.length) continue;
+    const [u, e] = [you[b.you].view, expert[b.expert].view];
+    const diff = boardNotes(p, u, e);
+    add(b, ...(diff.length ? diff : [endKey(p, u) !== endKey(p, e) ? ELSEWHERE : SAME]));
+  }
   return t;
 }

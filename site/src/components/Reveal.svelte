@@ -2,7 +2,8 @@
   // The size floor's layout constants mirror CSS. Change them together.
   // - GAP: .stage's and .boards' gap. SIDE: the side column (18rem, as Board's log column in play).
   // - rail: Board's play rail (.table's rail column and its --pile clamp, plus the 12px column gap), at a window `vh` px tall.
-  // - lane: Board's `.compact .table` stack lane (--lane, 0.9 of its --pile clamp, plus its 8px gap).
+  // - lane: Board's `.compact .table` lane (--lane: the wider of the stack card, 0.9 of its --pile clamp, and the count buttons,
+  //   COUNT_W = 4.6rem, plus its 8px gap).
   // - PLAY_PAD and SPLIT_PAD: the .table side padding of a play board (2 x 14px) and of a split one (2 x 6px).
   const REM = 16;
   const clamp = (lo: number, x: number, hi: number) => Math.min(hi, Math.max(lo, x));
@@ -10,7 +11,8 @@
   export const SIDE = 18 * REM;
   const PLAY_PAD = 2 * 14, SPLIT_PAD = 2 * 6;
   export const rail = (vh: number) => Math.max(9.5 * REM, 3 * clamp(3.1 * REM, (vh * 9) / 100, 6.5 * REM) + 16) + 12;
-  export const lane = (vh: number) => 0.9 * clamp(2.4 * REM, (vh * 6.5) / 100, 4.6 * REM) + 8;
+  const COUNT_W = 4.6 * REM;
+  export const lane = (vh: number) => Math.max(0.9 * clamp(2.4 * REM, (vh * 6.5) / 100, 4.6 * REM), COUNT_W) + 8;
   // Side by side, a board's cards must be at least FLOOR times the width of a stacked board's (docs/workflow.md, "Card
   // size"): below that the boards stack and keep the play size. Both widths are caps from the window alone, measured on
   // .stage, so the choice never changes with a beat. `wide` is the window above 1200px, where the side column sits right of
@@ -225,7 +227,10 @@
   .boards.split:not(.stacked) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
+  /* The head and the captions sit above a board, so its table fits the window under them: Board takes --chrome off the
+     window's height (the table's min-height and the card width's height cap), so the hand row shows whole. */
   .reveal-board {
+    --chrome: calc(1.75rem + 4px + 51px + 4px);
     min-width: 0;
   }
   /* One line of a fixed height, so no beat moves a board; what doesn't fit is cut off, its full text in the title. */
@@ -355,11 +360,12 @@
       flex: 1;
       height: auto;
     }
+    /* From the band's top right, so it is in view whatever the scroll, and hangs over the boards' right edge. */
     .side-col .preview {
-      top: 100%;
+      top: 0;
       left: auto;
       right: 0;
-      max-height: 60vh;
+      max-height: min(70vh, 30rem);
       translate: none;
     }
   }

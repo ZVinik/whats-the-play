@@ -256,7 +256,8 @@ describe("Reveal", () => {
     const stage = (w: number) => w - 55;
     expect(FLOOR).toBe(0.55);
     expect(stacks(stage(1600), 1000, true, FLOOR)).toBe(false);
-    expect(stacks(stage(1280), 720, true, FLOOR)).toBe(false);
+    // The count buttons widened the lane: 1280x720 is about 0.54 and stacks at 0.55 (the user sets FLOOR at Gate A).
+    expect(stacks(stage(1280), 720, true, FLOOR)).toBe(true);
     expect(stacks(stage(2000), 1064, true, FLOOR)).toBe(false);
     expect(stacks(stage(1000), 900, false, FLOOR)).toBe(true);
     render([1, 1, 0]);
@@ -273,12 +274,19 @@ describe("Reveal", () => {
     let marked = 0;
     for (let i = 0; i < t.beats.length; i++) {
       click(button("Next"));
-      const [a, b] = boards().map((x) => [...x.querySelectorAll(".counts .diff")].map((e) => e.getAttribute("data-zone")));
+      const [a, b] = boards().map((x) => [...x.querySelectorAll(".lane .diff")].map((e) => e.getAttribute("data-zone")));
       if (boards().length === 2) {
         expect(a).toEqual(b);
         marked += a.length;
       }
     }
     expect(marked).toBeGreaterThan(0);
+  });
+});
+
+describe("Reveal chrome", () => {
+  it("a board's table fits the window under the head and captions", () => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+    expect(style).toMatch(/\.reveal-board\s*\{[^}]*--chrome:/);
   });
 });

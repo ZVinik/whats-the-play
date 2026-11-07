@@ -15,7 +15,7 @@
 
   // `children` is the page title: App passes it in so the top bar is one row.
   // `speed` is the session's pace, held by App so it outlives a puzzle.
-  // Reveal's boards pass `show`. `compact` is a split board: no rail, the piles become a counts bar and the stack a lane.
+  // Reveal's boards pass `show`. `compact` is a split board: no rail, but a lane at the right edge: your opponent's piles as buttons, the stack, yours.
   // `onpreview` takes the hover preview out of the board (Reveal draws it in its side column); `differs` names the counts
   // that differ from the other board's.
   let { walk = $bindable(), onlock, speed = $bindable("Normal"), show, compact = false, onpreview, differs = [], children }: { walk: Walk; onlock: () => void; speed?: Speed; show?: { frame: Frame; animate: boolean }; compact?: boolean; onpreview?: (src: string | null) => void; differs?: string[]; children?: Snippet } = $props();
@@ -654,25 +654,19 @@
     </div>
 {/snippet}
 
-<!-- A split board's piles as counts above the battlefield, outside `fit`. Each keeps its pile's data-zone, so a draw or a
-     death still glides to it (data-count: to its centre, without scaling). A library has no list to open. -->
-{#snippet counts()}
-  <div class="counts" inert={!!run}>
-    {#each ["opponent", "expert"] as const as seat}
-      {@const p = view[seat]}
-      <div class="count-row">
-        <span class="who">{seat === "expert" ? "You:" : "Opponent:"}</span>
-        <span class="count" class:diff={differs.includes(`${seat}-library`)} data-zone="{seat}-library" data-count>Library {p.library_count}</span>
-        {#each ["graveyard", "exile"] as const as zone}
-          {@const key = `${seat}-${zone}`}
-          <button type="button" class="count" class:diff={differs.includes(key)} data-zone={key} data-count aria-expanded={open.includes(key)} onclick={() => toggle(key)}>
-            {zone === "exile" ? "Exile" : "Graveyard"} {p[zone].length}
-          </button>
-        {/each}
-      </div>
-      {#each ["graveyard", "exile"] as const as zone}
-        {#if open.includes(`${seat}-${zone}`)}{@render list(seat, zone, `${seat}-${zone}`)}{/if}
-      {/each}
+<!-- A split board's piles as buttons in its lane, with each pile's data-zone, so a draw or a death still glides to it
+     (data-count: to its centre, without scaling). A library has no list to open, so its button is disabled. -->
+{#snippet counts(seat: Seat)}
+  {@const p = view[seat]}
+  <div class="counts" data-seat={seat}>
+    {#each ["library", "graveyard", "exile"] as const as zone}
+      {@const key = `${seat}-${zone}`}
+      <button type="button" class="count" class:diff={differs.includes(key)} data-zone={key} data-count disabled={zone === "library"} aria-expanded={zone === "library" ? undefined : open.includes(key)} onclick={() => toggle(key)}>
+        <span>{zone === "library" ? "Library" : zone === "exile" ? "Exile" : "Graveyard"}</span> <span class="n">{zone === "library" ? p.library_count : p[zone].length}</span>
+      </button>
+    {/each}
+    {#each ["graveyard", "exile"] as const as zone}
+      {#if open.includes(`${seat}-${zone}`)}{@render list(seat, zone, `${seat}-${zone}`)}{/if}
     {/each}
   </div>
 {/snippet}
@@ -725,7 +719,6 @@
 
 <div class="arena" class:display={!!show} class:compact>
   <div class="table" bind:this={table}>
-    {#if compact}{@render counts()}{/if}
     <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows-you={fit.rows.expert} style:--rows-opp={fit.rows.opponent}>
       {@render side("opponent")}
       <div class="centre" class:combat={fights.length > 0}>
@@ -739,17 +732,21 @@
     {#if compact}
       <!-- Present whether or not the stack is empty, so the board's width never depends on it. Arrows reads the first
            .stack-card; the label says what the item targets. -->
-      <aside class="lane" aria-label="The stack" inert={!!run}>
+      <aside class="lane" aria-label="The stack and piles" inert={!!run}>
+        {@render counts("opponent")}
+        <div class="lane-stack" aria-label="The stack">
         {#each view.stack as item}
           {@const img = imageFor(puzzle, { id: -1, name: item.name })}
-          {@const label = item.targets.length ? `→ ${item.targets.map((t) => cardName(view, t).replace(/^(your|the opponent's) /, "")).join(", ")}` : "No target"}
+          {@const label = item.targets.length ? `→ ${item.targets.map((t) => cardName(view, t).replace(/^(your|the opponent's) /, "")).join(", ")}` : ""}
           <div class="lane-item">
             <div class="stack-card" data-name={item.name}>
               {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
             </div>
-            <span class="lane-label" title="{item.name}: {label}">{label}</span>
+            {#if label}<span class="lane-label" title="{item.name}: {label}">{label}</span>{/if}
           </div>
         {/each}
+        </div>
+        {@render counts("expert")}
       </aside>
     {:else}
     <aside class="rail">
@@ -856,68 +853,75 @@
   .arena.display {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* A split Reveal board has no rail. Its piles are the counts bar (a fixed height, --counts, which the card width's height
-     cap takes off) and its stack a lane of fixed width at the right edge, from the window alone: Reveal's TS mirrors --lane
-     (0.9 of --pile) and the 8px gap, and the 6px side padding. Change them together. */
+  /* A split Reveal board has no rail. A lane of fixed width at its right edge mirrors play's rail: the opponent's piles at the
+     top, the stack, yours at the bottom, all from the window alone. Its width is the stack card's or the buttons' (COUNT_W),
+     whichever is wider: Reveal's TS mirrors it (`lane`) with the 8px gap and the 6px side padding. Change them together. */
   .compact .table {
     --pile: clamp(2.4rem, 6.5vh, 4.6rem);
-    --lane: calc(var(--pile) * 0.9);
-    --counts: 2.5rem;
+    --stack-w: calc(var(--pile) * 0.9);
+    --lane: max(var(--stack-w), 4.6rem);
     grid-template-columns: minmax(0, 1fr) var(--lane);
-    grid-template-rows: auto 1fr;
     gap: 0 8px;
     padding: 6px 6px 8px;
+    /* No slack to share: the cards are about 0.6 of play's, so the window-tall table would leave the rows (in card
+       widths, from `fit`) room that played out as a gap in each half. The table is as tall as its rows, which only grow
+       over the puzzle, so it still holds still. */
+    min-height: 0;
   }
   .counts {
     position: relative;
-    z-index: 5;
-    grid-column: 1 / -1;
-    box-sizing: border-box;
-    height: var(--counts);
+    flex: none;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    font-size: 12px;
-    line-height: 16px;
+    gap: 4px;
   }
-  .count-row {
-    display: flex;
-    gap: 0 6px;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-  .count-row .who {
-    flex: none;
-    width: 5rem;
-    color: var(--muted);
-  }
+  /* Buttons as the site's .btn: a border, a raised fill, a hand, a hover and a focus ring. Two lines, label over number. */
   .count {
-    padding: 0 6px;
-    border: 0;
-    border-radius: 99px;
-    background: #ffffff12;
-    color: inherit;
-    font: inherit;
-  }
-  button.count {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2px 4px;
+    border: 1px solid #39404d;
+    border-radius: 6px;
+    background: var(--raised);
+    color: #e8ecf3;
+    font-size: 11px;
+    line-height: 13px;
     cursor: pointer;
   }
-  button.count:hover {
-    background: #ffffff26;
+  .count .n {
+    font-weight: 700;
+  }
+  .count:hover:not(:disabled) {
+    background: #2a313d;
+    border-color: #5a6578;
+  }
+  .count:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 1px;
+  }
+  .count:disabled {
+    cursor: default;
   }
   /* A count that differs from the other board's. */
   .count.diff {
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--diff);
+    border-color: var(--diff);
     color: var(--diff);
   }
+  /* The list opens leftward over the board, from its seat's end of the lane. */
   .counts .zone-list {
     --w: 4.5rem;
-    top: calc(100% + 4px);
-    left: 0;
-    right: auto;
+    left: auto;
+    right: calc(100% + 6px);
+    max-width: min(26rem, 60vw);
+  }
+  .counts[data-seat="opponent"] .zone-list {
+    top: 0;
     bottom: auto;
-    max-width: min(30rem, 90vw);
+  }
+  .counts[data-seat="expert"] .zone-list {
+    top: auto;
+    bottom: 0;
   }
   /* The row is the board's, not the lane's content: contain: size keeps a deep stack from making the board taller. */
   .lane {
@@ -925,8 +929,23 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+  .lane-stack {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     overflow-y: auto;
     scrollbar-width: thin;
+  }
+  /* Centred between the two seats' piles, as play's rail centres the stack. The auto margins (not justify-content) keep a
+     deep stack scrollable from its top. */
+  .lane-stack > :first-child {
+    margin-top: auto;
+  }
+  .lane-stack > :last-child {
+    margin-bottom: auto;
   }
   .lane-item {
     flex: none;
@@ -939,7 +958,8 @@
     position: relative;
     top: auto;
     z-index: auto;
-    height: calc(var(--lane) * 680 / 488);
+    width: var(--stack-w);
+    height: calc(var(--stack-w) * 680 / 488);
   }
   .lane-label {
     display: -webkit-box;
@@ -948,8 +968,8 @@
     line-clamp: 3;
     overflow: hidden;
     max-width: 100%;
-    font-size: 10px;
-    line-height: 12px;
+    font-size: 11px;
+    line-height: 13px;
     text-align: center;
     overflow-wrap: anywhere;
   }
@@ -965,7 +985,7 @@
      3.5rem is the page's top bar. */
   .table {
     position: relative;
-    min-height: calc(100vh - 3.5rem);
+    min-height: calc(100vh - 3.5rem - var(--chrome, 0px));
     box-sizing: border-box;
     display: grid;
     /* The piles take their size from the window, like your hand, so the rail is three of them wide. */
@@ -997,7 +1017,7 @@
     min-width: 0;
   }
   .side {
-    --w: max(2.5rem, min(14rem, calc(var(--width) / var(--cols)), calc((100vh - 3.5rem - 3.9rem - var(--counts, 0px) - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(2.5rem, min(14rem, calc(var(--width) / var(--cols)), calc((100vh - 3.5rem - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
