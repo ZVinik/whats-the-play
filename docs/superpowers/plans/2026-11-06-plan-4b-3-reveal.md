@@ -60,7 +60,7 @@
    - Side by side, each board gets about half the width, so cards shrink. This is the one place the Reveal may make them smaller, and only at a split. While split, every beat keeps the same size, taken from the widest board in the puzzle, as in play.
    - **A size floor decides side by side or stacked.** The boards sit side by side only while their cards stay at least `FLOOR` × the play board's card width. Below the floor they stack, each at full width, so they keep the play size. Side by side, the boards' rails narrow (`compact`) to win back width.
    - `FLOOR` starts at the proposed 0.75. The card-size gate measures it on real puzzles, and the user sets the final value.
-   - **Superseded by Amendment 1** (after Task 4): two boards from the first beat, a middle column, no rail side by side, `FLOOR` 0.55.
+   - **Superseded by Amendment 1** (after Task 4): split boards side by side with no rail, a side column (note, graph, preview) that never moves, `FLOOR` 0.55; split and merge stay.
 7. **Note wording:** one fact per line, at most 4 lines and then "And N more differences". The note never says why. "Your board" is your line's board and "the expert's" is the expert's; the player's seat is "you" on one and the expert on the other.
    - "Life: 20 on your board; 18 on the expert's" / "The opponent's life: 18 on your board; 17 on the expert's"
    - "Untapped lands: 3 on your board; 1 on the expert's" (held-up mana)
@@ -96,7 +96,7 @@
   - No game rules in the browser.
   - No board that jumps.
   - No tedium: adjustable speed, Next skips ahead, and a difference that hasn't changed doesn't stop play.
-- **Layout stability (docs/workflow.md):** no beat changes any board's size, position or card width; only the window does (Amendment 1; it replaced "except a split or a merge"). Check at 2000×1064, 1600×1000, 1280×720, 1000×900, and at scale 1.5.
+- **Layout stability (docs/workflow.md):** no beat changes any board's size, position or card width except a split or a merge, and the side column never moves (Amendment 1). Check at 2000×1064, 1600×1000, 1280×720, 1000×900, and at scale 1.5.
 - **Card size (user, 2026-11-06; docs/workflow.md):**
   - The play board's look and card sizing from the end of 4b-2 stay exactly as they are; Task 3 must not change them, and its stability check proves it.
   - The Reveal's boards are as big as the size floor allows. Readability beats fitting two boards on one screen.
@@ -614,65 +614,65 @@ it("never gives a reason in any note", () => {
 
 **What changes (replaces call 6's last three bullets and Task 4's "Side by side or stacked"):**
 
-1. **One layout per Reveal, chosen once.** A turn whose lines never differ shows one "Both of you" board at the play size, with an 18rem side column as play's log column, so it is exactly the play board's size. A turn that splits anywhere shows **two boards from beat 0 to the end**: "Your turn" and "Expert's turn", each with its own frame.
-   - While the lines are joined, both boards draw the same frame (your line, call 2). Each board's head pill: "Same so far" on joined beats before the split; "Lines split here" on the split stop only; none while split; "Lines meet again" on every beat from the merge on (the first joined beat after a split, with the `MERGED` note as now).
-   - **Tags per side:** each board shows only its own side's tags, joined or not: `LOCKED` only on yours, `UNTIMED` only on the expert's, even while joined. The union of both sides' tags stays only on a matched turn's "Both of you" board.
-   - At the split, the expert's tapped lands can change though nothing else did: while joined, the expert's board shows your land taps (call 2). Expected; payment isn't graded.
-   - This replaces "one board that splits into two" and the user's earlier "merge back into one board". **Claude's call: check it.** One board that splits can't keep the layout still, which the user asked for above.
-   - Card size: the two boards share one card width for the whole Reveal, from the widest board in the puzzle, as in play.
-2. **Above 1200px, three columns: Your board · the middle column · the Expert's board.** The middle column (`MID`, 16rem) is `position: sticky; top: 0`, so it stays in view while the page scrolls. It holds, top to bottom: the note, then the branch strip (Task 5), with the hover preview drawn over the strip. The strip's left lane is yours and its right lane the expert's.
+1. **Split and merge stay (user, 2026-11-06, answering the reviews).** While the lines are joined, one "Both of you" board at the play size; at the split it becomes "Your turn" and "Expert's turn" side by side; where the lines meet it merges back into one. The two boards' cards are smaller (about 0.6×) and the joined board's are play size (user: "big when joined"), so **card size changes at a split and a merge, and nowhere else**.
+   - The split stop's heads carry "Lines split here"; the merge keeps its `MERGED` note.
+   - **Tags per side** while split: each board shows only its own side's tags (`LOCKED` on yours, `UNTIMED` on the expert's). The joined board shows both sides' tags, as now.
+   - At the split, the expert's tapped lands can change though nothing else did: while joined, the board shows your land taps (call 2). Expected; payment isn't graded.
+   - While split, the two boards share one card width for every split beat, from the widest board in the puzzle, as in play.
+2. **The side column stays at the right, 18rem, joined or split:** `[board]  [side]` joined, `[Your turn][Expert's turn]  [side]` split, so the note and the graph never move. The side column is `position: sticky; top: 0`, so it stays in view while the page scrolls. It holds, top to bottom: the note, then the branch graph (Task 5, which scrolls and pans on its own), with the hover preview drawn over the graph. The graph's left lane is yours and its right lane the expert's, matching the boards.
+   - **The note in three columns (user, 2026-11-06):** a board difference reads as a row "your value · the fact · the expert's value", e.g. "20 · Life · 18", "untapped · Grizzly Bears · tapped", "— · Patient Instructor · on the board", under a header row "Your board · · Expert's". This changes call 7's wording for board differences only: `boardNotes` returns structured rows (`{ fact, you, expert }`) and the note renders them as a three-column grid, text only; the "And N more differences" line, `ELSEWHERE`, `MATCHED`, `MERGED` and a decision's row note stay single lines. reveal.ts's note tests change with it (each row's three parts, same facts as now).
    - **The note** has a fixed height of about 5 lines (4 facts and "And N more") and scrolls inside, so nothing under it moves. A chip's note (call 8) lands in this same box.
-3. **The hover preview moves to the middle column**, for every Reveal board (two-board or one). Board gets `onpreview?: (src: string | null) => void`; with it, Board reports the hovered card and draws no preview of its own, and calls `onpreview(null)` wherever it drops `hovered` today (a new frame, Board.svelte ~100–110, and on leave). The opened lists of the counts line (item 4) feed the preview too.
-4. **A two-board Reveal's boards (`compact`) drop the rail.**
+3. **The hover preview moves to the side column**, for every Reveal board (joined or split). Board gets `onpreview?: (src: string | null) => void`; with it, Board reports the hovered card and draws no preview of its own, and calls `onpreview(null)` wherever it drops `hovered` today (a new frame, Board.svelte ~100–110, and on leave). The opened lists of the counts line (item 4) feed the preview too.
+4. **While split, the boards (`compact`) drop the rail.** The joined board keeps play's rail.
    - **Counts line:** library, graveyard and exile for each seat become a counts bar of fixed height above Board's table (the opponent's then yours: "Opponent: Library 31 · Graveyard 2 · Exile 0", "You: …"), outside the battlefield so `fit` is unchanged. Each count opens its list on click (a compact variant of `.zone-list`'s CSS). Each count keeps its zone's `data-zone` key (`{seat}-library`, `{seat}-graveyard`, `{seat}-exile`), so draws, deaths and exiles still glide (motion.ts `glide` ~136–148); a ghost flying to a count travels to its centre without scaling (a text span would stretch it).
-   - A count whose value differs from the other board's at the same beat is tinted `--diff` (Reveal passes the differing zone keys, e.g. `differs: string[]`), so a difference past the note's 4 lines still shows. The note already names graveyard and exile cards.
-   - **Stack lane:** a lane of fixed width at the board's inner edge (`lane: "left" | "right"` from Reveal), present on every beat whether or not the stack is empty. It exists so the stack shows and Arrows (Arrows.svelte ~17 reads `.stack-card`) keeps its source; display mode's motion follows `[data-card]` only. Each stack item shows its card and a short text label under it: "→ Ravening Warg" (its targets, by name), or "Trigger" for an ability with no target. `LANE` is set from the window alone, `calc(var(--pile) * 0.9)` of the compact `--pile` (`clamp(2.4rem, 6.5vh, 4.6rem)`), plus an 8px gap; Reveal's TS mirrors it as a function of `vh`, as `rail` does.
+   - A count whose value differs from the other board's at the same beat is tinted `--diff` (Reveal passes the differing zone keys, e.g. `differs: string[]`), so a difference past the note's 4 rows still shows. The note already names graveyard and exile cards.
+   - **Stack lane:** a lane of fixed width at each board's right edge, present on every split beat whether or not the stack is empty. It exists so the stack shows and Arrows (Arrows.svelte ~17 reads `.stack-card`) keeps its source; display mode's motion follows `[data-card]` only. Each stack item shows its card and a short text label under it: "→ Ravening Warg" (its targets, by name), or "Trigger" for an ability with no target. `LANE` is set from the window alone, `calc(var(--pile) * 0.9)` of the compact `--pile` (`clamp(2.4rem, 6.5vh, 4.6rem)`), plus an 8px gap; Reveal's TS mirrors it as a function of `vh`, as `rail` does.
    - Compact `.table` side padding is 6px (play's is 14px).
 5. **Legibility at about 0.6× (Limited).** In `compact`, these overlays keep a minimum size that doesn't scale with the card (a named px floor, about 11px text): current P/T on every creature, counter badges, copy counts ("x2"), attacking and blocking markers, and damage marked. The tapped rotation and attached Auras and Equipment stay as in play. Where an overlay doesn't exist yet (e.g. P/T on an unmodified creature), add it in compact only.
-6. **Stacked only below the floor.** Measured on `.stage` (whose width doesn't depend on the outcome), with W its width:
-   - side by side: `side = (W − MID − 2·GAP)/2 − 2·6 − LANE(vh)`;
-   - play: `play = W − LOG − GAP − 2·14 − rail(vh)` above 1200px, `W − 2·14 − rail(vh)` at or below.
+6. **Split boards side by side, or stacked below the floor.** Measured on `.stage` (whose width doesn't depend on the outcome), with W its width and `SIDE` the side column (18rem, play's log column):
+   - side by side: `side = (W − SIDE − 2·GAP)/2 − 2·6 − LANE(vh)`;
+   - play: `play = W − SIDE − GAP − 2·14 − rail(vh)` above 1200px, `W − 2·14 − rail(vh)` at or below.
 
-   Side by side when `side ≥ FLOOR × play`. By the CSS (W = window − 40 − ~15 scrollbar) that gives about 0.60 at 1600×1000, 0.61 at 1280×720, 0.58 at 2000×1064 and 0.40 at 1000×900. **`FLOOR` starts at 0.55**: side by side at the first three, stacked at 1000×900. This compares width caps only; where play is height-capped the real ratio is higher, and Gate A's measurement decides. Gate A reports absolute card px as well as the ratio; the user may add an absolute minimum.
-   - **Stacked:** each board full width with its rail (play size). Above 1200px the middle column sits right at 18rem. At 1200px or less it sits above the boards as a sticky band of fixed height (the note and the strip side by side, the strip scrolling), so the boards keep play's width.
-   - The choice depends on the window alone, so it holds for the whole Reveal and changes only when the window does.
-7. **Board heads hold still.** The head (title and pills) is one line of fixed height: no wrap, overflow ellipsis, the full text in `title`. The captions are a block of fixed height, 3 lines: past 3, the third reads "+N more" and the full list is its `title`. So no beat moves a board, side by side or stacked.
-8. **Layout stability, restated** (replaces the Global Constraint "no beat changes the card size except a split or a merge"): **no beat changes any board's size, position or card width**; only the window does. The stability check (Gate A) records every `[data-card]` width and every `.reveal-board`, `.board-head` and `.captions` box at every stop and passes only if none changes.
+   Side by side when `side ≥ FLOOR × play`. By the CSS (W = window − 40 − ~15 scrollbar) that gives about 0.58 at 1600×1000 and 1280×720, 0.56 at 2000×1064 and 0.39 at 1000×900. **`FLOOR` starts at 0.55**: side by side at the first three, stacked at 1000×900. This compares width caps only; where play is height-capped the real ratio is higher, and Gate A's measurement decides. Gate A reports absolute card px as well as the ratio; the user may add an absolute minimum.
+   - **Stacked:** each split board full width with its rail (play size), so a stacked split changes no card size. Above 1200px the side column stays right. At 1200px or less (joined or split) it sits above the boards as a sticky band of fixed height (the note and the graph side by side, the graph scrolling), so the boards keep play's width.
+   - The choice depends on the window alone, so it is the same at every split of the Reveal and changes only when the window does.
+7. **Board heads hold still.** The head (title and pills) is one line of fixed height: no wrap, overflow ellipsis, the full text in `title`. The captions are a block of fixed height, 3 lines: past 3, the third reads "+N more" and the full list is its `title`. So no beat moves a board but a split or a merge.
+8. **Layout stability, restated** (the Global Constraint stands, made exact): **no beat changes any board's size, position or card width except a split or a merge**; the side column never moves; only the window changes anything else. The stability check (Gate A) records every `[data-card]` width and every `.reveal-board`, `.board-head`, `.captions` and side-column box at every stop and passes when they change only at a split or merge beat.
 
 **Task 4b: Side by side (before Task 5)**
 
 **Files:**
+- Modify: `site/src/lib/reveal.ts`'s `boardNotes` (~147) and its tests: structured rows `{ fact, you, expert }` (item 2's three-column note); the beat's `notes` keep their single-line entries for everything else.
 - Modify: `site/src/components/Reveal.svelte`:
-  - module script 1–15 (`GAP`, `rail`, `FLOOR`, `stacks`): item 6's math; `MID`, `LOG`, `lane(vh)`, padding constants, with a comment saying which CSS each mirrors;
-  - the boards loop and `sides`/`split`/`heading`/`tagsOf` (~100–136): two boards from beat 0 when the timeline splits anywhere; item 1's pills and per-side tags; `differs`;
+  - module script 1–15 (`GAP`, `rail`, `FLOOR`, `stacks`): item 6's math; `SIDE`, `lane(vh)`, padding constants, with a comment saying which CSS each mirrors;
+  - the boards loop and `sides`/`split`/`heading`/`tagsOf` (~100–136): "Lines split here", per-side tags while split, `differs`, `lane`;
   - `bind:clientWidth` (~123): onto `.stage`;
-  - `<aside class="strip">` and the note (~138–141): the middle column (sticky; the note box first, then the strip's place, the preview over it);
-  - styles `.stage`, `.boards`, `.board-head`, `.captions`, `.note` (~165–215): three columns, stacked variants, fixed heights.
+  - `<aside class="strip">` and the note (~138–141): the side column (sticky; the note box first, then the graph's place, the preview over it);
+  - styles `.stage`, `.boards`, `.board-head`, `.captions`, `.note` (~165–215): the side column right, the ≤1200px band, fixed heights, the note's three-column grid.
 - Modify: `site/src/components/Board.svelte`:
-  - props, line 18: `compact` now means "two-board Reveal"; add `onpreview`, `lane`, `differs`;
+  - props, line 18: `compact` now means "a split board": no rail; add `onpreview`, `differs`;
   - `hovered`/`preview` ~142–143, the drop on a new frame ~100–110, the hover set ~372: report through `onpreview` when given;
   - `zones` snippet ~636: the counts-bar form when `compact`, keeping `data-zone`;
-  - markup ~692–735: no rail when `compact`; the counts bar above the table; the stack lane at the `lane` edge, with item labels;
+  - markup ~692–735: no rail when `compact`; the counts bar above the table; the stack lane at the right edge, with item labels;
   - CSS `.compact` rules ~807–815: replaced; compact `.table` padding; the overlay px floor;
   - Card.svelte if the P/T overlay must be added (item 5), compact only.
   - `motion.ts` `glide` ~136–148: no scale when the destination is a count.
-- Test: `Reveal.test.ts`, `Board.test.ts`.
+- Test: `reveal.test.ts`, `Reveal.test.ts`, `Board.test.ts`.
 
 **Steps:**
 - [ ] **Step 1: Failing tests.**
-  - **Rewrite** (they assume one board that splits): Reveal.test.ts ~57 "shows one board, Both of you, then splits"; ~135 "merges back into one board"; ~174 "stacks below the size floor" (replaced by the floor test below); the `note()` helper ~46 (selects `.reveal > .note`; the note moves into the middle column). Board.test.ts ~1834 "compact narrows only the rail" (replaced).
+  - **Change:** reveal.test.ts's board-note tests to the structured rows (the same facts as now, each as `{ fact, you, expert }`); Reveal.test.ts ~174 "stacks below the size floor" (replaced by the floor test below) and the `note()` helper ~46 (selects `.reveal > .note`; the note moves into the side column); Board.test.ts ~1834 "compact narrows only the rail" (replaced). The split and merge tests (~57, ~135) stand.
   - Reveal, new:
-    - `"a turn that splits shows two boards from the first beat to the last"`: two `.reveal-board` at beat 0, at the split, at the merge on the Shock-first path, and at the last beat;
-    - `"a matched turn shows one board throughout"`;
-    - `"joined beats draw the same frame on both boards; the pills read Same so far, Lines split here, Lines meet again"`;
-    - `"each board shows only its own tags"` (LOCKED on yours only, UNTIMED on the expert's only, also while joined);
-    - `"the note sits in the middle column, fixed height"` (`?raw` style);
+    - `"the split stop says Lines split here"`;
+    - `"while split, each board shows only its own tags"` (LOCKED on yours only, UNTIMED on the expert's only);
+    - `"the note sits in the side column, fixed height, board differences in three columns"` (`?raw` style for the height; the grid's cells for "20 · Life · 18");
+    - `"the side column is the same element, joined and split"` (it isn't re-created at a split: same node before and after Next);
     - `"board heads and captions have fixed heights; past 3 captions, +N more"`;
-    - `"hovering a card on either board opens one preview in the middle column"`;
+    - `"hovering a card on either board opens one preview in the side column"`;
     - `"side by side or stacked by the floor"`: widths from the module's constants for 1600×1000 and 1280×720 (side by side) and 1000×900 (stacked) at `FLOOR`;
     - `"a count that differs between the boards is marked"`.
   - Board, new:
-    - `"compact: no rail, a counts bar with each zone's data-zone, the stack lane at the given edge"`;
+    - `"compact: no rail, a counts bar with each zone's data-zone, the stack lane"`;
     - `"compact: a count opens its list"`;
     - `"the stack lane is present when the stack is empty, and labels each item with its targets"`;
     - `"onpreview gets the hovered card, and null on leave and on a new frame; no preview drawn"`.
@@ -680,20 +680,19 @@ it("never gives a reason in any note", () => {
 - [ ] **Step 3:** implement. The play board (no `show`) must not change: the non-compact markup and `fit` stay as they are, and Task 3's rect snapshot (`.superpowers/sdd/2026-11-06-plan-4b-3-reveal/task3/rects.mjs`) on HOB-003, HOB-009 and HOB-040 at 1600×1000 must match its baseline exactly.
 - [ ] **Step 4:** site checks.
 - [ ] **Step 5: Screenshots** (implementer, then controller) of HOB-009 and HOB-003 at 2000×1064, 1600×1000, 1280×720 and 1000×900: first beat, split, a combat stop, last; plus one hover after scrolling down. Check:
-  - side by side at the first three, stacked at 1000×900, nothing overlapping;
+  - split side by side at the first three, stacked at 1000×900, nothing overlapping;
   - the counts bar readable; the stack lane visible mid-resolution, with its labels;
   - P/T and counters readable at 1280×720 on HOB-003 (the Goblin Army, 4/4 with counters);
-  - the preview in view after scrolling;
-  - no `.reveal-board`, `.board-head` or `.captions` box changing between the four captures.
-- [ ] **Step 6: Commit** `feat(site): the Reveal's boards side by side, with a middle column`.
+  - the note's three columns readable in 18rem; the preview in view after scrolling;
+  - the side column's box the same in all four captures; board boxes changing only between joined and split captures.
+- [ ] **Step 6: Commit** `feat(site): the Reveal's split boards side by side, with a side column`.
 
-**Task 5 changes:** the strip goes in the middle column under the note, at the middle column's width (16rem with two boards, 18rem with one; in the ≤1200px stacked band, beside the note). Everything else stands.
+**Task 5 changes:**
+- The graph goes in the side column under the note, at the side column's width (in the ≤1200px band, beside the note). It scrolls and pans on its own (vertical scroll, and drag to pan when it is taller than its box).
+- **Labelled by turn phase (user, 2026-11-06):** a phase label beside the first row of each phase: "Beginning" (Untap, Upkeep, Draw), "Main 1", "Combat" (Begin combat to End combat), "Main 2", "End" (End step, Cleanup), a small grouping of text.ts's `STEPS` indexes (~150) next to it, with a faint rule between phases; each row keeps its own step in its `<title>`. Replaces "each row is labelled with its step's name"; the test `"labels rows with the step name …"` becomes `"labels the graph by phase: one label at each phase's first row"`.
+- Everything else stands.
 
-**User's calls raised by the reviews:**
-- Two boards from beat 0 (item 1), replacing "merge back into one board".
-- `FLOOR` and any absolute minimum card size (Gate A).
-- (Limited, optional) The note as three columns, your value · fact · the expert's (e.g. "20 · Life · 18"), instead of "on your board; on the expert's". It changes call 7's wording.
-- (Limited, optional) Dim the expert's board slightly while joined (opacity only), so no one scans two identical boards for differences.
+**User's calls (2026-11-06, answering the reviews):** split and merge stay, big when joined (item 1); the graph in the side column, labelled by turn phase (Task 5); the note in three columns (item 2). Open for Gate A: `FLOOR` and any absolute minimum card size.
 
 ### Task 5: The branch strip
 
@@ -733,9 +732,9 @@ it("never gives a reason in any note", () => {
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
   - the play board;
   - a matched turn's "Both of you" board (must equal play's);
-  - a two-board Reveal side by side (no rail; Amendment 1);
-  - a two-board Reveal stacked (must equal play's).
-- **Stability (Amendment 1, item 8):** extend the scratch stability script, first making it wait for the opening run to end instead of a fixed sleep, and running sizes serially (ledger, Task 3). For all 43 puzzles, lock in at once, then Next through every stop. At each stop, record every `[data-card]` width and every `.reveal-board`, `.board-head` and `.captions` box. It passes when none changes between stops, at the four window sizes and scale 1.5.
+  - a split board side by side (no rail; Amendment 1);
+  - a split board stacked (must equal play's).
+- **Stability (Amendment 1, item 8):** extend the scratch stability script, first making it wait for the opening run to end instead of a fixed sleep, and running sizes serially (ledger, Task 3). For all 43 puzzles, lock in at once, then Next through every stop. At each stop, record every `[data-card]` width and every `.reveal-board`, `.board-head`, `.captions` and side-column box. It passes when they change only at a split or merge beat (the side column never), at the four window sizes and scale 1.5.
 - **Report** the table (ratios and absolute card px) and screenshots to the user, with the proposed floor's effect: which window sizes go side by side. The user sets `FLOOR`; a one-line commit changes it if needed.
 
 ### Gate B: the user's look
