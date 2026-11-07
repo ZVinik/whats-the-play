@@ -688,7 +688,7 @@ it("never gives a reason in any note", () => {
 - [ ] **Step 6: Commit** `feat(site): the Reveal's split boards side by side, with a side column`.
 
 **Task 5 changes:**
-- The graph goes in the side column under the note, at the side column's width (in the ≤1200px band, beside the note). It scrolls and pans on its own (vertical scroll, and drag to pan when it is taller than its box).
+- The graph goes in the side column under the note, at the side column's width (in the ≤1200px band, beside the note). It scrolls on its own; dragging scrubs (Task 5, rewritten).
 - **Labelled by turn phase (user, 2026-11-06):** a phase label beside the first row of each phase: "Beginning" (Untap, Upkeep, Draw), "Main 1", "Combat" (Begin combat to End combat), "Main 2", "End" (End step, Cleanup), a small grouping of text.ts's `STEPS` indexes (~150) next to it, with a faint rule between phases; each row keeps its own step in its `<title>`. Replaces "each row is labelled with its step's name"; the test `"labels rows with the step name …"` becomes `"labels the graph by phase: one label at each phase's first row"`.
 - Everything else stands.
 
@@ -746,38 +746,49 @@ Every helper brief says: read forge-helper/NOTES.md before searching Forge sourc
 
 **Tests change:** `"labels rows with the step name …"` becomes `"phase marks: one at each phase's first row, none on other rows"` and `"a dot's tooltip and aria-label hold its notes as text"`; add `"a different-boards stop has a band"`, `"split and merge rows draw curves in the side's colour"` (path count and stroke per lane), and `"dragging along the graph jumps to the nearest row"` (pointer events in jsdom, `getBoundingClientRect` stubbed). Step 4's screenshots are checked beside the mockup.
 
-### Task 5: The branch strip
+### Task 5: The branch graph (rewritten 2026-11-06 for Amendment 3 and its reviews)
+
+**Reviews of Amendment 3 (2026-11-06, Opus), both "ready after fixes", folded in here; this Task 5 replaces the old one and Amendment 1's "Task 5 changes" wherever they differ (no "drag to pan": drag scrubs).** Technical: per-side notes don't exist (one tooltip per row); the differ flag and phase per row defined; pointer handling and jsdom stubs; no `scrollIntoView` (it scrolls the page, breaking Amendment 1 item 8); one custom tooltip, no `<title>`; an inner scroller so the preview stays put; the ≤1200px band; `onjump` naming; Comparison stays. Limited: the band marks where the plays differed, not where the boards differ (after a split the boards differ almost everywhere); combat steps named in tooltips; touch scrolling.
 
 **Files:**
 - Create: `site/src/components/Branches.svelte`, `site/src/components/Branches.test.ts`
-- Modify: `site/src/components/Reveal.svelte` (the strip's column from Task 4)
+- Modify: `site/src/lib/reveal.ts` (a `playDiffers(t, i)` helper), `site/src/lib/text.ts` (a `phaseGroup(step)` helper: Beginning, Main 1, Combat, Main 2, End), and their tests.
+- Modify: `site/src/components/Reveal.svelte`: the side column's empty `.graph` box (~191–193, the "Task 5's graph takes this box" comment ~325) and the ≤1200px band styles (~347–362). Comparison (below the stage, ~197) stays as it is.
 
 **Interfaces:**
-- Consumes: `Timeline`, `Beat` (Task 2); Reveal's `jump(beat)` (Task 4); `STEPS`, `phaseStep` (text.ts).
-- Produces: `Branches.svelte` props `{ t: Timeline; beat: number; onjump: (beat: number) => void }`.
+- Consumes: `Timeline`, `Beat`, `Note`/`Diff` (reveal.ts); Reveal's `jump(beat)`; `STEPS`, `phaseStep` (text.ts).
+- Produces: `Branches.svelte` props `{ t: Timeline; beat: number; onjump: (beat: number) => void }`. Reveal passes `onjump={jump}` (not its own Comparison callback `onjump(side, Decision)`, ~95).
 
-**Approach** (Claude's call 10):
-- A vertical SVG in a scrolling column, the width of play's log column.
-- **Dots:** one row per `"stop"` beat, plus beat 0. A joined beat has one dot in the centre lane. A split beat has two: yours left, the expert's right.
-- **Lines:** each dot links to the previous row's dot(s) in its lane. The split row links the centre to both lanes; a merge row links both lanes back to the centre.
-- **Labels and states:**
-  - each row is labelled with its step's name (`STEPS[phaseStep(view.phase)].arena`);
-  - a `<title>` holds the beat's notes, as text;
-  - a row that is a different-boards stop gets the `diff` class;
-  - the row at or before `beat` gets `current`, and is scrolled into view when it changes.
-- **Clicking** a row's dot or label calls `onjump(beatIndex)`. Reveal's `jump` sets the beat with `animate = false` and stops playing.
-- Every row is a `<g>` with a `<button>`-equivalent: `role="button"`, `tabindex="0"`, Enter and Space call `onjump`.
+**Look:** docs/mockups/reveal-graph.html (user-approved). Take its layout, geometry and CSS, not its script: Svelte markup, text through `{…}`, never `{@html}`.
 
-- [ ] **Step 1: Write the failing tests** in Branches.test.ts:
-  - `"one row per stop, one lane joined and two split"`: on `timeline(fixture, [1, 1, 0])`, the row count equals the stop beats (beat 0 included). Row 0 has one dot; the split row and after have two.
-  - `"merges back to one lane where the lines meet"`: on the Shock-first path, the row of beat 3 has one dot, and the rows before it two.
-  - `"a click or Enter on a row jumps to its beat"`: `onjump` is called with that row's beat index.
-  - `"marks the current row"`: with `beat` set to a beat between two stops, the earlier stop's row has `current`.
-  - `"labels rows with the step name and holds the notes as text"`: the split row's label is "Main 1", and its `<title>` text equals the beat's notes joined by newlines.
-- [ ] **Step 2: Run** `cd site && npx vitest run src/components/Branches.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** Branches.svelte and place it in Reveal's strip column, passing `jump`. Style: lanes in `--line`, dots in `--gold` (current) and `--diff` (difference stops), matching the Arena look.
-- [ ] **Step 4: Run the site checks,** then a screenshot of HOB-003 and HOB-009 with the strip beside the boards at 1600×1000 and 1000×900.
-- [ ] **Step 5: Commit** `feat(site): a branch strip of the Reveal's stops`.
+**Approach:**
+- **Rows:** one per `"stop"` beat, plus beat 0, 34px apart; the SVG about 200px wide, centred in the side column. A joined row has one dot in the centre lane; a split row two, yours left and the expert's right.
+- **Lanes:** grey while joined; at the split, cubic-Bézier curves into `--tgt` blue (yours) and `--gold` (the expert's); where the lines meet, curves back. A split or merge curve takes its side's colour. A track (rounded groove in `--raised`) behind the lanes. A legend above: You · Expert · Both · Different play.
+- **Phase marks** at the left edge, one at each phase's first row, a faint `--line` rule where a phase starts. A row's step is `max(phaseStep(you frame), phaseStep(expert frame))` (one side can hold an earlier frame on a split row, reveal.ts ~80); `phaseGroup` maps it to the five marks; a row whose step is -1 gets no mark and no rule.
+- **Different play band:** a faint `--diff` band (opacity about 0.16) across the track on a row where the two lines' plays differed: `playDiffers(t, i)` is true when a `t.rows` row with status `different`, `only_you` or `only_expert` matches the beat's frames, as reveal.ts ~233 matches rows to beats for notes. Always true on the split row. Not a board comparison.
+- **Tooltip:** one `position: fixed` div in Branches, text only, shown on a dot's hover and on keyboard focus, hidden on leave and blur. Its heading is the row's step name (`STEPS[step].arena`, e.g. "Declare blockers", "First-strike damage"), so combat steps are named; then the beat's notes, a `Diff` written `"Life: 20 · 18"` (fact: yours · the expert's). No SVG `<title>` (it would double the tip). The dot's `aria-label` holds the same text.
+- **Dots as buttons:** on a split row one tab stop, on your dot (`role="button"`, `tabindex="0"`, r=12 hit circle); the expert's dot is a pointer target only. Enter or Space calls `onjump(i)`.
+- **Current:** a ring on the current row (the row at or before `beat`), on your dot when split, in the lane's colour. When it changes and the row is outside the scroller's view, set the inner scroller's `scrollTop` directly; never `scrollIntoView` (it scrolls the page and moves the boards).
+- **Scrubbing:** `pointerdown` on the track (primary button only) jumps to the nearest row and captures the pointer (`setPointerCapture?.()`); `pointermove` while captured jumps as it crosses rows; `pointerup`, `pointercancel` and `lostpointercapture` end it. Rows come from the SVG's own `getBoundingClientRect()` (it includes the scroll). The jump happens in `pointerdown`, since once captured the click goes to the SVG, not the dot. `touch-action: none` only on the track groove, so a finger outside it scrolls the graph; on a coarse pointer the hit circles grow to 22px radius. Every jump lands at once (Reveal's `jump`, `animate = false`).
+- **Layout:** `.graph` holds an inner scroller (the SVG) and the hover preview as its sibling, so the preview doesn't scroll away. In the ≤1200px band the graph is `flex: none; width: 220px`, legend included (about 3 rows show in the band's 9rem). Nothing in Branches changes any board or the side column's box (Amendment 1 item 8).
+
+- [ ] **Step 1: Write the failing tests:**
+  - text.test.ts: `phaseGroup` for every step (Untap, Upkeep, Draw are Beginning; Begin combat to End combat are Combat; End step and Cleanup are End).
+  - reveal.test.ts: `playDiffers` true on the split row and on a later row whose decisions differ, false on a joined row and on a split row whose plays match.
+  - Branches.test.ts:
+    - `"one row per stop, one lane joined and two split"`: on `timeline(fixture, [1, 1, 0])`, the row count equals the stop beats (beat 0 included); row 0 has one dot, the split row and after two.
+    - `"merges back to one lane where the lines meet"`: on the Shock-first path, the row of beat 3 has one dot, the rows before it two.
+    - `"split and merge rows draw curves in the side's colour"`: path count and stroke per lane.
+    - `"phase marks: one at each phase's first row, none on other rows"`.
+    - `"a different-play row has a band"`.
+    - `"a dot's tooltip and aria-label hold its step name and notes as text"` (a `Diff` as "Life: 20 · 18"); shown on focus, hidden on blur.
+    - `"Enter on a dot jumps to its beat; a split row has one tab stop"`.
+    - `"pointerdown on the track jumps to the nearest row, and dragging jumps as it crosses rows"` (stub `getBoundingClientRect` and `setPointerCapture`).
+    - `"marks the current row"`: with `beat` between two stops, the earlier stop's row has the ring.
+- [ ] **Step 2: Run** `cd site && npx vitest run src/components/Branches.test.ts src/lib/reveal.test.ts src/lib/text.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Implement** Branches.svelte, the two helpers, and its place in Reveal's side column.
+- [ ] **Step 4: Run the site checks,** then screenshots of HOB-003 and HOB-009 at 1600×1000 (graph in the side column) and 1000×900 (graph in the band above the boards), checked beside the mockup; a hover tooltip; a drag from top to bottom (boards and side column boxes unchanged except at split and merge beats).
+- [ ] **Step 5: Commit** `feat(site): the Reveal's branch graph, a scroll bar of its stops`.
 
 ### Gate A: card size (stop point)
 

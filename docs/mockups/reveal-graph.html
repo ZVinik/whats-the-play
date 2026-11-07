@@ -50,13 +50,13 @@
   <div class="boards"><div>Your turn</div><div>Expert's turn</div></div>
   <aside class="side">
     <div class="note" aria-live="polite"><h3 id="note-head"></h3><p id="note-text"></p></div>
-    <div class="legend"><span style="--c: var(--you)">You</span><span style="--c: var(--expert)">Expert</span><span style="--c: var(--joined)">Both</span><span style="--c: var(--diff)">Boards differ</span></div>
+    <div class="legend"><span style="--c: var(--you)">You</span><span style="--c: var(--expert)">Expert</span><span style="--c: var(--joined)">Both</span><span style="--c: var(--diff)">Different play</span></div>
     <div class="graph"><svg id="g" aria-label="The turn's stops"></svg></div>
   </aside>
 </div>
 <div class="tip" id="tip"></div>
 <script>
-// Illustrative stops. joined: one dot; split: yours and the expert's. diff: the boards differ at this stop.
+// Illustrative stops. joined: one dot; split: yours and the expert's. diff: the two lines made different plays at this stop.
 const STOPS = [
   { phase: "Beginning", joined: "Start of turn 3." },
   { phase: "Main 1", joined: "Both of you play a Forest." },
@@ -91,7 +91,7 @@ STOPS.forEach((s, i) => {
   if (i) el("line", { class: "rule", x1: 6, x2: W - 6, y1: y(i) - ROW / 2, y2: y(i) - ROW / 2 });
   el("text", { class: "phase", x: 8, y: y(i) + 4 }).textContent = s.phase;
 });
-// A stop where the two boards differ: a faint band across the track, under the lanes.
+// A stop where the two lines made different plays: a faint band across the track, under the lanes.
 STOPS.forEach((s, i) => s.diff && el("rect", { class: "band", x: GUTTER + 14, y: y(i) - 11, width: 84, height: 22, rx: 11 }));
 // Lanes: straight within a lane, a curve where the lines split or meet.
 for (let i = 1; i < STOPS.length; i++) {
