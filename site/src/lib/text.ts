@@ -19,7 +19,8 @@ const indexes = new WeakMap<View, Map<number, Found>>();
 export const top = (v: View) => v.stack[0];
 
 // What a stack item is, when it isn't a plain spell: the long form heads play's stack list and the lane's tooltip, the
-// short one fits the split boards' narrow lane. An ability wins over `copy`, as the puzzle format lists them.
+// short one fits the split boards' narrow lane. A copied ability (Strionic Resonator) is still an ability, so its kind
+// wins and only the long form adds "(copy)".
 export function stackKind(item: StackItem): { long: string; short: string } | null {
   if (item.trigger) return { long: "Triggered ability", short: "Trigger" };
   if (item.ability) return { long: "Activated ability", short: "Activated" };
@@ -28,7 +29,8 @@ export function stackKind(item: StackItem): { long: string; short: string } | nu
 
 export const stackName = (item: StackItem) => {
   const kind = stackKind(item);
-  return !kind ? item.name : item.copy && !item.trigger && !item.ability ? `Copy of ${item.name}` : `${kind.long}: ${item.name}`;
+  if (!kind) return item.name;
+  return kind.long === "Copy" ? `Copy of ${item.name}` : `${kind.long}${item.copy ? " (copy)" : ""}: ${item.name}`;
 };
 
 export function find(view: View, id: Id): Found | undefined {

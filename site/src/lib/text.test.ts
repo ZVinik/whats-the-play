@@ -39,6 +39,10 @@ describe("stackKind", () => {
     expect(stackName(item({ copy: true }))).toBe("Copy of Wolf");
     expect(stackName(item({}))).toBe("Wolf");
   });
+  it("a copied ability keeps its kind and says it is a copy", () => {
+    expect(stackKind(item({ trigger: true, copy: true }))).toEqual({ long: "Triggered ability", short: "Trigger" });
+    expect(stackName(item({ ability: true, copy: true }))).toBe("Activated ability (copy): Wolf");
+  });
 });
 
 describe("printedPT", () => {
