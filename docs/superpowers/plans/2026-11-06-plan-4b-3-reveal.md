@@ -790,6 +790,10 @@ Every helper brief says: read forge-helper/NOTES.md before searching Forge sourc
 - [ ] **Step 4: Run the site checks,** then screenshots of HOB-003 and HOB-009 at 1600×1000 (graph in the side column) and 1000×900 (graph in the band above the boards), checked beside the mockup; a hover tooltip; a drag from top to bottom (boards and side column boxes unchanged except at split and merge beats).
 - [ ] **Step 5: Commit** `feat(site): the Reveal's branch graph, a scroll bar of its stops`.
 
+### Amendment 4 (2026-11-06, to write): grade and site name a choice the same way
+
+**User, 2026-11-06: fix in this plan.** `grade._choice_key` (pipeline/src/wtp/grade.py ~296-304) names a choice by `stack[-1]` (the bottom) of the node's own stack, while compare.ts `choiceName` (~56-60) names it by the top (`stack[0]`, text.ts `top`) of the *passed* node's stack first, then the node's own; its docstring says they match. They agree only with one item on the stack and no pass between. To write next session as Task 4d (before or after Task 5, the controller's call): make grade.py match compare.ts (top, passed node first), test-first with a two-item stack fixture on both sides; then re-grade the 43 puzzles (`wtp grade --puzzles`) and list any changed grade for the user. Needs the two plan reviewers first.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
