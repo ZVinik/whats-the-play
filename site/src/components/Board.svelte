@@ -17,7 +17,7 @@
   // fieldset that Lock in disables.
   // `speed` is the session's pace, held by App so it outlives a puzzle.
   // `locked` hides the centre Lock in: the fieldset only disables it, and a pulsing button that does nothing reads as a prompt.
-  let { walk = $bindable(), onlock, locked = false, speed = $bindable("Normal"), children }: { walk: Walk; onlock: () => void; locked?: boolean; speed?: Speed; children?: Snippet } = $props();
+  let { walk = $bindable(), onlock, locked = false, speed = $bindable("Normal"), show, compact = false, children }: { walk: Walk; onlock: () => void; locked?: boolean; speed?: Speed; show?: { frame: Frame; animate: boolean }; compact?: boolean; children?: Snippet } = $props();
 
   const puzzle = $derived(walk.puzzle);
   const node = $derived(current(walk));
@@ -32,10 +32,18 @@
   // pause, it `hold`s for a longer beat instead.
   type Run = { at: string; fs: Frame[]; i: number; paused: boolean; hold: boolean; watch: boolean; from: number; lead: number; start?: View };
   let play = $state<Run | null>(null);
+  // The frame on screen is a copy of `show`'s, set by the effect below: a slide measures the old board (`snap`) before
+  // the new one renders, which reading `show` straight into `view` would not allow. Raw: a deep proxy over a View is
+  // slow and breaks the identity the motion code compares.
+  let shown = $state.raw<Frame | undefined>(untrack(() => show?.frame));
   const run = $derived(play?.at === walk.path.join() ? play : null);
   // What the board draws: the run's frame, else the node. The final frame is the node's own state, so a node's clicks
   // always use the node's IDs.
-  const view = $derived(run ? run.fs[run.i].view : node.state);
+  // In display mode (Reveal) the frame comes from `show`, via `shown`. A run is never started then, so `run` stays null.
+  const view = $derived(shown ? shown.view : run ? run.fs[run.i].view : node.state);
+  // Everything that acts on the node, or shows its prompts, is off while the board is not the node's own: mid-run, or
+  // showing a frame. `inert` stays on `run` alone, so hover and the piles' lists work in display mode.
+  const busy = $derived(!!run || !!show);
   const log = $derived(logLines(puzzle, walk.path, run ? { from: run.from, i: run.i + run.lead } : undefined));
 
   // The timer is an effect on the run, so dropping `play` (Undo, Skip, a new puzzle, unmount) clears it. `speed` is read
@@ -81,11 +89,27 @@
   $effect.pre(() => {
     const p = puzzle;
     untrack(() => {
+      if (show) return;
       let w = walk;
       if (w.path.length) return stopRun();
       for (let o; (o = forced(current(w))); ) w = chooseAuto(w, o.index);
       if (w !== walk) walk = w;
       begin(frames(p, w.path, 0), w.path.join(), 0, 0, true);
+    });
+  });
+
+  // A new frame clears the hover: its card may have left the board, and mouseleave never fires then.
+  $effect(() => {
+    const next = show;
+    if (!next) return;
+    untrack(() => {
+      hovered = null;
+      if (next.frame === shown) return;
+      if (next.animate && shown) void moveTo(shown.view, next.frame, () => (shown = next.frame));
+      else {
+        settle();
+        shown = next.frame;
+      }
     });
   });
 
@@ -134,7 +158,7 @@
   // A spell or ability is the one move that spends the pool; any other priority option untaps it. The payment node a
   // cast reaches is never shown: the site takes autoPay's pick and marks the step, so Undo takes it back with the cast.
   function take(o: Option, from?: Box) {
-    if (run) return; // inert stops a click in a browser; this stops one that reaches a handler some other way
+    if (busy) return; // inert stops a click in a browser; this stops one that reaches a handler some other way
     const held = pool; // marking the cast below makes `pool` read empty until the walk moves
     const priority = node.kind === "priority";
     const spending = priority && spends(o);
@@ -219,16 +243,16 @@
   const isLand = (c: ViewCard) => !!c.name && !!puzzle.cards[c.name]?.land;
 
   // Mid-run the node's prompts would sit over an older board, so none of them show.
-  const pass = $derived(run ? undefined : passOption(node));
-  const attack = $derived(!run && node.kind === "attackers" ? attackOption(puzzle, node, selected as number[]) : undefined);
-  const noAttack = $derived(!run && node.kind === "attackers" ? attackOption(puzzle, node, []) : undefined);
-  const others = $derived(!run && node.kind === "priority" ? otherOptions(puzzle, node) : []);
+  const pass = $derived(busy ? undefined : passOption(node));
+  const attack = $derived(!busy && node.kind === "attackers" ? attackOption(puzzle, node, selected as number[]) : undefined);
+  const noAttack = $derived(!busy && node.kind === "attackers" ? attackOption(puzzle, node, []) : undefined);
+  const others = $derived(!busy && node.kind === "priority" ? otherOptions(puzzle, node) : []);
   // A choice the board can show is answered by clicking cards and life circles; any other keeps the panel's list.
-  const board = $derived(!run && boardChoice(node));
+  const board = $derived(!busy && boardChoice(node));
   const sel = $derived(board ? selectable(puzzle, node) : new Set<Picked>());
   const matches = $derived(board ? choiceOptions(puzzle, node, selected) : []);
   const items = $derived.by(() => {
-    if (run || ["priority", "attackers", "end", "payment"].includes(node.kind)) return [];
+    if (busy || ["priority", "attackers", "end", "payment"].includes(node.kind)) return [];
     if (!board) return node.options.map((o) => ({ text: describe(o, node, puzzle), run: () => take(o) }));
     const none = choiceOptions(puzzle, node, [])[0];
     return [
@@ -239,7 +263,7 @@
   // Only what the player is asked to decide: the step ladder and phase button carry the phase, and the end node has its
   // own centre button.
   const hint = $derived(
-    run || node.kind === "priority" || node.kind === "end" ? ""
+    busy || node.kind === "priority" || node.kind === "end" ? ""
     : node.kind === "attackers" ? "Choose attackers · click your creatures"
     : prompt(node),
   );
@@ -265,6 +289,7 @@
 
   // A card is clickable when a click can do something: toggle an attacker, take its only option, or open a menu of its options.
   function pick(seat: Seat, c: ViewCard, group: Picked[] = [c.id]): ((e: MouseEvent) => void) | undefined {
+    if (busy) return;
     if (node.kind === "attackers")
       return seat === "expert" && isCreature(c)
         ? () => (picked = { at: here, menu: null, ids: selected.includes(c.id) ? selected.filter((id) => id !== c.id) : [...selected, c.id] })
@@ -282,7 +307,7 @@
 
   // A second click on a tapped land untaps it. Identical lands in a pile are interchangeable, so the pile's first stands in.
   function tapLand(id: number) {
-    if (run) return;
+    if (busy) return;
     tapped = { at: here, cast: false, ids: pool.includes(id) ? pool.filter((x) => x !== id) : [...pool, id] };
     picked = { at: here, ids: [], menu: null };
   }
@@ -292,19 +317,19 @@
   const spenders = (id: number) => (node.kind === "priority" ? cardOptions(puzzle, node, id).filter(spends) : []);
   const glow = $derived.by(() => {
     const id = dragging ?? (aimed?.at === here ? aimed.id : null);
-    const o = id === null ? undefined : spenders(id).find((x) => payable(puzzle, node, x, pool));
+    const o = id === null || busy ? undefined : spenders(id).find((x) => payable(puzzle, node, x, pool));
     return new Set(o ? payPreview(puzzle, node, o, pool) : []);
   });
   // Arena's blue edge on every card of yours the player can use at this node: one with a play (hand, battlefield, graveyard),
   // or an untapped land that can tap for mana (the `mana` path of pick). A shadow, so nothing moves and no pile re-keys.
   // Gold wins: the dragged card, and the lands its pay preview taps, are gold instead.
   const playable = (seat: Seat, c: ViewCard, group: Picked[]) =>
-    !run && node.kind === "priority" && seat === "expert" && dragging !== c.id && !group.some((id) => glow.has(id as number)) &&
+    !busy && node.kind === "priority" && seat === "expert" && dragging !== c.id && !group.some((id) => glow.has(id as number)) &&
     (group.some((id) => cardOptions(puzzle, node, id as number).length > 0) ||
       (view.expert.battlefield.some((x) => x.id === c.id) && tappable(puzzle, c) && !group.every((id) => pool.includes(id as number))));
   const badTip = "Your tapped mana can't pay for this. Click a tapped land to untap it.";
   const unpayable = (id: number) => {
-    const own = pool.length ? spenders(id) : [];
+    const own = pool.length && !busy ? spenders(id) : [];
     return own.length > 0 && !own.some((o) => payable(puzzle, node, o, pool));
   };
 
@@ -312,7 +337,7 @@
 
   // Only a hand card with a cast or a land play can be dragged; an activate stays a click.
   const drag = (c: ViewCard) =>
-    !run && node.kind === "priority" && castOptions(puzzle, node, c.id).length
+    !busy && node.kind === "priority" && castOptions(puzzle, node, c.id).length
       ? {
           draggable: true,
           ondragstart: (e: DragEvent) => {
@@ -353,7 +378,7 @@
   // top of the library) also sits at the hand's right end, tagged by where it is. Read from the graph's options, not from
   // keywords; a graveyard activation is no cast, so it keeps only its pile's glow. The pile keeps the card too.
   const beside = $derived(
-    !run && node.kind === "priority"
+    !busy && node.kind === "priority"
       ? (["exile", "graveyard", "library"] as const).flatMap((zone) =>
           view.expert[zone]
             .filter((c) => castOptions(puzzle, node, c.id).length > 0)
@@ -620,7 +645,7 @@
     {#each ["graveyard", "exile"] as const as zone}
       {@const top = p[zone].at(-1)}
       {@const key = `${seat}-${zone}`}
-      {@const holds = !run && p[zone].some((c) => (board ? sel.has(c.id) : cardOptions(puzzle, node, c.id).length > 0))}
+      {@const holds = !busy && p[zone].some((c) => (board ? sel.has(c.id) : cardOptions(puzzle, node, c.id).length > 0))}
       {@const shown = open.includes(key) || (board && holds)}
       {@const img = top && imageFor(puzzle, top)}
       <div class="zone">
@@ -654,6 +679,7 @@
   </div>
 {/snippet}
 
+{#if !show}
 <header class="topbar">
   {@render children?.()}
   <span class="pill">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
@@ -662,14 +688,15 @@
   </p>
   <Controls bind:walk bind:speed running={!!run} shown={run ? { from: run.from, frames: run.fs.slice(0, run.i + 1) } : undefined} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
 </header>
+{/if}
 
-<div class="arena">
+<div class="arena" class:display={!!show} class:compact>
   <div class="table" bind:this={table}>
     <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows-you={fit.rows.expert} style:--rows-opp={fit.rows.opponent}>
       {@render side("opponent")}
       <div class="centre" class:combat={fights.length > 0}>
         {#if hint}<span class="hint">{hint}</span>{/if}
-        {#if !run && !locked && node.kind === "end"}<button type="button" class="lock-centre" onclick={() => { stopRun(); onlock(); }}>Lock in my play</button>{/if}
+        {#if !busy && !locked && node.kind === "end"}<button type="button" class="lock-centre" onclick={() => { stopRun(); onlock(); }}>Lock in my play</button>{/if}
         {#if items.length}<div class="choice"><ChoicePanel {items} /></div>{/if}
       </div>
       {@render side("expert")}
@@ -703,22 +730,24 @@
       </div>
       {@render zones("expert")}
       <div class="go">
-        {#if others.length}
-          <details class="others">
-            <summary class="btn">Other actions</summary>
-            <div class="popover">
-              {#each others as o (o.index)}<button type="button" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>{/each}
-            </div>
-          </details>
-        {/if}
-        {#if run}
-          <!-- Outside the inert parts: the one thing a click can do mid-run. -->
-          <button type="button" class="go-btn" disabled={!run.paused} onclick={() => advance()}>{run.paused ? `Continue${upNext ? ` to ${upNext}` : ""}` : "Playing…"}</button>
-        {:else if node.kind === "attackers"}
-          <button type="button" class="go-btn attack" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
-          <button type="button" class="sub" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
-        {:else if pass}
-          <button type="button" class="go-btn" onclick={() => take(pass)}>{describe(pass, node, puzzle)}</button>
+        {#if !show}
+          {#if others.length}
+            <details class="others">
+              <summary class="btn">Other actions</summary>
+              <div class="popover">
+                {#each others as o (o.index)}<button type="button" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>{/each}
+              </div>
+            </details>
+          {/if}
+          {#if run}
+            <!-- Outside the inert parts: the one thing a click can do mid-run. -->
+            <button type="button" class="go-btn" disabled={!run.paused} onclick={() => advance()}>{run.paused ? `Continue${upNext ? ` to ${upNext}` : ""}` : "Playing…"}</button>
+          {:else if node.kind === "attackers"}
+            <button type="button" class="go-btn attack" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
+            <button type="button" class="sub" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
+          {:else if pass}
+            <button type="button" class="go-btn" onclick={() => take(pass)}>{describe(pass, node, puzzle)}</button>
+          {/if}
         {/if}
       </div>
     </aside>
@@ -734,6 +763,7 @@
     {/if}
   </div>
 
+  {#if !show}
   <section class="log" aria-label="What happened">
     <h2>What happened</h2>
     {#if log.length}
@@ -745,6 +775,7 @@
       <p class="none">Nothing yet. Your plays show up here.</p>
     {/if}
   </section>
+  {/if}
 </div>
 
 
@@ -769,6 +800,19 @@
     grid-template-columns: minmax(0, 1fr) 18rem;
     gap: 12px;
     align-items: start;
+  }
+  /* Display mode has no log, so the table takes its column. */
+  .arena.display {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* A Reveal beside another Reveal gets half the window: smaller piles and stack narrow the rail, and the stack card
+     is sized from --pile, so it follows. */
+  .compact .table {
+    --pile: clamp(2.4rem, 6.5vh, 4.6rem);
+    grid-template-columns: minmax(0, 1fr) max(7rem, calc(3 * var(--pile) + 16px));
+  }
+  .compact .stack-cards {
+    --w: min(calc(var(--pile) * 2.2), calc((100vh - 20.25rem - var(--pile) * 2.79) / 1.56));
   }
   @media (max-width: 1200px) {
     .arena {

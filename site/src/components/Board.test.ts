@@ -2,12 +2,13 @@ import "../test/resize"; // before Board mounts: bind:clientWidth needs ResizeOb
 import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SPEEDS } from "../lib/play";
+import { SPEEDS, type Frame } from "../lib/play";
 import { choose, start, type Walk } from "../lib/walk";
 import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view, withStops } from "../test/fixture";
-import type { Option, Puzzle, PuzzleNode, RunStep, ViewCard } from "../lib/puzzle";
+import type { Option, Puzzle, PuzzleNode, RunStep, View, ViewCard } from "../lib/puzzle";
 import { CARD_BACK } from "../lib/interact";
 import Board from "./Board.svelte";
+import source from "./Board.svelte?raw";
 
 let target: HTMLElement;
 let app: object;
@@ -1760,5 +1761,94 @@ describe("Board autoplay", () => {
     expect(target.querySelector(".controls .pulse")).toBeNull();
     click(centre);
     expect(onlock).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Board display mode", () => {
+  type Show = { frame: Frame; animate: boolean };
+  const stateOf = (id: number) => fixture.nodes.find((n) => n.id === id)!.state;
+  const framed = (v: View, animate = false): Show => ({ frame: { view: v, edge: 0, final: true }, animate });
+
+  // Mounted as Reveal will: the walk stays the one the page holds, and `show` moves under a live Board.
+  function display(shown: Show, p: Puzzle = fixture, extra: { compact?: boolean } = {}) {
+    const held = new SvelteMap<string, unknown>([["walk", start(p)], ["show", shown]]);
+    target = document.body.appendChild(document.createElement("div"));
+    app = mount(Board, {
+      target,
+      props: {
+        get walk() { return held.get("walk") as Walk; },
+        set walk(w: Walk) { held.set("walk", w); },
+        get show() { return held.get("show") as Show; },
+        onlock: () => {},
+        ...extra,
+      },
+    });
+    flushSync();
+    return { get walk() { return held.get("walk") as Walk; }, set show(s: Show) { held.set("show", s); flushSync(); } };
+  }
+  const hoverCard = (id: number) => {
+    cardEl(id).dispatchEvent(new MouseEvent("mouseenter"));
+    flushSync();
+  };
+
+  it("in display mode draws the given frame and nothing to act with", () => {
+    const r = display(framed(stateOf(9)));
+    expect(cardEl(8)).not.toBeNull();
+    expect(cardEl(20)).not.toBeNull();
+    for (const sel of [".controls", ".log", ".go-btn", ".topbar", ".menu", "[data-card] button"]) expect(target.querySelector(sel), sel).toBeNull();
+    expect(r.walk.path).toEqual([]);
+  });
+
+  it("in display mode shows the hover preview, and drops it on a new frame", () => {
+    const r = display(framed(stateOf(9)));
+    hoverCard(4);
+    expect(target.querySelector(".preview")).not.toBeNull();
+    r.show = framed(stateOf(20));
+    expect(target.querySelector(".preview")).toBeNull();
+  });
+
+  it("in display mode follows a new frame", () => {
+    const r = display(framed(stateOf(9)));
+    expect(target.querySelector('[data-card="20"]')).not.toBeNull();
+    r.show = framed(stateOf(20));
+    expect(target.querySelector('[data-card="20"]')).toBeNull();
+    expect(target.querySelector('[data-card="60"]')).not.toBeNull();
+  });
+
+  it("in display mode keeps a sampled card's mark", () => {
+    const v = view({ expert: { exile: [card(70, "Shock", { sampled: true })] } });
+    display(framed(v));
+    click(target.querySelector('[data-zone="expert-exile"]'));
+    expect(cardEl(70).textContent).toContain("simulated");
+  });
+
+  it("compact narrows only the rail", () => {
+    display(framed(stateOf(9)));
+    expect(target.querySelector(".arena")!.classList.contains("compact")).toBe(false);
+    unmount(app);
+    target.remove();
+    display(framed(stateOf(9)), fixture, { compact: true });
+    expect(target.querySelector(".arena")!.classList.contains("compact")).toBe(true);
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+    expect(style).toMatch(/\.compact\s+\.table\s*\{[^}]*--pile/);
+    expect(style).toMatch(/\.compact\s+\.stack-cards\s*\{[^}]*--w/);
+  });
+
+  it("in display mode never starts the opening run", () => {
+    vi.useFakeTimers();
+    try {
+      const p = puzzle([node(0, "priority", view({ phase: "MAIN1" }), [[0, { action: "pass" }, 1], [1, { action: "pass" }, 1]]), node(1, "end", view())], {
+        root_start: view({ phase: "UPKEEP" }),
+        root_steps: [{ kind: "phase", phase: "MAIN1", diff: { phase: "MAIN1" } }],
+      });
+      const r = display(framed(p.nodes[0].state), p);
+      expect(target.querySelector(".now")!.getAttribute("title")).toBe("Main 1");
+      vi.advanceTimersByTime(5000);
+      flushSync();
+      expect(target.querySelector(".now")!.getAttribute("title")).toBe("Main 1");
+      expect(r.walk.path).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
