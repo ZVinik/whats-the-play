@@ -694,6 +694,42 @@ it("never gives a reason in any note", () => {
 
 **User's calls (2026-11-06, answering the reviews):** split and merge stay, big when joined (item 1); the graph in the side column, labelled by turn phase (Task 5); the note in three columns (item 2). Open for Gate A: `FLOOR` and any absolute minimum card size.
 
+### Amendment 2 (2026-11-06, after Task 4b): stack items say triggered or activated ability
+
+**Why.** On a split board's stack lane, Bilbo, Luckwearer's loot trigger showed as Bilbo's card with nothing to say it was an ability, not the creature being cast. **User, 2026-11-06:** label stack items by kind, triggered ability and activated ability as two separate labels. The puzzle files can't tell them apart today: a stack item is `{name, controller, targets}` (View.java ~57), so the helper must write the kind and the 43 puzzles be regenerated.
+
+**Claude's calls:**
+- **Two flags, as the `resolve` step has them:** a stack item carries `trigger: true` for a triggered ability, `ability: true` for an activated ability, and neither for a spell. Same rule and names as `TurnRunner` ~339 (`isTrigger()`; `!isSpell() && !isTrigger()`) and README's `resolve` row (~218), so one rule says what an ability is everywhere. Absent on a spell, as every flag in the format is left off when false, so spells' bytes and the site's test fixtures don't change.
+  - **Plus `copy: true` on a copy** (Limited review): Forge reports a copied spell as a spell, with the original's name and image, so a player can't tell it from the original (and a copied permanent spell becomes a token). From `si.getSpellAbility().isCopied()` (SpellAbility ~1741), on spells and abilities alike.
+  - Checked by the reviewers: delayed and reflexive triggers, Ward and cast triggers come out as triggers (WrappedAbility ~44, ~270); Adventure halves are spells; loyalty abilities and granted abilities are activated; mana abilities and special actions (morph, plot, foretell) never use the stack. A face-down spell's name is its face-down state's (empty), so it doesn't leak the card; the implementer pins that in NOTES.md, and checks whether an Adventure spell on the stack is named by its half (players expect the half's name; report, don't change `name` here).
+- **The flags join the fingerprint.** `View.canon` (~506) copies every stack key through `strip`, so two positions that differ only in whether the same card's item with the same targets is a trigger or an activated ability no longer merge. That is correct (they resolve differently); none is expected in the 43, and Step 5 would show it.
+- **Labels.** Play's stack list (Board.svelte ~767): "Triggered ability: Bilbo, Luckwearer (yours) targeting …", "Activated ability: …", "Copy of Lightning Bolt (yours) …", a spell as now. The split boards' lane (~740), 11px in about 74px ("Activated" is ~55px): the kind ("Trigger", "Activated", "Copy") is its own element above `.lane-label`, so the targets keep the label's 3 clamped lines; an untargeted ability still shows its kind (the `{#if label}` guard changes); the `title` holds the long form ("Triggered ability: Bilbo, Luckwearer: → …"). Spells get no kind line. One helper in text.ts gives both forms, so they can't drift. Arena shows no kind label, only the ability's text; the reviewers kept these words.
+
+**Task 4c: stack items' kind (helper, docs, site, regenerated puzzles)**
+
+**Files:**
+- Modify: `forge-helper/src/main/java/wtp/helper/View.java`, `of` ~53–63: the flags from `si.isTrigger()` and `si.isSpell()` (SpellAbilityStackInstance ~104, the calls TurnRunner ~339 makes), and `copy` from `si.getSpellAbility().isCopied()`.
+- Test: `forge-helper/src/test/java/wtp/helper/StepsTest.java` (Pridemate: `castAndResolveInOrder` ~113 has a spell then a trigger on the stack) and the activated ability already on the stack at StepsTest ~226 (`edgeWith(... flag(s, "ability"))`); a copied spell (any Forge card that copies a spell without targeting the stack, e.g. storm or casualty; report if none is practical); a `View` canon test: two synthetic views differing only in one stack item's flag have different fingerprints.
+- Modify: `forge-helper/README.md` (the stack example ~392 shows a `"trigger":true` item, the text ~413 explains the three flags); `docs/puzzle-format.md` (~23: name the flags).
+- Modify: `site/src/lib/puzzle.ts` ~37 (`StackItem` gains `trigger?: true; ability?: true; copy?: true`); `site/src/lib/text.ts` (a `stackKind(item)` giving `{ long: "Triggered ability", short: "Trigger" }`, the activated pair, the copy pair, or null); `site/src/components/Board.svelte` lane ~740 and play's `.stack-text` ~767.
+- Test: `site/src/lib/text.test.ts`, `site/src/components/Board.test.ts` (next to ~1881, the lane-label test).
+- No pipeline code: `puzzle.py` passes `stack` whole (`_TOP` ~44) into `state` and step diffs.
+
+Every helper brief says: read forge-helper/NOTES.md before searching Forge source, and append findings headed "Plan 4b-3 Task 4c findings" before reporting.
+
+**Steps:**
+- [ ] **Step 1: Failing tests.**
+  - Java: Pridemate's trigger on the stack has `trigger: true` and no `ability`; Chaplain's Blessing has neither; an activated ability has `ability: true` and no `trigger`; a copied spell has `copy: true`; the canon test.
+  - Site: `stackKind` for each kind; the lane's kind element and label checked as separate elements: "Trigger" and "→ Grizzly Bears" for a targeted trigger, "Activated" and no label for an untargeted ability, neither for an untargeted spell; play's stack list reads "Triggered ability: Wolf (opponent's)", "Copy of Shock (yours) targeting …", and a spell as now.
+- [ ] **Step 2:** run, expect FAIL.
+- [ ] **Step 3:** implement; rebuild the jar (forge-helper/README.md's build command); run the helper tests, `cd pipeline && pytest`, and the site checks (vitest, svelte-check).
+- [ ] **Step 4: Commit** `feat: stack items say whether they are a triggered or an activated ability, or a copy`.
+- [ ] **Step 5: Regenerate (controller; the user's go-ahead first, ~17 min).** `python -m wtp puzzles --set HOB --from .superpowers/sdd/2026-11-04-plan-4b-1-timing/gate7/all.jsonl --held-up --out .superpowers/sdd/2026-11-06-plan-4b-3-reveal/task4c/regen`, after backing up `data/puzzles/HOB-ids.json`. **Baseline first:** `site/public/puzzles/` is gitignored, so check it is this branch's (4b-2's Task 6 regen, `.superpowers/sdd/2026-11-05-plan-4b-2-step-by-step/task6/regen`, byte-identical); if not, rebuild the baseline with the jar before 4c. Compare with `site/public/puzzles/`: every file identical once `trigger`, `ability` and `copy` are deleted from items inside `stack` arrays only (`state.stack` and steps' `diff.stack`; a step's own top-level `ability`/`trigger` stay compared); a changed node count or numbering means fingerprints merged differently and is reported as that; list how many items of each kind each puzzle has, and check that a Bilbo, Luckwearer trigger is flagged `trigger`. Any other difference stops the step for the user. HOB-ids.json unchanged. Then install into `site/public/puzzles/` (gitignored) and screenshot a split board's lane and play's stack list with a trigger on the stack at 1600×1000.
+
+**Out of scope (found while writing this):** `grade._choice_key` (~303) names a choice by `stack[-1]`, the bottom of the stack, while compare.ts's `choiceName` (~58) uses the top (`stack[0]`), though its docstring says they match; and compare.ts names by the *passed* node's stack first, where grade reads the node's own. They agree with one item on the stack and no pass between; otherwise they can disagree. Put to the user, not fixed here.
+
+**Reviews (2026-11-06, Opus), both "ready after fixes", folded in above.** Technical: `si.isSpell()`; the existing activated fixture; the lane's kind as its own element; Step 5 strips only inside `stack` and checks its baseline; docs. Limited: the `copy` flag; face-down and Adventure names checked. Deferred (Limited, optional): the ability's text on the stack (Forge's `getStackDescription()`), X and kicker on spells: a later amendment, as it publishes Forge-generated text.
+
 ### Task 5: The branch strip
 
 **Files:**
