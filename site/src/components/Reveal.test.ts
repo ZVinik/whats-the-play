@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compare } from "../lib/compare";
 import * as motion from "../lib/motion";
 import { SPEEDS, type Speed } from "../lib/play";
-import { beatOf, LOCKED, MATCHED, MERGED, timeline, UNTIMED } from "../lib/reveal";
+import { beatOf, LOCKED, MATCHED, MERGED, SPLIT, timeline, UNTIMED } from "../lib/reveal";
 import { start, type Walk } from "../lib/walk";
 import { fixture } from "../test/fixture";
-import Reveal, { FLOOR, GAP, rail } from "./Reveal.svelte";
+import Reveal, { clip, FLOOR, stacks } from "./Reveal.svelte";
 import source from "./Reveal.svelte?raw";
 
 // Only `snap` is watched: Board calls it for a slide and for nothing else, so a call means a beat animated.
@@ -17,7 +17,7 @@ vi.mock("../lib/motion", async (orig) => {
 });
 
 let target: HTMLElement;
-let app: { measure: (w: number, floor?: number) => void };
+let app: { measure: (w: number, floor?: number, wide?: boolean) => void };
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   unmount(app);
@@ -43,7 +43,7 @@ const beat = () => Number(target.querySelector(".reveal")!.getAttribute("data-be
 const boards = () => [...target.querySelectorAll(".reveal-board")];
 const titles = () => boards().map((b) => b.querySelector("h2")!.textContent);
 const heads = () => boards().map((b) => b.querySelector(".board-head")!.textContent!);
-const note = () => target.querySelector(".reveal > .note")?.textContent ?? "";
+const note = () => target.querySelector(".side-col .note")?.textContent ?? "";
 const advance = (ms: number) => {
   vi.advanceTimersByTime(ms);
   flushSync();
@@ -160,11 +160,6 @@ describe("Reveal", () => {
     expect(bar.textContent).toContain("TST-001");
   });
 
-  it("the note keeps its line breaks", () => {
-    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
-    expect(style).toMatch(/\.note\s*\{[^}]*white-space:\s*pre-line/);
-  });
-
   it("a reveal board has no card buttons", () => {
     render([1, 1, 0]);
     click(button("Next"));
@@ -172,16 +167,118 @@ describe("Reveal", () => {
     expect(target.querySelector(".reveal-board [data-card] button")).toBeNull();
   });
 
-  it("stacks below the size floor", () => {
+  it("the split stop says Lines split here, on both heads, at that stop only", () => {
     render([1, 1, 0]);
-    const W = 1600;
-    const [side, full] = [(W - GAP) / 2 - rail(innerHeight, true), W - rail(innerHeight, false)];
-    expect(side).toBeLessThan(FLOOR * full); // the default floor fails here
-    app.measure(W);
+    expect(heads().join()).not.toContain(SPLIT);
+    click(button("Next"));
+    expect(heads().map((h) => h.includes(SPLIT))).toEqual([true, true]);
+    click(button("Next"));
+    expect(boards().length).toBe(2);
+    expect(heads().join()).not.toContain(SPLIT);
+  });
+
+  it("while split, each board shows only its own tags", () => {
+    const p = { ...fixture, timing: { "1": ["main1", "main2"] } };
+    const t = render([1], p);
+    let both = 0;
+    for (let i = 0; i < t.beats.length; i++) {
+      if (boards().length === 2) {
+        const [mine, theirs] = heads();
+        expect(mine).not.toContain(UNTIMED);
+        expect(theirs).not.toContain(LOCKED);
+        both += Number(mine.includes(LOCKED)) + Number(theirs.includes(UNTIMED));
+      }
+      click(button("Next"));
+    }
+    expect(both).toBeGreaterThan(0);
+  });
+
+  it("the note sits in the side column, fixed height, board differences in three columns", () => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+    expect(style).toMatch(/\.note\s*\{[^}]*(?<![-\w])height:/);
+    expect(style).toMatch(/\.note\s*\{[^}]*overflow-y:\s*auto/);
+    const t = render([1, 1, 0]);
+    const rows: string[][] = [];
+    for (let i = 0; i < t.beats.length; i++) {
+      const diffs = t.beats[beat()].notes.filter((n) => typeof n !== "string");
+      const cells = [...target.querySelectorAll(".side-col .note .grid > *")].map((e) => e.textContent!);
+      if (diffs.length) {
+        expect(cells.slice(0, 3)).toEqual(["Your board", "", "Expert's"]);
+        for (const d of diffs) rows.push([d.you, d.fact, d.expert]);
+        for (const r of rows.slice(-diffs.length)) expect(cells.join("|")).toContain(r.join("|"));
+      } else expect(cells).toEqual([]);
+      click(button("Next"));
+    }
+    expect(rows.length).toBeGreaterThan(0);
+  });
+
+  it("the side column is the same element, joined and split", () => {
+    render([1, 1, 0]);
+    const col = target.querySelector(".side-col");
+    expect(col).not.toBeNull();
+    expect(target.querySelector(".stage > .side-col")).toBe(col);
+    click(button("Next"));
+    expect(boards().length).toBe(2);
+    expect(target.querySelector(".side-col")).toBe(col);
+  });
+
+  it("board heads and captions have fixed heights; past 3 captions, +N more", () => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+    expect(style).toMatch(/\.board-head\s*\{[^}]*(?<![-\w])height:/);
+    expect(style).toMatch(/\.board-head\s*\{[^}]*white-space:\s*nowrap/);
+    expect(style).toMatch(/\.captions\s*\{[^}]*(?<![-\w])height:/);
+    expect(clip(["a", "b", "c"])).toEqual(["a", "b", "c"]);
+    expect(clip(["a", "b", "c", "d", "e"])).toEqual(["a", "b", "+3 more"]);
+    render([1, 1, 0]);
+    expect(target.querySelectorAll(".captions").length).toBe(boards().length);
+  });
+
+  it("hovering a card on either board opens one preview in the side column", () => {
+    render([1, 1, 0]);
+    click(button("Next"));
+    const hover = (side: number, on: boolean) => {
+      boards()[side].querySelector("[data-card]:has(img:not(.back))")!.dispatchEvent(new MouseEvent(on ? "mouseenter" : "mouseleave"));
+      flushSync();
+    };
+    expect(target.querySelector(".side-col .preview")).toBeNull();
+    hover(0, true);
+    expect(target.querySelectorAll(".side-col .preview").length).toBe(1);
+    expect(target.querySelector(".reveal-board .preview")).toBeNull();
+    hover(0, false);
+    hover(1, true);
+    expect(target.querySelectorAll(".side-col .preview").length).toBe(1);
+    hover(1, false);
+    expect(target.querySelector(".side-col .preview")).toBeNull();
+  });
+
+  // The width caps from the CSS: .stage is the window less 40px of page padding and a ~15px scrollbar.
+  it("side by side or stacked by the floor", () => {
+    const stage = (w: number) => w - 55;
+    expect(FLOOR).toBe(0.55);
+    expect(stacks(stage(1600), 1000, true, FLOOR)).toBe(false);
+    expect(stacks(stage(1280), 720, true, FLOOR)).toBe(false);
+    expect(stacks(stage(2000), 1064, true, FLOOR)).toBe(false);
+    expect(stacks(stage(1000), 900, false, FLOOR)).toBe(true);
+    render([1, 1, 0]);
+    app.measure(stage(1000), 0.9, false);
     flushSync();
     expect(target.querySelector(".boards")!.classList.contains("stacked")).toBe(true);
-    app.measure(W, side / full - 0.01); // a floor the side-by-side width clears
+    app.measure(stage(1000), 0.1, false);
     flushSync();
     expect(target.querySelector(".boards")!.classList.contains("stacked")).toBe(false);
+  });
+
+  it("a count that differs between the boards is marked", () => {
+    const t = render([1, 1, 0]);
+    let marked = 0;
+    for (let i = 0; i < t.beats.length; i++) {
+      click(button("Next"));
+      const [a, b] = boards().map((x) => [...x.querySelectorAll(".counts .diff")].map((e) => e.getAttribute("data-zone")));
+      if (boards().length === 2) {
+        expect(a).toEqual(b);
+        marked += a.length;
+      }
+    }
+    expect(marked).toBeGreaterThan(0);
   });
 });

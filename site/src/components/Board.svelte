@@ -15,7 +15,10 @@
 
   // `children` is the page title: App passes it in so the top bar is one row.
   // `speed` is the session's pace, held by App so it outlives a puzzle.
-  let { walk = $bindable(), onlock, speed = $bindable("Normal"), show, compact = false, children }: { walk: Walk; onlock: () => void; speed?: Speed; show?: { frame: Frame; animate: boolean }; compact?: boolean; children?: Snippet } = $props();
+  // Reveal's boards pass `show`. `compact` is a split board: no rail, the piles become a counts bar and the stack a lane.
+  // `onpreview` takes the hover preview out of the board (Reveal draws it in its side column); `differs` names the counts
+  // that differ from the other board's.
+  let { walk = $bindable(), onlock, speed = $bindable("Normal"), show, compact = false, onpreview, differs = [], children }: { walk: Walk; onlock: () => void; speed?: Speed; show?: { frame: Frame; animate: boolean }; compact?: boolean; onpreview?: (src: string | null) => void; differs?: string[]; children?: Snippet } = $props();
 
   const puzzle = $derived(walk.puzzle);
   const node = $derived(current(walk));
@@ -104,6 +107,7 @@
     untrack(() => {
       if (next.frame === shown) return;
       hovered = null;
+      onpreview?.(null);
       if (next.animate && shown) void moveTo(shown.view, next.frame, () => (shown = next.frame));
       else {
         settle();
@@ -343,6 +347,7 @@
             if (frozen()) return e.preventDefault();
             dragging = c.id;
             hovered = null;
+            onpreview?.(null);
             e.dataTransfer?.setData("text/plain", "card");
           },
           ondragend: () => (dragging = null),
@@ -370,6 +375,7 @@
   // A drag closes the preview and keeps it shut, so it never shows a card other than the one being played.
   function hover(large: string | null) {
     hovered = large && dragging === null ? { at: here, src: large } : null;
+    onpreview?.(hovered?.src ?? null);
   }
 
   const toggle = (key: string) => (open = open.includes(key) ? open.filter((k) => k !== key) : [key]);
@@ -515,6 +521,7 @@
     count={group.length}
     tag={extra.tag}
     inPlay={find(view, c.id)?.zone === "battlefield"}
+    {compact}
     selected={n > 0}
     chosen={group.length > 1 ? n : 0}
     tgt={board && sel.has(c.id)}
@@ -633,6 +640,43 @@
   </section>
 {/snippet}
 
+{#snippet list(seat: Seat, zone: "graveyard" | "exile", key: string)}
+  {@const p = view[seat]}
+  {@const who = seat === "expert" ? "Your" : "The opponent's"}
+    <div class="zone-list popover">
+      <div class="zone-head">
+        <strong>{who} {zone}</strong>
+        <button type="button" class="btn" onclick={() => toggle(key)}>Close</button>
+      </div>
+      <div class="zone-cards">
+        {#each p[zone] as c (c.id)}{@render card(seat, c, { tag: zone === "exile" ? exileTag(c) : undefined })}{:else}<span class="none">Empty</span>{/each}
+      </div>
+    </div>
+{/snippet}
+
+<!-- A split board's piles as counts above the battlefield, outside `fit`. Each keeps its pile's data-zone, so a draw or a
+     death still glides to it (data-count: to its centre, without scaling). A library has no list to open. -->
+{#snippet counts()}
+  <div class="counts" inert={!!run}>
+    {#each ["opponent", "expert"] as const as seat}
+      {@const p = view[seat]}
+      <div class="count-row">
+        <span class="who">{seat === "expert" ? "You:" : "Opponent:"}</span>
+        <span class="count" class:diff={differs.includes(`${seat}-library`)} data-zone="{seat}-library" data-count>Library {p.library_count}</span>
+        {#each ["graveyard", "exile"] as const as zone}
+          {@const key = `${seat}-${zone}`}
+          <button type="button" class="count" class:diff={differs.includes(key)} data-zone={key} data-count aria-expanded={open.includes(key)} onclick={() => toggle(key)}>
+            {zone === "exile" ? "Exile" : "Graveyard"} {p[zone].length}
+          </button>
+        {/each}
+      </div>
+      {#each ["graveyard", "exile"] as const as zone}
+        {#if open.includes(`${seat}-${zone}`)}{@render list(seat, zone, `${seat}-${zone}`)}{/if}
+      {/each}
+    {/each}
+  </div>
+{/snippet}
+
 {#snippet zones(seat: Seat)}
   {@const p = view[seat]}
   {@const who = seat === "expert" ? "Your" : "The opponent's"}
@@ -663,17 +707,7 @@
         </button>
         <span class="label">{zone === "exile" ? "Exile" : "Graveyard"}</span>
       </div>
-      {#if shown}
-        <div class="zone-list popover">
-          <div class="zone-head">
-            <strong>{who} {zone}</strong>
-            <button type="button" class="btn" onclick={() => toggle(key)}>Close</button>
-          </div>
-          <div class="zone-cards">
-            {#each p[zone] as c (c.id)}{@render card(seat, c, { tag: zone === "exile" ? exileTag(c) : undefined })}{:else}<span class="none">Empty</span>{/each}
-          </div>
-        </div>
-      {/if}
+      {#if shown}{@render list(seat, zone, key)}{/if}
     {/each}
   </div>
 {/snippet}
@@ -691,6 +725,7 @@
 
 <div class="arena" class:display={!!show} class:compact>
   <div class="table" bind:this={table}>
+    {#if compact}{@render counts()}{/if}
     <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows-you={fit.rows.expert} style:--rows-opp={fit.rows.opponent}>
       {@render side("opponent")}
       <div class="centre" class:combat={fights.length > 0}>
@@ -701,11 +736,27 @@
       {@render side("expert")}
     </div>
 
+    {#if compact}
+      <!-- Present whether or not the stack is empty, so the board's width never depends on it. Arrows reads the first
+           .stack-card; the label says what the item targets. -->
+      <aside class="lane" aria-label="The stack" inert={!!run}>
+        {#each view.stack as item}
+          {@const img = imageFor(puzzle, { id: -1, name: item.name })}
+          {@const label = item.targets.length ? `→ ${item.targets.map((t) => cardName(view, t).replace(/^(your|the opponent's) /, "")).join(", ")}` : "No target"}
+          <div class="lane-item">
+            <div class="stack-card" data-name={item.name}>
+              {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
+            </div>
+            <span class="lane-label" title="{item.name}: {label}">{label}</span>
+          </div>
+        {/each}
+      </aside>
+    {:else}
     <aside class="rail">
       {@render zones("opponent")}
       <!-- The hover preview opens here, between the piles, over the stack while it shows: never over the board. -->
       <div class="middle" inert={!!run}>
-        {#if preview}<img class="preview" src={preview.src} alt="" />{/if}
+        {#if preview && !onpreview}<img class="preview" src={preview.src} alt="" />{/if}
         {#if view.stack.length}
           <div class="stack" aria-label="The stack">
             <div class="stack-cards" style:--n={view.stack.length - 1}>
@@ -750,6 +801,7 @@
         {/if}
       </div>
     </aside>
+    {/if}
 
     <Arrows {table} {view} />
 
@@ -804,14 +856,102 @@
   .arena.display {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* A Reveal beside another Reveal gets half the window: smaller piles and stack narrow the rail, and the stack card
-     is sized from --pile, so it follows. */
+  /* A split Reveal board has no rail. Its piles are the counts bar (a fixed height, --counts, which the card width's height
+     cap takes off) and its stack a lane of fixed width at the right edge, from the window alone: Reveal's TS mirrors --lane
+     (0.9 of --pile) and the 8px gap, and the 6px side padding. Change them together. */
   .compact .table {
     --pile: clamp(2.4rem, 6.5vh, 4.6rem);
-    grid-template-columns: minmax(0, 1fr) max(7rem, calc(3 * var(--pile) + 16px));
+    --lane: calc(var(--pile) * 0.9);
+    --counts: 2.5rem;
+    grid-template-columns: minmax(0, 1fr) var(--lane);
+    grid-template-rows: auto 1fr;
+    gap: 0 8px;
+    padding: 6px 6px 8px;
   }
-  .compact .stack-cards {
-    --w: min(calc(var(--pile) * 2.2), calc((100vh - 20.25rem - var(--pile) * 2.79) / 1.56));
+  .counts {
+    position: relative;
+    z-index: 5;
+    grid-column: 1 / -1;
+    box-sizing: border-box;
+    height: var(--counts);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .count-row {
+    display: flex;
+    gap: 0 6px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .count-row .who {
+    flex: none;
+    width: 5rem;
+    color: var(--muted);
+  }
+  .count {
+    padding: 0 6px;
+    border: 0;
+    border-radius: 99px;
+    background: #ffffff12;
+    color: inherit;
+    font: inherit;
+  }
+  button.count {
+    cursor: pointer;
+  }
+  button.count:hover {
+    background: #ffffff26;
+  }
+  /* A count that differs from the other board's. */
+  .count.diff {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--diff);
+    color: var(--diff);
+  }
+  .counts .zone-list {
+    --w: 4.5rem;
+    top: calc(100% + 4px);
+    left: 0;
+    right: auto;
+    bottom: auto;
+    max-width: min(30rem, 90vw);
+  }
+  /* The row is the board's, not the lane's content: contain: size keeps a deep stack from making the board taller. */
+  .lane {
+    contain: size;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .lane-item {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .lane .stack-card {
+    position: relative;
+    top: auto;
+    z-index: auto;
+    height: calc(var(--lane) * 680 / 488);
+  }
+  .lane-label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    max-width: 100%;
+    font-size: 10px;
+    line-height: 12px;
+    text-align: center;
+    overflow-wrap: anywhere;
   }
   @media (max-width: 1200px) {
     .arena {
@@ -857,7 +997,7 @@
     min-width: 0;
   }
   .side {
-    --w: max(2.5rem, min(14rem, calc(var(--width) / var(--cols)), calc((100vh - 3.5rem - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(2.5rem, min(14rem, calc(var(--width) / var(--cols)), calc((100vh - 3.5rem - 3.9rem - var(--counts, 0px) - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;

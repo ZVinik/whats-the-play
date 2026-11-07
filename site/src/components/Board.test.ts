@@ -1770,7 +1770,7 @@ describe("Board display mode", () => {
   const framed = (v: View, animate = false): Show => ({ frame: { view: v, edge: 0, final: true }, animate });
 
   // Mounted as Reveal will: the walk stays the one the page holds, and `show` moves under a live Board.
-  function display(shown: Show, p: Puzzle = fixture, extra: { compact?: boolean } = {}) {
+  function display(shown: Show, p: Puzzle = fixture, extra: { compact?: boolean; onpreview?: (src: string | null) => void; differs?: string[] } = {}) {
     const held = new SvelteMap<string, unknown>([["walk", start(p)], ["show", shown]]);
     target = document.body.appendChild(document.createElement("div"));
     app = mount(Board, {
@@ -1831,16 +1831,71 @@ describe("Board display mode", () => {
     expect(cardEl(70).textContent).toContain("simulated");
   });
 
-  it("compact narrows only the rail", () => {
+  // A split Reveal board has no rail: the piles become a counts bar outside the table, and the stack gets a lane of fixed width.
+  const compactBoard = (v: View, extra: { onpreview?: (src: string | null) => void; differs?: string[] } = {}) => display(framed(v), fixture, { compact: true, ...extra });
+
+  it("compact: no rail, a counts bar with each zone's data-zone, the stack lane", () => {
     display(framed(stateOf(9)));
     expect(target.querySelector(".arena")!.classList.contains("compact")).toBe(false);
+    expect(target.querySelector(".rail")).not.toBeNull();
+    expect(target.querySelector(".counts")).toBeNull();
     unmount(app);
     target.remove();
-    display(framed(stateOf(9)), fixture, { compact: true });
+    compactBoard(stateOf(9));
     expect(target.querySelector(".arena")!.classList.contains("compact")).toBe(true);
-    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
-    expect(style).toMatch(/\.compact\s+\.table\s*\{[^}]*--pile/);
-    expect(style).toMatch(/\.compact\s+\.stack-cards\s*\{[^}]*--w/);
+    for (const sel of [".rail", ".zones", ".go", ".pile"]) expect(target.querySelector(sel), sel).toBeNull();
+    const bar = target.querySelector(".counts")!;
+    expect(bar.nextElementSibling!.classList.contains("main")).toBe(true); // above the battlefield, so `fit` is untouched
+    for (const key of ["opponent-library", "opponent-graveyard", "opponent-exile", "expert-library", "expert-graveyard", "expert-exile"]) expect(bar.querySelector(`[data-zone="${key}"]`), key).not.toBeNull();
+    expect(bar.textContent).toMatch(/Opponent:\s*Library \d+\s*Graveyard \d+\s*Exile \d+\s*You:\s*Library/);
+    expect(target.querySelector(".table .lane")).not.toBeNull();
+  });
+
+  it("compact: a count opens its list", () => {
+    compactBoard(view({ expert: { graveyard: [card(70, "Shock")] } }));
+    const count = target.querySelector('.counts [data-zone="expert-graveyard"]')!;
+    expect(count.textContent).toContain("1");
+    expect(target.querySelector(".zone-list")).toBeNull();
+    click(count);
+    expect(target.querySelector(".counts .zone-list [data-card='70']")).not.toBeNull();
+    click(count);
+    expect(target.querySelector(".zone-list")).toBeNull();
+  });
+
+  it("compact: a count that differs from the other board's is tinted", () => {
+    compactBoard(stateOf(9), { differs: ["opponent-graveyard"] });
+    expect([...target.querySelectorAll(".counts .diff")].map((e) => e.getAttribute("data-zone"))).toEqual(["opponent-graveyard"]);
+  });
+
+  it("the stack lane is present when the stack is empty, and labels each item with its targets", () => {
+    compactBoard(view());
+    expect(target.querySelector(".lane")).not.toBeNull();
+    expect(target.querySelector(".lane .stack-card")).toBeNull();
+    unmount(app);
+    target.remove();
+    const stacked = view({
+      stack: [{ name: "Shock", controller: "expert", targets: [20] }, { name: "Fae Adventurer", controller: "expert", targets: [] }],
+      opponent: { battlefield: [card(20, "Grizzly Bears")] },
+    });
+    compactBoard(stacked);
+    const items = [...target.querySelectorAll(".lane .lane-item")];
+    expect(items.map((i) => i.querySelector(".lane-label")!.textContent)).toEqual(["→ Grizzly Bears", "No target"]);
+    expect(items.map((i) => i.querySelector(".stack-card")!.getAttribute("data-name"))).toEqual(["Shock", "Fae Adventurer"]);
+  });
+
+  it("onpreview gets the hovered card, and null on leave and on a new frame; no preview drawn", () => {
+    const seen: (string | null)[] = [];
+    const r = compactBoard(stateOf(9), { onpreview: (src) => seen.push(src) });
+    hoverCard(4);
+    expect(seen.length).toBe(1);
+    expect(seen[0]).toMatch(/^https:\/\/cards\.scryfall\.io\//);
+    expect(target.querySelector(".preview")).toBeNull();
+    cardEl(4).dispatchEvent(new MouseEvent("mouseleave"));
+    expect(seen.at(-1)).toBeNull();
+    hoverCard(4);
+    r.show = framed(stateOf(20));
+    expect(seen.at(-1)).toBeNull();
+    expect(seen.length).toBe(4);
   });
 
   it("in display mode never starts the opening run", () => {

@@ -1,25 +1,37 @@
 <script lang="ts" module>
-  // The size floor's layout constants mirror Board's CSS (.arena's gap, .table's rail column and column gap, and the
-  // --pile clamps behind the rail). Change them together. `rail` is the width a board gives up to its right-hand rail,
-  // plus the 12px between the rail and the battlefield, at a window `vh` px tall.
+  // The size floor's layout constants mirror CSS. Change them together.
+  // - GAP: .stage's and .boards' gap. SIDE: the side column (18rem, as Board's log column in play).
+  // - rail: Board's play rail (.table's rail column and its --pile clamp, plus the 12px column gap), at a window `vh` px tall.
+  // - lane: Board's `.compact .table` stack lane (--lane, 0.9 of its --pile clamp, plus its 8px gap).
+  // - PLAY_PAD and SPLIT_PAD: the .table side padding of a play board (2 x 14px) and of a split one (2 x 6px).
   const REM = 16;
   const clamp = (lo: number, x: number, hi: number) => Math.min(hi, Math.max(lo, x));
   export const GAP = 12;
-  export const rail = (vh: number, compact: boolean) => {
-    const [lo, per, hi, least] = compact ? [2.4, 6.5, 4.6, 7] : [3.1, 9, 6.5, 9.5];
-    return Math.max(least * REM, 3 * clamp(lo * REM, (vh * per) / 100, hi * REM) + 16) + 12;
-  };
+  export const SIDE = 18 * REM;
+  const PLAY_PAD = 2 * 14, SPLIT_PAD = 2 * 6;
+  export const rail = (vh: number) => Math.max(9.5 * REM, 3 * clamp(3.1 * REM, (vh * 9) / 100, 6.5 * REM) + 16) + 12;
+  export const lane = (vh: number) => 0.9 * clamp(2.4 * REM, (vh * 6.5) / 100, 4.6 * REM) + 8;
   // Side by side, a board's cards must be at least FLOOR times the width of a stacked board's (docs/workflow.md, "Card
-  // size"): below that the boards stack and keep the play size. 0.75 is the proposal; the card-size gate sets the final value.
-  export const FLOOR = 0.75;
-  export const stacks = (width: number, vh: number, floor = FLOOR) => width > 0 && (width - GAP) / 2 - rail(vh, true) < floor * (width - rail(vh, false));
+  // size"): below that the boards stack and keep the play size. Both widths are caps from the window alone, measured on
+  // .stage, so the choice never changes with a beat. `wide` is the window above 1200px, where the side column sits right of
+  // a stacked board; the side-by-side width reserves it either way (the user's numbers: stacked at 1000x900).
+  export const FLOOR = 0.55;
+  export const stacks = (width: number, vh: number, wide = true, floor = FLOOR) => {
+    const side = (width - SIDE - 2 * GAP) / 2 - SPLIT_PAD - lane(vh);
+    const play = width - (wide ? SIDE + GAP : 0) - PLAY_PAD - rail(vh);
+    return width > 0 && side < floor * play;
+  };
+  // A board's captions are a block of 3 lines; past that the third reads "+N more" and the full list is the block's title.
+  export const clip = (lines: string[], max = 3) => (lines.length > max ? [...lines.slice(0, max - 1), `+${lines.length - max + 1} more`] : lines);
 </script>
 
 <script lang="ts">
   import { onDestroy, untrack, type Snippet } from "svelte";
   import { settle } from "../lib/motion";
   import { SPEEDS, type Speed } from "../lib/play";
-  import { beatOf, timeline, type Beat, type Side } from "../lib/reveal";
+  import { beatOf, SPLIT, timeline, type Beat, type Diff, type Note, type Side } from "../lib/reveal";
+  import { SEATS } from "../lib/text";
+  import type { ViewPlayer } from "../lib/puzzle";
   import type { Decision } from "../lib/compare";
   import type { Walk } from "../lib/walk";
   import Board from "./Board.svelte";
@@ -41,7 +53,16 @@
   const last = $derived(t.beats.length - 1);
   const frames = $derived({ you: t.you[cur.you], expert: t.expert[cur.expert] });
   const stops = $derived(t.beats.flatMap((b, i) => (b.pause === "stop" ? [i] : [])));
-  const lines = $derived(focus ?? cur.notes.join("\n"));
+  const notes = $derived<Note[]>(focus === undefined ? cur.notes : [focus]);
+  // The note's lines in order, with each run of board differences one three-column table.
+  const parts = $derived(
+    notes.reduce<(string | Diff[])[]>((out, n) => {
+      if (typeof n === "string") out.push(n);
+      else if (Array.isArray(out.at(-1))) (out.at(-1) as Diff[]).push(n);
+      else out.push([n]);
+      return out;
+    }, []),
+  );
 
   onDestroy(settle);
   function jump(to: number) {
@@ -84,24 +105,40 @@
     return best;
   });
 
-  // The boards' area width, for the floor. jsdom has no layout, so `measure` lets a test set it (and the floor).
+  // The stage's width, for the floor. jsdom has no layout, so `measure` lets a test set it (and the floor).
   let measured = $state(0);
-  let forced = $state<{ width: number; floor: number }>();
-  export function measure(width: number, floor = FLOOR) {
-    forced = { width, floor };
+  let forced = $state<{ width: number; floor: number; wide?: boolean }>();
+  export function measure(width: number, floor = FLOOR, wide?: boolean) {
+    forced = { width, floor, wide };
   }
   let vh = $state(innerHeight);
-  const stacked = $derived(stacks(forced?.width ?? measured, vh, forced?.floor));
+  let vw = $state(innerWidth);
+  const stacked = $derived(stacks(forced?.width ?? measured, vh, forced?.wide ?? vw > 1200, forced?.floor));
 
   const split = $derived(cur.split);
   const view = $derived(frames.you.view);
   const sides = $derived(split ? (["you", "expert"] as const) : (["you"] as const));
   const heading = (side: Side) => (!split ? "Both of you" : side === "you" ? "Your turn" : "Expert's turn");
-  const tagsOf = (b: Beat, side: Side) => (split ? b.tags[side] : [...b.tags.you, ...b.tags.expert]);
+  // The first split beat is where the lines part, whichever beat that is (an order swap splits at beat 0).
+  const splitHere = $derived(split && !t.beats[beat - 1]?.split);
+  // Joined, one board shows both lines' tags; split, each shows only its own.
+  const tagsOf = (b: Beat, side: Side) => [...(splitHere ? [SPLIT] : []), ...(split ? b.tags[side] : [...b.tags.you, ...b.tags.expert])];
   const captionsOf = (side: Side) => [...frames[side].caption, ...cur.captions[side]];
+
+  // The zones whose count differs between the two boards, which each board tints in its counts bar.
+  const sizeOf = (p: ViewPlayer, zone: "library" | "graveyard" | "exile") => (zone === "library" ? p.library_count : p[zone].length);
+  const differs = $derived(
+    split ? SEATS.flatMap((s) => (["library", "graveyard", "exile"] as const).filter((z) => sizeOf(frames.you.view[s], z) !== sizeOf(frames.expert.view[s], z)).map((z) => `${s}-${z}`)) : [],
+  );
+
+  // The hover preview of either board, drawn in the side column. It belongs to the beat it was hovered at, as Board keeps
+  // its own with its node: a board that goes away under the pointer never sends the leave.
+  let hovered = $state<{ beat: number; src: string } | null>(null);
+  const preview = $derived(hovered?.beat === beat ? hovered.src : null);
+  const onpreview = (src: string | null) => (hovered = src ? { beat, src } : null);
 </script>
 
-<svelte:window bind:innerHeight={vh} />
+<svelte:window bind:innerHeight={vh} bind:innerWidth={vw} />
 
 <section class="reveal" data-beat={beat}>
   <header class="topbar">
@@ -118,26 +155,42 @@
     </div>
   </header>
 
-  <!-- The strip's column (Task 5) takes the place of play's log column, so the joined board is as big as the play board. -->
-  <div class="stage">
-    <div class="boards" class:stacked class:split bind:clientWidth={measured}>
+  <div class="stage" bind:clientWidth={measured}>
+    <div class="boards" class:stacked class:split>
       {#each sides as side (side)}
+        {@const tags = tagsOf(cur, side)}
+        {@const lines = captionsOf(side)}
         <div class="reveal-board" data-side={side}>
-          <div class="board-head">
+          <div class="board-head" title={[heading(side), ...tags].join(" · ")}>
             <h2>{heading(side)}</h2>
-            {#each tagsOf(cur, side) as tag}<span class="pill tag">{tag}</span>{/each}
+            {#each tags as tag}<span class="pill tag">{tag}</span>{/each}
           </div>
-          {#if captionsOf(side).length}
-            <ul class="captions">{#each captionsOf(side) as line}<li>{line}</li>{/each}</ul>
-          {/if}
-          <Board {walk} onlock={() => {}} show={{ frame: frames[side], animate }} compact={split && !stacked} />
+          <ul class="captions" title={lines.length > 3 ? lines.join("\n") : undefined}>{#each clip(lines) as line}<li>{line}</li>{/each}</ul>
+          <Board {walk} onlock={() => {}} show={{ frame: frames[side], animate }} compact={split && !stacked} {onpreview} {differs} />
         </div>
       {/each}
     </div>
-    <aside class="strip"></aside>
-  </div>
 
-  {#if lines}<p class="note">{lines}</p>{/if}
+    <!-- Never re-created: the same element joined and split, so nothing in it moves at a split. Sticky, so it stays in view
+         while the page scrolls. The graph (Task 5) takes the lower box; the hover preview is drawn over it. -->
+    <aside class="side-col">
+      <div class="note">
+        {#each parts as part}
+          {#if typeof part === "string"}
+            <p>{part}</p>
+          {:else}
+            <div class="grid">
+              <span class="h you">Your board</span><span></span><span class="h">Expert's</span>
+              {#each part as d}<span class="you">{d.you}</span><span class="fact">{d.fact}</span><span>{d.expert}</span>{/each}
+            </div>
+          {/if}
+        {/each}
+      </div>
+      <div class="graph">
+        {#if preview}<img class="preview" src={preview} alt="" />{/if}
+      </div>
+    </aside>
+  </div>
 
   <Comparison {walk} {onjump} current={at} />
 </section>
@@ -156,17 +209,12 @@
     gap: 8px;
     margin-left: auto;
   }
-  /* The same two columns as Board's .arena: the boards, then the strip where play has its log. */
+  /* The same two columns as Board's .arena: the boards, then the side column where play has its log. */
   .stage {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 18rem;
     gap: 12px;
     align-items: start;
-  }
-  @media (max-width: 1200px) {
-    .stage {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
   .boards {
     display: grid;
@@ -180,36 +228,139 @@
   .reveal-board {
     min-width: 0;
   }
+  /* One line of a fixed height, so no beat moves a board; what doesn't fit is cut off, its full text in the title. */
   .board-head {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 8px;
+    gap: 8px;
+    height: 1.75rem;
     margin-bottom: 4px;
+    overflow: hidden;
+    white-space: nowrap;
   }
   h2 {
+    flex: 0 1 auto;
+    min-width: 0;
     margin: 0;
+    overflow: hidden;
     color: var(--gold);
     font: 700 18px/1.2 var(--display);
+    text-overflow: ellipsis;
   }
   .tag {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
     border: 1px solid var(--line);
     color: var(--muted);
+    text-overflow: ellipsis;
   }
+  /* Three lines, empty or not. */
   .captions {
+    height: 51px;
     margin: 0 0 4px;
     padding: 0;
+    overflow: hidden;
     color: #aeb6c4;
     font-size: 13px;
+    line-height: 17px;
     list-style: none;
   }
+  .captions li {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .side-col {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: min(calc(100vh - 1rem), 42rem);
+    min-width: 0;
+  }
+  /* About 5 lines: the header row, 4 facts and "And N more". More scrolls inside, so nothing under it moves. */
   .note {
-    margin: 10px 0;
-    padding: 8px 12px;
+    box-sizing: border-box;
+    flex: none;
+    height: 7.5rem;
+    padding: 8px 10px;
+    overflow-y: auto;
     border: 1px solid var(--gold);
     border-radius: 8px;
     background: #000a;
-    font-size: 14px;
+    font-size: 13px;
+    line-height: 17px;
+  }
+  .note p {
+    margin: 0;
     white-space: pre-line;
+  }
+  /* Your value, the fact, the expert's value. */
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr) minmax(0, 4fr);
+    gap: 0 8px;
+  }
+  .grid > span {
+    overflow-wrap: anywhere;
+  }
+  .grid .you {
+    text-align: right;
+  }
+  .grid .fact {
+    color: var(--muted);
+    text-align: center;
+  }
+  .grid .h {
+    color: var(--gold);
+    font-size: 11px;
+  }
+  /* Task 5's graph takes this box. */
+  .graph {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+  .preview {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 100;
+    max-width: 100%;
+    max-height: 100%;
+    translate: -50% -50%;
+    border-radius: 4.5% / 3.2%;
+    box-shadow: 0 10px 40px #000;
+    pointer-events: none;
+  }
+
+  /* Up to 1200px the side column is a sticky band above the boards (the note and the graph side by side), so the boards
+     keep the window's width. Last, so it wins over the column's own rules above. */
+  @media (max-width: 1200px) {
+    .stage {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .side-col {
+      order: -1;
+      z-index: 20;
+      flex-direction: row;
+      height: 9rem;
+      padding: 4px 0;
+      background: var(--bg);
+    }
+    .note {
+      flex: 1;
+      height: auto;
+    }
+    .side-col .preview {
+      top: 100%;
+      left: auto;
+      right: 0;
+      max-height: 60vh;
+      translate: none;
+    }
   }
 </style>

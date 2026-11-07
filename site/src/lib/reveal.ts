@@ -95,14 +95,19 @@ export function inStep(you: LineFrame[], expert: LineFrame[]): Paired[] {
 }
 
 export type Side = "you" | "expert";
+// A board difference is a row of three (your value, the fact, the expert's value) for the note's grid; everything else a
+// beat says (a decision's note, MATCHED, "And N more differences") is one line of text.
+export type Diff = { fact: string; you: string; expert: string };
+export type Note = string | Diff;
 const SIDES: Side[] = ["you", "expert"];
 // `captions`: extra caption lines for a board that waits (a step it skips).
-export type Beat = { you: number; expert: number; split: boolean; pause: Pause; notes: string[]; tags: Record<Side, string[]>; captions: Record<Side, string[]> };
+export type Beat = { you: number; expert: number; split: boolean; pause: Pause; notes: Note[]; tags: Record<Side, string[]>; captions: Record<Side, string[]> };
 export type Timeline = { you: LineFrame[]; expert: LineFrame[]; beats: Beat[]; rows: Row[] };
 
 export const MATCHED = "You and the expert made the same plays all turn";
 export const MERGED = "Your line and the expert's meet again here";
 export const ELSEWHERE = "The boards also differ in the library or mana pool";
+export const SPLIT = "Lines split here";
 export const LOCKED = "You locked in here", SIMULATED = "Blocks simulated", UNTIMED = "Timing not recorded";
 
 // Step frames carry no `at`, so only a decision board answers a path position. A decision that has no board of its own
@@ -119,7 +124,8 @@ export function beatOf(t: Timeline, side: Side, step: number): number {
 
 const isLand = (p: Puzzle, c: ViewCard) => !isCreature(c) && !!c.name && !!p.cards[c.name]?.land;
 const untappedLands = (p: Puzzle, v: View) => v.expert.battlefield.filter((c) => !c.tapped && isLand(p, c)).length;
-const versus = (label: string, a: string | number, b: string | number) => `${label}: ${a} on your board; ${b} on the expert's`;
+const ABSENT = "—", PRESENT = "on the board";
+const versus = (fact: string, you: string | number, expert: string | number): Diff => ({ fact, you: String(you), expert: String(expert) });
 const landsLine = (p: Puzzle, you: View, expert: View) => {
   const [a, b] = [untappedLands(p, you), untappedLands(p, expert)];
   return a === b ? [] : [versus("Untapped lands", a, b)];
@@ -144,8 +150,8 @@ const copies = (p: Puzzle, v: View): Copy[] =>
   );
 
 // The two boards' differences as facts, never a reason. The seat `expert` is the player in both games.
-export function boardNotes(p: Puzzle, you: View, expert: View): string[] {
-  const lines: string[] = [];
+export function boardNotes(p: Puzzle, you: View, expert: View): Note[] {
+  const lines: Diff[] = [];
   const differ = (label: string, a: number, b: number) => a === b || lines.push(versus(label, a, b));
   differ("Life", you.expert.life, expert.expert.life);
   differ("The opponent's life", you.opponent.life, expert.opponent.life);
@@ -161,8 +167,8 @@ export function boardNotes(p: Puzzle, you: View, expert: View): string[] {
     const label = `${c.seat === "opponent" ? "The opponent's " : ""}${c.name}${IN_ZONE[c.zone]}`;
     const tapped = [...a, ...b].some((x) => x.tapped);
     const state = (xs: Copy[]) => xs.map((x) => x.detail || (tapped ? "untapped" : "as printed")).sort().join(" and ");
-    if (!a.length) lines.push(`${label}: on the expert's board only`);
-    else if (!b.length) lines.push(`${label}: on your board only`);
+    if (!a.length) lines.push(versus(label, ABSENT, PRESENT));
+    else if (!b.length) lines.push(versus(label, PRESENT, ABSENT));
     else if (a.length !== b.length) lines.push(versus(label, a.length, b.length));
     else if (c.zone === "battlefield" && state(a) !== state(b)) lines.push(versus(label, state(a), state(b)));
   }
@@ -170,7 +176,7 @@ export function boardNotes(p: Puzzle, you: View, expert: View): string[] {
 }
 
 const optionAt = (n: PuzzleNode, index: number) => n.options.find((o) => o.index === index);
-const add = (b: Beat, ...notes: string[]) => notes.forEach((n) => b.notes.includes(n) || b.notes.push(n));
+const add = (b: Beat, ...notes: Note[]) => notes.forEach((n) => b.notes.some((m) => JSON.stringify(m) === JSON.stringify(n)) || b.notes.push(n));
 
 // The Reveal's beats: what the board pair shows at each press of Next. Both lines share the beats until their paths part;
 // from there `inStep` pairs their steps, and the beats join again where the lines reach the same board by the same

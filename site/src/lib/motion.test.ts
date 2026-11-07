@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { card, hidden, land, view } from "../test/fixture";
-import { drawn, flashesRed, leaving, pairs } from "./motion";
+import { drawn, flashesRed, glide, leaving, pairs } from "./motion";
 import type { Frame } from "./play";
 
 const frame = (v: ReturnType<typeof view>, final = false): Frame => ({ view: v, edge: 0, final });
@@ -98,5 +98,33 @@ describe("flashesRed", () => {
     expect(flashesRed({ ...frame(view()), step: step("trigger"), merged: [step("damage")] })).toBe(true);
     expect(flashesRed({ ...frame(view()), step: step("resolve") })).toBe(false);
     expect(flashesRed(frame(view()))).toBe(false);
+  });
+});
+
+// A pile is a card-sized box a ghost shrinks into; a split board's count is a line of text, which a scale would stretch.
+describe("glide to a count", () => {
+  const fly = (counted: boolean) => {
+    const calls: Keyframe[][] = [];
+    Element.prototype.animate = function (frames: Keyframe[]) {
+      calls.push(frames);
+      return { finish() {}, onfinish: null } as unknown as Animation;
+    } as unknown as Element["animate"];
+    window.matchMedia = (() => ({ matches: false })) as unknown as typeof window.matchMedia;
+    const table = document.createElement("div");
+    const dest = table.appendChild(document.createElement("span"));
+    dest.setAttribute("data-zone", "opponent-graveyard");
+    if (counted) dest.setAttribute("data-count", "");
+    dest.getBoundingClientRect = () => new DOMRect(300, 0, 80, 16);
+    const ghost = document.createElement("div");
+    const s = { rects: new Map([[20, new DOMRect(100, 100, 40, 56)]]), ghosts: new Map([[20, { el: ghost, to: "opponent-graveyard" }]]) };
+    glide(table, s, view(), frame(view()), 100);
+    delete (Element.prototype as Partial<Element>).animate;
+    delete (window as Partial<Window>).matchMedia;
+    return calls[0][1].transform as string;
+  };
+
+  it("travels to a count's centre without scaling, and scales into a pile", () => {
+    expect(fly(true)).toBe("translate(220px, -120px) scale(1)");
+    expect(fly(false)).toBe("translate(220px, -120px) scale(2)");
   });
 });

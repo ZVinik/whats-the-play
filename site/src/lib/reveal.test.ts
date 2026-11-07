@@ -3,7 +3,7 @@ import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/f
 import { endKey } from "./compare";
 import { logLines, type Diff, type RunStep } from "./play";
 import type { Option, Puzzle, View } from "./puzzle";
-import { beatOf, boardNotes, ELSEWHERE, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, SIMULATED, timeline, UNTIMED, type LineFrame, type Timeline } from "./reveal";
+import { beatOf, boardNotes, ELSEWHERE, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, SIMULATED, timeline, UNTIMED, type LineFrame, type Note, type Timeline } from "./reveal";
 import { phaseStep } from "./text";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
@@ -121,6 +121,7 @@ twoLines.nodes[0].options[1].steps = lateSteps();
 twoLines.nodes[1].options[0].steps = lateSteps();
 
 const t = (path: number[]) => timeline(fixture, path);
+const text = (n: Note) => (typeof n === "string" ? n : `${n.you} ${n.fact} ${n.expert}`);
 const sides = (x: Timeline) => x.beats.map((b) => [b.you, b.expert, b.split]);
 
 describe("timeline", () => {
@@ -161,7 +162,7 @@ describe("timeline", () => {
   it("stops where the differences change, not at every step", () => {
     const x = timeline({ ...twoLines, expert_path: [0, 0] }, [1]);
     expect(x.beats[2].pause).toBe("stop"); // Bears resolved: the first difference
-    expect(x.beats[2].notes).toContain("Grizzly Bears: on the expert's board only");
+    expect(x.beats[2].notes).toContainEqual({ fact: "Grizzly Bears", you: "—", expert: "on the board" });
     expect(x.beats[3].pause).not.toBe("stop"); // main 2: the same difference
   });
 
@@ -187,7 +188,7 @@ describe("timeline", () => {
 
   it("never gives a reason in any note", () => {
     for (const path of [fixture.expert_path, [1, 1, 0], [1], [0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0]])
-      for (const b of t(path).beats) for (const n of b.notes) expect(n).not.toMatch(/\b(so|because|too late|was the difference|better|should)\b/i);
+      for (const b of t(path).beats) for (const n of b.notes) expect(text(n)).not.toMatch(/\b(so|because|too late|was the difference|better|should)\b/i);
   });
 });
 
@@ -198,9 +199,9 @@ describe("boardNotes", () => {
     const you = view({ opponent: { life: 18 }, expert: { battlefield: [card(4, "Grizzly Bears")] } });
     const expert = view({ opponent: { life: 17 }, expert: { battlefield: [card(4, "Grizzly Bears", { counters: { P1P1: 1 }, power: 3, toughness: 3 }), card(7, "Patient Instructor", { power: 1, toughness: 3 })] } });
     expect(boardNotes(p, you, expert)).toEqual([
-      "The opponent's life: 18 on your board; 17 on the expert's",
-      "Grizzly Bears: as printed on your board; +1/+1 counter, 3/3 on the expert's",
-      "Patient Instructor: on the expert's board only",
+      { fact: "The opponent's life", you: "18", expert: "17" },
+      { fact: "Grizzly Bears", you: "as printed", expert: "+1/+1 counter, 3/3" },
+      { fact: "Patient Instructor", you: "—", expert: "on the board" },
     ]);
   });
 
@@ -211,23 +212,23 @@ describe("boardNotes", () => {
     const you = view({ expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Grizzly Bears")], hand: [shock] } });
     const expert = view({ expert: { battlefield: [card(4, "Grizzly Bears")], graveyard: [shock] } });
     expect(boardNotes(p, you, expert)).toEqual([
-      "Grizzly Bears: 2 on your board; 1 on the expert's",
-      "Shock, in hand: on your board only",
-      "Shock, in the graveyard: on the expert's board only",
+      { fact: "Grizzly Bears", you: "2", expert: "1" },
+      { fact: "Shock, in hand", you: "on the board", expert: "—" },
+      { fact: "Shock, in the graveyard", you: "—", expert: "on the board" },
     ]);
     const tapped = view({ expert: { battlefield: [card(4, "Grizzly Bears", { tapped: true })] } });
-    expect(boardNotes(p, tapped, view({ expert: { battlefield: [card(4, "Grizzly Bears")] } }))).toEqual(["Grizzly Bears: tapped on your board; untapped on the expert's"]);
+    expect(boardNotes(p, tapped, view({ expert: { battlefield: [card(4, "Grizzly Bears")] } }))).toEqual([{ fact: "Grizzly Bears", you: "tapped", expert: "untapped" }]);
   });
 
   it("counts untapped lands but never words which land is tapped, and caps the note at four lines", () => {
     const p = puzzle([node(0, "end", view())], { cards: { Mountain: { ...info("Mountain"), land: true }, Forest: { ...info("Forest"), land: true } } });
     const lands = (tapped: number) => view({ expert: { battlefield: [land(11, "Mountain", { tapped: tapped === 11 }), land(12, "Forest", { tapped: tapped === 12 })] } });
     expect(boardNotes(p, lands(11), lands(12))).toEqual([]);
-    expect(boardNotes(p, lands(11), lands(0))).toEqual(["Untapped lands: 1 on your board; 2 on the expert's"]);
+    expect(boardNotes(p, lands(11), lands(0))).toEqual([{ fact: "Untapped lands", you: "1", expert: "2" }]);
     const six = view({ expert: { battlefield: ["A", "B", "C", "D", "E", "F"].map((n, i) => card(30 + i, n)) } });
     const notes = boardNotes(p, six, view());
     expect(notes).toHaveLength(5);
-    expect(notes[0]).toBe("A: on your board only");
+    expect(notes[0]).toEqual({ fact: "A", you: "on the board", expert: "—" });
     expect(notes[4]).toBe("And 2 more differences");
   });
 
@@ -308,7 +309,7 @@ describe("review fixes", () => {
   it("adds the untapped-lands line to the matched note when the end boards' counts differ", () => {
     const x = timeline(payTwo, [0, 1]);
     expect(x.beats.every((b) => !b.split)).toBe(true);
-    expect(x.beats.at(-1)!.notes).toEqual([MATCHED, "Untapped lands: 0 on your board; 1 on the expert's"]);
+    expect(x.beats.at(-1)!.notes).toEqual([MATCHED, { fact: "Untapped lands", you: "0", expert: "1" }]);
   });
 
   it("says the boards differ elsewhere when no note words the difference", () => {
@@ -357,9 +358,10 @@ describe("review fixes", () => {
     const p = structuredClone(twoLines);
     p.nodes[1].options[0].steps = [step("phase", { phase: "MAIN2", opponent: { life: 18 } }, { phase: "MAIN2" }), step("phase", { phase: "END_OF_TURN", opponent: { life: 17 } }, { phase: "END_OF_TURN" })];
     const x = timeline({ ...p, expert_path: [0, 0] }, [1]);
-    expect(x.beats[2].notes).not.toContain("The opponent's life: 19 on your board; 18 on the expert's");
+    const life = { fact: "The opponent's life", you: "19", expert: "18" };
+    expect(x.beats[2].notes).not.toContainEqual(life);
     expect(x.beats[3].pause).toBe("stop"); // main 2: the opponent's life now differs too
-    expect(x.beats[3].notes).toContain("The opponent's life: 19 on your board; 18 on the expert's");
+    expect(x.beats[3].notes).toContainEqual(life);
   });
 
   it("stays split where the boards match but the plays left differ", () => {
