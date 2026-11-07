@@ -1807,6 +1807,15 @@ describe("Board display mode", () => {
     expect(target.querySelector(".preview")).toBeNull();
   });
 
+  // Reveal rebuilds `show` on every beat, for a board whose frame stayed the same too; the card under the pointer is still there.
+  it("in display mode keeps the hover when the same frame comes again", () => {
+    const first = framed(stateOf(9));
+    const r = display(first);
+    hoverCard(4);
+    r.show = { frame: first.frame, animate: true };
+    expect(target.querySelector(".preview")).not.toBeNull();
+  });
+
   it("in display mode follows a new frame", () => {
     const r = display(framed(stateOf(9)));
     expect(target.querySelector('[data-card="20"]')).not.toBeNull();

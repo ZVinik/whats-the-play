@@ -1,6 +1,6 @@
 <script lang="ts">
   import Board from "./components/Board.svelte";
-  import Comparison from "./components/Comparison.svelte";
+  import Reveal from "./components/Reveal.svelte";
   import Credits from "./components/Credits.svelte";
   import { parseRoute } from "./lib/route";
   import { loadPuzzle } from "./lib/puzzle";
@@ -49,11 +49,12 @@
 
 <main>
   {#if route.page === "puzzle" && walk && !error}
-    <!-- A disabled fieldset disables every button inside, so Lock in freezes the board without Board knowing. -->
-    <fieldset disabled={locked}>
-      <Board bind:walk bind:speed {locked} onlock={() => (locked = true)}>{@render title()}</Board>
-    </fieldset>
-    {#if locked}<Comparison {walk} />{/if}
+    {#if locked}
+      <!-- Lock in is final: the Reveal replays the turn in the board's place and holds the Comparison. -->
+      <Reveal {walk} bind:speed>{@render title()}</Reveal>
+    {:else}
+      <Board bind:walk bind:speed onlock={() => (locked = true)}>{@render title()}</Board>
+    {/if}
   {:else}
     <header class="topbar">{@render title()}</header>
     {#if route.page === "list"}
@@ -86,18 +87,12 @@
     margin: 0 auto;
     padding: 8px 20px 24px;
   }
-  fieldset {
-    border: 0;
-    margin: 0;
-    padding: 0;
-    min-width: 0;
-  }
   .topbar {
     display: flex;
     align-items: center;
     min-height: 40px;
   }
-  /* The title is rendered here and, on a puzzle, inside Board's top bar: :global reaches it in both. */
+  /* The title is rendered here and, on a puzzle, inside Board's or the Reveal's top bar: :global reaches it in both. */
   main :global(h1) {
     margin: 0 12px 0 0;
     font: 700 24px/1 var(--display);

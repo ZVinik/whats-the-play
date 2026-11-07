@@ -1,20 +1,14 @@
 <script lang="ts">
   import { compare, endSummary, type Decision, type EndSide } from "../lib/compare";
-  import { describe, phaseStep, STEPS } from "../lib/text";
-  import { nodesOf, type Walk } from "../lib/walk";
+  import type { Side } from "../lib/reveal";
+  import { phaseStep, STEPS } from "../lib/text";
+  import type { Walk } from "../lib/walk";
 
-  let { walk }: { walk: Walk } = $props();
+  // `onjump` is the Reveal's: a chip names its side and decision. `current` is the column the Reveal is at.
+  let { walk, onjump, current }: { walk: Walk; onjump?: (side: Side, d: Decision | undefined) => void; current?: number } = $props();
 
   const puzzle = $derived(walk.puzzle);
   const result = $derived(compare(puzzle, walk.path));
-  const line = $derived.by(() => {
-    const nodes = nodesOf(puzzle, puzzle.expert_path);
-    return puzzle.expert_path.map((index, i) => ({
-      text: describe(nodes[i].options.find((o) => o.index === index)!, nodes[i], puzzle),
-      // `uncompared` holds positions in expert_path, the steps the real game never showed.
-      simulated: puzzle.uncompared.includes(i),
-    }));
-  });
   const ends = $derived(result.sameEnd ? null : { you: endSummary(puzzle, walk.path), expert: endSummary(puzzle, puzzle.expert_path) });
 
   const LABEL = {
@@ -54,20 +48,20 @@
     {/if}
   </header>
 
-  <table>
-    <thead><tr><th>Step</th><th>You</th><th>Expert</th><th>Result</th><th>Note</th></tr></thead>
-    <tbody>
-      {#each result.rows as row}
-        <tr>
-          <td class="step">{stepOf(row.you ?? row.expert)}</td>
-          <td>{row.you ? said(row.you) : "—"}</td>
-          <td>{row.expert ? said(row.expert) : "—"}</td>
-          <td><span class="result {row.status}">{LABEL[row.status]}</span></td>
-          <td class="note">{row.note}</td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
+  <!-- One column per row on a subgrid, so the step, both chips and the result line up across columns whatever a chip's text. -->
+  <div class="decisions" role="group" aria-label="Decisions">
+    <div class="labels"><span></span><span>You</span><span>Expert</span><span></span></div>
+    {#each result.rows as row, i}
+      <div class="col" class:current={i === current}>
+        <span class="step">{stepOf(row.you ?? row.expert)}</span>
+        {#each ["you", "expert"] as const as side}
+          {@const d = row[side]}
+          <button type="button" class="chip {side} {row.status}" title={row.note} disabled={!d} onclick={() => onjump?.(side, d)}>{d ? said(d) : "—"}</button>
+        {/each}
+        <span class="result {row.status}">{LABEL[row.status]}</span>
+      </div>
+    {/each}
+  </div>
 
   {#if ends}
     <h3>Where the turn ended</h3>
@@ -85,20 +79,8 @@
     <p class="sim">The expert's board shows a guess for where the +1/+1 counter went; the real game didn't record it.</p>
   {/if}
 
-  <div class="expert">
-    <div>
-      <h3>The expert's line</h3>
-      <ol>
-        {#each line as step}
-          <li>{step.text}{#if step.simulated}<span class="tag">simulated: unknown in the real game</span>{/if}</li>
-        {/each}
-      </ol>
-    </div>
-    <div>
-      <h3>The expert's held-up plays</h3>
-      <p>{puzzle.held_up?.length ? puzzle.held_up.join(", ") : puzzle.held_up ? "none" : "not graded"}</p>
-    </div>
-  </div>
+  <h3>The expert's held-up plays</h3>
+  <p class="held">{puzzle.held_up?.length ? puzzle.held_up.join(", ") : puzzle.held_up ? "none" : "not graded"}</p>
 </section>
 
 <style>
@@ -160,14 +142,69 @@
     color: var(--ink);
     font-size: 13px;
   }
+  .decisions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(11rem, 1fr);
+    grid-template-columns: 3.5rem;
+    grid-template-rows: auto auto auto auto;
+    gap: 6px 8px;
+    padding-bottom: 6px;
+    overflow-x: auto;
+  }
+  .labels,
+  .col {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+  }
+  .labels {
+    color: var(--muted);
+    font-size: 12px;
+    align-items: center;
+  }
+  .col {
+    padding: 6px;
+    border-radius: 10px;
+    outline: 2px solid transparent;
+  }
+  .col.current {
+    outline-color: var(--gold);
+  }
   .step {
     color: #e5cf9c;
+    font-size: 12px;
     font-weight: 700;
     white-space: nowrap;
   }
-  .note {
-    color: #aeb6c4;
-    white-space: pre-line;
+  .col .chip {
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-left-width: 4px;
+    border-radius: 8px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .col .chip:disabled {
+    color: var(--muted);
+    border-style: dashed;
+    cursor: default;
+  }
+  .chip.same {
+    border-left-color: #3fa36b;
+  }
+  .chip.different {
+    border-left-color: var(--diff);
+  }
+  .chip.only_you,
+  .chip.only_expert {
+    border-left-color: var(--miss);
+  }
+  .result {
+    justify-self: start;
   }
   .result,
   .pill.same {
@@ -206,21 +243,7 @@
   .ends .differs td {
     color: #f2cd78;
   }
-  .expert {
-    display: grid;
-    grid-template-columns: 2fr 1fr;
-    gap: 24px;
-  }
-  .expert ol {
+  .held {
     margin: 0;
-    padding-left: 1.3rem;
-  }
-  .expert p {
-    margin: 0;
-  }
-  .tag {
-    margin-left: 8px;
-    color: var(--muted);
-    font-size: 12px;
   }
 </style>
