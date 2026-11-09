@@ -946,6 +946,57 @@ The data is all there; three things put it on the wrong beats: the targets node'
 - [ ] **Step 4: Stability:** Reveal (gateA/reveal.mjs, all 43, four sizes and scale 1.5) and play (gateA/stability.mjs, four sizes): 0 failures expected. Report how many frames the resolve fold removed across the 43 expert lines, and that every expert line still self-compares (the site's `compare` tests).
 - [ ] **Step 5: Commit** `fix(site): the Reveal's boards play by play; Next plays to the next stop; a death shows with its resolve`.
 
+### Amendment 7 (2026-11-09, Gate B, after Task 5c): a dot for every beat, and no beat where nothing happens
+
+**Why.** After Task 5c the user saw Crude Bent Blade's cast "with no nodes": the graph draws a row only at a stop (Branches ~23), and Task 5c dropped the difference-list stops that used to give those beats rows. Listing HOB-003's 16 beats for the user's line (Ravening Warg, Crude Bent Blade, attack with the Goblin Army into the AI's Warg block; path `[1, 1, 2, 1]`), the user found every beat sensible except two where nothing happens:
+- **Beat 5:** both lines' decision boards after the first spell resolved, the same boards as beat 4's (the node's state is the last step's view). Its fallback note was just "Main 1".
+- **Beat 14:** the expert's `combat_end` frame (the attackers step back) beside the user's held damage board.
+
+The dump also showed the fallback reading "You: You cast Ravening Warg. The expert: You cast Pinecone Strike…" (captions are in the player's voice) and the expert's tag "Timing not recorded" pushed twice (two untimed plays; Reveal.svelte ~127 renders the list as is).
+
+**User's rulings (2026-11-09):**
+- **Every beat is a row in the graph** (a dot on each lane), not only the stops. Playback is unchanged: Next plays to the next stop and the marker moves down the rows.
+- **No beat where nothing happens:** beats 5 and 14 go.
+- **Verification is light this time:** the Reveal and play stability checks run on a handful of puzzles at 1600×1000 only (HOB-003, HOB-009, HOB-014, HOB-020, HOB-025), not all 43 at every size; the final whole-branch review's checks cover the rest.
+
+**Claude's calls:**
+- **Rows (Branches ~19–33):** drop the `b.pause !== "stop"` filter; every beat is a row. A stop row's dot is the full dot; a step or hold row's dot is smaller (r 4 against 6) so the stops still read as stops. Phase marks, the cast band and the spanning marker work per row as now. `ROW` stays 34px unless a 40-beat line makes the graph unreadable; the graph already scrolls.
+- **A decision board identical to the board before it gets no frame of its own in the Reveal** (`lineFrames`, reveal.ts): when a run's last frame (the node's state, carrying `at`) shows the same board as the frame before it (play.ts's `sameBoard`, phase ignored), that last frame is dropped and the frame before it carries its `at` and its `"stop"`. Play is unchanged (its run ends on the node's own board, where the player acts). Where the decision board differs (a new phase, as at the attack declaration), it stays.
+- **`combat_end` never gets a frame of its own** (play.ts `absorbed`): it folds into the next frame always, not only when the board is unchanged, so the attackers step back with the next board (main 2 or the end). Play and Reveal alike (the user ruled one rule for both in Amendment 6).
+- **The fallback note drops the player's voice:** a leading "You " is cut ("You cast X" → "cast X") and a leading "Your " too ("Your Goblin Army attacks" → "Goblin Army attacks"), so the note reads "You: cast Ravening Warg. The expert: cast Pinecone Strike on the opponent's Ravening Warg".
+- **Tags are pushed once:** `UNTIMED`, `SIMULATED`, `LOCKED` are added only if absent (reveal.ts ~222–235).
+
+**Technical review of Amendment 7 (2026-11-09, Opus): ready after fixes; overrides the calls above.**
+- **Blocker, fixed: compare whole views, phase included** (`JSON.stringify(a) === JSON.stringify(b)`), not `sameBoard` (which ignores phase, play.ts ~40): a declare-attackers decision board must keep its frame so the ladder shows combat. Beat 5 (Main 1 → Main 1) still drops. Exact equality also keeps the node state's own card IDs on the kept frame, so motion's `pairs()` (motion.ts ~33), `meets`' `endKey`, `frameOf` and `decisive` are unaffected. If key order ever differed between a node state and an `applyStep` result the rule would silently never fire: Step 3's 14 beats is a hard check.
+- **Where:** in `lineFrames` (reveal.ts ~32–53) drop the frame from `run` right after it is built, before `answers` and the `forEach`, so the existing `last` logic gives the new last frame `at = end`, `"stop"` and the full `logLines(p, prefix)` caption (nothing lost: the full log covers the dropped frame's lines). Only when `run.length > 1`, the last frame has no `merged`, and the run ends at a decision (`k < decisions.length`); the end-of-turn run and a locked-in last run keep theirs. Guard `answers` (~36): a casting node whose only frame was the dropped one gets the new last frame, not frame 0.
+- **Comments now false, to update:** play.ts ~38 ("node states are never compared") and reveal.ts ~19 ("draws the boards play drew").
+- **Fallback wording:** the "You "/"Your " cut applies only on split beats, inside the `You:` / `The expert:` strings (~253); a joined beat's note keeps the caption as is.
+- **Branches:** rows are ~22–39 (the stop filter ~28). Reword comment ~7 ("one row per stop"), `aria-label` ~105 ("The turn's beats"), the band comment ~22–23 ("the frames this beat newly shows"), and the test title at Branches.test.ts ~34. **Tab stops only on stop rows** (Claude's call: a keyboard user steps stop to stop, as Next does); every row keeps its pointer target and tooltip, and a step row's tooltip is the step name plus each side's action, from the same helper as the fallback note.
+- Checked sound: folding `combat_end` (not a boundary; `keepEnd` reads steps, so the "End of combat" and Cleanup log lines are unchanged; attackers step back with the next frame); a "This line skips End of Combat" caption may disappear (report it); scrub, `onjump`, `current` and `follow` work with rows = beats; only UNTIMED can push twice.
+
+**Limited review of Amendment 7 (2026-11-09, Opus): not ready until the phase blocker (the same one, fixed above) — ~400 HOB edges into an `attackers` node run cast → resolve → phase, and a phase-blind compare would put the attack declaration on a main 1 board.** Also:
+- A reveal.test case: cast → resolve → phase into an attackers node keeps its decision frame (the phase step stays in its `merged`, its `boundaryStep` and phase mark kept).
+- The voice cut skips life lines ("You: 20 → 16", "The opponent: …"): the action helper never takes a line matching `/^(You|The opponent): \d/` (rare, since it prefers cast and resolve lines).
+- End of combat: all 1,582 HOB `combat_end` diffs hold only `combat` or nothing, so nothing is lost; in 204 edges the next kept frame is Cleanup, where attackers step back and end-of-turn effects end in one board (correct, noted in the report). Deferred: recheck when a set brings until-end-of-combat effects.
+- Rows per beat with smaller step dots: reads right. Dropping a same-phase decision board: fine (same board, empty stack).
+
+**From Task 5c's stability run (Claude's call):** on stacked split boards (1280×720: HOB-015, 021, 022, 033; scale 1.5: also 006, 040) the second board grows 4px at a stop on a trigger frame: the trigger's text wraps to 3 lines in the rail's stack and overflows `.middle`. Task 5d clamps a rail stack item's text to 2 lines (`-webkit-line-clamp`, full text in its `title`); card size is untouched. Step 4 adds the Reveal check on those six puzzles at 1280×720 and scale 1.5.
+
+**Task 5d: a dot for every beat (site only)**
+
+**Files:**
+- Modify: `site/src/components/Branches.svelte` rows ~19–33, dots and CSS.
+- Modify: `site/src/lib/reveal.ts` `lineFrames`, the fallback note (~253), the tag pushes (~222–235).
+- Modify: `site/src/lib/play.ts` `absorbed` (~65) and its comment.
+- Test: Branches.test.ts (a row per beat; stop rows' dots larger), reveal.test.ts (a decision board equal to the frame before it gives no frame and that frame carries `at` and stop; one that differs keeps its frame; the fallback text without "You"/"Your"; a tag once), play.test.ts `merged frames` (combat_end folds into the next frame even when it changes the board). Existing tests whose counts change are updated, each explained in the report.
+
+**Steps:**
+- [ ] **Step 1:** failing tests; run, expect FAIL.
+- [ ] **Step 2:** implement; site checks (vitest, svelte-check).
+- [ ] **Step 3:** print HOB-003's beats on the user's line (path `[1, 1, 2, 1]`, then pass or the first option): 14 beats, the old beats 5 and 14 gone; every beat a graph row.
+- [ ] **Step 4: Light stability** (user, 2026-11-09): gateA/reveal.mjs and gateA/stability.mjs on HOB-003, HOB-009, HOB-014, HOB-020, HOB-025 at 1600×1000 only: 0 failures. Screenshot HOB-003's side column at 1600×1000.
+- [ ] **Step 5: Commit** `fix(site): a graph row for every beat; no beat where nothing happens`.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
