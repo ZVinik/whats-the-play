@@ -126,6 +126,33 @@ describe("Branches", () => {
     expect(onjump).toHaveBeenCalledTimes(3);
   });
 
+  it("a drag ends on cancel or lost capture; other buttons, presses beside the groove and a second finger start none", () => {
+    const { rows, onjump } = render([1, 1, 0]);
+    const svg = target.querySelector("svg")!;
+    svg.getBoundingClientRect = () => ({ top: 100, left: 50, width: 200, height: 400, right: 250, bottom: 500, x: 50, y: 100, toJSON() {} });
+    svg.setPointerCapture = vi.fn();
+    const at = (type: string, row: number, extra = {}) =>
+      svg.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 50 + 108, clientY: 100 + 18 + 34 * row, button: 0, ...extra }));
+    at("pointerdown", 0, { button: 2 });
+    at("pointerdown", 0, { clientX: 50 + 10 });
+    expect(onjump).not.toHaveBeenCalled();
+    for (const end of ["pointercancel", "lostpointercapture"]) {
+      at("pointerdown", 0);
+      at("pointerdown", 2); // a second finger
+      expect(onjump).toHaveBeenLastCalledWith(rows[0]);
+      at(end, 0);
+      at("pointermove", 3);
+      expect(onjump).toHaveBeenLastCalledWith(rows[0]);
+      onjump.mockClear();
+    }
+    svg.setPointerCapture = () => {
+      throw new Error("no capture");
+    };
+    at("pointerdown", 1);
+    at("pointermove", 3);
+    expect(onjump.mock.calls).toEqual([[rows[1]]]);
+  });
+
   it("marks the current row: the earlier stop when the beat falls between two", () => {
     render([1, 1, 0], 2, vi.fn(), (t) => (t.beats[2].pause = "step")); // beats 1 and 3 are stops: rows 1 and 2
     expect(all(".ring").map((r) => r.getAttribute("data-row"))).toEqual(["1"]);

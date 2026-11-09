@@ -107,6 +107,7 @@ describe("Reveal", () => {
     Object.defineProperties(scroller, { clientHeight: { value: 60 }, scrollTop: { get: () => top, set: (v) => (top = v) } });
     const svg = target.querySelector("svg")!;
     svg.getBoundingClientRect = () => ({ top: 0, left: 0, width: 200, height: 400, right: 200, bottom: 400, x: 0, y: 0, toJSON() {} });
+    svg.setPointerCapture = () => {}; // jsdom has none, and a drag needs it
     const press = (type: string, row: number) => svg.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 108, clientY: 18 + 34 * row, button: 0 }));
     press("pointerdown", 0);
     press("pointermove", 6);

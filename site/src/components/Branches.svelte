@@ -65,15 +65,21 @@
   };
 
   // The jump happens on pointerdown: once the pointer is captured the click goes to the svg, not the dot. Only the track
-  // scrubs, so a finger beside it scrolls the graph.
+  // scrubs, so a finger beside it scrolls the graph. A drag needs the capture: without it a missed pointerup would leave
+  // hovering jumping the boards. A second finger never restarts one.
   let svg: SVGSVGElement | undefined = $state();
   let dragging = false, dragRow = -1;
   function scrub(e: PointerEvent, start = false) {
     const r = svg!.getBoundingClientRect();
-    if (start && (e.button !== 0 || e.clientX < r.left + TRACK_X || e.clientX > r.left + TRACK_X + TRACK_W)) return;
+    if (start && (dragging || e.isPrimary === false || e.button !== 0 || e.clientX < r.left + TRACK_X || e.clientX > r.left + TRACK_X + TRACK_W)) return;
     const k = Math.max(0, Math.min(rows.length - 1, Math.round((e.clientY - r.top - TOP) / ROW)));
-    if (start) (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-    dragging = true;
+    if (start)
+      try {
+        (e.currentTarget as Element).setPointerCapture(e.pointerId);
+        dragging = true;
+      } catch {
+        // no capture: the press still jumps, but starts no drag
+      }
     if (start || k !== dragRow) onjump(rows[k].beat);
     dragRow = k;
   }
