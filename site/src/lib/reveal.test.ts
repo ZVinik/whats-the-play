@@ -207,23 +207,23 @@ describe("timeline", () => {
 
   it("splits at the first move that differs and moves the lines in step after it", () => {
     const x = t([1, 1, 0]); // Mountain, then pass instead of Shock, then no attack
-    expect(sides(x)).toEqual([[0, 0, false], [1, 1, true], [1, 2, true], [2, 3, true], [2, 4, true], [3, 5, true]]);
-    expect(x.beats[1].pause).toBe("stop");
-    expect(x.beats[1].notes[0]).toMatch(/^You: .*\. The expert: .*Shock/);
-    expect(x.beats[1].notes.join("\n")).toMatch(/^Only the expert: Cast .*Shock/m);
+    expect(sides(x)).toEqual([[0, 0, false], [1, 1, false], [1, 2, true], [2, 3, true], [2, 4, true], [3, 5, true]]);
+    expect(x.beats[2].pause).toBe("stop");
+    expect(x.beats[2].notes[0]).toMatch(/^You: .*\. The expert: .*Shock/);
+    expect(x.beats[2].notes.join("\n")).toMatch(/^Only the expert: Cast .*Shock/m);
   });
 
   it("opens joined on a puzzle with an opening run", () => {
     // stepsPuzzle (Task 1) with the expert's line through node 0's second option: they split at node 0, after the opening.
     const x = timeline({ ...stepsPuzzle, expert_path: [1] }, [0]);
-    expect(x.beats.findIndex((b) => b.split)).toBe(2); // the opening's two frames are joined; node 0's board splits
+    expect(x.beats.findIndex((b) => b.split)).toBe(3); // the opening and node 0's decision board are joined; the first differing frame splits
     expect(beatOf(x, "expert", 0)).toBe(2);
   });
 
   it("splits on an order swap, names both moves, and merges where the lines meet", () => {
     const x = t([0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0]); // Shock, then Mountain: both reach node 9
-    expect(sides(x)).toEqual([[0, 0, true], [1, 1, true], [2, 2, false], [3, 3, false], [4, 4, false], [5, 5, false]]);
-    expect(x.beats[0].notes[0]).toMatch(/^You: .*Shock.*\. The expert: .*Mountain/);
+    expect(sides(x)).toEqual([[0, 0, false], [1, 1, true], [2, 2, false], [3, 3, false], [4, 4, false], [5, 5, false]]);
+    expect(x.beats[1].notes[0]).toMatch(/^You: .*Shock.*\. The expert: .*Mountain/);
     expect(x.beats[2].notes).toEqual([MERGED]);
   });
 
@@ -268,7 +268,7 @@ describe("stops", () => {
 
   it("stops where the plays differ, at the merge and the end, not where only the boards' differences change", () => {
     const x = lines();
-    expect(x.beats.map((b) => b.pause)).toEqual(["stop", "step", "stop", "hold", "step", "stop"]);
+    expect(x.beats.map((b) => b.pause)).toEqual(["stop", "stop", "stop", "hold", "step", "stop"]);
     expect(x.beats[3].notes).toEqual([]); // main 2: the boards differ here as they did a beat before
   });
 
@@ -354,18 +354,38 @@ describe("review fixes", () => {
     const x = t([0, 2, 0, 0, 0, 0, 0, 0, 1]); // Shock first, then the smaller attack
     const row = x.rows.find((r) => r.you?.kind === "attack")!;
     expect(row.status).toBe("different");
-    const i = beatOf(x, "you", 8);
-    expect(i).toBeGreaterThan(0);
-    expect(x.beats[i].notes).toContain(row.note);
+    const board = beatOf(x, "you", 8); // the decision board; the note waits for the attack's own first frame
+    const i = x.beats.findIndex((b) => b.notes.includes(row.note!));
+    expect(i).toBeGreaterThan(board);
+    expect(x.beats.some((b) => b.notes.includes(row.note!) && x.you[b.you].decision === 8)).toBe(true);
+    expect(x.beats[board].notes).not.toContain(row.note);
     expect(x.beats[i].pause).toBe("stop");
     expect(x.beats[0].notes).not.toContain(row.note);
+  });
+
+  it("says what each side cast on the beat where the plays show, never on the joined decision board before it", () => {
+    const x = t([1, 1, 0]);
+    const first = x.beats.findIndex((b) => b.split);
+    expect(x.beats[first].notes[0]).toMatch(/^You: .*\. The expert: /);
+    expect(x.beats[first].notes.join("\n")).toMatch(/^Only the expert: Cast .*Shock/m);
+    expect(x.beats[first - 1].notes.join("\n")).not.toMatch(/^(You: |Only )/m);
+  });
+
+  it("keeps the decision board joined where both lines still show it, and splits at the first frame that differs", () => {
+    const x = t([1, 1, 0]); // Mountain, then pass instead of Shock
+    const first = x.beats.findIndex((b) => b.split);
+    expect(first).toBeGreaterThan(0);
+    const [d, c] = [x.beats[first - 1], x.beats[first]];
+    expect(JSON.stringify(x.you[d.you].view)).toBe(JSON.stringify(x.expert[d.expert].view)); // the decision board, joined
+    expect(JSON.stringify(x.you[c.you].view)).not.toBe(JSON.stringify(x.expert[c.expert].view));
+    expect(x.beats.slice(first).every((b) => b.split)).toBe(true);
   });
 
   it("stays split where the boards match but the plays left differ", () => {
     // Shock first, the trigger on the Wolf instead of Bears, and 3 damage to Bears: the boards at node 13 match, the plays after don't.
     const x = t([0, 2, 0, 0, 0, 0, 1, 0, 2, 1, 0]);
     expect(endKey(fixture, x.you[4].view)).toBe(endKey(fixture, x.expert[4].view));
-    expect(x.beats.every((b) => b.split)).toBe(true);
+    expect(x.beats.slice(1).every((b) => b.split)).toBe(true);
     expect(x.beats.some((b) => b.notes.includes(MERGED))).toBe(false);
   });
 });

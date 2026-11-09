@@ -213,12 +213,18 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
 
     const said = (nodes: PuzzleNode[], path: number[]) => (path[s] === undefined ? "locked in" : describe(optionAt(nodes[s], path[s])!, nodes[s], p));
     const [lu, le] = [mine.findLast((d) => d.step <= s), theirs.findLast((d) => d.step <= s)];
-    (merge < 0 ? pairs : pairs.slice(0, merge)).forEach((x, k) => {
-      const b = beat(x.you, x.expert, true, x.pause);
+    // The lines part at the first frame that differs, not at the decision board both lines still show (user, 2026-11-09:
+    // HOB-029 split at main 1's start, a beat before Ori and Bilbo went on the stack). Only leading frames: once apart,
+    // two boards that happen to match stay split, so the boards don't join and part again.
+    // The split's stop and its note go to that first differing frame, where the two plays show side by side.
+    const parted = merge < 0 ? pairs : pairs.slice(0, merge);
+    const at = Math.max(0, parted.findIndex((x) => JSON.stringify(you[x.you].view) !== JSON.stringify(expert[x.expert].view)));
+    parted.forEach((x, k) => {
+      const b = beat(x.you, x.expert, k >= at, x.pause);
       beats.push(b);
       const name = STEPS[rankStep(x.rank)]?.arena; // a phase the table lacks has no name to give
       SIDES.forEach((side, i) => name === undefined || ranks[i].has(x.rank) || b.captions[side].push(`This line skips ${name}`));
-      if (!k) {
+      if (k === at) {
         b.pause = "stop";
         add(b, `You: ${said(uNodes, userPath)}. The expert: ${said(eNodes, expertPath)}`);
         for (const r of rows) if (r.note && ((lu && r.you?.step === lu.step) || (le && r.expert?.step === le.step))) add(b, r.note);
@@ -259,7 +265,11 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
     for (const side of SIDES) {
       const d = r[side];
       if (!d || r.status === "same" || !r.note) continue;
-      const b = beats[beatOf(t, side, d.step)];
+      // The note lands where the move shows (the first frame of the decision's run: the cast on the stack), not on the
+      // decision board before it, which the lines may still share. A decision with no frames of its own keeps the board.
+      const f = t[side].findIndex((x) => x.decision === d.step);
+      const i = f < 0 ? beatOf(t, side, d.step) : beats.findIndex((x) => x[side] >= f);
+      const b = beats[i < 0 ? beats.length - 1 : i];
       add(b, r.note);
       b.pause = "stop";
     }

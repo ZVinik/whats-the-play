@@ -88,6 +88,8 @@ describe("Reveal", () => {
     render([1, 1, 0]);
     expect(titles()).toEqual(["Both of you"]);
     toNext();
+    expect(titles()).toEqual(["Both of you"]); // the decision board, still joined
+    toNext();
     expect(titles()).toEqual(["Your turn", "Expert's turn"]);
     expect(results()).toContain("Only the expert");
   });
@@ -123,24 +125,27 @@ describe("Reveal", () => {
   it("Next plays through the step beats to the next stop, each drawn in turn; playing, it lands on the stop at once", () => {
     const t = render([1], stepped);
     const stops = t.beats.flatMap((b, i) => (b.pause === "stop" ? [i] : []));
-    const to = stops.find((i) => i > stops[0])!;
-    expect(to - stops[0]).toBeGreaterThan(1); // step beats between the two stops
+    const from = stops.at(-2)!; // the split stop; the joined decision board and the beat before it stop earlier
+    const to = stops.at(-1)!;
+    expect(to - from).toBeGreaterThan(1); // step beats between the two stops
     click(button("Pause"));
+    while (beat() < from) toNext(); // the earlier stops
     expect(button("Play")).not.toBeNull();
     click(button("Next"));
-    expect(beat()).toBe(stops[0]);
+    expect(beat()).toBe(from);
     expect(button("Pause")).not.toBeNull();
     vi.mocked(motion.snap).mockClear();
     const seen: number[] = [];
-    for (let i = 0; i < 10 && beat() < to; i++) {
+    for (let i = 0; i < 20 && beat() < to; i++) {
       advance(SPEEDS.Fast);
       seen.push(beat());
     }
-    expect(seen).toEqual(Array.from({ length: to - stops[0] }, (_, i) => stops[0] + i + 1));
+    // A hold lingers past one tick, so a beat can be seen more than once.
+    expect([...new Set(seen)]).toEqual(Array.from({ length: to - from }, (_, i) => from + i + 1));
     expect(vi.mocked(motion.snap)).toHaveBeenCalled();
     expect(button("Play")).not.toBeNull();
     click(button("Back"));
-    expect(beat()).toBe(stops[0]);
+    expect(beat()).toBe(from);
     click(button("Next"));
     click(button("Next"));
     expect(beat()).toBe(to);
@@ -248,6 +253,7 @@ describe("Reveal", () => {
   it("a reveal board has no card buttons", () => {
     render([1, 1, 0]);
     toNext();
+    toNext(); // past the joined decision board
     expect(boards().length).toBe(2);
     expect(target.querySelector(".reveal-board [data-card] button")).toBeNull();
   });
@@ -255,6 +261,8 @@ describe("Reveal", () => {
   it("the split stop says Lines split here, on both heads, at that stop only", () => {
     render([1, 1, 0]);
     expect(heads().join()).not.toContain(SPLIT);
+    toNext();
+    expect(heads().join()).not.toContain(SPLIT); // the joined decision board
     toNext();
     expect(heads().map((h) => h.includes(SPLIT))).toEqual([true, true]);
     toNext();
@@ -295,6 +303,7 @@ describe("Reveal", () => {
     expect(col).not.toBeNull();
     expect(target.querySelector(".stage > .side-col")).toBe(col);
     toNext();
+    toNext();
     expect(boards().length).toBe(2);
     expect(target.querySelector(".side-col")).toBe(col);
   });
@@ -321,6 +330,7 @@ describe("Reveal", () => {
 
   it("hovering a card on either board opens one preview in the side column", () => {
     render([1, 1, 0]);
+    toNext();
     toNext();
     const hover = (side: number, on: boolean) => {
       boards()[side].querySelector("[data-card]:has(img:not(.back))")!.dispatchEvent(new MouseEvent(on ? "mouseenter" : "mouseleave"));

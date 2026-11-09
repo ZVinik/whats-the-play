@@ -37,7 +37,8 @@ describe("Branches", () => {
     expect(new Set(all(".dot").map((d) => d.getAttribute("data-row"))).size).toBe(rows.length);
     rows.forEach((b, k) => expect(dots(k).length).toBe(t.beats[b].split ? 2 : 1));
     expect(dots(0).length).toBe(1);
-    expect(dots(1).length).toBe(2);
+    expect(dots(1).length).toBe(1); // the decision board, still joined
+    expect(dots(2).length).toBe(2);
   });
 
   it("draws a stop's dot larger than a step's or a hold's", () => {
@@ -50,13 +51,14 @@ describe("Branches", () => {
     const { rows } = render(SHOCK_FIRST);
     const k = rows.indexOf(2);
     expect(dots(k).length).toBe(1);
-    for (let j = 0; j < k; j++) expect(dots(j).length).toBe(2);
+    for (let j = 1; j < k; j++) expect(dots(j).length).toBe(2); // row 0 is the joined decision board
   });
 
   it("split and merge rows draw curves in the side's colour", () => {
     const split = render([1, 1, 0]);
-    expect(lanesTo(1)).toEqual(["expert", "you"]); // joined row 0 to split row 1
-    expect(lanesTo(2)).toEqual(["expert", "you"]);
+    expect(lanesTo(1)).toEqual(["joined"]); // the decision board stays joined
+    expect(lanesTo(2)).toEqual(["expert", "you"]); // joined row 1 to split row 2
+    expect(lanesTo(3)).toEqual(["expert", "you"]); // split row to split row
     expect(all("path.lane").every((p) => p.getAttribute("d")!.includes("C"))).toBe(true);
     unmount(app);
     target.remove();
@@ -98,6 +100,13 @@ describe("Branches", () => {
   it("leaves an activated ability and the opponent's cast unbanded", () => {
     expect(banded((t) => (t.expert[2].step = cast({ ability: true }))).bands).toEqual([]);
     expect(banded((t) => (t.expert[2].step = cast({ player: "opponent" }))).bands).toEqual([]);
+  });
+
+  it("the cast shows in the tooltip of the split row, not of the joined decision row before it", () => {
+    const { t, rows } = render([1, 1, 0]);
+    const k = rows.findIndex((i) => t.beats[i].split);
+    expect(hit(k).getAttribute("aria-label")).toMatch(/You: .*\. The expert: /);
+    expect(hit(k - 1).getAttribute("aria-label")).not.toMatch(/You: |Only /);
   });
 
   it("a dot's tooltip and aria-label hold its step name and notes as text; shown on focus, hidden on blur", () => {
@@ -198,12 +207,12 @@ describe("Branches", () => {
   });
 
   it("marks a split row with one outline round both dots, in the neutral colour, and a joined row with a ring", () => {
-    render([1, 1, 0], 1);
+    render([1, 1, 0], 2);
     const ring = target.querySelector(".ring")!;
     expect(ring.tagName.toLowerCase()).toBe("rect");
     expect(ring.getAttribute("class")).toContain("both");
     const [x, w] = [Number(ring.getAttribute("x")), Number(ring.getAttribute("width"))];
-    const [you, expert] = dots(1).map((d) => Number(d.getAttribute("cx")));
+    const [you, expert] = dots(2).map((d) => Number(d.getAttribute("cx")));
     expect(x).toBeLessThan(Math.min(you, expert) - 6);
     expect(x + w).toBeGreaterThan(Math.max(you, expert) + 6);
     expect(Number(ring.getAttribute("rx"))).toBe(Number(ring.getAttribute("height")) / 2);
