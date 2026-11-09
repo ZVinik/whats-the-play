@@ -1065,6 +1065,26 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 - [ ] **Step 3:** implement; site checks (vitest, svelte-check); measure after, same table; gateA/reveal.mjs on HOB-003, HOB-009, HOB-020 at 1000×900 and 1100×800: 0 failures (the side column never moves). Screenshots: HOB-003 at 1100×800 (joined and split) and 1000×900 with a hover preview open; look at them.
 - [ ] **Step 4: Commit** `fix(site): the Reveal's graph stays right of the boards in narrow windows`. The controller shows the user the before/after table and the screenshots before Gate B goes on; the user can still choose the band back.
 
+### Amendment 10 (2026-11-09, Gate B, after Task 5f): the lines part at the first frame that differs
+
+**Why.** HOB-029 (the user casting Ori, the expert Bilbo): the graph and the boards split at main 1's start, the decision board both lines still show, a beat before the two spells go on the stack. **User, 2026-11-09:** it should branch one later.
+
+**Claude's calls:**
+- `timeline` (reveal.ts, the parted pairs' loop ~216–232): a leading pair whose two frames show the same view (`JSON.stringify` equal, phase included) is a joined beat; the first pair that differs is the split beat, and every pair after it stays split (boards that happen to match later don't join and part again). The split's stop and its note ("You: …. The expert: …" and the decision's row notes) move to that first differing beat, where the plays show side by side; the decision board keeps its own pause. If no pair differs before the merge, the first pair keeps them, as before.
+- **The graph's "You: … The expert: …" tooltip goes with it (user, 2026-11-09):** it sits on the split row, where the spells are on the stack, never on the joined decision row before it. A test pins both.
+- Chip jumps (`beatOf`) still land on the decision board, now joined.
+- **Verification (user, 2026-11-09): unit tests only, no screenshots or stability runs** for a change this size. Tests whose beat indices shift are updated, each named in the report.
+- One combined review (technical and Limited) instead of two (Claude's call: a rule of a few lines; cost if wrong: a missed edge case, caught at the joint review).
+
+### Amendment 11 (2026-11-09, Gate B): a card on an adventure is always beside the hand
+
+**Why.** HOB-029: Bilbo, Baggins, Burglar is on an adventure in exile. Play puts it at the hand's right end (Board.svelte `beside` ~385–392) only at a priority node where its cast is offered, so with too little mana it vanishes from the hand row and it isn't clear it can ever be cast. **User, 2026-11-09:** it is always there, castable or not; no label, frame or pile badge (a labelled group was offered, then dropped).
+
+**Claude's calls:**
+- `beside` takes every card of yours in exile with `on_adventure`, at every node and frame (play and the Reveal), plus today's options-read cards from other zones (flashback, impulse draw), which still show only when their cast is offered. The per-card chip "On an adventure" stays. It glows and can be cast only when the node offers its cast; otherwise it is drawn plain.
+- The hand's `--count` already includes `beside`, so the overlap rule (Amendment 5) keeps card size; a card that joins or leaves the row changes only the overlap, as a draw does.
+- **Verification (user's rule): unit tests only** (Board.test.ts: an adventure card shows beside the hand at a node with no cast option, unglowed; with the option, glowing). Reviewed by the controller.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
