@@ -1085,6 +1085,102 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 - The hand's `--count` already includes `beside`, so the overlap rule (Amendment 5) keeps card size; a card that joins or leaves the row changes only the overlap, as a draw does.
 - **Verification (user's rule): unit tests only** (Board.test.ts: an adventure card shows beside the hand at a node with no cast option, unglowed; with the option, glowing). Reviewed by the controller.
 
+### Amendment 12 (2026-11-09, joint review, HOB-009): the decision table and the graph hover say who did what
+
+**Why and what:** [design](../specs/2026-11-09-reveal-rows-wording-design.md) (approved by the user 2026-11-09, with Claude's calls 1–4 in it), mockup [docs/mockups/reveal-rows.html](../../mockups/reveal-rows.html). In HOB-009 both lines' Bilbo, Luckwearer triggers drew Lakeshore Apothecary and then discarded (you Patient Instructor, the expert Belladonna Took). The page showed two unrelated columns, "your" on the expert's side, "(Vigilance)" on a card in hand, and "Not Counted" twice. Two tasks: 5g fixes the two bugs and re-grades; 5h reworks the table and the graph hover.
+
+**Task 5g: a choice's name ends with its cast; card notes only on the battlefield (site + pipeline)**
+
+**Files:**
+- `site/src/lib/compare.ts` `run` (~98–165): `casting` (~105) is set at a cast or activation (~129) and cleared only at a pass (~121).
+- `pipeline/src/wtp/grade.py` `_next_state` (~320–335): it mirrors `casting`, as does `_choice_key` (~338).
+- `site/src/lib/text.ts` `cardText` (~139–152).
+- Tests: `compare.test.ts`, `pipeline/tests/test_grade.py`, `text.test.ts`.
+
+**Rule (Claude's call):** `casting` ends at an `attackers` node, and at any node whose phase differs from the phase of the node where the cast was made. A cast's own choices (targets, costs, the discard of a creature cast in main 1) never cross either. `grade.py` keeps the cast's phase in its name state to do the same. The comment above `choiceName` (~56–59) and the `_NameState` docstring say so.
+
+`cardText` adds tapped, damage, P/T and keywords only when `find(view, id).zone === "battlefield"`. Elsewhere it returns the plain name: a card in hand, a graveyard or exile has no state worth naming.
+
+- [ ] **Step 1: failing tests.**
+  - `compare.test.ts` "a choice after an attack with no pass between is named by its own stack, not the cast before it": TST, main 1 cast with a discard choice inside it; then `attackers` with no priority pass between; then a combat-damage discard with a trigger item on the stack. The user's path discards a different card at the combat discard. Expect one row for the combat discard, both sides paired, `status: "different"`, `name` = the trigger item's name (not the main 1 spell's).
+  - `test_grade.py`: the same shape gives `_choice_key` the trigger item's key at the combat node.
+  - `text.test.ts`: `cardText` of a card in hand with `keywords: ["Vigilance"]` is the bare name; on the battlefield it keeps "(Vigilance)".
+  - Run, expect FAIL.
+- [ ] **Step 2: implement.** Run `cd site && npx vitest run && npx svelte-check` and `.venv/Scripts/python -m pytest -q pipeline` (all pass).
+- [ ] **Step 3: re-grade on a copy** (as Task 4d Step 6):
+  - Copy `site/public/puzzles` to a scratch folder and run `wtp grade --puzzles <copy>`.
+  - Diff the copy's files against the originals, ignoring nothing.
+  - List each changed puzzle with its grade and plan count, before and after. Do not install. The controller shows the list to the user, and the copy is installed into `site/public/puzzles` only after the user says yes.
+- [ ] **Step 4: commit** `fix: a choice after an attack is named by its own item; card notes only on the battlefield`. Commit the regenerated puzzles separately, after the user's yes.
+
+**Task 5h: the decision table reads what happened; the graph hover is a You | Expert box (site only)**
+
+**Interfaces:**
+- **Produces in `site/src/lib/reveal.ts`:**
+  - `export type Said = { cause: string; lines: string[] }`.
+  - `export function rowSaid(t: Timeline, side: Side, d: Decision): Said`. It returns what one side's decision did, in the seatless past tense below.
+  - `export const seatless: (line: string) => string`.
+  - `Beat` gains `rows: Row[]`, the rows whose note used to land on it. `Beat.notes` keeps only the facts: `MERGED`, the split's "Lines split here", the matched-turn line, and the fallback.
+  - `export type Part = { cause: string; you: string[]; expert: string[]; both: boolean; notCounted?: string }` and `export function partsOf(t: Timeline, i: number): Part[]`, what the hover shows for beat `i`.
+- **Consumes:** `Row` / `Decision` from compare.ts (unchanged shape), `Timeline` and `lineFrames` captions (Task 1, as amended by the final review's part A).
+
+**Wording (from the design; exact):**
+- `seatless`:
+  - "You drew X" → "Drew X". "You discarded X" → "Discarded X". Any leading "You " is cut and the verb capitalised.
+  - "Your X" or "your X" → "X", anywhere in the line.
+  - "The opponent's …" is unchanged.
+- **The cause:**
+  - a cast or activation: its log line seatless ("Cast Shock on the opponent's Grizzly Bears", "Activated Axe: …");
+  - a choice while an item resolves: "<card> trigger" for a triggered item, else the spell's name ("Bilbo, Luckwearer trigger");
+  - a land: "Played Island";
+  - an attack: "Attacked with A, B", or "No attack".
+- **The lines:** the seatless log lines of that event after the cause, through the choice and what it did. They stop at the next cause line (a cast, a resolve) or a boundary step. HOB-009's shape must give `{ cause: "Bilbo, Luckwearer trigger", lines: ["Drew Lakeshore Apothecary", "Discarded Patient Instructor"] }`. The builder cuts these from that side's frame captions around `frameOf(t[side], d.step)` (the decision board's caption holds the lines before the choice; the run's frames hold the rest). Read `lineFrames` (~20–70) and `logLines` (play.ts ~254) first.
+- **Chip text:** `cause` + (`lines.length ? ": " + lines.join(". ") : ""`).
+
+**Comparison.svelte (~51–62, CSS ~150–210):**
+- **Chips are plain elements.** Use `<div class="chip …">`, not buttons: no `title`, no click. Remove the `onjump` prop. In Reveal.svelte, `onjump` (~96) and its pass-through (~193) go; Branches keeps its own `onjump`.
+- **A "Both" chip** replaces the two when `row.status === "same"` and both sides' chip texts are equal. It is labelled "Both" and spans both chip rows (`grid-row: span 2` inside the column's subgrid, so the step, the pill and `.why` rows still line up across columns).
+- Otherwise two chips as today. "—" is a plain chip too.
+- Each chip shows its side label ("You", "Expert", "Both") as a small caption above the text, as in the mockup. The `.labels` header column (~53) goes.
+- **`.why`** stays under the pill (Amendment 8). "Not Counted" appears there once per column, as today. The held-up row is unchanged.
+- The table's "Not Counted: it came after …" wording is unchanged; only the hover shortens it.
+
+**Branches.svelte (rows ~30–38, the tip ~155–156, CSS ~252):**
+- **The tip renders `partsOf(t, beat)`.** First a heading: the first part's cause, or the step name when there are no parts. Then one grey line of facts (the beat's `notes` and both sides' `tags`, joined by " · ").
+- **Each part** follows:
+  - its cause (bold) when it differs from the heading;
+  - a two-column grid, You and Expert, with lines missing from the other side in red;
+  - or, when `both`, one column headed "Both of you";
+  - then `notCounted` as one short italic line ("Not counted: after different blocks" / "Not counted: after a different attack").
+- **A stop with no rows:** one part whose `you` and `expert` are those sides' new caption lines (seatless). `cause` is the step name.
+- **Size:** 12px text, `max-width: 340px`, positioned with `style:` directives as today.
+- **The dot's `aria-label`** (~142) is the same content flattened: "Heading. You: …; Expert: …".
+
+**reveal.ts `timeline` (~280–330):**
+- The row-note loop pushes `r` onto `beats[k].rows` instead of `add(b, r.note)`. The split stop pushes its `spoken` rows the same way (~244–252).
+- The split's "You: … The expert: …" fallback note goes. `partsOf` covers it.
+- `says` (~171) stays for the fallback when there are no rows, and its output is cut into the stop's part.
+- The stop rules are unchanged: a beat with rows is a stop, as a beat with notes was.
+
+**Review Focus (tests in Task 5h):**
+1. **HOB-009's shape** (TST): one column, two chips "Bilbo, Luckwearer trigger: Drew …. Discarded Patient Instructor" / "… Discarded Belladonna Took", the pill "Different", one "Not counted" line. The hover box has the cause once and "Discarded …" red on both sides.
+2. **A Same row whose texts differ** (an alike pick): two chips and the "Same" pill, no Both chip.
+3. **The opponent's cards:** a target on the opponent's creature reads "the opponent's Grizzly Bears" on both chips. No chip contains "your" or "Your".
+4. **An Adventure face cast** names the face ("Cast Meager Meal …"), and the held-up row renders as before.
+5. **A stop with no row:** the box shows each side's new caption lines and no blank part. A joined stop shows one "Both of you" column.
+
+**Steps:**
+- [ ] **Step 1:** failing tests:
+  - `reveal.test.ts`: `seatless`, `rowSaid`, `partsOf`, and `Beat.rows` placement (same beats as the old notes);
+  - `Comparison.test.ts`: chips are not buttons, the Both chip, chip text, no `title`;
+  - `Branches.test.ts`: the tip's parts, columns, red lines, Both of you, facts line, aria-label;
+  - `Reveal.test.ts`: the chip-jump tests are removed, and the graph's jumps still work.
+
+  Run, expect FAIL.
+- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [ ] **Step 3: light check** (layout changed; docs/workflow.md): screenshot HOB-009 at 1600×1000, the table, and the graph tip open on the combat-damage dot, beside `docs/mockups/reveal-rows.html`. Run `gateA/reveal.mjs` on HOB-003, HOB-009 and HOB-020 at 1600×1000: 0 failures (the table's height never changes while the Reveal plays).
+- [ ] **Step 4: commit** `feat(site): the Reveal's table says what each side did; the graph hover compares them side by side`.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
