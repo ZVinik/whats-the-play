@@ -997,6 +997,28 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 - [ ] **Step 4: Light stability** (user, 2026-11-09): gateA/reveal.mjs and gateA/stability.mjs on HOB-003, HOB-009, HOB-014, HOB-020, HOB-025 at 1600×1000 only: 0 failures. Screenshot HOB-003's side column at 1600×1000.
 - [ ] **Step 5: Commit** `fix(site): a graph row for every beat; no beat where nothing happens`.
 
+### Amendment 8 (2026-11-09, Gate B, after Task 5d): no note box; grading notes in the comparison
+
+**Why.** With the differences table gone (Amendment 6), the side column's note box repeats what the page already shows: each side's action (the boards' captions), "Lines split here" (a tag), the merge (the boards join as "Both of you"), a matched turn ("Matched N of N" in the comparison), a decision's status (the comparison's label). The only thing it alone shows in view is a decision's **grading note** (`row.note`: why a timing was or wasn't graded, why a choice isn't compared), which the comparison shows only as a chip's hover `title` (Comparison.svelte ~59) and the graph only in its tooltip.
+
+**User's ruling (2026-11-09):** remove the note box; show each decision's grading note as text under its column in the comparison, where the grading is. The graph takes the side column's full height.
+
+**Claude's calls:**
+- **Reveal.svelte:** remove the `.note` box (~188–190) and its CSS (~290–306, the narrow-window rules ~342–346), and `focus` with everything that sets it (~61, 67, 74, 82, 90, 97): a chip jump just lands on its beat; the comparison's `current` column already marks the decision. `.graph` (~307, ~347) fills the side column; the hover preview stays drawn over it (~352).
+- **reveal.ts keeps building `beat.notes`**: the graph's tooltips read them (Branches head lines), and the stop rules don't depend on the box. No pipeline change.
+- **Comparison.svelte:** a `<p class="why">` after the `.result` label in each column (~60) holding `row.note` when it has one, as text (never `{@html}`), in a small muted style; the subgrid (~150, ~159) gains a fifth row (`auto auto auto auto auto`) so the notes line up across columns. The chips keep `title={row.note}`. Rows without a note leave the cell empty.
+- **Tests:** Reveal.test.ts `note()` (~51) and its uses (~90, 183, 191, 215, 223) move to what each test means: the split's "Only the expert" and a row note to the comparison's `.why`; MATCHED to the comparison's matched count or the graph's tooltip; MERGED to the single "Both of you" board; the side-column note test (~279–287) becomes "the side column holds only the graph (and the preview)". Comparison.test.ts (~30): each row with a note shows it as `.why` text; one without has none.
+
+**Task 5e: the note box goes (site only)**
+
+**Files:** `site/src/components/Reveal.svelte` (as above), `site/src/components/Comparison.svelte` (~51–62, CSS ~150–210); tests `Reveal.test.ts`, `Comparison.test.ts`.
+
+**Steps:**
+- [ ] **Step 1:** failing tests (Comparison `.why`; no `.note` in the side column); run, expect FAIL.
+- [ ] **Step 2:** implement; site checks (vitest, svelte-check).
+- [ ] **Step 3: Light check** (as Amendment 7): gateA/reveal.mjs on HOB-003, HOB-009, HOB-020 at 1600×1000 and HOB-003 at 1280×720: 0 failures (the side column never moves). Screenshot HOB-003 at 1600×1000 (side column and comparison) and look at it.
+- [ ] **Step 4: Commit** `fix(site): the Reveal's note box goes; grading notes show under their comparison column`.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
