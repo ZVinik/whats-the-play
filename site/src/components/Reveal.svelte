@@ -56,8 +56,9 @@
   const puzzle = $derived(walk.puzzle);
   const t = $derived(timeline(puzzle, walk.path));
   let beat = $state(0);
-  // A first beat that is a stop (a lone beat, or lines that part at once) waits for Play: it has nothing to play through to.
-  const playsFrom = () => t.beats[0].pause !== "stop";
+  // A lone beat, or lines that part at the first beat, wait for Play: there is nothing to play through to, or the split
+  // would pass unseen. A plain decision board at beat 0 still plays on.
+  const playsFrom = () => t.beats.length > 1 && !t.beats[0].split;
   let playing = $state(untrack(playsFrom));
   // Only the timer's step slides: Back, a chip and the graph land at once, so a far board never sweeps across. Next plays the
   // beats between (a cast, then its resolve) to the next stop, and when already playing lands on that stop as Skip does.

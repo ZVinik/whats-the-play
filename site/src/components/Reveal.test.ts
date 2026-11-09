@@ -97,9 +97,6 @@ describe("Reveal", () => {
   it("plays at the chosen speed and stops at a stop", () => {
     render([1, 1, 0]);
     expect(beat()).toBe(0);
-    advance(10 * SPEEDS.Fast);
-    expect(beat()).toBe(0); // the decision board is a stop, so the Reveal waits for Play
-    click(button("Play"));
     advance(SPEEDS.Fast);
     expect(beat()).toBe(1);
     expect(button("Play")).not.toBeNull();
@@ -107,7 +104,7 @@ describe("Reveal", () => {
     expect(beat()).toBe(1);
   });
 
-  it("starts paused on a timeline whose first beat is a stop, and Restart does too; a lone beat never steps past the end", () => {
+  it("starts paused on a lone beat, and Restart does too, so it never steps past the end; a decision board at beat 0 still plays", () => {
     const lone = puzzle([node(0, "end", view())], { expert_path: [] });
     const t = render([], lone);
     expect(t.beats).toHaveLength(1);
@@ -143,8 +140,7 @@ describe("Reveal", () => {
     toNext();
     click(button("Restart"));
     expect(beat()).toBe(0);
-    expect(button("Play")).not.toBeNull(); // beat 0 is a stop
-    click(button("Play"));
+    expect(button("Pause")).not.toBeNull();
     advance(SPEEDS.Fast);
     expect(beat()).toBe(1);
   });
@@ -155,6 +151,7 @@ describe("Reveal", () => {
     const from = stops.at(-2)!; // the split stop; the joined decision board and the beat before it stop earlier
     const to = stops.at(-1)!;
     expect(to - from).toBeGreaterThan(1); // step beats between the two stops
+    click(button("Pause"));
     while (beat() < from) toNext(); // the earlier stops
     expect(button("Play")).not.toBeNull();
     click(button("Next"));
@@ -228,7 +225,6 @@ describe("Reveal", () => {
     const path = [1, 1, 0];
     render(path);
     expect(motion.snap).not.toHaveBeenCalled();
-    click(button("Play"));
     advance(SPEEDS.Fast);
     const timed = vi.mocked(motion.snap).mock.calls.length;
     expect(timed).toBeGreaterThan(0);

@@ -357,7 +357,8 @@ describe("review fixes", () => {
     const board = beatOf(x, "you", 8); // the decision board; the note waits for the attack's own first frame
     const i = x.beats.findIndex((b) => b.notes.includes(row.note!));
     expect(i).toBeGreaterThan(board);
-    expect(x.beats.some((b) => b.notes.includes(row.note!) && x.you[b.you].decision === 8)).toBe(true);
+    // The sides reach the attack on different beats; the row's note shows once, on the earlier.
+    expect(x.beats.filter((b) => b.notes.includes(row.note!))).toHaveLength(1);
     expect(x.beats[board].notes).not.toContain(row.note);
     expect(x.beats[i].pause).toBe("stop");
     expect(x.beats[0].notes).not.toContain(row.note);

@@ -203,6 +203,7 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
   while (s < common && agree(s, s)) s++;
 
   let beats: Beat[];
+  const placed = new Set<Row>(); // rows whose note the split beat already carries
   if (s === common && userPath.length === expertPath.length) {
     beats = you.map((f, k) => beat(k, Math.min(k, expert.length - 1), false, f.pause));
     add(beats.at(-1)!, MATCHED);
@@ -245,7 +246,10 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
         // The row notes that name both moves say what the fallback would, so the fallback is for a split no row spoke of.
         const spoken = rows.filter((r) => r.note && ((lu && r.you?.step === lu.step) || (le && r.expert?.step === le.step)));
         if (!spoken.some((r) => r.you && r.expert)) add(b, `You: ${said(uNodes, userPath)}. The expert: ${said(eNodes, expertPath)}`);
-        for (const r of spoken) add(b, r.note);
+        for (const r of spoken) {
+          add(b, r.note);
+          placed.add(r);
+        }
       }
     });
 
@@ -283,22 +287,27 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
 
   const t: Timeline = { you, expert, beats, rows };
   const split = Math.max(0, beats.findIndex((b) => b.split));
-  for (const r of rows)
-    for (const side of SIDES) {
+  for (const r of rows) {
+    if (r.status === "same" || !r.note || placed.has(r)) continue;
+    // The note lands where the move shows (the first frame of the decision's run: the cast on the stack), not on the
+    // decision board before it, which the lines may still share. A decision with no frames of its own keeps the board.
+    // A no-attack decision's run starts in main 2 or the end, past the combat its board is in: the move shows on the board.
+    // The sides may reach the move on different beats; the row's note shows once, on the earlier. Never before the split:
+    // a first run frame both lines share is joined, and the split beat names the moves.
+    const at = SIDES.flatMap((side) => {
       const d = r[side];
-      if (!d || r.status === "same" || !r.note) continue;
-      // The note lands where the move shows (the first frame of the decision's run: the cast on the stack), not on the
-      // decision board before it, which the lines may still share. A decision with no frames of its own keeps the board.
-      // A no-attack decision's run starts in main 2 or the end, past the combat its board is in: the move shows on the board.
+      if (!d) return [];
       const f = t[side].findIndex((x) => x.decision === d.step);
       const [nodes, path] = side === "you" ? [uNodes, userPath] : [eNodes, expertPath];
       const late = f >= 0 && optionAt(nodes[d.step], path[d.step])?.label.attackers?.length === 0;
-      // Never before the split: a first run frame both lines share is joined, and the split beat names the moves.
       const i = f < 0 || late ? beatOf(t, side, d.step) : beats.findIndex((x) => x[side] >= f);
-      const b = beats[i < 0 ? beats.length - 1 : Math.max(i, split)];
-      add(b, r.note);
-      b.pause = "stop";
-    }
+      return [Math.max(i < 0 ? beats.length - 1 : i, split)];
+    });
+    if (!at.length) continue;
+    const b = beats[Math.min(...at)];
+    add(b, r.note);
+    b.pause = "stop";
+  }
   beats.at(-1)!.pause = "stop";
   // A stop never shows a blank note: one that no rule above spoke for says what each side did there, else names its step.
   beats.forEach((b, i) => {
