@@ -329,7 +329,8 @@ def _next_state(node: dict, option: dict, state: _NameState) -> _NameState:
                 return None, _top(node["state"]["stack"])
             case "cast" | "activate":
                 card = _index(node["state"]).get(label["card"])
-                return ("expert", label.get("face", card[2]["name"] if card else None)), None
+                name = label.get("face", card[2]["name"] if card else None)
+                return (("expert", name) if name else None), None
         return casting, None
     return (casting, None) if _counted(node, option) else state
 

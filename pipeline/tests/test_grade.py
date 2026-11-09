@@ -757,7 +757,7 @@ def test_a_trigger_choice_is_named_by_its_source_alone():
     assert _grade(puzzle).grade == 1
 
 
-def _after_pass(between, more):
+def _after_pass(between):
     """Expert: pass over Shock on Bolt, BETWEEN's nodes, then a targets node (uncompared). Other
     lines: a pass straight to targets (node 4), and a land play to targets with Bolt on top (5)."""
     resolved = _at(_item_of("Bolt"))
@@ -775,7 +775,7 @@ def _after_pass(between, more):
 
 def test_payment_and_treasure_costs_keep_the_pass_and_are_not_counted():
     treasure = _card(11, "Treasure Token", token=True)
-    puzzle, last = _after_pass([("payment", {"mana": "R"}), ("cost", {"cards": [11]})], None)
+    puzzle, last = _after_pass([("payment", {"mana": "R"}), ("cost", {"cards": [11]})])
     for n in puzzle["nodes"]:
         n["state"]["expert"]["battlefield"] = [treasure]
     # Shock is the key on the expert's line and on the direct pass (4); the land line (5) is Bolt's.
@@ -784,7 +784,7 @@ def test_payment_and_treasure_costs_keep_the_pass_and_are_not_counted():
 
 
 def test_a_cost_that_is_not_all_treasure_clears_the_pass():
-    puzzle, last = _after_pass([("cost", {"cards": [12]})], None)
+    puzzle, last = _after_pass([("cost", {"cards": [12]})])
     for n in puzzle["nodes"]:
         n["state"]["expert"]["battlefield"] = [_card(12, "Bear")]
     # Bolt is the key now: the direct pass (4) is Shock's and stays graded.
