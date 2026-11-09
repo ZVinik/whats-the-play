@@ -48,7 +48,7 @@
     {/if}
   </header>
 
-  <!-- One column per row on a subgrid, so the step, both chips and the result line up across columns whatever a chip's text. -->
+  <!-- One column per row on a subgrid, so the step, both chips, the result and the grading note line up across columns whatever a chip's text. -->
   <div class="decisions" role="group" aria-label="Decisions">
     <div class="labels"><span></span><span>You</span><span>Expert</span><span></span><span></span></div>
     {#each result.rows as row, i}
