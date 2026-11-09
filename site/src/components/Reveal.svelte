@@ -38,7 +38,7 @@
   import { onDestroy, untrack, type Snippet } from "svelte";
   import { settle } from "../lib/motion";
   import { SPEEDS, type Speed } from "../lib/play";
-  import { beatOf, SPLIT, timeline, type Beat, type Diff, type Note, type Side } from "../lib/reveal";
+  import { beatOf, SPLIT, timeline, type Beat, type Side } from "../lib/reveal";
   import { SEATS } from "../lib/text";
   import type { ViewPlayer } from "../lib/puzzle";
   import type { Decision } from "../lib/compare";
@@ -54,7 +54,8 @@
   const t = $derived(timeline(puzzle, walk.path));
   let beat = $state(0);
   let playing = $state(true);
-  // Only the timer's step slides: every jump (Next, Back, a chip) lands at once, so a far board never sweeps across.
+  // Only the timer's step slides: Back, a chip and the graph land at once, so a far board never sweeps across. Next plays the
+  // beats between (a cast, then its resolve) to the next stop, and when already playing lands on that stop as Skip does.
   let animate = $state(false);
   // A jumped-to decision's note, shown in place of the beat's own until the next beat.
   let focus = $state<string>();
@@ -63,16 +64,7 @@
   const last = $derived(t.beats.length - 1);
   const frames = $derived({ you: t.you[cur.you], expert: t.expert[cur.expert] });
   const stops = $derived(t.beats.flatMap((b, i) => (b.pause === "stop" ? [i] : [])));
-  const notes = $derived<Note[]>(focus === undefined ? cur.notes : [focus]);
-  // The note's lines in order, with each run of board differences one three-column table.
-  const parts = $derived(
-    notes.reduce<(string | Diff[])[]>((out, n) => {
-      if (typeof n === "string") out.push(n);
-      else if (Array.isArray(out.at(-1))) (out.at(-1) as Diff[]).push(n);
-      else out.push([n]);
-      return out;
-    }, []),
-  );
+  const notes = $derived(focus === undefined ? cur.notes : [focus]);
 
   onDestroy(settle);
   function jump(to: number) {
@@ -95,7 +87,7 @@
   });
 
   const back = () => jump(stops.findLast((i) => i < beat) ?? 0);
-  const next = () => jump(stops.find((i) => i > beat) ?? last);
+  const next = () => (playing ? jump(stops.find((i) => i > beat) ?? last) : ((focus = undefined), (playing = true)));
   function restart() {
     jump(0);
     playing = true;
@@ -158,7 +150,7 @@
       <button type="button" class="btn" onclick={restart}>Restart</button>
       <button type="button" class="btn" disabled={beat === 0} onclick={back}>Back</button>
       <button type="button" class="btn" disabled={beat >= last} onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</button>
-      <button type="button" class="btn" disabled={beat >= last} onclick={next}>Next</button>
+      <button type="button" class="btn" title="Play to the next stop" disabled={beat >= last} onclick={next}>Next</button>
       <select class="btn" aria-label="Speed" bind:value={speed}>
         {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
       </select>
@@ -194,16 +186,7 @@
          while the page scrolls. The graph fills the lower box; the hover preview is drawn over it. -->
     <aside class="side-col">
       <div class="note">
-        {#each parts as part}
-          {#if typeof part === "string"}
-            <p>{part}</p>
-          {:else}
-            <div class="grid">
-              <span class="h you">Your board</span><span></span><span class="h">Expert's</span>
-              {#each part as d}<span class="you">{d.you}</span><span class="fact">{d.fact}</span><span>{d.expert}</span>{/each}
-            </div>
-          {/if}
-        {/each}
+        {#each notes as n}<p>{n}</p>{/each}
       </div>
       <div class="graph">
         <Branches {t} {beat} onjump={jump} />
@@ -303,7 +286,7 @@
     height: min(calc(100vh - 1rem), 42rem);
     min-width: 0;
   }
-  /* About 5 lines: the header row, 4 facts and "And N more". More scrolls inside, so nothing under it moves. */
+  /* About 7 lines; more scrolls inside, so nothing under it moves. */
   .note {
     box-sizing: border-box;
     flex: none;
@@ -319,26 +302,6 @@
   .note p {
     margin: 0;
     white-space: pre-line;
-  }
-  /* Your value, the fact, the expert's value. */
-  .grid {
-    display: grid;
-    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr) minmax(0, 4fr);
-    gap: 0 8px;
-  }
-  .grid > span {
-    overflow-wrap: anywhere;
-  }
-  .grid .you {
-    text-align: right;
-  }
-  .grid .fact {
-    color: var(--muted);
-    text-align: center;
-  }
-  .grid .h {
-    color: var(--gold);
-    font-size: 11px;
   }
   /* The branch graph's box: its legend above and its panel (the scroller) below; the box itself never scrolls or resizes. */
   .graph {

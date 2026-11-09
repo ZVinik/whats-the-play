@@ -3,7 +3,7 @@ import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/f
 import { endKey } from "./compare";
 import { logLines, type Diff, type RunStep } from "./play";
 import type { Option, Puzzle, View } from "./puzzle";
-import { beatOf, boardNotes, ELSEWHERE, inStep, lineFrames, LOCKED, MATCHED, MERGED, playDiffers, rankStep, SIMULATED, timeline, UNTIMED, type LineFrame, type Note, type Timeline } from "./reveal";
+import { beatOf, frameOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, SIMULATED, stepOf, timeline, UNTIMED, type LineFrame, type Timeline } from "./reveal";
 import { phaseStep } from "./text";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
@@ -51,13 +51,31 @@ const lf = (phase: string, kind?: RunStep["kind"], extra: Partial<LineFrame> = {
   ...extra,
 });
 
+// Forge announces a spell, takes its targets and costs, then stacks it: the nodes between have an empty stack and no
+// board of their own. Node 0 casts Shock at the Wolf (targets node 1, cost node 2); node 3, the stacked spell, is a lone pass.
+const wolf = card(20, "Wolf");
+const shock = card(3, "Shock", { power: 0, toughness: 0 });
+const castShock = () => {
+  const p = puzzle([
+    node(0, "priority", view({ expert: { hand: [shock] }, opponent: { battlefield: [wolf] } }), [[0, { action: "cast", card: 3 }, 1], [1, { action: "pass" }, 5]]),
+    node(1, "targets", view({ opponent: { battlefield: [wolf] } }), [[0, { targets: [20] }, 2]]),
+    node(2, "cost", view({ opponent: { battlefield: [wolf] } }), [[0, { action: "pay" }, 3]]),
+    node(3, "priority", view({ stack: [item("Shock", [20])], opponent: { battlefield: [wolf] } }), [[0, { action: "pass" }, 4]]),
+    node(4, "end", view({ opponent: { graveyard: [wolf] } })),
+    node(5, "end", view()),
+  ]);
+  p.nodes[2].options[0].steps = [step("cast", { stack: [item("Shock", [20])] }, { player: "expert", card: 3 })];
+  p.nodes[3].options[0].steps = [step("resolve", { stack: [] }, { card: 3 }), step("deaths", { opponent: { battlefield: [], graveyard: [wolf] } })];
+  return p;
+};
+
 describe("lineFrames", () => {
   it("gives each decision node its own frame, at the position decided there, and each run its decision", () => {
     const fs = lineFrames(fixture, fixture.expert_path);
-    expect(fs.map((f) => f.at)).toEqual([0, 1, 2, 5, 7, 9, 10, undefined]);
-    expect(fs.map((f) => f.decision)).toEqual([undefined, 0, 1, 2, 5, 7, 9, 10]);
+    expect(fs.map((f) => f.at)).toEqual([0, 1, 5, 9, 10, undefined]); // positions 2 and 7 are targets nodes: no frame
+    expect(fs.map((f) => f.decision)).toEqual([undefined, 0, 1, 5, 9, 10]);
     expect(fs.at(-1)!.view).toBe(state(20));
-    expect(fs.map((f) => f.pause)).toEqual(Array(8).fill("stop"));
+    expect(fs.map((f) => f.pause)).toEqual(Array(6).fill("stop"));
   });
 
   it("plays the steps before each decision board, pausing as play does, and holds in watched runs", () => {
@@ -71,6 +89,32 @@ describe("lineFrames", () => {
     const fs = lineFrames(castPuzzle, [0]);
     expect(fs.flatMap((f) => f.caption)).toEqual(logLines(castPuzzle, [0]).filter((l) => !l.heading).map((l) => l.text));
     expect(fs.find((f) => f.step?.kind === "resolve")!.caption).toContain("Bears resolves");
+  });
+
+  const cast = [0, 0, 0, 0];
+
+  it("gives a spell's target and cost nodes no frame: the cast frame answers them, and always stops", () => {
+    const fs = lineFrames(castShock(), cast);
+    expect(fs.map((f) => f.step?.kind)).toEqual([undefined, "cast", "deaths", undefined]);
+    expect(fs.map((f) => f.at)).toEqual([0, 2, undefined, undefined]);
+    expect(fs.map((f) => f.pause)).toEqual(["stop", "stop", "step", "stop"]);
+    expect(fs.map((f) => f.decision)).toEqual([undefined, 0, 0, 0]);
+    expect([1, 2].map((n) => frameOf(fs, n))).toEqual([1, 1]);
+  });
+
+  it("keeps a targets node whose stack isn't empty as a board of its own", () => {
+    const p = castShock();
+    p.nodes[1].state = view({ stack: [item("Shock")] });
+    expect(lineFrames(p, cast).map((f) => f.at)).toEqual([0, 1, 2, undefined, undefined]);
+  });
+
+  it("answers a trigger's target with the trigger's frame, which holds the cast it absorbed", () => {
+    const p = castShock();
+    p.nodes[2].options[0].steps = [step("cast", { stack: [item("Shock")] }, { player: "expert", card: 3 }), step("trigger", { stack: [item("Wolf")] }, { fired: { player: "expert", card: "Shock" } })];
+    const fs = lineFrames(p, cast);
+    expect(fs[1].step?.kind).toBe("trigger");
+    expect(fs[1].merged?.map((m) => m.kind)).toEqual(["cast"]);
+    expect([fs[1].at, fs[1].pause]).toEqual([2, "stop"]);
   });
 });
 
@@ -94,6 +138,17 @@ describe("inStep", () => {
     const you = [lf("MAIN1"), lf("MAIN1", undefined, { at: 3, pause: "stop" }), lf("MAIN1"), lf("MAIN2", "phase"), lf("MAIN2")];
     const expert = [lf("MAIN1"), lf("MAIN1"), lf("MAIN1"), lf("MAIN2", "phase"), lf("MAIN2")];
     expect(inStep(you, expert).map((x) => x.pause)).toEqual(["step", "stop", "step", "step", "stop"]);
+  });
+
+  // Frames of one step group, MAIN1 throughout: `d` is the decision whose run the frame plays.
+  const run = (d: number | undefined, ...extra: Partial<LineFrame>[]) => extra.map((e) => lf("MAIN1", undefined, { decision: d, ...e }));
+
+  it("pairs run by run: cast with cast, resolve with resolve, and the shorter run holds while the other plays on", () => {
+    const you = [...run(undefined, { at: 0, pause: "stop" }), ...run(0, {}, {}, { at: 1, pause: "stop" })];
+    const expert = [...run(undefined, { at: 0, pause: "stop" }), ...run(0, {}, { at: 1, pause: "stop" }), ...run(1, {}, { at: 2, pause: "stop" })];
+    const out = inStep(you, expert);
+    expect(out.map((x) => [x.you, x.expert])).toEqual([[0, 0], [1, 1], [2, 2], [3, 2], [3, 3], [3, 4]]);
+    expect(out.map((x) => x.pause)).toEqual(["stop", "step", "stop", "stop", "step", "stop"]);
   });
 
   it("doesn't stop every later rank for a line that finished early", () => {
@@ -121,10 +176,23 @@ twoLines.nodes[0].options[1].steps = lateSteps();
 twoLines.nodes[1].options[0].steps = lateSteps();
 
 const t = (path: number[]) => timeline(fixture, path);
-const text = (n: Note) => (typeof n === "string" ? n : `${n.you} ${n.fact} ${n.expert}`);
 const sides = (x: Timeline) => x.beats.map((b) => [b.you, b.expert, b.split]);
 
 describe("timeline", () => {
+  it("splits a spell with different targets at the two cast frames, with no decision boards before them", () => {
+    const p = castShock();
+    const elk = card(21, "Elk");
+    for (const n of p.nodes.slice(0, 3)) n.state.opponent.battlefield.push(elk);
+    // The expert's target is the Wolf (option 0) and yours the Elk (option 1): the lines differ at the targets node.
+    p.nodes[1].options.push({ index: 1, label: { targets: [21] }, child: 6 });
+    p.nodes.push(node(6, "cost", p.nodes[2].state, [[0, { action: "pay" }, 3]]));
+    // The Elk line also differs in the opponent's life, so the lines are not the same board when they cast.
+    p.nodes[6].options[0].steps = [step("cast", { stack: [item("Shock", [21])], opponent: { life: 18 } }, { player: "expert", card: 3 })];
+    const x = timeline({ ...p, expert_path: [0, 0, 0, 0] }, [0, 1, 0, 0]);
+    expect(x.beats.map((b) => [b.you, b.expert, b.split]).slice(0, 2)).toEqual([[0, 0, false], [1, 1, true]]);
+    expect([x.you[1].step?.kind, x.expert[1].step?.kind]).toEqual(["cast", "cast"]);
+  });
+
   it("never splits on the expert's own line, and says the plays matched", () => {
     const x = t(fixture.expert_path);
     expect(x.beats.every((b) => !b.split)).toBe(true);
@@ -139,7 +207,7 @@ describe("timeline", () => {
 
   it("splits at the first move that differs and moves the lines in step after it", () => {
     const x = t([1, 1, 0]); // Mountain, then pass instead of Shock, then no attack
-    expect(sides(x)).toEqual([[0, 0, false], [1, 1, true], [1, 2, true], [1, 3, true], [1, 4, true], [2, 5, true], [2, 6, true], [3, 7, true]]);
+    expect(sides(x)).toEqual([[0, 0, false], [1, 1, true], [1, 2, true], [2, 3, true], [2, 4, true], [3, 5, true]]);
     expect(x.beats[1].pause).toBe("stop");
     expect(x.beats[1].notes[0]).toMatch(/^You: .*\. The expert: .*Shock/);
     expect(x.beats[1].notes.join("\n")).toMatch(/^Only the expert: Cast .*Shock/m);
@@ -154,50 +222,34 @@ describe("timeline", () => {
 
   it("splits on an order swap, names both moves, and merges where the lines meet", () => {
     const x = t([0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0]); // Shock, then Mountain: both reach node 9
-    expect(sides(x)).toEqual([[0, 0, true], [1, 1, true], [2, 2, true], [3, 3, false], [4, 4, false], [5, 5, false], [6, 6, false], [7, 7, false]]);
+    expect(sides(x)).toEqual([[0, 0, true], [1, 1, true], [2, 2, false], [3, 3, false], [4, 4, false], [5, 5, false]]);
     expect(x.beats[0].notes[0]).toMatch(/^You: .*Shock.*\. The expert: .*Mountain/);
-    expect(x.beats[3].notes).toEqual([MERGED]);
-  });
-
-  it("stops where the differences change, not at every step", () => {
-    const x = timeline({ ...twoLines, expert_path: [0, 0] }, [1]);
-    expect(x.beats[2].pause).toBe("stop"); // Bears resolved: the first difference
-    expect(x.beats[2].notes).toContainEqual({ fact: "Grizzly Bears", you: "—", expert: "on the board" });
-    expect(x.beats[3].pause).not.toBe("stop"); // main 2: the same difference
+    expect(x.beats[2].notes).toEqual([MERGED]);
   });
 
   it("locks in early: your board holds its last board, labelled, while the expert's plays on", () => {
     const x = t([1]);
     const last = x.beats.at(-1)!;
-    expect([last.you, last.expert]).toEqual([1, 7]);
+    expect([last.you, last.expert]).toEqual([1, 5]);
     expect(last.tags.you).toContain(LOCKED);
   });
 
   it("finds each side's decision beat", () => {
     const x = t([1, 1, 0]);
-    expect(beatOf(x, "expert", 5)).toBe(3); // the Adventure cast at node 9
-    expect(beatOf(x, "you", 2)).toBe(5); // no attack, at node 45
+    expect(beatOf(x, "expert", 5)).toBe(2); // the Adventure cast at node 9
+    expect(beatOf(x, "you", 2)).toBe(3); // no attack, at node 45
   });
 
   it("tags the expert's unproven timing from the play until its last fitting slot has passed", () => {
     const p = { ...fixture, timing: { "1": ["main1", "before_blocks"] } }; // the Shock
     const x = timeline(p, [1, 1, 0]);
     const tagged = x.beats.filter((b) => b.tags.expert.includes(UNTIMED)).map((b) => b.expert);
-    expect(new Set(tagged)).toEqual(new Set([2, 3, 4, 5])); // nodes 6, 9, 13, 35; node 14 is at blocks
+    expect(new Set(tagged)).toEqual(new Set([2, 3])); // nodes 9 and 35; node 14 is at blocks
   });
 
   it("never gives a reason in any note", () => {
     for (const path of [fixture.expert_path, [1, 1, 0], [1], [0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0]])
-      for (const b of t(path).beats) for (const n of b.notes) expect(text(n)).not.toMatch(/\b(so|because|too late|was the difference|better|should)\b/i);
-  });
-});
-
-describe("playDiffers", () => {
-  it("is true on the split row and where a decision differs, false on a joined row and a split row whose plays match", () => {
-    const x = t([1, 1, 0]);
-    expect(x.beats.map((_, i) => playDiffers(x, i))).toEqual([false, true, false, true, true, false, true, false]);
-    expect(playDiffers(x, beatOf(x, "expert", 5))).toBe(true); // the Adventure cast, a play only the expert made
-    expect(x.beats.some((b, i) => b.split && !playDiffers(x, i))).toBe(true);
+      for (const b of t(path).beats) for (const n of b.notes) expect(n).not.toMatch(/\b(so|because|too late|was the difference|better|should)\b/i);
   });
 });
 
@@ -211,89 +263,34 @@ describe("stops", () => {
     }
   });
 
-  it("a split stop with identical boards says so", () => {
-    const x = timeline(libLines, [0]);
-    expect(x.beats.at(-1)!.notes).toEqual([ELSEWHERE]);
-    const same = timeline(twin, [1]);
-    expect(same.beats.filter((b) => b.pause === "stop").every((b) => b.notes.length > 0)).toBe(true);
-  });
-});
+  // twoLines with the expert's line casting Bears, yours passing: the lines split at once, then play main 2 and the end step.
+  const lines = () => timeline({ ...twoLines, expert_path: [0, 0] }, [1]);
 
-describe("boardNotes", () => {
-  it("words the boards' differences as facts side by side", () => {
-    const cards = { "Grizzly Bears": info("Grizzly Bears"), "Patient Instructor": info("Patient Instructor", "1", "3") };
-    const p = puzzle([node(0, "end", view())], { cards });
-    const you = view({ opponent: { life: 18 }, expert: { battlefield: [card(4, "Grizzly Bears")] } });
-    const expert = view({ opponent: { life: 17 }, expert: { battlefield: [card(4, "Grizzly Bears", { counters: { P1P1: 1 }, power: 3, toughness: 3 }), card(7, "Patient Instructor", { power: 1, toughness: 3 })] } });
-    expect(boardNotes(p, you, expert)).toEqual([
-      { fact: "The opponent's life", you: "18", expert: "17" },
-      { fact: "Grizzly Bears", you: "as printed", expert: "+1/+1 counter, 3/3" },
-      { fact: "Patient Instructor", you: "—", expert: "on the board" },
-    ]);
+  it("stops where the plays differ, at the merge and the end, not where only the boards' differences change", () => {
+    const x = lines();
+    expect(x.beats.map((b) => b.pause)).toEqual(["stop", "step", "stop", "hold", "step", "stop"]);
+    expect(x.beats[3].notes).toEqual([]); // main 2: the boards differ here as they did a beat before
   });
 
-  it("words counts, zones and a creature that stayed home", () => {
-    const cards = { "Grizzly Bears": info("Grizzly Bears"), Shock: { ...info("Shock"), power: [""], toughness: [""] } };
-    const p = puzzle([node(0, "end", view())], { cards });
-    const shock = card(3, "Shock", { power: 0, toughness: 0 });
-    const you = view({ expert: { battlefield: [card(4, "Grizzly Bears"), card(5, "Grizzly Bears")], hand: [shock] } });
-    const expert = view({ expert: { battlefield: [card(4, "Grizzly Bears")], graveyard: [shock] } });
-    expect(boardNotes(p, you, expert)).toEqual([
-      { fact: "Grizzly Bears", you: "2", expert: "1" },
-      { fact: "Shock, in hand", you: "on the board", expert: "—" },
-      { fact: "Shock, in the graveyard", you: "—", expert: "on the board" },
-    ]);
-    const tapped = view({ expert: { battlefield: [card(4, "Grizzly Bears", { tapped: true })] } });
-    expect(boardNotes(p, tapped, view({ expert: { battlefield: [card(4, "Grizzly Bears")] } }))).toEqual([{ fact: "Grizzly Bears", you: "tapped", expert: "untapped" }]);
+  it("states a stop no rule spoke for as what the side that moved did, or the step it is in", () => {
+    const x = lines();
+    expect(x.beats[2].notes).toEqual(["The expert: Grizzly Bears resolves"]); // your board holds, so it is left out
+    expect(x.beats[5].notes).toEqual(["End step"]); // neither side's frame says anything
+    const joined = t(fixture.expert_path).beats.slice(0, -1).filter((b) => b.pause === "stop");
+    expect(joined.length).toBeGreaterThan(0);
+    for (const b of joined) expect(b.notes.join()).not.toMatch(/^You:|The expert:/);
   });
 
-  it("counts untapped lands but never words which land is tapped, and caps the note at four lines", () => {
-    const p = puzzle([node(0, "end", view())], { cards: { Mountain: { ...info("Mountain"), land: true }, Forest: { ...info("Forest"), land: true } } });
-    const lands = (tapped: number) => view({ expert: { battlefield: [land(11, "Mountain", { tapped: tapped === 11 }), land(12, "Forest", { tapped: tapped === 12 })] } });
-    expect(boardNotes(p, lands(11), lands(12))).toEqual([]);
-    expect(boardNotes(p, lands(11), lands(0))).toEqual([{ fact: "Untapped lands", you: "1", expert: "2" }]);
-    const six = view({ expert: { battlefield: ["A", "B", "C", "D", "E", "F"].map((n, i) => card(30 + i, n)) } });
-    const notes = boardNotes(p, six, view());
-    expect(notes).toHaveLength(5);
-    expect(notes[0]).toEqual({ fact: "A", you: "on the board", expert: "—" });
-    expect(notes[4]).toBe("And 2 more differences");
-  });
-
-  it("leaves sampled and hidden cards out of the notes", () => {
-    const p = puzzle([node(0, "end", view())]);
-    const you = view({ expert: { exile: [card(41, "Island", { sampled: true })] }, opponent: { hand: [hidden(21)] } });
-    expect(boardNotes(p, you, view({ opponent: { hand: [hidden(21)] } }))).toEqual([]);
+  it("names a step as the graph does: the later phase, first-strike damage by its own name", () => {
+    expect(stepOf([lf("MAIN1"), lf("MAIN2")]).name).toBe("Main 2");
+    expect(stepOf([lf("COMBAT_DAMAGE", "damage", { step: step("damage", {}, { first_strike: true }) })]).name).toBe("First-strike damage");
   });
 });
 
 // Review fixes: the branches the first tests left unpinned. Each puzzle is the smallest that reaches its branch.
-const landCards = { Mountain: { ...info("Mountain"), land: true }, Forest: { ...info("Forest"), land: true } };
-const use = (card: number) => ({ use: [{ card, ability: "{T}: Add {R}." }] });
-
-// Two paths that read alike (the payment differs) and end with different counts of untapped lands.
-const payTwo: Puzzle = puzzle(
-  [
-    node(0, "priority", view({ expert: { hand: [grizzly], battlefield: [land(11), land(12, "Forest")] } }), [[0, { action: "cast", card: 4 }, 1]]),
-    node(1, "payment", view({ expert: { battlefield: [land(11), land(12, "Forest")] } }), [[0, use(11), 2], [1, use(12), 3]]),
-    node(2, "end", view({ expert: { battlefield: [land(11, "Mountain", { tapped: true }), land(12, "Forest")] } })),
-    node(3, "end", view({ expert: { battlefield: [land(11, "Mountain", { tapped: true }), land(12, "Forest", { tapped: true })] } })),
-  ],
-  { cards: { ...landCards, "Grizzly Bears": info("Grizzly Bears") }, expert_path: [0, 0] },
-);
-
-// The ends differ only in the library's size, which no note words.
-const libLines: Puzzle = puzzle(
-  [
-    node(0, "priority", view({ expert: { hand: [elk] } }), [[0, { action: "pass" }, 1], [1, { action: "activate", card: 7, ability: "x" }, 2]]),
-    node(1, "end", view({ expert: { hand: [elk] } })),
-    node(2, "end", view({ expert: { hand: [elk], library_count: 29 } })),
-  ],
-  { expert_path: [1] },
-);
 
 // Node 0 declares attackers; option 1 (the user's) goes through declare attackers and blockers, option 0 (the expert's) straight to main 2.
 const crew = [grizzly, card(5, "Grizzly Bears")];
-const wolf = card(20, "Wolf");
 const combat = (phase: string, blockers: number[] = []) => view({ phase, expert: { battlefield: crew }, opponent: { battlefield: [wolf] }, combat: [{ attacker: 4, blockers }, { attacker: 5, blockers: [] }] });
 const attackLines: Puzzle = puzzle(
   [
@@ -327,23 +324,6 @@ const twin: Puzzle = puzzle(
 );
 
 describe("review fixes", () => {
-  it("reads lands untapped on both seats: a tapped opponent land is no difference", () => {
-    const p = puzzle([node(0, "end", view())], { cards: landCards });
-    const lands = (tapped: boolean) => view({ opponent: { battlefield: [land(31, "Mountain", { tapped })] } });
-    expect(boardNotes(p, lands(true), lands(false))).toEqual([]);
-  });
-
-  it("adds the untapped-lands line to the matched note when the end boards' counts differ", () => {
-    const x = timeline(payTwo, [0, 1]);
-    expect(x.beats.every((b) => !b.split)).toBe(true);
-    expect(x.beats.at(-1)!.notes).toEqual([MATCHED, { fact: "Untapped lands", you: "0", expert: "1" }]);
-  });
-
-  it("says the boards differ elsewhere when no note words the difference", () => {
-    const x = timeline(libLines, [0]);
-    expect(x.beats.at(-1)!.notes).toEqual([ELSEWHERE]);
-  });
-
   it("labels the user's blocks simulated from the first frame with a blockers step, and only when they are", () => {
     const x = timeline(attackLines, [1]);
     const first = x.you.findIndex((f) => f.step?.kind === "blockers");
@@ -379,16 +359,6 @@ describe("review fixes", () => {
     expect(x.beats[i].notes).toContain(row.note);
     expect(x.beats[i].pause).toBe("stop");
     expect(x.beats[0].notes).not.toContain(row.note);
-  });
-
-  it("stops again when the list of differences changes, not only the first time", () => {
-    const p = structuredClone(twoLines);
-    p.nodes[1].options[0].steps = [step("phase", { phase: "MAIN2", opponent: { life: 18 } }, { phase: "MAIN2" }), step("phase", { phase: "END_OF_TURN", opponent: { life: 17 } }, { phase: "END_OF_TURN" })];
-    const x = timeline({ ...p, expert_path: [0, 0] }, [1]);
-    const life = { fact: "The opponent's life", you: "19", expert: "18" };
-    expect(x.beats[2].notes).not.toContainEqual(life);
-    expect(x.beats[3].pause).toBe("stop"); // main 2: the opponent's life now differs too
-    expect(x.beats[3].notes).toContainEqual(life);
   });
 
   it("stays split where the boards match but the plays left differ", () => {

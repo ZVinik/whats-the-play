@@ -6,7 +6,7 @@ import * as motion from "../lib/motion";
 import { SPEEDS, type Speed } from "../lib/play";
 import { beatOf, LOCKED, MATCHED, MERGED, SPLIT, timeline, UNTIMED } from "../lib/reveal";
 import { start, type Walk } from "../lib/walk";
-import { fixture } from "../test/fixture";
+import { card, fixture, info, node, puzzle, view } from "../test/fixture";
 import Reveal, { clip, FLOOR, stacks } from "./Reveal.svelte";
 import source from "./Reveal.svelte?raw";
 
@@ -39,6 +39,11 @@ const click = (el: Element | null) => {
   (el as HTMLElement).click();
   flushSync();
 };
+// Next plays to the next stop when paused and lands on it at once when playing, so a jump to it is one or two clicks.
+const toNext = () => {
+  click(button("Next"));
+  if (button("Pause")) click(button("Next"));
+};
 const beat = () => Number(target.querySelector(".reveal")!.getAttribute("data-beat"));
 const boards = () => [...target.querySelectorAll(".reveal-board")];
 const titles = () => boards().map((b) => b.querySelector("h2")!.textContent);
@@ -53,11 +58,34 @@ const chip = (side: "you" | "expert", step: number, path: number[]) => {
   return target.querySelectorAll(".decisions .col")[i].querySelector(`.chip.${side}`);
 };
 
+// The expert casts Bears (steps: cast, resolve) and passes; you pass at once. Both then play main 2 and the end step, so the
+// lines have step beats between their stops.
+const bears = card(4, "Grizzly Bears");
+const late = () => [
+  { kind: "phase" as const, diff: { phase: "MAIN2", opponent: { life: 19 } } },
+  { kind: "phase" as const, diff: { phase: "END_OF_TURN", opponent: { life: 18 } } },
+];
+const stepped = puzzle(
+  [
+    node(0, "priority", view({ expert: { hand: [bears] } }), [[0, { action: "cast", card: 4 }, 1], [1, { action: "pass" }, 3]]),
+    node(1, "priority", view({ expert: { battlefield: [bears] } }), [[0, { action: "pass" }, 2], [1, { action: "pass" }, 2]]),
+    node(2, "end", view({ phase: "END_OF_TURN", expert: { battlefield: [bears] }, opponent: { life: 18 } })),
+    node(3, "end", view({ phase: "END_OF_TURN", expert: { hand: [bears] }, opponent: { life: 18 } })),
+  ],
+  { cards: { "Grizzly Bears": info("Grizzly Bears") }, expert_path: [0, 0] },
+);
+stepped.nodes[0].options[0].steps = [
+  { kind: "cast", diff: { stack: [{ name: "Grizzly Bears", controller: "expert", targets: [] }], expert: { hand: [] } }, player: "expert", card: 4 },
+  { kind: "resolve", diff: { stack: [], expert: { battlefield: [bears] } }, card: 4 },
+];
+stepped.nodes[0].options[1].steps = late();
+stepped.nodes[1].options[0].steps = late();
+
 describe("Reveal", () => {
   it("shows one board, Both of you, then splits into Your turn and Expert's turn", () => {
     render([1, 1, 0]);
     expect(titles()).toEqual(["Both of you"]);
-    click(button("Next"));
+    toNext();
     expect(titles()).toEqual(["Your turn", "Expert's turn"]);
     expect(note()).toContain("Only the expert");
   });
@@ -75,19 +103,45 @@ describe("Reveal", () => {
   it("Next and Back jump between stops; Restart goes to the start and plays", () => {
     const t = render([1, 1, 0]);
     const stops = t.beats.flatMap((b, i) => (b.pause === "stop" ? [i] : []));
-    click(button("Next"));
+    toNext();
     expect(beat()).toBe(stops.find((i) => i > 0));
-    click(button("Next"));
+    toNext();
     click(button("Back"));
     expect(beat()).toBe(stops.find((i) => i > 0));
     click(button("Back"));
     expect(beat()).toBe(0);
-    click(button("Next"));
+    toNext();
     click(button("Restart"));
     expect(beat()).toBe(0);
     expect(button("Pause")).not.toBeNull();
     advance(SPEEDS.Fast);
     expect(beat()).toBe(1);
+  });
+
+  it("Next plays through the step beats to the next stop, each drawn in turn; playing, it lands on the stop at once", () => {
+    const t = render([1], stepped);
+    const stops = t.beats.flatMap((b, i) => (b.pause === "stop" ? [i] : []));
+    const to = stops.find((i) => i > stops[0])!;
+    expect(to - stops[0]).toBeGreaterThan(1); // step beats between the two stops
+    click(button("Pause"));
+    expect(button("Play")).not.toBeNull();
+    click(button("Next"));
+    expect(beat()).toBe(stops[0]);
+    expect(button("Pause")).not.toBeNull();
+    vi.mocked(motion.snap).mockClear();
+    const seen: number[] = [];
+    for (let i = 0; i < 10 && beat() < to; i++) {
+      advance(SPEEDS.Fast);
+      seen.push(beat());
+    }
+    expect(seen).toEqual(Array.from({ length: to - stops[0] }, (_, i) => stops[0] + i + 1));
+    expect(vi.mocked(motion.snap)).toHaveBeenCalled();
+    expect(button("Play")).not.toBeNull();
+    click(button("Back"));
+    expect(beat()).toBe(stops[0]);
+    click(button("Next"));
+    click(button("Next"));
+    expect(beat()).toBe(to);
   });
 
   it("a dot in the branch graph jumps there at once and pauses", () => {
@@ -110,9 +164,9 @@ describe("Reveal", () => {
     svg.setPointerCapture = () => {}; // jsdom has none, and a drag needs it
     const press = (type: string, row: number) => svg.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 108, clientY: 18 + 34 * row, button: 0 }));
     press("pointerdown", 0);
-    press("pointermove", 6);
+    press("pointermove", 4);
     flushSync();
-    expect(beat()).toBe(6);
+    expect(beat()).toBe(4);
     expect(top).toBe(0);
     press("pointerup", 6);
     flushSync();
@@ -145,7 +199,7 @@ describe("Reveal", () => {
     advance(SPEEDS.Fast);
     const timed = vi.mocked(motion.snap).mock.calls.length;
     expect(timed).toBeGreaterThan(0);
-    click(button("Next"));
+    toNext();
     click(chip("expert", 5, path));
     click(button("Back"));
     expect(vi.mocked(motion.snap).mock.calls.length).toBe(timed);
@@ -155,7 +209,7 @@ describe("Reveal", () => {
     const t = render(fixture.expert_path);
     for (let i = 0; i < t.beats.length; i++) {
       expect(boards().length).toBe(1);
-      click(button("Next"));
+      toNext();
     }
     expect(boards().length).toBe(1);
     expect(note()).toContain(MATCHED);
@@ -163,8 +217,8 @@ describe("Reveal", () => {
 
   it("merges back into one board where the lines meet", () => {
     render([0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0]);
-    for (let i = 0; i < 10 && beat() < 3; i++) click(button("Next"));
-    expect(beat()).toBe(3);
+    for (let i = 0; i < 10 && beat() < 2; i++) toNext();
+    expect(beat()).toBe(2);
     expect(titles()).toEqual(["Both of you"]);
     expect(note()).toBe(MERGED);
   });
@@ -175,7 +229,7 @@ describe("Reveal", () => {
     const seen = new Set<string>();
     for (let i = 0; i < t.beats.length; i++) {
       heads().forEach((h, k) => k && seen.add(h));
-      click(button("Next"));
+      toNext();
     }
     expect(heads()[0]).toContain("Your turn");
     expect(heads()[0]).toContain(LOCKED);
@@ -191,7 +245,7 @@ describe("Reveal", () => {
 
   it("a reveal board has no card buttons", () => {
     render([1, 1, 0]);
-    click(button("Next"));
+    toNext();
     expect(boards().length).toBe(2);
     expect(target.querySelector(".reveal-board [data-card] button")).toBeNull();
   });
@@ -199,9 +253,9 @@ describe("Reveal", () => {
   it("the split stop says Lines split here, on both heads, at that stop only", () => {
     render([1, 1, 0]);
     expect(heads().join()).not.toContain(SPLIT);
-    click(button("Next"));
+    toNext();
     expect(heads().map((h) => h.includes(SPLIT))).toEqual([true, true]);
-    click(button("Next"));
+    toNext();
     expect(boards().length).toBe(2);
     expect(heads().join()).not.toContain(SPLIT);
   });
@@ -217,28 +271,22 @@ describe("Reveal", () => {
         expect(theirs).not.toContain(LOCKED);
         both += Number(mine.includes(LOCKED)) + Number(theirs.includes(UNTIMED));
       }
-      click(button("Next"));
+      toNext();
     }
     expect(both).toBeGreaterThan(0);
   });
 
-  it("the note sits in the side column, fixed height, board differences in three columns", () => {
+  it("the note sits in the side column, fixed height, a paragraph per line and no table", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
     expect(style).toMatch(/\.note\s*\{[^}]*(?<![-\w])height:/);
     expect(style).toMatch(/\.note\s*\{[^}]*overflow-y:\s*auto/);
     const t = render([1, 1, 0]);
-    const rows: string[][] = [];
     for (let i = 0; i < t.beats.length; i++) {
-      const diffs = t.beats[beat()].notes.filter((n) => typeof n !== "string");
-      const cells = [...target.querySelectorAll(".side-col .note .grid > *")].map((e) => e.textContent!);
-      if (diffs.length) {
-        expect(cells.slice(0, 3)).toEqual(["Your board", "", "Expert's"]);
-        for (const d of diffs) rows.push([d.you, d.fact, d.expert]);
-        for (const r of rows.slice(-diffs.length)) expect(cells.join("|")).toContain(r.join("|"));
-      } else expect(cells).toEqual([]);
-      click(button("Next"));
+      const want = t.beats[beat()].notes;
+      expect([...target.querySelectorAll(".side-col .note p")].map((e) => e.textContent)).toEqual(want);
+      expect(target.querySelector(".side-col .note .grid")).toBeNull();
+      toNext();
     }
-    expect(rows.length).toBeGreaterThan(0);
   });
 
   it("the side column is the same element, joined and split", () => {
@@ -246,7 +294,7 @@ describe("Reveal", () => {
     const col = target.querySelector(".side-col");
     expect(col).not.toBeNull();
     expect(target.querySelector(".stage > .side-col")).toBe(col);
-    click(button("Next"));
+    toNext();
     expect(boards().length).toBe(2);
     expect(target.querySelector(".side-col")).toBe(col);
   });
@@ -273,7 +321,7 @@ describe("Reveal", () => {
 
   it("hovering a card on either board opens one preview in the side column", () => {
     render([1, 1, 0]);
-    click(button("Next"));
+    toNext();
     const hover = (side: number, on: boolean) => {
       boards()[side].querySelector("[data-card]:has(img:not(.back))")!.dispatchEvent(new MouseEvent(on ? "mouseenter" : "mouseleave"));
       flushSync();
@@ -311,7 +359,7 @@ describe("Reveal", () => {
     const t = render([1, 1, 0]);
     let marked = 0;
     for (let i = 0; i < t.beats.length; i++) {
-      click(button("Next"));
+      toNext();
       const [a, b] = boards().map((x) => [...x.querySelectorAll(".lane .diff")].map((e) => e.getAttribute("data-zone")));
       if (boards().length === 2) {
         expect(a).toEqual(b);

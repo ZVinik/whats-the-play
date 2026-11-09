@@ -1,6 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { playDiffers, timeline, type Timeline } from "../lib/reveal";
+import type { RunStep } from "../lib/play";
+import { timeline, type Timeline } from "../lib/reveal";
 import { fixture } from "../test/fixture";
 import { phaseGroup, phaseStep, STEPS } from "../lib/text";
 import Branches from "./Branches.svelte";
@@ -40,7 +41,7 @@ describe("Branches", () => {
 
   it("merges back to one lane where the lines meet", () => {
     const { rows } = render(SHOCK_FIRST);
-    const k = rows.indexOf(3);
+    const k = rows.indexOf(2);
     expect(dots(k).length).toBe(1);
     for (let j = 0; j < k; j++) expect(dots(j).length).toBe(2);
   });
@@ -53,7 +54,7 @@ describe("Branches", () => {
     unmount(app);
     target.remove();
     const merge = render(SHOCK_FIRST);
-    const k = merge.rows.indexOf(3);
+    const k = merge.rows.indexOf(2);
     expect(lanesTo(k)).toEqual(["expert", "you"]); // split row to the joined row
     expect(lanesTo(k + 1)).toEqual(["joined"]);
   });
@@ -66,20 +67,36 @@ describe("Branches", () => {
     expect(all(".rule").length).toBe(first.length - (first[0]?.[0] === 0 ? 1 : 0));
   });
 
-  it("a different-play row has a band", () => {
-    const { t, rows } = render([1, 1, 0]);
-    const banded = rows.flatMap((b, k) => (playDiffers(t, b) ? [k] : []));
-    expect(banded.length).toBeGreaterThan(0);
-    expect(banded.length).toBeLessThan(rows.length);
-    expect(all(".band").map((b) => Number(b.getAttribute("data-row")))).toEqual(banded);
+  // A row is banded when a spell was cast since the previous row: the fixture has no steps, so each case plants one.
+  const cast = (extra: Partial<RunStep> = {}): RunStep => ({ kind: "cast", diff: {}, player: "expert", card: 3, ...extra });
+  const banded = (tweak?: (t: Timeline) => void) => {
+    const r = render([1, 1, 0], 0, vi.fn(), tweak);
+    const out = { ...r, bands: all(".band").map((b) => Number(b.getAttribute("data-row"))) };
+    unmount(app);
+    target.remove();
+    return out;
+  };
+  const rowOf = (t: Timeline, rows: number[], side: "you" | "expert", frame: number) => rows.findIndex((b) => t.beats[b][side] >= frame);
+
+  it("bands the row a spell was cast before, whichever line cast it or whether the cast is merged into a frame", () => {
+    expect(banded().bands).toEqual([]);
+    const own = banded((t) => (t.expert[2].step = cast()));
+    expect(own.bands).toEqual([rowOf(own.t, own.rows, "expert", 2)]);
+    const mine = banded((t) => (t.you[1].step = cast()));
+    expect(mine.bands).toEqual([rowOf(mine.t, mine.rows, "you", 1)]);
+    const merged = banded((t) => (t.expert[2].merged = [cast()]));
+    expect(merged.bands).toEqual([rowOf(merged.t, merged.rows, "expert", 2)]);
+  });
+
+  it("leaves an activated ability and the opponent's cast unbanded", () => {
+    expect(banded((t) => (t.expert[2].step = cast({ ability: true }))).bands).toEqual([]);
+    expect(banded((t) => (t.expert[2].step = cast({ player: "opponent" }))).bands).toEqual([]);
   });
 
   it("a dot's tooltip and aria-label hold its step name and notes as text; shown on focus, hidden on blur", () => {
     const { t, rows } = render([1, 1, 0]);
-    const k = rows.findIndex((b) => t.beats[b].notes.some((n) => typeof n !== "string"));
-    const b = t.beats[rows[k]];
-    const diff = b.notes.find((n) => typeof n !== "string") as { fact: string; you: string; expert: string };
-    const want = `${diff.fact}: ${diff.you} · ${diff.expert}`;
+    const k = 1;
+    const want = t.beats[rows[k]].notes[0];
     const label = hit(k).getAttribute("aria-label")!;
     expect(label).toContain(want);
     expect(label).toContain(STEPS[rowStep(t, rows[k])].arena);
@@ -156,6 +173,22 @@ describe("Branches", () => {
   it("marks the current row: the earlier stop when the beat falls between two", () => {
     render([1, 1, 0], 2, vi.fn(), (t) => (t.beats[2].pause = "step")); // beats 1 and 3 are stops: rows 1 and 2
     expect(all(".ring").map((r) => r.getAttribute("data-row"))).toEqual(["1"]);
-    expect(target.querySelector(".ring")!.getAttribute("class")).toContain("you");
+  });
+
+  it("marks a split row with one outline round both dots, in the neutral colour, and a joined row with a ring", () => {
+    render([1, 1, 0], 1);
+    const ring = target.querySelector(".ring")!;
+    expect(ring.tagName.toLowerCase()).toBe("rect");
+    expect(ring.getAttribute("class")).toContain("both");
+    const [x, w] = [Number(ring.getAttribute("x")), Number(ring.getAttribute("width"))];
+    const [you, expert] = dots(1).map((d) => Number(d.getAttribute("cx")));
+    expect(x).toBeLessThan(Math.min(you, expert) - 6);
+    expect(x + w).toBeGreaterThan(Math.max(you, expert) + 6);
+    expect(Number(ring.getAttribute("rx"))).toBe(Number(ring.getAttribute("height")) / 2);
+    unmount(app);
+    target.remove();
+    render([1, 1, 0], 0);
+    expect(target.querySelector(".ring")!.tagName.toLowerCase()).toBe("circle");
+    expect(target.querySelector(".ring")!.getAttribute("class")).toContain("joined");
   });
 });

@@ -139,6 +139,34 @@ describe("merged frames", () => {
     expect(lines.indexOf("Your Bears' trigger")).toBeGreaterThan(lines.indexOf("Bears resolves"));
   });
 
+  const gone = card(20, "Wolf");
+  const dies = step("deaths", { opponent: { battlefield: [], graveyard: [gone] } });
+  const resolveShock = step("resolve", { stack: [] }, { card: 3 });
+  const onWolf = view({ stack: [item("Shock", [20])], opponent: { battlefield: [gone] } });
+
+  it("shows a spell's resolve with the deaths it caused on one board, so the creature leaves with the spell", () => {
+    const p = edge(onWolf, [resolveShock, dies], view({ opponent: { graveyard: [gone] } }));
+    const fs = frames(p, [0], 0);
+    expect(fs.map((f) => f.step?.kind)).toEqual(["deaths", undefined]);
+    expect(fs[0].merged).toEqual([resolveShock]);
+    expect(text(p, [0])).toEqual(expect.arrayContaining(["Shock resolves"]));
+  });
+
+  it("folds removal, deaths and a dies trigger into one board", () => {
+    const trigger = step("trigger", { stack: [item("Wolf")] }, { card: 20, fired: { player: "opponent", card: "Wolf" } });
+    const fs = frames(edge(onWolf, [resolveShock, dies, trigger], view({ stack: [item("Wolf")] })), [0], 0);
+    expect(fs.map((f) => f.step?.kind)).toEqual(["trigger", undefined]);
+    expect(fs[0].merged).toEqual([resolveShock, dies]);
+  });
+
+  it("keeps combat damage and its deaths as they are: two frames, no pause between", () => {
+    const damage = step("damage", { opponent: { life: 18 } });
+    const p = edge(view({ phase: "COMBAT_DAMAGE", opponent: { battlefield: [gone] } }), [damage, dies], view());
+    const fs = frames(p, [0], 0);
+    expect(fs.map((f) => f.step?.kind)).toEqual(["damage", "deaths", undefined]);
+    expect(pausesAfter(fs, 0)).toBe(false);
+  });
+
   it("counts a cut in the frames returned: the absorbed step's line shows with its frame", () => {
     const shown = logLines(resolveThenTrigger(), [0], { from: 0, i: 0 }).map((l) => l.text);
     expect(shown).toEqual(expect.arrayContaining(["Bears resolves", "Your Bears' trigger"]));

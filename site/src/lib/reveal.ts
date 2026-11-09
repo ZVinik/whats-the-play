@@ -1,7 +1,7 @@
 import { compare, decisions, endKey, type Row } from "./compare";
 import { boundaryStep, frames, logLines, pausesAfter, type Frame } from "./play";
-import type { Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
-import { cardName, cardText, describe, describeKey, isCreature, phaseStep, SEATS, slotOf, SLOT_ORDER, STEPS } from "./text";
+import type { Puzzle, PuzzleNode } from "./puzzle";
+import { describe, describeKey, phaseStep, slotOf, SLOT_ORDER, STEPS } from "./text";
 import { forced, nodesOf } from "./walk";
 
 export type Pause = "step" | "hold" | "stop";
@@ -11,12 +11,17 @@ export type LineFrame = Frame & { at?: number; decision?: number; pause: Pause; 
 
 const texts = (ls: { text: string; heading?: boolean }[]) => ls.filter((l) => !l.heading).map((l) => l.text);
 
+// Forge takes a spell's targets and costs (and a trigger's target) before it stacks the spell, so those nodes show a board
+// with the card gone from the hand and nothing on the stack: a limbo no player saw. They end no run; the cast frame
+// answers them.
+const casting = (n: PuzzleNode) => (n.kind === "targets" || n.kind === "cost") && !n.state.stack.length;
+
 // A line is the runs play showed the player, one after another: Board's `take` plays the frames from the last decision
 // to the next, so the Reveal draws the boards play drew, with the same pauses and the same log. A position the site
 // takes by itself (a payment, a lone pass) is inside a run; every other position ends one.
 export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
   const nodes = nodesOf(p, path);
-  const decisions = path.map((_, i) => i).filter((i) => nodes[i].kind !== "payment" && !forced(nodes[i]));
+  const decisions = path.map((_, i) => i).filter((i) => nodes[i].kind !== "payment" && !forced(nodes[i]) && !casting(nodes[i]));
   const ends = [...decisions, path.length];
   const rootLead = frames(p, [], 0).length - 1;
   const out: LineFrame[] = [];
@@ -25,6 +30,10 @@ export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
     const [prefix, from] = [path.slice(0, end), k ? decisions[k - 1] : 0];
     const lead = k && !from ? rootLead : 0;
     const run = frames(p, prefix, from).slice(lead);
+    // The casting nodes this run skipped answer to the first frame at or after their edge; a frame two of them land on
+    // takes the later, since frameOf reads `at` with >=.
+    const answers = new Map<number, number>();
+    for (let t = k ? decisions[k - 1] + 1 : 0; t < end; t++) if (casting(nodes[t])) answers.set(Math.max(0, run.findIndex((f) => f.edge >= t)), t);
     const watched = k === 0 || (end === path.length && nodes.at(-1)!.kind === "end");
     run.forEach((f, j) => {
       const last = j === run.length - 1;
@@ -32,10 +41,11 @@ export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
       let shared = 0;
       while (shared < before.length && before[shared] === log[shared]) shared++;
       before = log;
-      const pause: Pause = last ? "stop" : !pausesAfter(run, j, k ? nodes[from].state : undefined) ? "step" : watched ? "hold" : "stop";
+      const at = last && k < decisions.length ? end : answers.get(j);
+      const pause: Pause = last || answers.has(j) ? "stop" : !pausesAfter(run, j, k ? nodes[from].state : undefined) ? "step" : watched ? "hold" : "stop";
       out.push({
         ...f,
-        ...(last && k < decisions.length && { at: end }),
+        ...(at !== undefined && { at }),
         ...(k && { decision: decisions[k - 1] }),
         pause,
         caption: log.slice(shared),
@@ -65,7 +75,16 @@ function groups(fs: LineFrame[]): Group[] {
   return out;
 }
 
-// The two lines' frames paired step by step, so each step's boards sit side by side. A line's stop before a boundary
+// A group's frames split where the decision whose run they play changes: the unit two lines are paired in.
+function runs(fs: LineFrame[], g?: Group) {
+  const out: { from: number; len: number }[] = [];
+  if (g) for (let j = g.from; j <= g.to; j++) j > g.from && fs[j].decision === fs[j - 1].decision ? out.at(-1)!.len++ : out.push({ from: j, len: 1 });
+  return out;
+}
+
+// The two lines' frames paired step by step, so each step's boards sit side by side. Within a step they pair decision by
+// decision (run k with run k, frame by frame), so a cast sits beside a cast and a resolve beside a resolve even when one
+// line paused for a decision in between; the shorter run holds its last board. A line's stop before a boundary
 // is deferred to its group's last frame and the pair that ends the rank: playback stops once, with both lines at the
 // end of the step, rather than one line freezing while the other still has frames of the same step to show.
 export function inStep(you: LineFrame[], expert: LineFrame[]): Paired[] {
@@ -74,10 +93,14 @@ export function inStep(you: LineFrame[], expert: LineFrame[]): Paired[] {
   const out: Paired[] = [];
   for (const rank of ranks) {
     const mine = sides.map((s) => s.gs.find((g) => g.rank === rank));
-    const n = Math.max(...mine.map((g) => (g ? g.to - g.from + 1 : 0)));
+    const rs = sides.map((s, x) => runs(s.fs, mine[x]));
+    const slots = Array.from({ length: Math.max(...rs.map((r) => r.length)) }, (_, k) => Math.max(...rs.map((r) => r[k]?.len ?? 0)));
+    const n = slots.reduce((a, b) => a + b, 0);
     for (let i = 0; i < n; i++) {
       const prev = out.at(-1);
-      const idx = sides.map((s, x) => (mine[x] ? Math.min(mine[x]!.from + i, mine[x]!.to) : s.at));
+      let k = 0, off = i;
+      while (off >= slots[k]) off -= slots[k++];
+      const idx = sides.map((s, x) => (rs[x][k] ? rs[x][k].from + Math.min(off, rs[x][k].len - 1) : s.at));
       const moved = idx.map((j, x) => !prev || j !== sides[x].at);
       const reached = idx.map((j, x) => !!mine[x] && j >= mine[x]!.from);
       idx.forEach((j, x) => (sides[x].at = j));
@@ -95,24 +118,18 @@ export function inStep(you: LineFrame[], expert: LineFrame[]): Paired[] {
 }
 
 export type Side = "you" | "expert";
-// A board difference is a row of three (your value, the fact, the expert's value) for the note's grid; everything else a
-// beat says (a decision's note, MATCHED, "And N more differences") is one line of text.
-export type Diff = { fact: string; you: string; expert: string };
-export type Note = string | Diff;
 const SIDES: Side[] = ["you", "expert"];
 // `captions`: extra caption lines for a board that waits (a step it skips).
-export type Beat = { you: number; expert: number; split: boolean; pause: Pause; notes: Note[]; tags: Record<Side, string[]>; captions: Record<Side, string[]> };
+export type Beat = { you: number; expert: number; split: boolean; pause: Pause; notes: string[]; tags: Record<Side, string[]>; captions: Record<Side, string[]> };
 export type Timeline = { you: LineFrame[]; expert: LineFrame[]; beats: Beat[]; rows: Row[] };
 
 export const MATCHED = "You and the expert made the same plays all turn";
 export const MERGED = "Your line and the expert's meet again here";
-export const ELSEWHERE = "The boards also differ in the library or mana pool";
 export const SPLIT = "Lines split here";
-export const SAME = "The boards are the same here";
 export const LOCKED = "You locked in here", SIMULATED = "Blocks simulated", UNTIMED = "Timing not recorded";
 
-// Step frames carry no `at`, so only a decision board answers a path position. A decision that has no board of its own
-// (a forced empty attack) is answered by the next one.
+// Only a decision board or the frame that stacks a cast (see `casting`) carries an `at`; other step frames answer no path
+// position. A decision with no board of its own (a forced empty attack) is answered by the next one.
 export const frameOf = (fs: LineFrame[], step: number): number => {
   const i = fs.findIndex((f) => f.at !== undefined && f.at >= step);
   return i < 0 ? fs.length - 1 : i;
@@ -123,61 +140,19 @@ export function beatOf(t: Timeline, side: Side, step: number): number {
   return i < 0 ? t.beats.length - 1 : i;
 }
 
-const isLand = (p: Puzzle, c: ViewCard) => !isCreature(c) && !!c.name && !!p.cards[c.name]?.land;
-const untappedLands = (p: Puzzle, v: View) => v.expert.battlefield.filter((c) => !c.tapped && isLand(p, c)).length;
-const ABSENT = "—", PRESENT = "on the board";
-const versus = (fact: string, you: string | number, expert: string | number): Diff => ({ fact, you: String(you), expert: String(expert) });
-const landsLine = (p: Puzzle, you: View, expert: View) => {
-  const [a, b] = [untappedLands(p, you), untappedLands(p, expert)];
-  return a === b ? [] : [versus("Untapped lands", a, b)];
-};
-
-// A land is read untapped on both seats, as endKey reads it: which land paid is payment, and your count has its own line.
-const settle = (p: Puzzle, v: View): View => ({ ...v, ...Object.fromEntries(SEATS.map((s) => [s, { ...v[s], battlefield: v[s].battlefield.map((c) => (isLand(p, c) ? { ...c, tapped: false } : c)) }])) });
-
-const SHOWN = ["battlefield", "hand", "graveyard", "exile"] as const;
-const IN_ZONE = { battlefield: "", hand: ", in hand", graveyard: ", in the graveyard", exile: ", in exile" };
-type Copy = { seat: (typeof SEATS)[number]; zone: (typeof SHOWN)[number]; name: string; detail: string; tapped: boolean };
-
-// Sampled and hidden cards are the site's stand-ins for what the real game never showed, so they are no difference.
-const copies = (p: Puzzle, v: View): Copy[] =>
-  SEATS.flatMap((seat) =>
-    SHOWN.flatMap((zone) =>
-      v[seat][zone].filter((c) => !c.hidden && !c.sampled).map((c) => {
-        const [text, full] = [cardText(p, v, c.id), cardName(v, c.id)];
-        return { seat, zone, name: full.replace(/^(your|the opponent's) /, ""), detail: text.slice(full.length + 2, -1), tapped: !!c.tapped };
-      }),
-    ),
-  );
-
-// The two boards' differences as facts, never a reason. The seat `expert` is the player in both games.
-export function boardNotes(p: Puzzle, you: View, expert: View): Note[] {
-  const lines: Diff[] = [];
-  const differ = (label: string, a: number, b: number) => a === b || lines.push(versus(label, a, b));
-  differ("Life", you.expert.life, expert.expert.life);
-  differ("The opponent's life", you.opponent.life, expert.opponent.life);
-  lines.push(...landsLine(p, you, expert));
-  differ("The opponent's cards in hand", you.opponent.hand.length, expert.opponent.hand.length);
-
-  const [mine, theirs] = [copies(p, settle(p, you)), copies(p, settle(p, expert))];
-  // Your seat then the opponent's, names sorted, zones in table order: the NUL keeps a name before the names it prefixes.
-  const sortKey = (c: Copy) => `${SEATS.indexOf(c.seat)}\0${c.name}\0${SHOWN.indexOf(c.zone)}`;
-  const kinds = new Map([...mine, ...theirs].map((c) => [sortKey(c), c]));
-  for (const [key, c] of [...kinds].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const [a, b] = [mine, theirs].map((side) => side.filter((x) => sortKey(x) === key));
-    const label = `${c.seat === "opponent" ? "The opponent's " : ""}${c.name}${IN_ZONE[c.zone]}`;
-    const tapped = [...a, ...b].some((x) => x.tapped);
-    const state = (xs: Copy[]) => xs.map((x) => x.detail || (tapped ? "untapped" : "as printed")).sort().join(" and ");
-    if (!a.length) lines.push(versus(label, ABSENT, PRESENT));
-    else if (!b.length) lines.push(versus(label, PRESENT, ABSENT));
-    else if (a.length !== b.length) lines.push(versus(label, a.length, b.length));
-    else if (c.zone === "battlefield" && state(a) !== state(b)) lines.push(versus(label, state(a), state(b)));
-  }
-  return lines.length > 4 ? [...lines.slice(0, 4), `And ${lines.length - 4} more differences`] : lines;
+// The step two boards are in, as the graph names its rows: the later phase, and first-strike damage by its own name.
+export function stepOf(fs: LineFrame[]) {
+  const step = Math.max(...fs.map((f) => phaseStep(f.view.phase)));
+  return { step, name: step < 0 ? "" : fs.some((f) => f.step?.first_strike) ? "First-strike damage" : STEPS[step].arena };
 }
 
+// What a frame did, in its own caption's words: the cast or resolve line when it has one (a draw merged into the frame may
+// speak first), else its first line. The "This line skips" captions belong to the beat, never to the frame.
+const DID = /^(You|The opponent) (cast|casts|activate|activates) | resolves$/;
+const action = (f: LineFrame) => f.caption.find((l) => DID.test(l)) ?? f.caption[0];
+
 const optionAt = (n: PuzzleNode, index: number) => n.options.find((o) => o.index === index);
-const add = (b: Beat, ...notes: Note[]) => notes.forEach((n) => b.notes.some((m) => JSON.stringify(m) === JSON.stringify(n)) || b.notes.push(n));
+const add = (b: Beat, ...notes: string[]) => notes.forEach((n) => b.notes.includes(n) || b.notes.push(n));
 
 // The Reveal's beats: what the board pair shows at each press of Next. Both lines share the beats until their paths part;
 // from there `inStep` pairs their steps, and the beats join again where the lines reach the same board by the same
@@ -204,7 +179,7 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
   let beats: Beat[];
   if (s === common && userPath.length === expertPath.length) {
     beats = you.map((f, k) => beat(k, Math.min(k, expert.length - 1), false, f.pause));
-    add(beats.at(-1)!, MATCHED, ...landsLine(p, you.at(-1)!.view, expert.at(-1)!.view));
+    add(beats.at(-1)!, MATCHED);
   } else {
     const [uS, eS] = [frameOf(you, s), frameOf(expert, s)];
     beats = Array.from({ length: uS }, (_, k) => beat(k, Math.min(k, eS), false, you[k].pause));
@@ -221,7 +196,6 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
 
     const said = (nodes: PuzzleNode[], path: number[]) => (path[s] === undefined ? "locked in" : describe(optionAt(nodes[s], path[s])!, nodes[s], p));
     const [lu, le] = [mine.findLast((d) => d.step <= s), theirs.findLast((d) => d.step <= s)];
-    let lastStop = "";
     (merge < 0 ? pairs : pairs.slice(0, merge)).forEach((x, k) => {
       const b = beat(x.you, x.expert, true, x.pause);
       beats.push(b);
@@ -231,15 +205,6 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
         b.pause = "stop";
         add(b, `You: ${said(uNodes, userPath)}. The expert: ${said(eNodes, expertPath)}`);
         for (const r of rows) if (r.note && ((lu && r.you?.step === lu.step) || (le && r.expert?.step === le.step))) add(b, r.note);
-      } else if (x.end && endKey(p, you[x.you].view) !== endKey(p, expert[x.expert].view)) {
-        // The user's ruling: stop where the list of differences changes, not at every step it persists.
-        const diff = boardNotes(p, you[x.you].view, expert[x.expert].view);
-        const list = diff.length ? diff : [ELSEWHERE];
-        if (JSON.stringify(list) !== lastStop) {
-          lastStop = JSON.stringify(list);
-          b.pause = "stop";
-          add(b, ...list);
-        }
       }
     });
 
@@ -280,19 +245,13 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
       b.pause = "stop";
     }
   beats.at(-1)!.pause = "stop";
-  // A stop never shows a blank note: one that no rule above spoke for states where the two boards stand.
-  for (const b of beats) {
-    if (b.pause !== "stop" || b.notes.length) continue;
-    const [u, e] = [you[b.you].view, expert[b.expert].view];
-    const diff = boardNotes(p, u, e);
-    add(b, ...(diff.length ? diff : [endKey(p, u) !== endKey(p, e) ? ELSEWHERE : SAME]));
-  }
+  // A stop never shows a blank note: one that no rule above spoke for says what each side did there, else names its step.
+  beats.forEach((b, i) => {
+    if (b.pause !== "stop" || b.notes.length) return;
+    const did = SIDES.map((side) => (i && b[side] === beats[i - 1][side] ? undefined : action(t[side][b[side]])));
+    const [u, e] = [you[b.you], expert[b.expert]];
+    const said = b.split ? [did[0] && `You: ${did[0]}`, did[1] && `The expert: ${did[1]}`] : [did[0]];
+    add(b, said.filter(Boolean).join(". ") || stepOf(b.split ? [u, e] : [u]).name || u.view.phase);
+  });
   return t;
-}
-
-// Whether the two lines' plays differed at beat `i`: the beat where they part, or one a differing decision's row lands on
-// (matched to beats as the notes above are). It says nothing of the boards, which differ almost everywhere after a split.
-export function playDiffers(t: Timeline, i: number): boolean {
-  if (t.beats[i].split && !t.beats[i - 1]?.split) return true;
-  return t.rows.some((r) => (r.status === "different" || r.status === "only_you" || r.status === "only_expert") && SIDES.some((side) => r[side] && beatOf(t, side, r[side].step) === i));
 }

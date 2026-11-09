@@ -59,8 +59,10 @@ function entries(p: Puzzle, path: number[]): Entry[] {
 }
 
 // No frame of its own, so no beat: a phase or end-of-combat step that changes nothing else (the ladder moves with the
-// next frame), and any step a trigger follows in its edge (a trigger shows with its cause). The log keeps their lines.
-const absorbed = ({ step, view, prev, next }: Entry) => next?.kind === "trigger" || ((step.kind === "phase" || step.kind === "combat_end") && sameBoard(view, prev));
+// next frame), any step a trigger follows in its edge (a trigger shows with its cause), and a resolve whose deaths follow
+// (the spell and the creature it killed leave in one board, as the Reveal sets a resolve beside the other line's). Combat
+// damage is not folded: its deaths are already in its own board, and no step of any edge puts deaths after it. The log keeps their lines.
+const absorbed = ({ step, view, prev, next }: Entry) => next?.kind === "trigger" || (step.kind === "resolve" && next?.kind === "deaths") || ((step.kind === "phase" || step.kind === "combat_end") && sameBoard(view, prev));
 
 // `owner[i]` is the index of the frame entry i shows with: its own if kept, else the next kept one.
 function build(p: Puzzle, path: number[]) {

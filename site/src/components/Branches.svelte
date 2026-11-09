@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { playDiffers, type Note, type Timeline } from "../lib/reveal";
-  import { phaseGroup, phaseStep, STEPS } from "../lib/text";
+  import type { RunStep } from "../lib/play";
+  import { stepOf, type Beat, type Timeline } from "../lib/reveal";
+  import { phaseGroup } from "../lib/text";
 
   // The Reveal's beats as a scroll bar: one row per stop, a dot per line, notes only as the dot's tooltip. Geometry is
   // docs/mockups/reveal-graph.html's. Nothing here changes a board: a jump is Reveal's `jump`, and the graph scrolls
@@ -14,21 +15,26 @@
   const SIDES = ["you", "expert"] as const;
   const y = (k: number) => TOP + k * ROW;
   const lanesOf = (split: boolean): Lane[] => (split ? ["you", "expert"] : ["joined"]);
-  const noteText = (n: Note) => (typeof n === "string" ? n : `${n.fact}: ${n.you} · ${n.expert}`);
 
-  // A row's step is the later of its two lines' frames: on a split row one side can hold an earlier frame.
+  // A spell the player cast: an activated ability is a `cast` step too, and an opponent's cast is not the player's play.
+  const casts = (f: { step?: RunStep; merged?: RunStep[] }) => [f.step, ...(f.merged ?? [])].some((s) => s?.kind === "cast" && !s.ability && s.player === "expert");
+
+  // A row's step is the later of its two lines' frames: on a split row one side can hold an earlier frame. A row is banded
+  // when a spell was cast in the beats since the previous row, its own included.
   const rows = $derived.by(() => {
     let before: string | null = null;
+    let prev: Beat | undefined;
     return t.beats.flatMap((b, i) => {
       if (b.pause !== "stop" && i) return [];
       const frames = SIDES.map((s) => t[s][b[s]]);
-      const step = Math.max(...frames.map((f) => phaseStep(f.view.phase)));
+      const { step, name } = stepOf(frames);
       const group = step < 0 ? null : phaseGroup(step);
       const mark = group && group !== before ? group : null;
       if (group) before = group;
-      const name = step < 0 ? "" : frames.some((f) => f.step?.first_strike) ? "First-strike damage" : STEPS[step].arena;
-      const head = [name, ...b.notes.map(noteText)].filter(Boolean);
-      return [{ beat: i, split: b.split, mark, differs: playDiffers(t, i), head: head[0] ?? "", lines: head.slice(1), label: head.join(". ") }];
+      const cast = SIDES.some((s) => t[s].slice(prev ? prev[s] + 1 : 0, b[s] + 1).some(casts));
+      prev = b;
+      const head = [...new Set([name, ...b.notes].filter(Boolean))];
+      return [{ beat: i, split: b.split, mark, cast, head: head[0] ?? "", lines: head.slice(1), label: head.join(". ") }];
     });
   });
   const height = $derived(2 * TOP + ROW * (rows.length - 1));
@@ -87,7 +93,7 @@
   const press = (e: KeyboardEvent, to: number) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onjump(to));
 </script>
 
-<div class="legend"><span class="you">You</span><span class="expert">Expert</span><span class="joined">Both</span><span class="diff">Different play</span></div>
+<div class="legend"><span class="you">You</span><span class="expert">Expert</span><span class="joined">Both</span><span class="diff">Spell cast</span></div>
 <div class="scroller" bind:this={scroller}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <svg
@@ -109,10 +115,15 @@
         {#if k}<line class="rule" x1="6" x2={W - 6} y1={y(k) - ROW / 2} y2={y(k) - ROW / 2} />{/if}
         <text class="phase" x="8" y={y(k) + 4} data-row={k}>{r.mark}</text>
       {/if}
-      {#if r.differs}<rect class="band" x={TRACK_X} y={y(k) - 11} width={TRACK_W} height="22" rx="11" data-row={k} />{/if}
+      {#if r.cast}<rect class="band" x={TRACK_X} y={y(k) - 11} width={TRACK_W} height="22" rx="11" data-row={k} />{/if}
     {/each}
     {#each curves as c}<path class="lane {c.lane}" d={c.d} data-to={c.to} />{/each}
-    <circle class="ring {rows[current].split ? 'you' : 'joined'}" cx={X[rows[current].split ? "you" : "joined"]} cy={y(current)} r="10" data-row={current} />
+    <!-- One outline round both dots of a split row, so neither line owns the marker; round the one dot of a joined row. -->
+    {#if rows[current].split}
+      <rect class="ring both" x={X.you - 12} y={y(current) - 12} width={X.expert - X.you + 24} height="24" rx="12" data-row={current} />
+    {:else}
+      <circle class="ring joined" cx={X.joined} cy={y(current)} r="10" data-row={current} />
+    {/if}
     {#each rows as r, k (r.beat)}
       {#each lanesOf(r.split) as lane}
         <circle class="dot {lane}" cx={X[lane]} cy={y(k)} r="6" data-row={k} />
@@ -168,7 +179,7 @@
   }
   .you { --c: var(--tgt); }
   .expert { --c: var(--gold); }
-  .joined { --c: #8a93a3; }
+  .joined, .both { --c: #8a93a3; }
   .diff { --c: var(--diff); }
   /* An inner scroller, so the hover preview (the graph box's other child) stays put while this scrolls. */
   .scroller {
