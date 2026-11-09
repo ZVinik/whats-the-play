@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!-- The Reveal's decision table and graph hover, approved by the user 2026-11-09 (plan 4b-3, Amendment 12). Layout and wording only; the Main 2 column is illustrative, and the yellow ring marks the hovered chip in a still picture (not a feature). The table has no hover and no clicks: the hover belongs to the branch graph's dots. -->
+<html><head><meta charset="utf-8"><title>Reveal rows (Amendment 12)</title></head><body style="background:#0b0e13;color:#e6e6e6;font-family:system-ui,sans-serif;padding:20px">
+<style>
+  .wrap { background:#151a22; color:#e6e6e6; padding:18px 18px 150px; border-radius:10px; font-family:system-ui,sans-serif; position:relative; }
+  .cols { display:flex; gap:16px; align-items:flex-start; }
+  .col { width:250px; position:relative; }
+  .col.cur { outline:2px solid #c9a55a; outline-offset:6px; border-radius:10px; }
+  .step { color:#e8c77a; font-weight:700; font-size:14px; margin-bottom:8px; }
+  .chips { display:grid; grid-template-rows:84px 84px; gap:8px; margin-bottom:8px; }
+  .chip { background:#1f2530; border-radius:8px; border-left:4px solid #d9534f; padding:8px 11px; font-size:13.5px; line-height:1.4; }
+  .chip.both { border-left-color:#3fa66b; grid-row:1 / span 2; display:flex; flex-direction:column; justify-content:center; }
+  .chip .who { font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:#9aa4b2; display:block; margin-bottom:2px; }
+  .chip .src { color:#c9d1db; }
+  .chip.hover { box-shadow:0 0 0 2px #c9a55a; }
+  .pill { display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:20px; }
+  .pill.diff { background:#5a1f22; color:#f19a96; }
+  .pill.same { background:#1d4a30; color:#7fd4a0; }
+  .nc { color:#9aa4b2; font-size:12.5px; margin:6px 0 0; }
+  .tip { position:absolute; left:40px; top:100%; margin-top:6px; z-index:5; background:#0d1117; border:1px solid #3a4250; border-radius:6px; padding:6px 9px; font-size:12px; line-height:1.35; box-shadow:0 4px 14px #0009; width:max-content; max-width:340px; }
+  .tip .h { color:#e8c77a; font-weight:600; margin-bottom:4px; }
+  .tip .g { display:grid; grid-template-columns:auto auto; column-gap:14px; }
+  .tip .k { color:#9aa4b2; font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; }
+  .tip .d { color:#f19a96; }
+  .tip .x { color:#9aa4b2; font-style:italic; margin-top:4px; }
+  .label { color:#9aa4b2; font-size:12px; margin:0 0 6px; }
+</style>
+
+<h2>v4: a "Both" chip, and a small hover</h2>
+<p class="subtitle">Hover shown open on the Combat damage column (left) and on the merged "Both" chip (right). Sizes are close to real: 12px text, at most 340px wide.</p>
+
+<div class="section wrap">
+  <div class="cols">
+    <div class="col">
+      <div class="step">Declare attackers</div>
+      <div class="chips"><div class="chip both"><span class="who">Both</span>Attacked with Bilbo, Luckwearer</div></div>
+      <span class="pill same">Same</span>
+    </div>
+    <div class="col">
+      <div class="step">Combat damage</div>
+      <div class="chips">
+        <div class="chip hover"><span class="who">You</span><span class="src">Bilbo, Luckwearer trigger:</span> Drew Lakeshore Apothecary. Discarded Patient Instructor</div>
+        <div class="chip"><span class="who">Expert</span><span class="src">Bilbo, Luckwearer trigger:</span> Drew Lakeshore Apothecary. Discarded Belladonna Took</div>
+      </div>
+      <span class="pill diff">Different</span>
+      <p class="nc">Not counted: it came after different blocks from the expert's</p>
+      <div class="tip" style="top:100px;left:120px">
+        <div class="h">Bilbo, Luckwearer trigger</div>
+        <div class="g">
+          <span class="k">You</span><span class="k">Expert</span>
+          <span>Drew Lakeshore Apothecary</span><span>Drew Lakeshore Apothecary</span>
+          <span class="d">Discarded Patient Instructor</span><span class="d">Discarded Belladonna Took</span>
+        </div>
+        <div class="x">Not counted: after different blocks</div>
+      </div>
+    </div>
+    <div class="col" style="margin-left:150px">
+      <div class="step">Main 2</div>
+      <div class="chips"><div class="chip both hover"><span class="who">Both</span>Cast Lakeshore Apothecary</div></div>
+      <span class="pill same">Same</span>
+      <div class="tip" style="top:150px;left:30px">
+        <div class="h">Main 2</div>
+        <div><span class="k">Both of you</span><br>Cast Lakeshore Apothecary<br>Lakeshore Apothecary entered the battlefield</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body></html>
