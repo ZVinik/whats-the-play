@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
 import { endKey } from "./compare";
-import { logLines, type Diff, type RunStep } from "./play";
+import { applyStep, logLines, type Diff, type RunStep } from "./play";
 import type { Option, Puzzle, View } from "./puzzle";
-import { beatOf, frameOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, SIMULATED, stepOf, timeline, UNTIMED, type LineFrame, type Timeline } from "./reveal";
+import { beatOf, frameOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, SIMULATED, says, stepOf, timeline, UNTIMED, type LineFrame, type Timeline } from "./reveal";
 import { phaseStep } from "./text";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
@@ -367,5 +367,89 @@ describe("review fixes", () => {
     expect(endKey(fixture, x.you[4].view)).toBe(endKey(fixture, x.expert[4].view));
     expect(x.beats.every((b) => b.split)).toBe(true);
     expect(x.beats.some((b) => b.notes.includes(MERGED))).toBe(false);
+  });
+});
+
+// Amendment 7. Node 0 resolves Bears on the pass; node 1 is the decision after it (two options, so a stop), then the end.
+describe("a decision board that shows nothing new", () => {
+  const two = (): [number, Option["label"], number][] => [[0, { action: "pass" }, 1], [1, { action: "activate", card: 7, ability: "x" }, 1]];
+  const resolved = { stack: [], expert: { battlefield: [bears] } };
+  const decide = (after: View) => {
+    const p = puzzle([node(0, "priority", view({ stack: [item("Bears")] }), two()), node(1, "priority", after, two()), node(2, "end", after)]);
+    p.nodes[0].options[0].steps = [step("resolve", resolved, { card: 4 })];
+    p.nodes[1].options[0].child = 2;
+    return p;
+  };
+  const same = () => view(resolved);
+
+  it("gets no frame of its own: the board before it carries its position and its stop", () => {
+    const fs = lineFrames(decide(same()), [0, 0]);
+    expect(fs.map((f) => f.step?.kind)).toEqual([undefined, "resolve", undefined]);
+    expect(fs.map((f) => f.at)).toEqual([0, 1, undefined]);
+    expect(fs[1].pause).toBe("stop");
+    expect(fs[1].caption).toContain("Bears resolves");
+  });
+
+  it("keeps its frame when the board differs, even by the phase alone", () => {
+    for (const after of [view({ ...resolved, opponent: { life: 18 } }), view({ ...resolved, phase: "DECLARE_ATTACKERS" })])
+      expect(lineFrames(decide(after), [0, 0]).map((f) => f.at)).toEqual([0, undefined, 1, undefined]);
+  });
+
+  it("keeps it when the line ends there: a locked-in last run shows its own board", () => {
+    expect(lineFrames(decide(same()), [0]).map((f) => f.final)).toEqual([true, false, true]);
+  });
+
+  it("keeps the decision frame of a run that goes cast, resolve, phase", () => {
+    const phase = step("phase", { phase: "DECLARE_ATTACKERS" }, { phase: "DECLARE_ATTACKERS" });
+    const p = decide(view({ ...resolved, phase: "DECLARE_ATTACKERS" }));
+    p.nodes[0].options[0].steps = [step("resolve", resolved, { card: 4 }), phase];
+    const fs = lineFrames(p, [0, 0]);
+    expect(fs.map((f) => f.at)).toEqual([0, undefined, 1, undefined]);
+    expect(fs[2].merged).toEqual([phase]);
+  });
+
+  const cast4 = [0, 0, 0, 0];
+
+  it("answers a skipped casting node at the first frame at or after its edge, not the run's first", () => {
+    const p = castShock();
+    p.nodes[0].options[0].steps = [step("phase", { opponent: { life: 19 } }, { phase: "MAIN1" })]; // the priority edge has a step of its own
+    const fs = lineFrames(p, cast4);
+    expect(fs.map((f) => f.step?.kind)).toEqual([undefined, "phase", "cast", "deaths", undefined]);
+    expect(fs.map((f) => f.at)).toEqual([0, undefined, 2, undefined, undefined]);
+  });
+
+  it("answers it with the new last frame, not the first, when the dropped frame was the only one at or after its edge", () => {
+    const p = castShock();
+    const board = { stack: [item("Shock", [20])], opponent: { life: 19 } };
+    p.nodes[0].options[0].steps = [step("phase", { opponent: { life: 19 } }, { phase: "MAIN1" }), step("cast", board, { player: "expert", card: 3 })];
+    p.nodes[2].options[0].steps = [];
+    p.nodes[3].state = applyStep(applyStep(p.nodes[0].state, p.nodes[0].options[0].steps![0]), p.nodes[0].options[0].steps![1]);
+    p.nodes[3].options.push({ index: 1, label: { action: "activate", card: 3, ability: "x" }, child: 4 });
+    const fs = lineFrames(p, [0, 0, 0, 0]);
+    expect(fs.map((f) => f.step?.kind)).toEqual([undefined, "phase", "cast", "deaths", undefined]);
+    expect(fs.map((f) => f.at)).toEqual([0, undefined, 3, undefined, undefined]);
+  });
+});
+
+describe("the fallback note", () => {
+  const frame = (...caption: string[]) => lf("MAIN1", undefined, { caption });
+  const tl = (you: string[], expert: string[], split: boolean) =>
+    ({ you: [frame(...you)], expert: [frame(...expert)], beats: [{ you: 0, expert: 0, split, pause: "stop", notes: [], tags: { you: [], expert: [] }, captions: { you: [], expert: [] } }], rows: [] }) as Timeline;
+
+  it("picks the cast or resolve caption, drops the player's voice on a split beat, and never takes a life line", () => {
+    expect(says(tl(["You cast Ravening Warg"], ["Pinecone Strike resolves"], true), 0)).toBe("You: cast Ravening Warg. The expert: Pinecone Strike resolves");
+    expect(says(tl(["Draw"], ["You: 20 → 16", "Your Goblin Army attacks"], true), 0)).toBe("You: Draw. The expert: Goblin Army attacks");
+    expect(says(tl([], ["The opponent casts Shock"], true), 0)).toBe("The expert: The opponent casts Shock");
+  });
+
+  it("leaves a joined beat's caption as it is", () => {
+    expect(says(tl(["Your Goblin Army attacks"], [], false), 0)).toBe("Your Goblin Army attacks");
+  });
+
+  it("tags a beat once however many untimed plays cover it", () => {
+    const p = { ...fixture, timing: { "1": ["main1", "before_blocks"], "5": ["main1", "before_blocks"] } };
+    const beats = timeline(p, [1, 1, 0]).beats;
+    expect(beats.some((b) => b.tags.expert.includes(UNTIMED))).toBe(true);
+    for (const b of beats) expect(b.tags.expert.filter((x) => x === UNTIMED).length).toBeLessThanOrEqual(1);
   });
 });

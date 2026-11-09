@@ -1918,6 +1918,8 @@ describe("Board display mode", () => {
       "Copy of Shock (yours) targeting the opponent's Grizzly Bears",
       "Shock (yours) targeting the opponent's Grizzly Bears",
     ]);
+    // The rail clamps an item to two lines, so the full text rides in its title.
+    expect([...target.querySelectorAll(".stack-text li")].map((li) => li.getAttribute("title"))).toEqual(lines);
   });
 
   it("onpreview gets the hovered card, and null on leave and on a new frame; no preview drawn", () => {

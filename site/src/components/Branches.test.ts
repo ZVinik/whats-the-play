@@ -13,15 +13,16 @@ afterEach(() => {
   target.remove();
 });
 
-// Each stop beat is a row, as the graph draws them.
-const stopsOf = (t: Timeline) => t.beats.flatMap((b, i) => (b.pause === "stop" || i === 0 ? [i] : []));
+// Every beat is a row, as the graph draws them; a stop's dot is the larger.
+const rowsOf = (t: Timeline) => t.beats.map((_, i) => i);
+const isStop = (t: Timeline, i: number) => t.beats[i].pause === "stop" || i === 0;
 function render(path: number[], beat = 0, onjump = vi.fn(), tweak?: (t: Timeline) => void) {
   const t = timeline(fixture, path);
   tweak?.(t);
   target = document.body.appendChild(document.createElement("div"));
   app = mount(Branches, { target, props: { t, beat, onjump } });
   flushSync();
-  return { t, rows: stopsOf(t), onjump };
+  return { t, rows: rowsOf(t), onjump };
 }
 const all = (sel: string) => [...target.querySelectorAll(sel)];
 const dots = (row: number) => all(`.dot[data-row="${row}"]`);
@@ -31,12 +32,18 @@ const SHOCK_FIRST = [0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0];
 const rowStep = (t: Timeline, i: number) => Math.max(...(["you", "expert"] as const).map((s) => phaseStep(t[s][t.beats[i][s]].view.phase)));
 
 describe("Branches", () => {
-  it("one row per stop, one lane joined and two split", () => {
+  it("one row per beat, one lane joined and two split", () => {
     const { t, rows } = render([1, 1, 0]);
     expect(new Set(all(".dot").map((d) => d.getAttribute("data-row"))).size).toBe(rows.length);
     rows.forEach((b, k) => expect(dots(k).length).toBe(t.beats[b].split ? 2 : 1));
     expect(dots(0).length).toBe(1);
     expect(dots(1).length).toBe(2);
+  });
+
+  it("draws a stop's dot larger than a step's or a hold's", () => {
+    const { t, rows } = render([1, 1, 0], 0, vi.fn(), (x) => (x.beats[2].pause = "step"));
+    expect(rows.some((i) => !isStop(t, i))).toBe(true);
+    for (const i of rows) for (const d of dots(i)) expect(d.getAttribute("r")).toBe(isStop(t, i) ? "6" : "4");
   });
 
   it("merges back to one lane where the lines meet", () => {
@@ -95,7 +102,7 @@ describe("Branches", () => {
 
   it("a dot's tooltip and aria-label hold its step name and notes as text; shown on focus, hidden on blur", () => {
     const { t, rows } = render([1, 1, 0]);
-    const k = 1;
+    const k = rows.find((i) => i && isStop(t, i))!;
     const want = t.beats[rows[k]].notes[0];
     const label = hit(k).getAttribute("aria-label")!;
     expect(label).toContain(want);
@@ -112,14 +119,29 @@ describe("Branches", () => {
     expect(target.querySelector(".tip")).toBeNull();
   });
 
-  it("Enter on a dot jumps to its beat; a split row has one tab stop", () => {
-    const { rows, onjump } = render([1, 1, 0]);
-    expect(all(`.hit[data-row="1"][tabindex="0"]`).length).toBe(1);
-    expect(all(`.hit[data-row="0"][tabindex="0"]`).length).toBe(1);
-    hit(1).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    expect(onjump).toHaveBeenLastCalledWith(rows[1]);
-    hit(2).dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
-    expect(onjump).toHaveBeenLastCalledWith(rows[2]);
+  it("Enter on a dot jumps to its beat; only a stop row has a tab stop, one even when split", () => {
+    const { t, rows, onjump } = render([1, 1, 0], 0, vi.fn(), (x) => (x.beats[2].pause = "step"));
+    for (const i of rows) expect(all(`.hit[data-row="${i}"][tabindex="0"]`).length).toBe(isStop(t, i) ? 1 : 0);
+    const [a, b] = rows.filter((i) => isStop(t, i));
+    hit(a).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(onjump).toHaveBeenLastCalledWith(a);
+    hit(b).dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    expect(onjump).toHaveBeenLastCalledWith(b);
+  });
+
+  it("a step row's tooltip names its step and what each side did there", () => {
+    const { t, rows } = render([1, 1, 0], 0, vi.fn(), (x) => {
+      x.beats[3].pause = "step";
+      x.beats[3].notes = [];
+      x.you[x.beats[3].you].caption = ["You cast Shock"];
+      x.expert[x.beats[3].expert].caption = ["Your Goblin Army attacks"];
+    });
+    expect(isStop(t, 3)).toBe(false);
+    hit(rows[3]).dispatchEvent(new PointerEvent("pointerenter"));
+    flushSync();
+    const tip = target.querySelector(".tip")!;
+    expect(tip.textContent).toContain(STEPS[rowStep(t, 3)].arena);
+    expect(tip.textContent).toContain("You: cast Shock. The expert: Goblin Army attacks");
   });
 
   it("pointerdown on the track jumps to the nearest row, and dragging jumps as it crosses rows", () => {
@@ -170,9 +192,9 @@ describe("Branches", () => {
     expect(onjump.mock.calls).toEqual([[rows[1]]]);
   });
 
-  it("marks the current row: the earlier stop when the beat falls between two", () => {
-    render([1, 1, 0], 2, vi.fn(), (t) => (t.beats[2].pause = "step")); // beats 1 and 3 are stops: rows 1 and 2
-    expect(all(".ring").map((r) => r.getAttribute("data-row"))).toEqual(["1"]);
+  it("marks the row of the beat the boards are at, a step's too", () => {
+    render([1, 1, 0], 2, vi.fn(), (t) => (t.beats[2].pause = "step"));
+    expect(all(".ring").map((r) => r.getAttribute("data-row"))).toEqual(["2"]);
   });
 
   it("marks a split row with one outline round both dots, in the neutral colour, and a joined row with a ring", () => {

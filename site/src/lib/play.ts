@@ -35,7 +35,9 @@ export type Frame = { view: View; step?: RunStep; edge: number; final: boolean; 
 
 const optionAt = (n: PuzzleNode, index: number): Option | undefined => n.options.find((o) => o.index === index);
 
-// Boards are compared as JSON, which is safe because applyStep's spreads keep key order and node states are never compared.
+// Boards are compared as JSON, which is safe because applyStep's spreads keep key order. A step's first `prev` is its
+// source node's own state, whose keys the pipeline orders itself: if that ever differed, the compare would fail toward
+// "changed" and keep a frame, never fold one wrongly. reveal.ts's repeat check is likewise exact.
 // The phase is left out because a step into an empty upkeep changes nothing the player could see.
 const sameBoard = (a: View, b: View) => JSON.stringify({ ...a, phase: "" }) === JSON.stringify({ ...b, phase: "" });
 
@@ -58,11 +60,11 @@ function entries(p: Puzzle, path: number[]): Entry[] {
   return out;
 }
 
-// No frame of its own, so no beat: a phase or end-of-combat step that changes nothing else (the ladder moves with the
-// next frame), any step a trigger follows in its edge (a trigger shows with its cause), and a resolve whose deaths follow
+// No frame of its own, so no beat: a phase step that changes nothing else (the ladder moves with the next frame), end of
+// combat always (the attackers step back with the next board, main 2 or the end), any step a trigger follows in its edge (a trigger shows with its cause), and a resolve whose deaths follow
 // (the spell and the creature it killed leave in one board, as the Reveal sets a resolve beside the other line's). Combat
 // damage is not folded: its deaths are already in its own board, and no step of any edge puts deaths after it. The log keeps their lines.
-const absorbed = ({ step, view, prev, next }: Entry) => next?.kind === "trigger" || (step.kind === "resolve" && next?.kind === "deaths") || ((step.kind === "phase" || step.kind === "combat_end") && sameBoard(view, prev));
+const absorbed = ({ step, view, prev, next }: Entry) => next?.kind === "trigger" || (step.kind === "resolve" && next?.kind === "deaths") || (step.kind === "phase" && sameBoard(view, prev)) || step.kind === "combat_end";
 
 // `owner[i]` is the index of the frame entry i shows with: its own if kept, else the next kept one.
 function build(p: Puzzle, path: number[]) {

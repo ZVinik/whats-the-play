@@ -159,6 +159,15 @@ describe("merged frames", () => {
     expect(fs[0].merged).toEqual([resolveShock, dies]);
   });
 
+  it("folds end of combat into the next frame even when it changes the board", () => {
+    const attack = { combat: [{ attacker: 4, blockers: [] }] };
+    const ending = step("combat_end", { phase: "COMBAT_END", combat: [] });
+    const p = edge(view({ phase: "COMBAT_DAMAGE", ...attack }), [ending, step("phase", { phase: "MAIN2" }, { phase: "MAIN2" })], view({ phase: "MAIN2" }));
+    const fs = frames(p, [0], 0);
+    expect(fs.map((f) => f.step?.kind)).toEqual([undefined]);
+    expect(fs[0].merged?.map((m) => m.kind)).toEqual(["combat_end", "phase"]);
+  });
+
   it("keeps combat damage and its deaths as they are: two frames, no pause between", () => {
     const damage = step("damage", { opponent: { life: 18 } });
     const p = edge(view({ phase: "COMBAT_DAMAGE", opponent: { battlefield: [gone] } }), [damage, dies], view());

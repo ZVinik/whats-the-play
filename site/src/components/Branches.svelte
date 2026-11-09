@@ -1,10 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { RunStep } from "../lib/play";
-  import { stepOf, type Beat, type Timeline } from "../lib/reveal";
+  import { says, stepOf, type Beat, type Timeline } from "../lib/reveal";
   import { phaseGroup } from "../lib/text";
 
-  // The Reveal's beats as a scroll bar: one row per stop, a dot per line, notes only as the dot's tooltip. Geometry is
+  // The Reveal's beats as a scroll bar: one row per beat, a dot per line, notes only as the dot's tooltip. Geometry is
   // docs/mockups/reveal-graph.html's. Nothing here changes a board: a jump is Reveal's `jump`, and the graph scrolls
   // itself (`scrollTop`, never `scrollIntoView`, which would scroll the page under the boards).
   let { t, beat, onjump }: { t: Timeline; beat: number; onjump: (beat: number) => void } = $props();
@@ -20,12 +20,12 @@
   const casts = (f: { step?: RunStep; merged?: RunStep[] }) => [f.step, ...(f.merged ?? [])].some((s) => s?.kind === "cast" && !s.ability && s.player === "expert");
 
   // A row's step is the later of its two lines' frames: on a split row one side can hold an earlier frame. A row is banded
-  // when a spell was cast in the beats since the previous row, its own included.
+  // when a spell was cast in the frames this beat newly shows. A step or hold row has no note of its own, so its tooltip
+  // says what each side did, from the same helper as a stop's fallback note.
   const rows = $derived.by(() => {
     let before: string | null = null;
     let prev: Beat | undefined;
     return t.beats.flatMap((b, i) => {
-      if (b.pause !== "stop" && i) return [];
       const frames = SIDES.map((s) => t[s][b[s]]);
       const { step, name } = stepOf(frames);
       const group = step < 0 ? null : phaseGroup(step);
@@ -33,12 +33,12 @@
       if (group) before = group;
       const cast = SIDES.some((s) => t[s].slice(prev ? prev[s] + 1 : 0, b[s] + 1).some(casts));
       prev = b;
-      const head = [...new Set([name, ...b.notes].filter(Boolean))];
-      return [{ beat: i, split: b.split, mark, cast, head: head[0] ?? "", lines: head.slice(1), label: head.join(". ") }];
+      const head = [...new Set([name, ...b.notes, ...(b.notes.length ? [] : [says(t, i)])].filter(Boolean))];
+      return [{ beat: i, stop: b.pause === "stop" || !i, split: b.split, mark, cast, head: head[0] ?? "", lines: head.slice(1), label: head.join(". ") }];
     });
   });
   const height = $derived(2 * TOP + ROW * (rows.length - 1));
-  // The row the boards are at: the last stop at or before this beat.
+  // The row the boards are at: Next plays to a stop, but the marker rides every beat on the way.
   const current = $derived(rows.findLastIndex((r) => r.beat <= beat));
 
   // Within a lane the line is straight; where the lines split or meet it is a curve that takes the side's colour.
@@ -102,7 +102,7 @@
     height={height}
     viewBox="0 0 {W} {height}"
     role="group"
-    aria-label="The turn's stops"
+    aria-label="The turn's beats"
     onpointerdown={(e) => scrub(e, true)}
     onpointermove={(e) => dragging && scrub(e)}
     onpointerup={stop}
@@ -126,9 +126,9 @@
     {/if}
     {#each rows as r, k (r.beat)}
       {#each lanesOf(r.split) as lane}
-        <circle class="dot {lane}" cx={X[lane]} cy={y(k)} r="6" data-row={k} />
-        <!-- One tab stop per row: the expert's dot is a pointer target only. -->
-        {#if lane === "expert"}
+        <circle class="dot {lane}" cx={X[lane]} cy={y(k)} r={r.stop ? 6 : 4} data-row={k} />
+        <!-- A keyboard user steps stop to stop, as Next does: one tab stop per stop row, never the expert's dot or a step row's. -->
+        {#if lane === "expert" || !r.stop}
           <circle class="hit" cx={X[lane]} cy={y(k)} r="12" data-row={k} onpointerenter={(e) => show(k, e)} onpointerleave={() => (tip = undefined)} />
         {:else}
           <circle

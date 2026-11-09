@@ -768,9 +768,8 @@
             </div>
             <ol class="stack-text">
               {#each view.stack as item}
-                <li>
-                  {stackName(item)} ({item.controller === "expert" ? "yours" : "opponent's"}){#if item.targets.length}{" "}targeting {item.targets.map((t) => cardName(view, t)).join(", ")}{/if}
-                </li>
+                {@const text = `${stackName(item)} (${item.controller === "expert" ? "yours" : "opponent's"})${item.targets.length ? ` targeting ${item.targets.map((t) => cardName(view, t)).join(", ")}` : ""}`}
+                <li title={text}>{text}</li>
               {/each}
             </ol>
           </div>
@@ -1641,6 +1640,15 @@
     background: #000a;
     font-size: 12px;
     list-style: none;
+  }
+  /* A long trigger's text would wrap to a third line and grow the middle row between frames (a stacked split board at a
+     stop); two lines is the most the row is sized for. The title holds the full text. */
+  .stack-text li {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
 
   /* The phase button: Arena's place at the bottom right, in the display face. */
