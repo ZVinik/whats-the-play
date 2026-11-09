@@ -1031,6 +1031,38 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 - [ ] **Step 3: Light check** (as Amendment 7): gateA/reveal.mjs on HOB-003, HOB-009, HOB-020 at 1600×1000 and HOB-003 at 1280×720: 0 failures (the side column never moves). Screenshot HOB-003 at 1600×1000 (side column and comparison) and look at it.
 - [ ] **Step 4: Commit** `fix(site): the Reveal's note box goes; grading notes show under their comparison column`.
 
+### Amendment 9 (2026-11-09, Gate B, after Task 5e): the graph on the right at every window size
+
+**Why.** At 1200px and below the side column is a sticky band above the boards (Amendment 1, from its technical review: so the boards keep play's full width). With the note box gone (Amendment 8) the band holds only the graph, laid across the page: about 3 rows show and most of the band is empty (task5e/shots/HOB-003-1100x800-end-top.png). **User, 2026-11-09:** "when it's on top, it looks terrible"; the graph goes on the right of the boards at every window size, a tall narrow column, as above 1200px.
+
+**What it costs:** at 1200px and below play's log drops below the board (Board.svelte `.arena` ~983), so play's board has the window's full width; the Reveal's boards lose the graph's column (~200px + the 12px gap) there, so a joined or stacked board's cards are smaller than play's in narrow windows (estimate up to ~15% at 1000–1100px, partly won back since the band's 9rem of height goes). docs/workflow.md: a view that shrinks cards is measured and shown to the user before it lands; Step 3 does that.
+
+**Claude's calls:**
+- **Above 1200px nothing changes** (18rem side column, Gate A's measured sizes and FLOOR).
+- **At 1200px and below** (Reveal.svelte ~300–321): the band rules go. `.stage` keeps two columns, `minmax(0, 1fr) NARROW`, where `NARROW` is the graph's own width (Branches `W` = 200px, ~line 12); the side column stays sticky, right, at its full height (`min(calc(100vh - 1rem), 42rem)`). One CSS custom property or constant for the column width, mirrored in the module script as the floor constants already are (~3–11).
+- **The size floor (`stacks`, ~21–25):** the side-by-side width subtracts the column that is actually there: `SIDE` when `wide`, `NARROW` otherwise; `play` stays play's real board (unchanged). Update the comment at ~16–19. Reveal.test.ts ~344–348: 1000×900 must still stack (it was 0.345); add a 1200-wide case.
+- **The hover preview at 1200px and below** (~313–320): the column is too thin to hold it, so it hangs left of the graph over the boards' right edge (`right: calc(100% + 8px)`, `top: 0`, `max-height: min(70vh, 30rem)`, no translate), still drawn from the side column so no board moves. Above 1200px unchanged.
+- **Branches is unchanged** (its legend fits 200px; check in the screenshot).
+
+**Reviews of Amendment 9 (2026-11-09, Opus; technical and Limited both ready after fixes). These override the calls above:**
+- **`NARROW` = 14rem (224px), not 200px:** the scroller's 1px border and Edge's ~17px scrollbar would overflow a 200px column (Branches ~185–193), and the legend (nowrap, 10.5px) is ~205–210px. The floor stays under 0.55 for every window 1000–1200 wide (~0.41 at 1200×800): all stack. Tests: 1000×900 and 1200×800 stack.
+- **The preview:** the ≤1200px rule adds `max-width: none` (the base rule's `max-width: 100%` would cap it at the column's width, ~292); the base rule's `pointer-events: none` (~297) must stay, so a card under the preview never flickers. `.side-col` keeps `z-index: 20` (sticky makes it a stacking context, and Board's z-indexed piles and stack, Board ~1185–1623, would paint over the preview at the boards' right edge).
+- **Comments:** the constants comment (~3, add NARROW), the floor comment (~16–19) and the ≤1200px block's (~300–301).
+- **Step 1 runs** gateA/reveal.mjs (`node reveal.mjs <label> <W> <H> 1 3,9 0`, with a vite dev server on its `PORT`, default 4194, as gateA/runall.sh did); its "split" entry is the stacked board at these widths.
+- **A hard check (Limited):** at 1000×900 the joined and stacked card widths must stay at least the split widths the user accepted at Gate A (1600×1000 side by side: HOB-003 63px, HOB-009 86px). Below that, stop and ask the user before committing.
+- **The report says plainly** that at 1200px and below the joined "Both of you" board's cards are no longer play's size: lock-in resizes them there (against "big when joined", docs/workflow.md), so the user rules on it with the table.
+- **More in Step 3:** add 1100×700 (the END row and legend in view, the preview not clipped); a screenshot hovering a card under the preview's footprint (the top-right piles or an opponent permanent) at 1000×900, preview shown and steady; check in the smallest screenshots that counters overlays, P/T, the x2/x4 pile badges, pile counts, life totals, the stack and arrow ends stay readable; the legend's wrap.
+
+**Task 5f: the graph stays on the right (site only)**
+
+**Files:** `site/src/components/Reveal.svelte` (module constants and `stacks` ~1–25, `.stage` ~205, `.side-col` ~269, the ≤1200px block ~300–321); `site/src/components/Reveal.test.ts` (~344–348, and any test reading the band).
+
+**Steps:**
+- [ ] **Step 1: Measure before** (at HEAD before the change): on HOB-003 and HOB-009 at 1000×900, 1100×800 and 1200×800, the median battlefield `[data-card]` width on the play board, the joined "Both of you" board, and a split board (stacked). gateA's measuring scripts did this at Gate A (gateA/report.md).
+- [ ] **Step 2:** failing tests (`stacks` with `wide = false` reserves `NARROW`; the ≤1200px CSS keeps two `.stage` columns and has no band; the preview rule), run, expect FAIL.
+- [ ] **Step 3:** implement; site checks (vitest, svelte-check); measure after, same table; gateA/reveal.mjs on HOB-003, HOB-009, HOB-020 at 1000×900 and 1100×800: 0 failures (the side column never moves). Screenshots: HOB-003 at 1100×800 (joined and split) and 1000×900 with a hover preview open; look at them.
+- [ ] **Step 4: Commit** `fix(site): the Reveal's graph stays right of the boards in narrow windows`. The controller shows the user the before/after table and the screenshots before Gate B goes on; the user can still choose the band back.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
