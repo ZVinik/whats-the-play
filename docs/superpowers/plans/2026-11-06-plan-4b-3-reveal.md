@@ -838,13 +838,23 @@ They agree with at most one item on the stack and no pass between. With two item
 
 **User's rulings (2026-11-09, at Gate A):**
 - `FLOOR` stays 0.55: 2000×1064 and 1600×1000 go side by side, 1280×720 and smaller stack.
-- **The hand keeps one size and overlaps when it doesn't fit**, as Arena fans a big hand and as land rows already squeeze. This reverses the comment at ~1392 ("never overlapped, since overlap would cover strips"): each card's left strip (name, cost) still shows, and the hovered card already rises whole (~1410).
+- **The hand keeps one size and overlaps when it doesn't fit**, as Arena fans a big hand and as land rows already squeeze. This reverses the comment at ~1392 ("never overlapped, since overlap would cover strips"): each card's left strip (its name) still shows, and the hovered card already rises whole (~1410).
 - **Captions cut to 2 lines** (from 3), to win back card size on Reveal boards (joined cards are 0.84–0.90 of play's).
 
 **Claude's calls:**
 - **One hand rule for play and Reveal.** Card width is `var(--hand)` always; when `count × (--hand + gap)` exceeds the row, cards overlap by a negative margin, `min(8px gap, (100% − count × --hand) / (count − 1))`, the same form as the opponent's backs (`.backs .fan + .fan` ~1165). Play's hand never overflowed at the four sizes, so play is unchanged there; the play stability run proves it.
 - **Captions 2 lines:** `.captions` height 51px → 2 lines (~34px), `clip` keeps 2 lines (the second reads "+N more"), `--chrome`'s 51px follows (Reveal.svelte ~26, ~171, ~235, ~266). The full list stays the block's `title`.
 - **The growing board is a bug, debugged before it's fixed** (superpowers:systematic-debugging): reproduce on HOB-009 at 1280×720 stop 2→3, find which of the Board's boxes grows and why (an input of `fit` that changes between beats on one line, e.g. rows counted from the current frame instead of the puzzle-wide max), fix at the cause, with a test.
+
+**Reviews of Amendment 5 (2026-11-09, Opus), both "ready after fixes"; these override the calls above where they differ:**
+- **Hand CSS (technical, blocker):** `100%` inside `.hand` is circular (`.hand` is a shrink-to-fit flex item in `.bottom`, ~1386–1396; `.backs` works only because it sets `width: 100%`, ~1157). Measure the row with `var(--width)` (~722). Set `--w: var(--hand)` at ~1393 and replace its comment; drop `gap: 8px` (it would add to the margin); the beside cards keep their separation with a `.fan + .apart` rule that adds 0.8rem, and the 0.8rem comes off the row in the margin's sum (`--count` already includes the beside cards, ~628). Rotation and translate don't affect layout.
+- **Play does change for big hands (technical):** play's `.main` is about 950px at 1600×1000 (hand cards 100px), 680px at 1000×900 (90px), 700px at 1280×720 (72px), so 7+ cards at 1000×900 and 9+ at the others used to shrink and now overlap. That is the user's ruling; Step 4 runs play's stability at all four sizes, not 1600 alone, and reports the largest hand in the 43.
+- **What shows of an overlapped card (Limited):** the left strip shows the name only (the mana cost is top-right, hidden past ~15% overlap, as in Arena). Step 4 reports the smallest visible strip per size with 10 cards; it must stay at least 30px.
+- **Captions (both):** the side's own action comes first and is never folded; triggers and the rest fold into "+N more". The title condition at ~171 becomes `clip(lines).length < lines.length`; update the comments at ~26 and ~265 and the test at Reveal.test.ts ~254–260 (pins 3 lines and "+3 more"). "+N more" becomes focusable (`tabindex="0"`, its full list as `title` and `aria-label`), so a keyboard reaches it. No floor math uses the 51px (`stacks()`, `lane()`); Board.test.ts ~1957–1963 checks only `--chrome`.
+- **Where to start debugging (technical):** a stacked board isn't compact (`compact={split && !stacked}`, Reveal ~172), so it keeps play's rail; `.stack-cards`' `--w` (Board ~1606) assumes a window-tall table (`100vh - 20.25rem`) and ignores `--chrome` (87px), and in an auto-height row `.middle`'s `flex: 1; min-height: 0` (~1466) doesn't stop the stack adding height. The Expert's cast at stop 2→3 and short windows only both fit. Next suspects: `.centre`'s hint (~1417–1424), `.go` (8.5rem). Confirm before fixing; pin the cause with a test.
+- **Closing Gate A (technical):** after Step 4, the new card-size table and screenshots go to the user, who closes Gate A.
+- **Deferred:** tap-to-rise for touch on hand cards and a touch way to read folded captions (Limited): the hover preview is hover-only site-wide today; a touch pass is its own item. Bold card names in captions (optional).
+
 
 **Task 5b: the three Gate A fixes (site only)**
 
