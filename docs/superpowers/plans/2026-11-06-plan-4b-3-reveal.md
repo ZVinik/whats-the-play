@@ -1053,6 +1053,8 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 - **The report says plainly** that at 1200px and below the joined "Both of you" board's cards are no longer play's size: lock-in resizes them there (against "big when joined", docs/workflow.md), so the user rules on it with the table.
 - **More in Step 3:** add 1100×700 (the END row and legend in view, the preview not clipped); a screenshot hovering a card under the preview's footprint (the top-right piles or an opponent permanent) at 1000×900, preview shown and steady; check in the smallest screenshots that counters overlays, P/T, the x2/x4 pile badges, pile counts, life totals, the stack and arrow ends stay readable; the legend's wrap.
 
+**Measured, and the user's ruling (2026-11-09):** the hard check failed at 1000×900 (joined and stacked cards 77.5 → 49px on HOB-003, HOB-009's largest 93 → 68px); at 1100×800 HOB-003 71.5 → 64px; 1200×800 and 1100×700 unchanged (the window's height limits the cards there). Offered: the band below 1100px, or a Graph button there. **User: the graph on the right everywhere**, accepting the shrink at about 1000px wide. Task 5f commits as implemented, after its stability runs and screenshots.
+
 **Task 5f: the graph stays on the right (site only)**
 
 **Files:** `site/src/components/Reveal.svelte` (module constants and `stacks` ~1–25, `.stage` ~205, `.side-col` ~269, the ≤1200px block ~300–321); `site/src/components/Reveal.test.ts` (~344–348, and any test reading the band).
