@@ -50,7 +50,7 @@
 
   <!-- One column per row on a subgrid, so the step, both chips and the result line up across columns whatever a chip's text. -->
   <div class="decisions" role="group" aria-label="Decisions">
-    <div class="labels"><span></span><span>You</span><span>Expert</span><span></span></div>
+    <div class="labels"><span></span><span>You</span><span>Expert</span><span></span><span></span></div>
     {#each result.rows as row, i}
       <div class="col" class:current={i === current}>
         <span class="step">{stepOf(row.you ?? row.expert)}</span>
@@ -59,6 +59,7 @@
           <button type="button" class="chip {side} {row.status}" title={row.note} disabled={!d} onclick={() => onjump?.(side, d)}>{d ? said(d) : "—"}</button>
         {/each}
         <span class="result {row.status}">{LABEL[row.status]}</span>
+        <p class="why" class:held={!row.you && !row.expert} title={row.why}>{row.why}</p>
       </div>
     {/each}
   </div>
@@ -147,7 +148,7 @@
     grid-auto-flow: column;
     grid-auto-columns: minmax(11rem, 1fr);
     grid-template-columns: 3.5rem;
-    grid-template-rows: auto auto auto auto;
+    grid-template-rows: auto auto auto auto auto;
     gap: 6px 8px;
     padding-bottom: 6px;
     overflow-x: auto;
@@ -155,7 +156,7 @@
   .labels,
   .col {
     display: grid;
-    grid-row: span 4;
+    grid-row: span 5;
     grid-template-rows: subgrid;
   }
   .labels {
@@ -205,6 +206,24 @@
   }
   .result {
     justify-self: start;
+  }
+  /* The grading reason under the column. A line break in it is real (Not Counted has a line of its own); three lines at most
+     with the full text in the title, except the held-up row's, which is the only account of the held plays. */
+  .why {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: pre-line;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .why.held {
+    display: block;
+    overflow: visible;
   }
   .result,
   .pill.same {

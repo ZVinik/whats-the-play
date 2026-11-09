@@ -57,21 +57,17 @@
   // Only the timer's step slides: Back, a chip and the graph land at once, so a far board never sweeps across. Next plays the
   // beats between (a cast, then its resolve) to the next stop, and when already playing lands on that stop as Skip does.
   let animate = $state(false);
-  // A jumped-to decision's note, shown in place of the beat's own until the next beat.
-  let focus = $state<string>();
 
   const cur = $derived(t.beats[beat]);
   const last = $derived(t.beats.length - 1);
   const frames = $derived({ you: t.you[cur.you], expert: t.expert[cur.expert] });
   const stops = $derived(t.beats.flatMap((b, i) => (b.pause === "stop" ? [i] : [])));
-  const notes = $derived(focus === undefined ? cur.notes : [focus]);
 
   onDestroy(settle);
   function jump(to: number) {
     beat = to;
     animate = false;
     playing = false;
-    focus = undefined;
   }
   // A hold lingers as Board's watched runs do. The speed is read untracked: a change takes effect at the next step.
   $effect(() => {
@@ -79,7 +75,6 @@
     const ms = SPEEDS[untrack(() => speed)];
     const id = setTimeout(() => {
       animate = true;
-      focus = undefined;
       beat += 1;
       if (beat >= last || t.beats[beat].pause === "stop") playing = false;
     }, cur.pause === "hold" ? Math.max(2 * ms, 1200) : ms);
@@ -87,15 +82,12 @@
   });
 
   const back = () => jump(stops.findLast((i) => i < beat) ?? 0);
-  const next = () => (playing ? jump(stops.find((i) => i > beat) ?? last) : ((focus = undefined), (playing = true)));
+  const next = () => (playing ? jump(stops.find((i) => i > beat) ?? last) : (playing = true));
   function restart() {
     jump(0);
     playing = true;
   }
-  function onjump(side: Side, d: Decision | undefined) {
-    jump(d ? beatOf(t, side, d.step) : last);
-    focus = d ? t.rows.find((r) => r[side]?.step === d.step)?.note : undefined;
-  }
+  const onjump = (side: Side, d: Decision | undefined) => jump(d ? beatOf(t, side, d.step) : last);
   // The row the boards are at: the one whose earliest chip is the latest at or before this beat.
   const at = $derived.by(() => {
     let best = -1, from = -1;
@@ -183,11 +175,8 @@
     </div>
 
     <!-- Never re-created: the same element joined and split, so nothing in it moves at a split. Sticky, so it stays in view
-         while the page scrolls. The graph fills the lower box; the hover preview is drawn over it. -->
+         while the page scrolls. The graph fills it; the hover preview is drawn over it. -->
     <aside class="side-col">
-      <div class="note">
-        {#each notes as n}<p>{n}</p>{/each}
-      </div>
       <div class="graph">
         <Branches {t} {beat} onjump={jump} />
         {#if preview}<img class="preview" src={preview} alt="" />{/if}
@@ -286,23 +275,6 @@
     height: min(calc(100vh - 1rem), 42rem);
     min-width: 0;
   }
-  /* About 7 lines; more scrolls inside, so nothing under it moves. */
-  .note {
-    box-sizing: border-box;
-    flex: none;
-    height: 7.5rem;
-    padding: 8px 10px;
-    overflow-y: auto;
-    border: 1px solid var(--gold);
-    border-radius: 8px;
-    background: #000a;
-    font-size: 13px;
-    line-height: 17px;
-  }
-  .note p {
-    margin: 0;
-    white-space: pre-line;
-  }
   /* The branch graph's box: its legend above and its panel (the scroller) below; the box itself never scrolls or resizes. */
   .graph {
     position: relative;
@@ -325,7 +297,7 @@
     pointer-events: none;
   }
 
-  /* Up to 1200px the side column is a sticky band above the boards (the note and the graph side by side), so the boards
+  /* Up to 1200px the side column is a sticky band above the boards (the graph across its full width), so the boards
      keep the window's width. Last, so it wins over the column's own rules above. */
   @media (max-width: 1200px) {
     .stage {
@@ -338,15 +310,6 @@
       height: 9rem;
       padding: 4px 0;
       background: var(--bg);
-    }
-    .note {
-      flex: 1;
-      height: auto;
-    }
-    /* The legend included, about 3 rows showing; the rest scrolls inside. */
-    .graph {
-      flex: none;
-      width: 220px;
     }
     /* From the band's top right, so it is in view whatever the scroll, and hangs over the boards' right edge. */
     .side-col .preview {

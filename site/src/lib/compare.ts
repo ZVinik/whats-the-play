@@ -24,6 +24,7 @@ export type Row = {
   you?: Decision;
   expert?: Decision;
   note: string;
+  why: string; // the grading reasons within `note` alone: what the chips and the label already say is left out
   counted: boolean;
 };
 
@@ -225,7 +226,7 @@ const list = (h: string[]) => (h.length ? h.join(", ") : "nothing");
 
 // Never silently absent (user, 2026-11-01): where the user's held-up plays aren't known, the row says so.
 function heldRow(p: Puzzle, end: PuzzleNode): Row {
-  const row = (status: Row["status"], note: string, counted = false): Row => ({ status, note, counted });
+  const row = (status: Row["status"], note: string, counted = false): Row => ({ status, note, why: note, counted });
   const expert = p.held_up;
   if (expert === null) {
     const unpriced = [...new Set([...p.held_unpriced, ...(end.held_unpriced ?? [])])];
@@ -308,24 +309,29 @@ export function compare(p: Puzzle, userPath: number[]) {
   const makeRow = (you?: Decision, expert?: Decision): Row => {
     let status: Row["status"];
     let note: string;
+    let why = "";
     if (you && expert) {
       const boards = you.kind === "attack" && expert.kind === "attack" && JSON.stringify(you.board) !== JSON.stringify(expert.board);
       status = you.ungraded || expert.ungraded || boards ? "ungraded" : equal(you, expert) ? "same" : "different";
-      note = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? unrecorded(you, expert) : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
+      why = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? unrecorded(you, expert) : "";
+      note = why || (status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`);
       if (you.kind === "land" && status === "different") note = `Expert: ${landName(expert)}; you: ${landName(you)}`;
-      if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) note = "Either is reasonable: these are alike";
+      if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) why = note = "Either is reasonable: these are alike";
       const timing = status === "ungraded" ? { note: "" } : timingNote(p, you, expert);
       if (timing.outside) status = "different";
       note = [note, timing.note].filter(Boolean).join(" ");
+      why = [why, timing.note].filter(Boolean).join(" ");
     } else {
       const d = (you ?? expert)!;
       status = d.ungraded ? "ungraded" : you ? "only_you" : "only_expert";
       note = d.ungraded ? unrecorded(d) : onlyNote(you ? "Only you" : "Only the expert", d);
+      if (d.ungraded) why = note;
     }
     const after = late(you, uAttack) || late(expert, eAttack);
     // Its own line: it says why the row isn't counted, not something about either side's play.
-    if (after) note = [note, "Not Counted: it came after different blocks from the expert's"].filter(Boolean).join("\n");
-    return { status, you, expert, note, counted: !after && status !== "ungraded" && !you?.inert && !expert?.inert };
+    const notCounted = (x: string) => [x, "Not Counted: it came after different blocks from the expert's"].filter(Boolean).join("\n");
+    if (after) [note, why] = [notCounted(note), notCounted(why)];
+    return { status, you, expert, note, why, counted: !after && status !== "ungraded" && !you?.inert && !expert?.inert };
   };
 
   const paired = pair(us, es);

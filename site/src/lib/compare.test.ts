@@ -86,7 +86,38 @@ describe("decisions", () => {
     const ds = decisions(p, p.expert_path);
     expect(ds.filter((d) => d.ungraded).map((d) => d.step)).toEqual(p.uncompared);
     const result = compare(p, [0]);
-    expect(result.rows[0]).toMatchObject({ status: "ungraded", note: "Involves a card the real game didn't show", counted: false });
+    expect(result.rows[0]).toMatchObject({ status: "ungraded", note: "Involves a card the real game didn't show", why: "Involves a card the real game didn't show", counted: false });
+  });
+});
+
+describe("Row.why: the grading reason only, not what the chips say", () => {
+  it("a one-sided row's why is empty ('Only the expert: ...' repeats the chip)", () => {
+    const rows = compare(fixture, [1, 0]).rows.filter((x) => x.status === "only_expert" && !/Not Counted/.test(x.note));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const x of rows) expect(x.why).toBe("");
+  });
+
+  it("a different row's why is empty", () => {
+    const r = compare(fixture, [1, 1, 0]);
+    const d = r.rows.filter((x) => x.status === "different" && !/^Expert held up/.test(x.note));
+    for (const x of d) expect(x.why).toBe("");
+  });
+
+  it("the held-up row's why is its full note", () => {
+    const rows = compare(fixture, [1, 0]).rows;
+    const h = rows[rows.length - 1];
+    expect(h.note).not.toBe("");
+    expect(h.why).toBe(h.note);
+  });
+
+  it("Not Counted is a reason: it sits alone in why, after the chips' text in note", () => {
+    const p = structuredClone(fixture);
+    p.nodes.find((n) => n.id === 14)!.state.combat = [{ attacker: 8, blockers: [] }, { attacker: 4, blockers: [] }];
+    const r = compare(p, [1, 0, 2, 0, 0, 0, 0, 1, 0, 2, 0, 0]);
+    const late = r.rows.filter((x) => /Not Counted/.test(x.note));
+    expect(late.length).toBeGreaterThan(0);
+    for (const x of late) expect(x.why).toMatch(/(^|\n)Not Counted: it came after different blocks from the expert's$/);
+    expect(late.some((x) => x.note.includes("\n") && x.why !== x.note)).toBe(true);
   });
 });
 
@@ -632,6 +663,11 @@ describe("plan 4a final fix B1", () => {
       const row = shock("MAIN1", "MAIN2");
       expect(row).toMatchObject({ status: "same", counted: true });
       expect(row.note).toBe("(timing not recorded: not compared)");
+    });
+
+    it("why holds the timing text alone", () => {
+      expect(shock("MAIN1", "MAIN2", { "1": ["main1"] }).why).toBe("Timing Difference: You cast it in main 2. The expert in main 1");
+      expect(shock("MAIN1", "MAIN2").why).toBe("(timing not recorded: not compared)");
     });
 
     it("says nothing when the slots are equal", () => {

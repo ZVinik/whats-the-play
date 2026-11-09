@@ -48,7 +48,9 @@ const beat = () => Number(target.querySelector(".reveal")!.getAttribute("data-be
 const boards = () => [...target.querySelectorAll(".reveal-board")];
 const titles = () => boards().map((b) => b.querySelector("h2")!.textContent);
 const heads = () => boards().map((b) => b.querySelector(".board-head")!.textContent!);
-const note = () => target.querySelector(".side-col .note")?.textContent ?? "";
+// The graph's rows carry each beat's notes as their label.
+const graphLabels = () => [...target.querySelectorAll(".graph [aria-label]")].map((e) => e.getAttribute("aria-label")!);
+const results = () => [...target.querySelectorAll(".decisions .result")].map((e) => e.textContent);
 const advance = (ms: number) => {
   vi.advanceTimersByTime(ms);
   flushSync();
@@ -87,7 +89,7 @@ describe("Reveal", () => {
     expect(titles()).toEqual(["Both of you"]);
     toNext();
     expect(titles()).toEqual(["Your turn", "Expert's turn"]);
-    expect(note()).toContain("Only the expert");
+    expect(results()).toContain("Only the expert");
   });
 
   it("plays at the chosen speed and stops at a stop", () => {
@@ -179,8 +181,8 @@ describe("Reveal", () => {
     click(chip("expert", 5, path));
     const at = beatOf(t, "expert", 5);
     expect(beat()).toBe(at);
-    const row = compare(fixture, path).rows.find((r) => r.expert?.step === 5)!;
-    expect(note()).toBe(row.note);
+    const rows = compare(fixture, path).rows;
+    expect(target.querySelectorAll(".decisions .col")[rows.findIndex((r) => r.expert?.step === 5)].classList.contains("current")).toBe(true);
     const drawn = [...boards()[1].querySelectorAll("[data-card]")].map((e) => Number(e.getAttribute("data-card")));
     const node9 = t.expert[t.beats[at].expert].view;
     expect(node9.expert.battlefield.length).toBeGreaterThan(0);
@@ -188,7 +190,6 @@ describe("Reveal", () => {
     click(button("Play"));
     advance(SPEEDS.Fast);
     expect(beat()).toBe(at + 1);
-    expect(note()).not.toBe(row.note);
   });
 
   // jsdom has no Web Animations, so a slide can't be seen; Board only asks for one (`snap`) when it is told to animate.
@@ -212,7 +213,7 @@ describe("Reveal", () => {
       toNext();
     }
     expect(boards().length).toBe(1);
-    expect(note()).toContain(MATCHED);
+    expect(graphLabels().some((l) => l.includes(MATCHED))).toBe(true);
   });
 
   it("merges back into one board where the lines meet", () => {
@@ -220,7 +221,8 @@ describe("Reveal", () => {
     for (let i = 0; i < 10 && beat() < 2; i++) toNext();
     expect(beat()).toBe(2);
     expect(titles()).toEqual(["Both of you"]);
-    expect(note()).toBe(MERGED);
+    expect(boards().length).toBe(1);
+    expect(graphLabels().some((l) => l.includes(MERGED))).toBe(true);
   });
 
   it("labels: You locked in here, Timing not recorded", () => {
@@ -276,15 +278,13 @@ describe("Reveal", () => {
     expect(both).toBeGreaterThan(0);
   });
 
-  it("the note sits in the side column, fixed height, a paragraph per line and no table", () => {
+  it("the side column holds only the graph (and the preview): no note box", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
-    expect(style).toMatch(/\.note\s*\{[^}]*(?<![-\w])height:/);
-    expect(style).toMatch(/\.note\s*\{[^}]*overflow-y:\s*auto/);
+    expect(style).not.toMatch(/\.note\b/);
     const t = render([1, 1, 0]);
     for (let i = 0; i < t.beats.length; i++) {
-      const want = t.beats[beat()].notes;
-      expect([...target.querySelectorAll(".side-col .note p")].map((e) => e.textContent)).toEqual(want);
-      expect(target.querySelector(".side-col .note .grid")).toBeNull();
+      expect(target.querySelector(".side-col .note")).toBeNull();
+      expect([...target.querySelector(".side-col")!.children].map((e) => e.classList[0])).toEqual(["graph"]);
       toNext();
     }
   });
