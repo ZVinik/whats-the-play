@@ -809,3 +809,49 @@ def test_a_casting_time_choice_is_named_by_its_spell():
     puzzle = _puzzle(nodes, expert_path=[0, 0])
     assert _uncompared(puzzle, [1]) == {1, 4}
     assert _grade(puzzle).grade > 1  # the Shock's target is graded
+
+
+# A cast names only the choices made inside it: the next priority action, another phase or another
+# stack top ends it (compare.ts `run`). Each shape has a second targets choice on another line whose
+# key is the cast's, so only a cast that wrongly lives on pairs it with the expert's uncompared one.
+BILBO = _item_of("Bilbo", "expert")
+
+
+def _after_cast(*between, later_phase, later_stack):
+    """Expert: cast Meal (main 1), its targets (node 1), BETWEEN's nodes, then a targets node at
+    LATER_PHASE (uncompared). Node 1 also leads to node 5, a second targets of the cast on the
+    user's line."""
+    view = _at(hand=[_card(12, "Meal"), _card(10, "Mountain")])
+    last = 20
+    nodes = [
+        _node(0, "priority", [(_cast(12, "Meal"), 1)], view),
+        _node(1, "targets", [(TARGET(30), 10 if between else last), (TARGET(31), 5)], view),
+        *[
+            _node(10 + i, k, [(lb, 11 + i if i + 1 < len(between) else last)], view, phase=ph)
+            for i, (k, lb, ph) in enumerate(between)
+        ],
+        _node(last, "targets", _aims(9), _at(*later_stack, hand=[_card(12, "Meal")]), later_phase),
+        _node(5, "targets", _aims(9), view),
+        _end(9),
+    ]
+    return _puzzle(nodes, expert_path=[0] * (3 + len(between))), 2 + len(between)
+
+
+@pytest.mark.parametrize(
+    "between,phase,stack",
+    [
+        ([("attackers", ATTACK(), "COMBAT_DECLARE_ATTACKERS")], "COMBAT_DAMAGE", [BILBO]),
+        ([("priority", LAND, "MAIN1")], "MAIN1", [_item_of("Landfall", "expert")]),
+        ([], "END_OF_TURN", [_item_of("Delayed", "expert")]),
+        ([], "MAIN1", [_item_of("Landfall", "expert")]),
+    ],
+    ids=["combat", "land", "end step", "stack top"],
+)
+def test_a_choice_after_the_cast_ends_is_named_by_its_own_item(between, phase, stack):
+    puzzle, position = _after_cast(*between, later_phase=phase, later_stack=stack)
+    assert _uncompared(puzzle, [position]) == {20}
+
+
+def test_a_creatures_own_trigger_choice_stays_in_its_cast():
+    puzzle, position = _after_cast(later_phase="MAIN1", later_stack=[_item_of("Meal", "expert")])
+    assert _uncompared(puzzle, [position]) == {20, 5}

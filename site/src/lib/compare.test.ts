@@ -854,3 +854,70 @@ describe("uncompared choices", () => {
     expect(compare(p, [0, 1, 0]).rows.slice(0, 2).map((x) => x.status)).toEqual(["different", "ungraded"]);
   });
 });
+
+// A cast's name covers only the choices made inside it. Whatever comes after is named by its own item.
+describe("a choice is named by its own item once its cast has ended", () => {
+  const [DAMAGE, END, MAIN] = ["COMBAT_DAMAGE", "END_OF_TURN", "MAIN1"];
+  const item = (name: string) => ({ name, controller: "expert" as const, targets: [] });
+  const aim = (next: number) => [[0, { targets: [4] }, next]] as [number, Label, number][];
+  const at = (phase: string, ...stack: ReturnType<typeof item>[]) =>
+    view({ phase, stack, expert: { hand: [card(3, "Meal", noCard), land(10), card(6, "Island"), card(7, "Swamp")], battlefield: [card(4, "Grizzly Bears")] } });
+
+  it("names a combat discard after an attack by its trigger, not the main 1 spell", () => {
+    const [m, d] = [at(MAIN), at(DAMAGE, item("Bilbo"))];
+    const p = puzzle(
+      [
+        node(0, "priority", m, [[0, cast(3, "Meal"), 1]]),
+        node(1, "discard", m, [[0, { cards: [6] }, 2]]),
+        node(2, "attackers", at("COMBAT_DECLARE_ATTACKERS"), [[0, { attackers: [] }, 3]]),
+        node(3, "discard", d, [[0, { cards: [6] }, 9], [1, { cards: [7] }, 9]]),
+        node(9, "end", view()),
+      ],
+      { expert_path: [0, 0, 0, 0] },
+    );
+    expect(decisions(p, [0, 0, 0, 0]).map((x) => x.name)).toEqual(["your Meal", "Attack", "your Bilbo"]);
+    const row = compare(p, [0, 0, 0, 1]).rows.find((r) => (r.you ?? r.expert)?.name === "your Bilbo")!;
+    expect([row.status, !!row.you, !!row.expert]).toEqual(["different", true, true]);
+  });
+
+  // The expert's choice after the cast is uncompared. A second choice of the cast on the user's line shares the
+  // cast's name, so it must stay graded: the first one's key is its own item's.
+  const uncompared = (later: PuzzleNode, between: PuzzleNode[]) =>
+    puzzle(
+      [
+        node(0, "priority", at(MAIN), [[0, cast(3, "Meal"), 1]]),
+        node(1, "targets", at(MAIN), [[0, { targets: [4] }, between.length ? 2 : 4], [1, { targets: [4] }, 5]]),
+        ...between,
+        later,
+        node(5, "targets", at(MAIN), aim(9)),
+        node(9, "end", view()),
+      ],
+      { expert_path: between.length ? [0, 0, 0, 0] : [0, 0, 0], uncompared: [between.length ? 3 : 2] },
+    );
+  const userSecond = (p: Puzzle) => decisions(p, [0, 1, 0]).map((x) => [x.name, x.ungraded]);
+
+  it("names a landfall choice by its trigger, since a land play ends the cast", () => {
+    const p = uncompared(node(4, "targets", at(MAIN, item("Landfall")), aim(9)), [node(2, "priority", at(MAIN), [[0, { action: "play_land", card: 10 }, 4]])]);
+    expect(decisions(p, [0, 0, 0, 0]).map((x) => [x.name, x.ungraded])).toEqual([["your Meal", undefined], ["your Mountain", undefined], ["your Landfall", "uncompared"]]);
+    expect(userSecond(p)).toEqual([["your Meal", undefined]]);
+  });
+
+  it("names an end-step trigger's choice by itself, since the phase moved on", () => {
+    const p = uncompared(node(4, "targets", at(END, item("Delayed")), aim(9)), []);
+    expect(decisions(p, [0, 0, 0]).map((x) => [x.name, x.ungraded])).toEqual([["your Meal", undefined], ["your Delayed", "uncompared"]]);
+    expect(userSecond(p)).toEqual([["your Meal", undefined]]);
+  });
+
+  it("keeps a creature's own enter-the-battlefield choice in its cast, in the same phase", () => {
+    const p = puzzle(
+      [
+        node(0, "priority", at(MAIN), [[0, cast(3, "Meal"), 1]]),
+        node(1, "discard", at(MAIN, item("Meal")), [[0, { cards: [6] }, 9], [1, { cards: [7] }, 9]]),
+        node(9, "end", view()),
+      ],
+      { expert_path: [0, 0] },
+    );
+    expect(decisions(p, [0, 0]).map((x) => x.name)).toEqual(["your Meal"]);
+    expect(compare(p, [0, 1]).rows[0].status).toBe("different");
+  });
+});

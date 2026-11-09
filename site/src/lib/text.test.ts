@@ -264,3 +264,12 @@ describe("firingText", () => {
     expect(firingText({ player: "opponent", card: "Goblin Army Token", token: true })).toBe("The opponent's Goblin Army's trigger");
   });
 });
+
+describe("cardText off the battlefield", () => {
+  it("is the bare name in hand and keeps its notes on the battlefield", () => {
+    const wolf = (extra: object) => card(1, "Wolf", { power: 0, toughness: 0, keywords: ["Vigilance"], ...extra });
+    const v = view({ expert: { hand: [wolf({})], battlefield: [wolf({ id: 2 })] } });
+    expect(cardText(fixture, v, 1)).toBe("your Wolf");
+    expect(cardText(fixture, v, 2)).toBe("your Wolf (Vigilance)");
+  });
+});

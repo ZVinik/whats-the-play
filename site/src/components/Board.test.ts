@@ -265,7 +265,7 @@ describe("Board", () => {
     });
 
     it("glows a hand card with a cast option, and not one with none", () => {
-      render([], small({ expert: { hand: [card(31, "Aura"), card(32, "Aura", { power: 3 })] } }, cast(31)));
+      render([], small({ expert: { hand: [card(31, "Aura"), card(32, "Wand")] } }, cast(31)));
       expect(lit(31)).toBe(true);
       expect(lit(32)).toBe(false);
     });

@@ -135,11 +135,13 @@ function lasting(view: View, c: ViewCard, plusOnes = true): string[] {
 }
 
 // Also lists keywords the card doesn't print: the view can't tell them from printed ones, and attack matching
-// (Task 6a) relies on seeing a granted Flying.
+// (Task 6a) relies on seeing a granted Flying. Only a permanent has a state worth naming: a card in hand, a graveyard
+// or exile is its bare name, so the shared callers (interact.ts, mana.ts, Board's stack key) match it by name there.
 export function cardText(p: Puzzle, view: View, id: Id): string {
   const base = cardName(view, id);
-  const c = find(view, id)?.card;
-  if (!c || c.hidden) return base;
+  const found = find(view, id);
+  const c = found?.card;
+  if (!c || c.hidden || found.zone !== "battlefield") return base;
   const printed = printedPT(p, c);
   const differs = isCreature(c) && (!printed || printed[0] !== String(c.power) || printed[1] !== String(c.toughness));
   return wrap(base, [
