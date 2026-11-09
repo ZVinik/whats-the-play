@@ -921,3 +921,18 @@ describe("a choice is named by its own item once its cast has ended", () => {
     expect(compare(p, [0, 1]).rows[0].status).toBe("different");
   });
 });
+
+describe("a cast made in response", () => {
+  it("names its own targets by the spell, though the answered item is still the stack top", () => {
+    const s = view({ stack: [{ name: "Goblin", controller: "opponent", targets: [] }], expert: { hand: [card(3, "Meal", noCard)], battlefield: [card(4, "Grizzly Bears")] } });
+    const p = puzzle(
+      [
+        node(0, "priority", s, [[0, cast(3, "Meal"), 1]]),
+        node(1, "targets", s, [[0, { targets: [4] }, 9]]),
+        node(9, "end", view()),
+      ],
+      { expert_path: [0, 0], uncompared: [1] },
+    );
+    expect(decisions(p, [0, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Meal", undefined], ["your Meal", "uncompared"]]);
+  });
+});

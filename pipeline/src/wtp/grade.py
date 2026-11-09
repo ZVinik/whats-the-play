@@ -293,11 +293,12 @@ def _expert_steps(puzzle: dict, nodes: dict):
         node_id = options[k]["child"]
 
 
-# A choice's name state: (the spell being cast, the top item of the stack at the last pass, the
-# phase the cast was made in); the first two are `(controller, name)` or None. Mirrors compare.ts
-# `run`'s `casting`, `passed` and `castPhase`. The phase stays out of the key (`_choice_key`): the
-# site pairs choices by the item alone, and a phase in the key would split counts it keeps together.
-_NameState = tuple[tuple | None, tuple | None, str | None]
+# A choice's name state: (the spell being cast, the top item of the stack at the last pass, where
+# the cast was made: its phase and the name of the stack top it answered); the first two are
+# `(controller, name)` or None. Mirrors compare.ts `run`'s `casting`, `passed`, `castPhase` and
+# `castOver`. The cast's whereabouts stay out of the key (`_choice_key`): the site pairs choices by
+# the item alone, and they in the key would split counts it keeps together.
+_NameState = tuple[tuple | None, tuple | None, tuple | None]
 _NO_STATE: _NameState = (None, None, None)
 _UNCOUNTED = frozenset({"priority", "payment", "damage", "trigger_order"})
 
@@ -326,13 +327,14 @@ def _phase(node: dict) -> str:
 
 def _casting(node: dict, state: _NameState) -> tuple | None:
     """The spell still being cast at NODE, as compare.ts `run` clears `casting`: the next priority
-    action, another phase, or another stack top ends it. A spell's own choices never cross these:
-    its stack is empty while it is cast, and its permanent's own trigger bears its name."""
-    casting, _, phase = state
-    if casting is None or node["kind"] == "priority" or _phase(node) != phase:
+    action, another phase, or a stack top that is neither it nor the item it answered ends it. A
+    spell's own choices never cross these: its stack is empty while it is cast (or holds only the
+    item it answered), and its permanent's own trigger bears its name."""
+    casting, _, where = state
+    if casting is None or where is None or node["kind"] == "priority" or _phase(node) != where[0]:
         return None
     top = _top(node["state"]["stack"])
-    return None if top and top[1] != casting[1] else casting
+    return None if top and top[1] not in (casting[1], where[1]) else casting
 
 
 def _next_state(node: dict, option: dict, state: _NameState) -> _NameState:
@@ -348,7 +350,8 @@ def _next_state(node: dict, option: dict, state: _NameState) -> _NameState:
             case "cast" | "activate":
                 card = _index(node["state"]).get(label["card"])
                 name = label.get("face", card[2]["name"] if card else None)
-                return (("expert", name) if name else None), None, _phase(node)
+                over = _top(node["state"]["stack"])
+                return (("expert", name) if name else None), None, (_phase(node), over and over[1])
         return _NO_STATE
     return (casting, None if _counted(node, option) else passed, state[2])
 

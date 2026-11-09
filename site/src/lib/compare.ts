@@ -55,7 +55,7 @@ const whose = (player: string) => (player === "expert" ? "your" : "the opponent'
 
 // Only a firing's `source` says which trigger a choice belongs to. Else a choice made while casting is the spell's (Forge
 // stacks it after its targets, so the node's own stack is empty; `run` ends `casting` at the next priority action, at
-// another phase, and at a different stack top), else a resolution choice names the stack top before the pass, else the
+// another phase, and at a stack top that is neither the spell nor the item it answered), else a resolution choice names the stack top before the pass, else the
 // spell on the node's own stack. grade.py `_choice_key` mirrors this order, so grade and page skip the
 // same decisions; change one and the other.
 function choiceName(n: PuzzleNode, casting: string | null, passed: PuzzleNode | null): string {
@@ -105,6 +105,7 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
   let passed: PuzzleNode | null = null; // the node whose pass led here: a resolution choice is named from its stack
   let casting: string | null = null; // the spell being cast: its targets and costs are named by it until its cast ends
   let castPhase = "";
+  let castOver: string | undefined; // the stack top the cast answered: it stays on top while the cast's choices are made
 
   path.forEach((index, i) => {
     const n = nodes[i];
@@ -121,7 +122,7 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
     // `choiceName` on every node, so a later trigger or a combat choice is named by itself. grade.py `_casting` mirrors it.
     const phase = n.phase ?? v.phase;
     const stacked = top(v);
-    if (n.kind === "priority" || phase !== castPhase || (stacked && stacked.name !== casting)) casting = null;
+    if (n.kind === "priority" || phase !== castPhase || (stacked && stacked.name !== casting && stacked.name !== castOver)) casting = null;
     const guess = [...labelIds(label)].some((id) => unseen(v).has(id));
 
     if (n.kind === "priority") {
@@ -134,7 +135,7 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
       cur = start(KIND[label.action as keyof typeof KIND], label.face && c?.name ? full.replace(c.name, label.face) : full);
       if (guess) cur.ungraded = "guessed";
       passed = null;
-      if (label.action !== "play_land") [casting, castPhase] = [label.face ?? c?.name ?? null, phase];
+      if (label.action !== "play_land") [casting, castPhase, castOver] = [label.face ?? c?.name ?? null, phase, top(v)?.name];
       return;
     }
     if (n.kind === "payment") return;

@@ -855,3 +855,17 @@ def test_a_choice_after_the_cast_ends_is_named_by_its_own_item(between, phase, s
 def test_a_creatures_own_trigger_choice_stays_in_its_cast():
     puzzle, position = _after_cast(later_phase="MAIN1", later_stack=[_item_of("Meal", "expert")])
     assert _uncompared(puzzle, [position]) == {20, 5}
+
+
+def test_a_cast_made_in_response_keeps_its_choices_under_the_item_it_answered():
+    # Node 1 is the Shock's target while the opponent's Bolt is still on top: the pass line's
+    # targets (node 5) are Bolt's, so only the cast's own key leaves it out.
+    bolt = _item_of("Bolt")
+    view = _at(bolt, hand=[_card(12, "Shock")])
+    nodes = [
+        _node(0, "priority", [(_cast(12, "Shock"), 1), (PASS, 5)], view),
+        _node(1, "targets", _aims(9), view),
+        _node(5, "targets", _aims(9), _at(bolt)),
+        _end(9),
+    ]
+    assert _uncompared(_puzzle(nodes, expert_path=[0, 0]), [1]) == {1}
