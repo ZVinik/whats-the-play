@@ -1388,13 +1388,19 @@
     justify-content: center;
     padding-top: 4px;
   }
+  /* The hand keeps one card size whatever it holds, so it never resizes as it empties or the board splits (the Reveal's
+     half-width boards). What doesn't fit overlaps by a negative margin, as Arena fans a big hand and the opponent's backs
+     do: each card's left strip (its name) still shows and a hovered card rises whole. --m is that margin, 8px at most; the
+     row is --width because 100% would be circular on this shrink-to-fit item, and --count includes the cards set apart. */
   .expert .hand {
-    /* Its own size, unless the row can't hold that many: never overlapped, since overlap would cover strips. */
-    --w: min(var(--hand), calc(var(--width) / var(--count, 8) - 8px));
+    --w: var(--hand);
+    --m: min(8px, calc((var(--width) - 0.8rem - var(--count) * var(--hand)) / (var(--count) - 1)));
     display: flex;
     justify-content: center;
-    gap: 8px;
     padding: 0.4rem 0 0;
+  }
+  .hand .fan + .fan {
+    margin-left: var(--m);
   }
   /* The fan: each card tilts by its distance from the middle and drops a little at the ends. */
   .fan {
@@ -1403,8 +1409,8 @@
     transition: translate 0.2s;
   }
   /* Set slightly apart, so a card from another zone never reads as one in hand. */
-  .apart {
-    margin-left: 0.8rem;
+  .hand .fan + .apart {
+    margin-left: calc(var(--m) + 0.8rem);
   }
   /* A hovered hand card rises until all of it shows. */
   .hand .fan:hover {
@@ -1601,9 +1607,10 @@
   /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
   /* Sized from the piles, as the rail is, so the stack fills most of the rail's width like the preview does, but no
      wider than lets two items and their text (1.56 card widths and about 3.2rem) fit the rail's middle, which is the
-     window's height less the top bar, the paddings and gaps, the phase button and two zones (17rem and 2.79 piles). */
+     window's height less the top bar, a Reveal's --chrome, the paddings and gaps, the phase button and two zones (17rem and
+     2.79 piles). Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
   .stack-cards {
-    --w: min(calc(var(--pile) * 2.4), calc((100vh - 20.25rem - var(--pile) * 2.79) / 1.56));
+    --w: min(calc(var(--pile) * 2.4), calc((100vh - var(--chrome, 0px) - 20.25rem - var(--pile) * 2.79) / 1.56));
     --h: calc(var(--w) * 680 / 488);
     --step: calc(var(--w) * 0.165);
     position: relative;

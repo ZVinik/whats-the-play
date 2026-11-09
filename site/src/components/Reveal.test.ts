@@ -251,13 +251,16 @@ describe("Reveal", () => {
     expect(target.querySelector(".side-col")).toBe(col);
   });
 
-  it("board heads and captions have fixed heights; past 3 captions, +N more", () => {
+  it("board heads and captions have fixed heights; past 2 captions, +N more, focusable", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
     expect(style).toMatch(/\.board-head\s*\{[^}]*(?<![-\w])height:/);
     expect(style).toMatch(/\.board-head\s*\{[^}]*white-space:\s*nowrap/);
     expect(style).toMatch(/\.captions\s*\{[^}]*(?<![-\w])height:/);
-    expect(clip(["a", "b", "c"])).toEqual(["a", "b", "c"]);
-    expect(clip(["a", "b", "c", "d", "e"])).toEqual(["a", "b", "+3 more"]);
+    expect(style).toMatch(/\.captions\s*\{[^}]*height:\s*34px/);
+    expect(clip(["a", "b"])).toEqual(["a", "b"]);
+    expect(clip(["a", "b", "c", "d", "e"])).toEqual(["a", "+4 more"]);
+    expect(source).toMatch(/shown\.length < lines\.length/);
+    expect(source).toMatch(/tabindex="0"/);
     render([1, 1, 0]);
     expect(target.querySelectorAll(".captions").length).toBe(boards().length);
   });

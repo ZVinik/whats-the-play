@@ -23,8 +23,9 @@
     const play = width - (wide ? SIDE + GAP : 0) - PLAY_PAD - rail(vh);
     return width > 0 && side < floor * play;
   };
-  // A board's captions are a block of 3 lines; past that the third reads "+N more" and the full list is the block's title.
-  export const clip = (lines: string[], max = 3) => (lines.length > max ? [...lines.slice(0, max - 1), `+${lines.length - max + 1} more`] : lines);
+  // A board's captions are a block of 2 lines; past that the second reads "+N more" and the full list is its title. The side's own
+  // action is the first caption and is never folded; triggers and the rest fold.
+  export const clip = (lines: string[], max = 2) => (lines.length > max ? [...lines.slice(0, max - 1), `+${lines.length - max + 1} more`] : lines);
 </script>
 
 <script lang="ts">
@@ -163,12 +164,21 @@
       {#each sides as side (side)}
         {@const tags = tagsOf(cur, side)}
         {@const lines = captionsOf(side)}
+        {@const shown = clip(lines)}
         <div class="reveal-board" data-side={side}>
           <div class="board-head" title={[heading(side), ...tags].join(" · ")}>
             <h2>{heading(side)}</h2>
             {#each tags as tag}<span class="pill tag">{tag}</span>{/each}
           </div>
-          <ul class="captions" title={lines.length > 3 ? lines.join("\n") : undefined}>{#each clip(lines) as line}<li>{line}</li>{/each}</ul>
+          <ul class="captions">
+            {#each shown as line, i}
+              {#if shown.length < lines.length && i === shown.length - 1}
+                <!-- Focusable, so a keyboard reaches the folded lines; the title is hover-only. -->
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                <li tabindex="0" title={lines.join("\n")} aria-label={lines.join(". ")}>{line}</li>
+              {:else}<li>{line}</li>{/if}
+            {/each}
+          </ul>
           <Board {walk} onlock={() => {}} show={{ frame: frames[side], animate }} compact={split && !stacked} {onpreview} {differs} />
         </div>
       {/each}
@@ -232,7 +242,7 @@
   /* The head and the captions sit above a board, so its table fits the window under them: Board takes --chrome off the
      window's height (the table's min-height and the card width's height cap), so the hand row shows whole. */
   .reveal-board {
-    --chrome: calc(1.75rem + 4px + 51px + 4px);
+    --chrome: calc(1.75rem + 4px + 34px + 4px);
     min-width: 0;
   }
   /* One line of a fixed height, so no beat moves a board; what doesn't fit is cut off, its full text in the title. */
@@ -262,9 +272,9 @@
     color: var(--muted);
     text-overflow: ellipsis;
   }
-  /* Three lines, empty or not. */
+  /* Two lines, empty or not. */
   .captions {
-    height: 51px;
+    height: 34px;
     margin: 0 0 4px;
     padding: 0;
     overflow: hidden;
