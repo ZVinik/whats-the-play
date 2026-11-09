@@ -90,6 +90,34 @@ describe("Reveal", () => {
     expect(beat()).toBe(1);
   });
 
+  it("a dot in the branch graph jumps there at once and pauses", () => {
+    render([1, 1, 0]);
+    advance(0);
+    target.querySelector('.hit[data-row="3"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    flushSync();
+    expect(beat()).toBe(3);
+    expect(button("Play")).not.toBeNull();
+    expect(motion.snap).not.toHaveBeenCalled();
+  });
+
+  it("the graph scrolls to the current stop after a jump but not under a drag", () => {
+    render([1, 1, 0]);
+    const scroller = target.querySelector<HTMLElement>(".scroller")!;
+    let top = 0;
+    Object.defineProperties(scroller, { clientHeight: { value: 60 }, scrollTop: { get: () => top, set: (v) => (top = v) } });
+    const svg = target.querySelector("svg")!;
+    svg.getBoundingClientRect = () => ({ top: 0, left: 0, width: 200, height: 400, right: 200, bottom: 400, x: 0, y: 0, toJSON() {} });
+    const press = (type: string, row: number) => svg.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 108, clientY: 18 + 34 * row, button: 0 }));
+    press("pointerdown", 0);
+    press("pointermove", 6);
+    flushSync();
+    expect(beat()).toBe(6);
+    expect(top).toBe(0);
+    press("pointerup", 6);
+    flushSync();
+    expect(top).toBeGreaterThan(0);
+  });
+
   it("a chip jumps to its decision at once, and Play goes on from there", () => {
     const path = [1, 1, 0];
     const t = render(path);

@@ -3,7 +3,7 @@ import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/f
 import { endKey } from "./compare";
 import { logLines, type Diff, type RunStep } from "./play";
 import type { Option, Puzzle, View } from "./puzzle";
-import { beatOf, boardNotes, ELSEWHERE, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, SIMULATED, timeline, UNTIMED, type LineFrame, type Note, type Timeline } from "./reveal";
+import { beatOf, boardNotes, ELSEWHERE, inStep, lineFrames, LOCKED, MATCHED, MERGED, playDiffers, rankStep, SIMULATED, timeline, UNTIMED, type LineFrame, type Note, type Timeline } from "./reveal";
 import { phaseStep } from "./text";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
@@ -189,6 +189,15 @@ describe("timeline", () => {
   it("never gives a reason in any note", () => {
     for (const path of [fixture.expert_path, [1, 1, 0], [1], [0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0]])
       for (const b of t(path).beats) for (const n of b.notes) expect(text(n)).not.toMatch(/\b(so|because|too late|was the difference|better|should)\b/i);
+  });
+});
+
+describe("playDiffers", () => {
+  it("is true on the split row and where a decision differs, false on a joined row and a split row whose plays match", () => {
+    const x = t([1, 1, 0]);
+    expect(x.beats.map((_, i) => playDiffers(x, i))).toEqual([false, true, false, true, true, false, true, false]);
+    expect(playDiffers(x, beatOf(x, "expert", 5))).toBe(true); // the Adventure cast, a play only the expert made
+    expect(x.beats.some((b, i) => b.split && !playDiffers(x, i))).toBe(true);
   });
 });
 

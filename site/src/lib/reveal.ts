@@ -289,3 +289,10 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
   }
   return t;
 }
+
+// Whether the two lines' plays differed at beat `i`: the beat where they part, or one a differing decision's row lands on
+// (matched to beats as the notes above are). It says nothing of the boards, which differ almost everywhere after a split.
+export function playDiffers(t: Timeline, i: number): boolean {
+  if (t.beats[i].split && !t.beats[i - 1]?.split) return true;
+  return t.rows.some((r) => (r.status === "different" || r.status === "only_you" || r.status === "only_expert") && SIDES.some((side) => r[side] && beatOf(t, side, r[side].step) === i));
+}

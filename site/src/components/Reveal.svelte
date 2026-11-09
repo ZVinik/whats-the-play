@@ -37,6 +37,7 @@
   import type { Decision } from "../lib/compare";
   import type { Walk } from "../lib/walk";
   import Board from "./Board.svelte";
+  import Branches from "./Branches.svelte";
   import Comparison from "./Comparison.svelte";
 
   // `children` is the page title, as Board takes it. `speed` is the session's pace, held by App.
@@ -174,7 +175,7 @@
     </div>
 
     <!-- Never re-created: the same element joined and split, so nothing in it moves at a split. Sticky, so it stays in view
-         while the page scrolls. The graph (Task 5) takes the lower box; the hover preview is drawn over it. -->
+         while the page scrolls. The graph fills the lower box; the hover preview is drawn over it. -->
     <aside class="side-col">
       <div class="note">
         {#each parts as part}
@@ -189,6 +190,7 @@
         {/each}
       </div>
       <div class="graph">
+        <Branches {t} {beat} onjump={jump} />
         {#if preview}<img class="preview" src={preview} alt="" />{/if}
       </div>
     </aside>
@@ -322,10 +324,12 @@
     color: var(--gold);
     font-size: 11px;
   }
-  /* Task 5's graph takes this box. */
+  /* The branch graph's box: its legend above and its panel (the scroller) below; the box itself never scrolls or resizes. */
   .graph {
     position: relative;
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-height: 0;
     min-width: 0;
   }
@@ -359,6 +363,11 @@
     .note {
       flex: 1;
       height: auto;
+    }
+    /* The legend included, about 3 rows showing; the rest scrolls inside. */
+    .graph {
+      flex: none;
+      width: 220px;
     }
     /* From the band's top right, so it is in view whatever the scroll, and hangs over the boards' right edge. */
     .side-col .preview {

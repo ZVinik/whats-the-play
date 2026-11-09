@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, info, node, puzzle, view } from "../test/fixture";
 import type { Label, Option, PuzzleNode } from "./puzzle";
-import { cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, possessive, grantedKeywords, isCreature, keywordText, phaseStep, printedPT, prompt, stackKind, stackName, STEPS } from "./text";
+import { cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, possessive, grantedKeywords, isCreature, keywordText, phaseGroup, phaseStep, printedPT, prompt, stackKind, stackName, STEPS } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
 const opt = (label: Label): Option => ({ index: 0, label, child: 0 });
@@ -234,6 +234,17 @@ describe("phaseStep", () => {
     expect(name("COMBAT_END").bar).toBe("End combat");
     expect(name("END_OF_TURN").arena).toBe("End step");
     expect(phaseStep("SOMETHING_NEW")).toBe(-1);
+  });
+});
+
+describe("phaseGroup", () => {
+  it("groups every step into the five phase marks", () => {
+    const group = (bar: string) => phaseGroup(STEPS.findIndex((s) => s.bar === bar));
+    expect(["Untap", "Upkeep", "Draw"].map(group)).toEqual(Array(3).fill("Beginning"));
+    expect(group("Main 1")).toBe("Main 1");
+    expect(["Begin combat", "Attackers", "Blockers", "Damage", "End combat"].map(group)).toEqual(Array(5).fill("Combat"));
+    expect(group("Main 2")).toBe("Main 2");
+    expect(["End", "Cleanup"].map(group)).toEqual(["End", "End"]);
   });
 });
 

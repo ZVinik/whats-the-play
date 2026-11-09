@@ -309,3 +309,6 @@ export function prompt(n: PuzzleNode): string {
       return `Choose (${n.kind})`;
   }
 }
+
+// The five marks the Reveal's graph labels a turn with; combat's steps are one mark, and the untap-to-draw steps another.
+export const phaseGroup = (step: number) => (step < 3 ? "Beginning" : step === 3 ? "Main 1" : step < 9 ? "Combat" : step === 9 ? "Main 2" : "End");
