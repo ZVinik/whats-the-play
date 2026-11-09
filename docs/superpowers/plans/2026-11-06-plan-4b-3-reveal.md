@@ -49,7 +49,7 @@
 2. **The "Both of you" board shows your line.** While joined, the two lines differ at most in which lands paid.
 3. **On Lock in, the Reveal starts playing at once** from the start of the turn, at the session's speed.
    - Controls: Restart, Back, Play/Pause, Next, and the speed.
-   - **Next** jumps to the next stop and **Back** to the previous one, without animating. Play resumes from wherever the Reveal is.
+   - **Next** jumps to the next stop and **Back** to the previous one, without animating. (Amendment 6: Next now plays to the next stop.) Play resumes from wherever the Reveal is.
    - In play, Continue resumes and Skip finishes the run, so Play and Next are their counterparts here.
 4. **The Reveal replaces the play board.** The locked, frozen board of 4a is gone after Lock in, and Undo and Reset go with it: Lock in is final, as today. The page keeps a top bar with the title, the puzzle pill and the Reveal's controls.
 5. **A caption under each board's title:** the "What happened" lines new at the current frame, e.g. "You cast Shock on Grizzly Bears". Without them, nothing on a replayed board says what a step was.
@@ -870,6 +870,46 @@ They agree with at most one item on the stack and no pass between. With two item
 - [ ] **Step 3:** implement; site checks (vitest, svelte-check).
 - [ ] **Step 4: Re-run Gate A's stability** (gateA/reveal.mjs, all 43, four sizes and scale 1.5, serially) and play's (gateA/stability.mjs, 1600×1000): 0 failures expected in both, hand cards included. Re-measure the card-size table on HOB-003 and HOB-009 (joined cards should gain from the shorter captions) and screenshot a split board with a full hand at 1600×1000 beside the old shot.
 - [ ] **Step 5: Commit** `fix(site): the hand holds its size and overlaps, captions in 2 lines, a stacked board no longer grows`.
+
+### Amendment 6 (2026-11-09, from Gate B): the two boards play by play
+
+**Why.** At Gate B the user played HOB-003 with a different line (Ravening Warg first; the expert cast Pinecone Strike on the opponent's creature 82) and saw Pinecone Strike leave the expert's hand without ever reaching the stack or drawing its arrow, and its target die later. Root cause (ledger, Gate B finding 1): **Next jumps from stop to stop** (line 52 above: "without animating"), skipping the `step` beats between. The beats were:
+
+| beat | your board | expert's board | pause |
+|---|---|---|---|
+| 3 | Warg on the stack | the targets node: Pinecone out of the hand, stack empty (Forge stacks a spell after its targets) | stop |
+| 4 | Warg resolves | Pinecone on the stack, target 82 | step (Next skips it) |
+| 5 | your next decision | Pinecone resolved, 82 still on the battlefield | stop |
+| 6 | | 82 dies (exiled) | step (Next skips it) |
+
+The data is all there; three things put it on the wrong beats: the targets node's limbo board, the resolve and its death on two boards, and pairing by frame position within a step (Warg resolving beside Pinecone being cast).
+
+**User's rulings (2026-11-09, Gate B):**
+- **The boards compare play by play:** your cast beside the expert's cast (theirs on the stack with its target and arrow), your resolve beside theirs (the damage and the creature leaving, in one board), then each side's next play.
+- **A death folds into the resolve that caused it, in play too.** One board-building rule for both.
+- **The user never clicks between combat damage and its deaths:** they keep their own beat, which plays on by itself.
+
+**Claude's calls:**
+- **Next plays to the next stop** at the session's speed, as play's Continue does; Next while playing lands on that stop at once, as play's Skip does. Back, a chip and the graph still jump without animating (a far board never slides across). This replaces line 52's Next; Back is unchanged. Without it, the cast row of the user's table is skipped as before.
+- **A casting-time targets node ends no run in the Reveal.** In `lineFrames` (reveal.ts ~17–46), a `targets` node whose state's stack is empty (Forge hasn't stacked the spell or trigger yet) is not in `decisions` for building runs: its run goes on into the next edge's steps. Measured on the 43 (all nodes, 2026-11-09): of options at empty-stack targets nodes, 1,104 start with a `cast`, 257 with a `trigger` (a trigger's target is chosen before it is stacked) and 326 with no step (another choice node follows, e.g. a second target or a payment); targets nodes with a non-empty stack (38 options, all `trigger`) keep their own board. Its decision is answered by the first frame after it, the spell or trigger on the stack, which carries its `at` (so `frameOf`/`beatOf`, the chips and the graph land there) and pauses `stop`. Play is unchanged: the player choosing the target has the prompt.
+- **Resolve and its deaths, one frame** (play.ts `absorbed`, ~63): a `resolve` step whose next step in the edge is `deaths` is absorbed into the deaths frame, as a step before a trigger already is. Combat damage is not (its deaths keep their own beat); nothing between damage and deaths stops (no boundary, same rank group), which a test pins. Motion needs no change: it diffs the boards before and after (motion.ts `leaving`, `drawn`), so the spell going to the graveyard and the creature to exile animate together; `flashesRed` already reads `merged`.
+- **Pairing decision by decision** (reveal.ts `inStep`, ~71–95): within a rank's group, each side's frames split further into runs by `decision` (consecutive frames with the same value); run k pairs with the other side's run k frame by frame, the shorter run holding its last board, and a side with fewer runs holds its last board while the other plays on. The stop rules (`decisive`, a rank's end) are unchanged. On HOB-003 this gives: decision boards; Warg cast | Pinecone cast with arrow; Warg resolved | Pinecone resolved and 82 exiled; your next decision | the expert's next decision; your board held | Crude Bent Blade and its trigger.
+
+**Task 5c: the boards play by play (site only)**
+
+**Files:**
+- Modify: `site/src/lib/play.ts` `absorbed` ~63 and its comment ~60–62.
+- Modify: `site/src/lib/reveal.ts` `lineFrames` ~17–46, `inStep` ~71–95 (and `groups` ~55–69 only if the runs need it); the comment above `frameOf` ~113.
+- Modify: `site/src/components/Reveal.svelte` `next` ~96, `jump` ~78, the timer `$effect` ~85–94; the Next button's label or title if it says "jump".
+- Test: `site/src/lib/play.test.ts` `describe("frames")` ~55 (a resolve followed by deaths is one frame with `merged: [resolve]`; combat damage then deaths stays two frames, with no pause between in `pausesAfter`); `site/src/lib/reveal.test.ts` `lineFrames` ~54 (a casting-time targets node gives no frame; the cast frame carries its `at` and `stop`) and `inStep` ~77 (cast pairs with cast and resolve with resolve when one side's spell has a targets node and the other's doesn't; the shorter run holds); `site/src/components/Reveal.test.ts` ~75 (Next plays through the step beats to the next stop, each beat drawn in turn; Next while playing lands on the stop; Back still jumps). Existing tests whose frame counts change are updated, each change explained in the report.
+- Tools: `.superpowers/sdd/2026-11-06-plan-4b-3-reveal/gateA/reveal.mjs` (~72 clicks Next): wait until playback stops at the next stop before measuring.
+
+**Steps:**
+- [ ] **Step 1:** failing tests as above; run, expect FAIL.
+- [ ] **Step 2:** implement; site checks (vitest, svelte-check).
+- [ ] **Step 3:** on HOB-003 with the user's line (Ravening Warg first, then pass), print the beats (as the ledger's Gate B dump did): they read as the user's table. Screenshot the cast beat (Pinecone on the stack with its arrow beside Warg on the stack) and the resolve beat at 1600×1000.
+- [ ] **Step 4: Stability:** Reveal (gateA/reveal.mjs, all 43, four sizes and scale 1.5) and play (gateA/stability.mjs, four sizes): 0 failures expected. Report how many frames the resolve fold removed across the 43 expert lines, and that every expert line still self-compares (the site's `compare` tests).
+- [ ] **Step 5: Commit** `fix(site): the Reveal's boards play by play; Next plays to the next stop; a death shows with its resolve`.
 
 ### Gate A: card size (stop point)
 
