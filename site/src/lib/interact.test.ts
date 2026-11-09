@@ -104,6 +104,12 @@ describe("imageFor", () => {
     expect(imageFor(dn, card(1, "Night"))?.src).toBe("https://cards.scryfall.io/b.jpg");
     expect(imageFor(dn, card(1, "Day"))?.large).toBe("https://cards.scryfall.io/la.jpg");
   });
+
+  it("finds an Adventure spell on the stack, named by its face, under its card's one image", () => {
+    const adv = { ...info("Bear Keeper"), names: ["Bear Keeper", "Snack"], faces: ["https://cards.scryfall.io/k.jpg"], large: ["https://cards.scryfall.io/lk.jpg"] };
+    const p = puzzle([root], { cards: { "Bear Keeper": adv } });
+    expect(imageFor(p, { id: -1, name: "Snack" })).toEqual({ src: "https://cards.scryfall.io/k.jpg", large: "https://cards.scryfall.io/lk.jpg" });
+  });
 });
 
 // Per-test choice nodes: Bears 4 and 5 are identical, 6 carries a counter, 20 is the opponent's.

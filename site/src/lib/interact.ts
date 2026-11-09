@@ -120,7 +120,10 @@ const SCRYFALL = "https://cards.scryfall.io/";
 export const CARD_BACK = "https://backs.scryfall.io/large/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg";
 
 export function imageFor(p: Puzzle, card: ViewCard): { src: string; large: string } | null {
-  const info = card.hidden || !card.name ? undefined : p.cards[card.name];
+  // The pipeline keys `cards` by the names views show, so a spell cast from its Adventure face reaches the stack under
+  // a name with no entry of its own (Meager Meal, under Gollum, Silent Slinker).
+  const name = card.hidden ? undefined : card.name;
+  const info = name ? (p.cards[name] ?? Object.values(p.cards).find((c) => c.names.includes(name))) : undefined;
   if (!info) return null;
   const i = info.faces.length === 1 ? 0 : info.names.indexOf(card.name!);
   const [src, large] = [info.faces[i], info.large[i]];
