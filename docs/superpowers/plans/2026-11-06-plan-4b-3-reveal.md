@@ -1158,17 +1158,17 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 
 `cardText` adds tapped, damage, P/T and keywords only when `find(view, id).zone === "battlefield"`. Elsewhere it returns the plain name: a card in hand, a graveyard or exile has no state worth naming.
 
-- [ ] **Step 1: failing tests.**
+- [x] **Step 1: failing tests.**
   - `compare.test.ts` "a choice after an attack with no pass between is named by its own stack, not the cast before it": TST, main 1 cast with a discard choice inside it; then `attackers` with no priority pass between; then a combat-damage discard with a trigger item on the stack. The user's path discards a different card at the combat discard. Expect one row for the combat discard, both sides paired, `status: "different"`, `name` = the trigger item's name (not the main 1 spell's).
   - `test_grade.py`: the same shape gives `_choice_key` the trigger item's key at the combat node.
   - `text.test.ts`: `cardText` of a card in hand with `keywords: ["Vigilance"]` is the bare name; on the battlefield it keeps "(Vigilance)".
   - Run, expect FAIL.
-- [ ] **Step 2: implement.** Run `cd site && npx vitest run && npx svelte-check` and `.venv/Scripts/python -m pytest -q pipeline` (all pass).
-- [ ] **Step 3: re-grade on a copy** (as Task 4d Step 6):
+- [x] **Step 2: implement.** Run `cd site && npx vitest run && npx svelte-check` and `.venv/Scripts/python -m pytest -q pipeline` (all pass).
+- [x] **Step 3: re-grade on a copy** (as Task 4d Step 6):
   - Copy `site/public/puzzles` to a scratch folder and run `wtp grade --puzzles <copy>`.
   - Diff the copy's files against the originals, ignoring nothing.
   - List each changed puzzle with its grade and plan count, before and after. Do not install. The controller shows the list to the user, and the copy is installed into `site/public/puzzles` only after the user says yes.
-- [ ] **Step 4: commit** `fix: a choice after an attack is named by its own item; card notes only on the battlefield`. Commit the regenerated puzzles separately, after the user's yes.
+- [x] **Step 4: commit** `fix: a choice after an attack is named by its own item; card notes only on the battlefield`. Commit the regenerated puzzles separately, after the user's yes.
 
 **Task 5h: the decision table reads what happened; the graph hover is a You | Expert box (site only)**
 
