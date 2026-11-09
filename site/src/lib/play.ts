@@ -66,23 +66,34 @@ function entries(p: Puzzle, path: number[]): Entry[] {
 // damage is not folded: its deaths are already in its own board, and no step of any edge puts deaths after it. The log keeps their lines.
 const absorbed = ({ step, view, prev, next }: Entry) => next?.kind === "trigger" || (step.kind === "resolve" && next?.kind === "deaths") || (step.kind === "phase" && sameBoard(view, prev)) || step.kind === "combat_end";
 
-// `owner[i]` is the index of the frame entry i shows with: its own if kept, else the next kept one.
+// The board a land's own frame shows, from the first step of its edge: that step is a phase step whose diff carries the land.
+const landBoard = (prev: View, view: View): View | undefined => (view.phase !== prev.phase && !sameBoard(view, prev) ? { ...view, phase: prev.phase } : undefined);
+
+// `owner[i]` is the index of the frame entry i shows with: its own if kept, else the next kept one. `lands` maps an entry
+// to its land's frame. With nothing castable after a land drop the pipeline folds the lone pass, so the land's edge holds
+// only the phase step, and its diff carries the land into the next phase: the land gets a frame of its own, that step's
+// board with the source phase kept, so it enters when it is played. The frame has no step, so it adds no boundary and no
+// stop of its own: the phase step's boundary pauses after it, where it paused before.
 function build(p: Puzzle, path: number[]) {
+  const nodes = nodesOf(p, path);
   const list = entries(p, path);
+  const lands = new Map<number, number>();
   const fs: Frame[] = p.root_start ? [{ view: p.root_start, edge: -1, final: false }] : [];
   const owner: number[] = [];
   let merged: RunStep[] = [];
-  for (const e of list) {
-    owner.push(fs.length);
-    if (absorbed(e)) {
-      merged.push(e.step);
-      continue;
+  list.forEach((e, i) => {
+    const land = e.edge >= 0 && list[i - 1]?.edge !== e.edge && optionAt(nodes[e.edge], path[e.edge])?.label.action === "play_land" ? landBoard(e.prev, e.view) : undefined;
+    if (land && e.step.kind === "phase") {
+      lands.set(i, fs.length);
+      fs.push({ view: land, edge: e.edge, final: false });
     }
+    owner.push(fs.length);
+    if (absorbed(e)) return void merged.push(e.step);
     fs.push({ view: e.view, step: e.step, edge: e.edge, final: false, ...(merged.length && { merged }) });
     merged = [];
-  }
-  fs.push({ view: nodesOf(p, path).at(-1)!.state, edge: path.length - 1, final: true, ...(merged.length && { merged }) });
-  return { fs, list, owner };
+  });
+  fs.push({ view: nodes.at(-1)!.state, edge: path.length - 1, final: true, ...(merged.length && { merged }) });
+  return { fs, list, owner, lands };
 }
 
 // Every board a puzzle can show, branches the player never takes included: the root's run, each node's state and each
@@ -91,7 +102,12 @@ export function boards(p: Puzzle): View[] {
   const out: View[] = [];
   const run = (view: View, steps: RunStep[] = []) => out.push(...steps.map((s) => (view = applyStep(view, s))));
   if (p.root_start) out.push(p.root_start), run(p.root_start, p.root_steps);
-  for (const n of p.nodes) out.push(n.state), n.options.forEach((o) => run(n.state, o.steps));
+  for (const n of p.nodes) out.push(n.state), n.options.forEach((o) => {
+    const [first] = o.steps ?? [];
+    const land = o.label.action === "play_land" && first?.kind === "phase" ? landBoard(n.state, applyStep(n.state, first)) : undefined;
+    if (land) out.push(land);
+    run(n.state, o.steps);
+  });
   return out;
 }
 
@@ -117,10 +133,10 @@ const opponentTargets = ({ step: s, view, merged = [] }: Frame) =>
   (!!s && opponentPlay(s) && !!top(view)?.targets.length) || merged.some((m) => opponentPlay(m) && !!m.diff.stack?.[0]?.targets.length);
 
 // Whether playback holds on frame k (a node's own pause is not asked here: it always stops). The last stop is found by
-// replaying the rule from the first frame. A run that begins with a step starts from a board `fs` doesn't hold (the node
+// replaying the rule from the first frame (a stepless first frame is the root's start only at edge -1; a land's frame is not). A run that begins with a step starts from a board `fs` doesn't hold (the node
 // before it), so `start` is that board; without it the first pause is never skipped. A run from `root_start` begins at its own board.
 export function pausesAfter(fs: Frame[], k: number, start?: View): boolean {
-  let last = start ?? (fs[0].step ? undefined : fs[0].view);
+  let last = start ?? (fs[0].step || fs[0].edge >= 0 ? undefined : fs[0].view);
   for (let j = 0; ; j++) {
     const stop = !!((fs[j + 1] && boundaryStep(fs[j + 1])) || opponentTargets(fs[j])) && !(last && sameBoard(fs[j].view, last));
     if (j === k) return stop;
@@ -237,7 +253,7 @@ const lines = (texts: string[]): Line[] => texts.map((text) => ({ text }));
 // at a node in that step.
 export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: number }): Line[] {
   const nodes = nodesOf(p, path);
-  const { fs: all, list, owner } = build(p, path);
+  const { fs: all, list, owner, lands } = build(p, path);
   const attack = decisions(p, path).find((d) => d.kind === "attack");
   const simulated = attack && realBlocks(p, path) === false ? blocksStep(nodes, attack) : -1;
   const optionOf = (edge: number) => (edge < 0 ? undefined : optionAt(nodes[edge], path[edge]));
@@ -288,7 +304,12 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
     if (mine.length) {
       const o = optionOf(e);
       const land = o?.label.action === "play_land" ? `${cap(cardName(list[mine[0]].view, o.label.card!))} entered the battlefield` : undefined;
-      mine.forEach((i, j) => segments.push({ k: owner[i], lines: stepLines(list[i], moved.has(i), j ? undefined : land) }));
+      mine.forEach((i, j) => {
+        const ls = stepLines(list[i], moved.has(i), j ? undefined : land);
+        const at = lands.get(i);
+        if (at !== undefined && ls[0]?.text === land) segments.push({ k: at, lines: ls.splice(0, 1) });
+        segments.push({ k: owner[i], lines: ls });
+      });
       const last = mine[mine.length - 1];
       const ending = nodes[e + 1].kind === "end" || phaseStep(list[last].view.phase) >= END_STEP;
       const rest = notes(list[last].view, nodes[e + 1].state, { ending, creatures }).rest;

@@ -256,7 +256,7 @@ function render(label: Label, v: View, ref: Ref, n?: PuzzleNode, asked = false):
     case "activate":
       return `Activate ${plain(v, l.card)}: ${l.ability}`;
   }
-  if (l.targets) return `Target ${names(l.targets)}`;
+  if (l.targets) return l.targets.length ? `Target ${names(l.targets)}` : "No target";
   if (l.modes) return `Choose: ${l.modes.join("; ")}`;
   if (l.use) return `Pay with ${names(l.use.map((u: { card: number }) => u.card))}${l.float ? ` (float ${l.float.join(", ")})` : ""}`;
   if (l.attackers) return l.attackers.length ? `Attack with ${names(l.attackers)}` : "No attack";

@@ -304,6 +304,7 @@ export function compare(p: Puzzle, userPath: number[]) {
   const [uAttack, eAttack] = [us.find((d) => d.kind === "attack"), es.find((d) => d.kind === "attack")];
   // A side that never declared attackers has no blocks to differ: its missing rows already say so.
   const blocksReal = realBlocks(p, userPath) ?? true;
+  const sameAttack = !!uAttack && !!eAttack && equal(uAttack, eAttack);
   const late = (d: Decision | undefined, attack: Decision | undefined) => !blocksReal && !!d && !!attack && d.step > attack.step;
 
   const makeRow = (you?: Decision, expert?: Decision): Row => {
@@ -330,7 +331,7 @@ export function compare(p: Puzzle, userPath: number[]) {
     }
     const after = late(you, uAttack) || late(expert, eAttack);
     // Its own line: it says why the row isn't counted, not something about either side's play.
-    const notCounted = (x: string) => [x, "Not Counted: it came after different blocks from the expert's"].filter(Boolean).join("\n");
+    const notCounted = (x: string) => [x, `Not Counted: it came after ${sameAttack ? "different blocks" : "a different attack"} from the expert's`].filter(Boolean).join("\n");
     if (after) [note, why] = [notCounted(note), notCounted(why)];
     return { status, you, expert, note, why, counted: !after && status !== "ungraded" && !you?.inert && !expert?.inert };
   };

@@ -467,6 +467,16 @@ describe("logLines", () => {
     expect(text(p, [0])).toEqual(["Your Plains entered the battlefield", "End step"]);
   });
 
+  it("shows a land on its own frame in the source phase when the edge holds only the phase step that follows it", () => {
+    const end = view({ expert: { battlefield: [plains] }, phase: "END_OF_TURN" });
+    const p = landEdge([ph("END_OF_TURN", { expert: { hand: [], battlefield: [plains] } })], end);
+    const fs = frames(p, [0], 0);
+    expect(fs.map((f) => [f.view.phase, f.view.expert.battlefield.length, f.step?.kind, f.final])).toEqual([["MAIN2", 1, undefined, false], ["END_OF_TURN", 1, "phase", false], ["END_OF_TURN", 1, undefined, true]]);
+    expect(logLines(p, [0], { from: 0, i: 0 }).map((l) => l.text)).toEqual(["Your Plains entered the battlefield"]);
+    expect(pausesAfter(fs, 0)).toBe(true);
+    expect(boards(p).some((b) => b.phase === "MAIN2" && b.expert.battlefield.length === 1)).toBe(true);
+  });
+
   it("says an effect wearing off at cleanup ends, not gets", () => {
     const [up, down] = [card(4, "Bears", { power: 3, toughness: 3 }), card(4, "Bears")];
     const p = edge(view({ phase: "END_OF_TURN", expert: { battlefield: [up] } }), [ph("CLEANUP", { expert: { battlefield: [down] } })], view({ phase: "CLEANUP", expert: { battlefield: [down] } }));

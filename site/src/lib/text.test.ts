@@ -133,6 +133,7 @@ describe("describe", () => {
   });
 
   it("targets say whose card, and a bad ID stays visible", () => {
+    expect(d({ targets: [] })).toBe("No target");
     expect(d({ targets: [4] })).toBe("Target your Grizzly Bears");
     expect(d({ targets: [20] })).toBe("Target the opponent's Grizzly Bears (2/3)");
     expect(d({ targets: [99, "opponent"] })).toBe("Target #99, the opponent");

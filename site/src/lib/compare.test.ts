@@ -110,6 +110,13 @@ describe("Row.why: the grading reason only, not what the chips say", () => {
     expect(h.why).toBe(h.note);
   });
 
+  it("Not Counted blames the attack, not the blocks, when the two lines attacked differently", () => {
+    const r = compare(fixture, [1, 0, 2, 0, 0, 0, 0, 0, 0, 0]); // you declared no attack
+    const late = r.rows.filter((x) => /Not Counted/.test(x.note));
+    expect(late.length).toBeGreaterThan(0);
+    for (const x of late) expect([x.note, x.why].filter(Boolean).every((t) => /(^|\n)Not Counted: it came after a different attack from the expert's$/.test(t))).toBe(true);
+  });
+
   it("Not Counted is a reason: it sits alone in why, after the chips' text in note", () => {
     const p = structuredClone(fixture);
     p.nodes.find((n) => n.id === 14)!.state.combat = [{ attacker: 8, blockers: [] }, { attacker: 4, blockers: [] }];
