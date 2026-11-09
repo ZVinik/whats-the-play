@@ -259,6 +259,12 @@ describe("Reveal", () => {
     expect(style).toMatch(/\.captions\s*\{[^}]*height:\s*34px/);
     expect(clip(["a", "b"])).toEqual(["a", "b"]);
     expect(clip(["a", "b", "c", "d", "e"])).toEqual(["a", "+4 more"]);
+    // What a resolution did beats the line that says it resolved (the stack lane shows that), but only when lines fold.
+    const trigger = ["Patient Instructor's trigger resolves", "You drew Island", "You discarded Island", "Your Human Soldier was created"];
+    expect(clip(trigger)).toEqual(["You drew Island", "+2 more"]);
+    expect(clip(trigger.slice(0, 2))).toEqual(trigger.slice(0, 2));
+    expect(clip(["Shock resolves", "Grizzly Bears died", "Wolf died"])).toEqual(["Grizzly Bears died", "Wolf died"]);
+    expect(clip(["You drew Island", "Shock resolves", "Bilbo's trigger resolves"])).toEqual(["You drew Island", "+2 more"]);
     expect(source).toMatch(/shown\.length < lines\.length/);
     expect(source).toMatch(/tabindex="0"/);
     render([1, 1, 0]);

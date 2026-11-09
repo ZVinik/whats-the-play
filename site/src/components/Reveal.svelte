@@ -24,8 +24,14 @@
     return width > 0 && side < floor * play;
   };
   // A board's captions are a block of 2 lines; past that the second reads "+N more" and the full list is its title. The side's own
-  // action is the first caption and is never folded; triggers and the rest fold.
-  export const clip = (lines: string[], max = 2) => (lines.length > max ? [...lines.slice(0, max - 1), `+${lines.length - max + 1} more`] : lines);
+  // action is the first caption and is never folded; triggers and the rest fold. When lines must fold, "X resolves" goes first if
+  // its results follow it (user, 2026-11-09): what a trigger did matters more than that it resolved, which the stack lane shows.
+  const RESOLVES = / resolves$/;
+  export function clip(lines: string[], max = 2) {
+    if (lines.length <= max) return lines;
+    const kept = lines.filter((l, i) => !(RESOLVES.test(l) && i + 1 < lines.length && !RESOLVES.test(lines[i + 1])));
+    return kept.length > max ? [...kept.slice(0, max - 1), `+${kept.length - max + 1} more`] : kept;
+  }
 </script>
 
 <script lang="ts">
