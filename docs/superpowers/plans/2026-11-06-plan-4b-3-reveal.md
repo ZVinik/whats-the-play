@@ -790,9 +790,42 @@ Every helper brief says: read forge-helper/NOTES.md before searching Forge sourc
 - [ ] **Step 4: Run the site checks,** then screenshots of HOB-003 and HOB-009 at 1600×1000 (graph in the side column) and 1000×900 (graph in the band above the boards), checked beside the mockup; a hover tooltip; a drag from top to bottom (boards and side column boxes unchanged except at split and merge beats).
 - [ ] **Step 5: Commit** `feat(site): the Reveal's branch graph, a scroll bar of its stops`.
 
-### Amendment 4 (2026-11-06, to write): grade and site name a choice the same way
+### Amendment 4 (2026-11-06, written 2026-11-09): grade and site name a choice the same way
 
-**User, 2026-11-06: fix in this plan.** `grade._choice_key` (pipeline/src/wtp/grade.py ~296-304) names a choice by `stack[-1]` (the bottom) of the node's own stack, while compare.ts `choiceName` (~56-60) names it by the top (`stack[0]`, text.ts `top`) of the *passed* node's stack first, then the node's own; its docstring says they match. They agree only with one item on the stack and no pass between. To write next session as Task 4d (before or after Task 5, the controller's call): make grade.py match compare.ts (top, passed node first), test-first with a two-item stack fixture on both sides; then re-grade the 43 puzzles (`wtp grade --puzzles`) and list any changed grade for the user. Needs the two plan reviewers first.
+**Why.** `grade._uncompared_nodes` (pipeline/src/wtp/grade.py ~307) finds, on every line, the choices the real game never showed, so the grade ignores them; compare.ts's `run` (~95) marks the same choices "not graded" on the page. Both pair a choice across lines by a key: its kind, its name, and how many choices of that kind and name came before it on the line (the nth). The names differ today:
+- grade.py `_choice_key` (~296): `(kind, json(source), stack[-1].name)`, the **bottom** of the node's own stack, and the stack name even when `source` is set.
+- compare.ts `choiceName` (~57): a trigger's choice by its `source` alone (`player`, `card`); otherwise the **top** (`stack[0]`, text.ts `top` ~19) of the stack of the *passed* node (the priority node whose pass led here, ~100) first, then the node's own, with the item's controller; otherwise the kind.
+
+They agree with at most one item on the stack and no pass between. With two items (38 nodes in the 43 have 2+), the grade can ignore a different choice than the page shows as "not graded", so a puzzle's grade and its Reveal disagree. **User, 2026-11-06: fix in this plan.**
+
+**Measured (2026-11-09, the 43 installed puzzles):** `source` is always exactly `{card, player}` (161 nodes); uncompared positions exist in 3 puzzles (HOB-020, HOB-021, HOB-025), kinds `targets` (2) and `order` (1). The grade blanks only `_CHOOSING` kinds (~44: targets, discard, cost), so at most HOB-020/021/025 can change grade.
+
+**Claude's calls:**
+- **grade.py follows compare.ts, not the reverse.** The page's naming is what the user sees, and it is the one that says why (`passed`: a resolution choice belongs to the item that resolved, which is gone from the node's own stack).
+- **The key:** `(kind, ("source", player, card))` when `source` is set; else `(kind, ("item", controller, name))` of `top(passed or node)`, falling back to `top(node)`; else `(kind,)`. Same information as the site's string, no string formatting to drift (`whose`/`possessive` are display only).
+- **`passed` follows compare.ts `run` exactly:** a priority node's `pass` option sets it to that node; it survives `payment`, `damage` and `trigger_order` nodes and a `cost` option whose cards are all Treasures (compare.ts `isTreasure` ~74: a token's name without " Token"); every other node clears it (a non-pass priority option, any other choice). The same nodes are the ones compare.ts never counts toward the nth, so the grade's count skips them too (today it counts every node; harmless unless an uncompared `cost` sits after a Treasure sacrifice, but one rule for both is the point).
+- **Per edge, not per node.** Both `passed` and the Treasure skip depend on the option taken, so `_uncompared_nodes`' walk carries `(node, counts, passed)` and computes the next state per option; `visited` keys on all three. `_expert_steps`' loop does the same.
+- **Not in scope:** the site's `decisions` grouping (`cur`, `apart`), and the per-path `seen` the site keeps only for choice kinds: kinds never collide across priority/choice, so counting only same-kind keys is equivalent.
+
+**Task 4d: grade.py names a choice as compare.ts does (pipeline only)**
+
+**Files:**
+- Modify: `pipeline/src/wtp/grade.py`: `_choice_key` ~296 (takes the node and `passed`), `_uncompared_nodes` ~307–333 (carry `passed`, skip the uncounted nodes), a small `_next_passed(node, option, passed)` beside it holding the rule above; the docstrings say "as compare.ts `run` / `choiceName`".
+- Modify: `site/src/lib/compare.ts` ~55 comment only if it names grade.py wrongly (it should say grade.py mirrors this; no code change).
+- Test: `pipeline/tests/test_grade.py`, next to `test_uncompared_choice_is_skipped_on_the_other_lines_too` (~683), with the file's helpers (`_node`, `_view`, `_puzzle`, `PASS`, `TARGET`). `site/src/lib/compare.test.ts` "uncompared choices" (~720): one test with the same two-item shape, so both sides are pinned on one fixture.
+- Read only: compare.ts `run` ~95–160 and `choiceName` ~57, text.ts `top` ~19.
+
+**Steps:**
+- [ ] **Step 1: Failing tests (pipeline).**
+  - *Top, not bottom:* two items on the stack (the expert's Shock on top, the opponent's spell under it); after a pass, a `targets` node for the resolving top item. Two lines reach it, one with a different earlier choice. `uncompared` marks it on the expert's path; the other line's same choice is ignored too (grade 1). With today's code the bottom item names it, and a decoy `targets` node named by the bottom item on the other line is wrongly matched: the test shows grade > 1 or the wrong node ignored. Assert on `_uncompared_nodes` directly (the set of node ids) as well as on the grade.
+  - *Passed node first:* the resolving item is gone from the node's own stack (only the item under it remains); the key reads the passed node's top.
+  - *Source alone:* two trigger choices with the same `source` but different stacks pair as one key.
+  - *Uncounted nodes:* a `payment` node and a Treasure-only `cost` option between the pass and the choice keep `passed`; a non-Treasure `cost` clears it.
+- [ ] **Step 2: Failing test (site):** in compare.test.ts, the two-item fixture: the user's choice on the other line is paired with the expert's uncompared one (`ungraded`), by the top item.  It should pass today (the site is the reference); if it fails, stop and report: the site, not grade.py, would be wrong.
+- [ ] **Step 3:** run, expect the pipeline tests to FAIL.
+- [ ] **Step 4:** implement; `cd pipeline && pytest`; site `npx vitest run` and svelte-check.
+- [ ] **Step 5: Commit** `fix(grade): name an uncompared choice as the site does: the top item, the passed node first`.
+- [ ] **Step 6: Re-grade (controller).** Copy `site/public/puzzles/` to `.superpowers/sdd/2026-11-06-plan-4b-3-reveal/task4d/before/`, run `python -m wtp grade --puzzles` on a second copy (`task4d/after/`), and diff each file's `grade` and `why`. List every changed grade for the user (expected: none or among HOB-020/021/025); any change outside those three stops the step. Then install `after/` into `site/public/puzzles/` (gitignored).
 
 ### Gate A: card size (stop point)
 
