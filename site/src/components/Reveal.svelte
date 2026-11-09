@@ -1,6 +1,7 @@
 <script lang="ts" module>
   // The size floor's layout constants mirror CSS. Change them together.
-  // - GAP: .stage's and .boards' gap. SIDE: the side column (18rem, as Board's log column in play).
+  // - GAP: .stage's and .boards' gap. SIDE: the side column (18rem, as Board's log column in play). NARROW: the same column
+  //   up to 1200px (14rem: the graph's 200px plus its scroller's border and scrollbar; the legend, nowrap, needs ~210px).
   // - rail: Board's play rail (.table's rail column and its --pile clamp, plus the 12px column gap), at a window `vh` px tall.
   // - lane: Board's `.compact .table` lane (--lane: the wider of the stack card, 0.9 of its --pile clamp, and the count buttons,
   //   COUNT_W = 4.6rem, plus its 8px gap).
@@ -9,17 +10,19 @@
   const clamp = (lo: number, x: number, hi: number) => Math.min(hi, Math.max(lo, x));
   export const GAP = 12;
   export const SIDE = 18 * REM;
+  export const NARROW = 14 * REM;
   const PLAY_PAD = 2 * 14, SPLIT_PAD = 2 * 6;
   export const rail = (vh: number) => Math.max(9.5 * REM, 3 * clamp(3.1 * REM, (vh * 9) / 100, 6.5 * REM) + 16) + 12;
   const COUNT_W = 4.6 * REM;
   export const lane = (vh: number) => Math.max(0.9 * clamp(2.4 * REM, (vh * 6.5) / 100, 4.6 * REM), COUNT_W) + 8;
   // Side by side, a board's cards must be at least FLOOR times the width of a stacked board's (docs/workflow.md, "Card
   // size"): below that the boards stack and keep the play size. Both widths are caps from the window alone, measured on
-  // .stage, so the choice never changes with a beat. `wide` is the window above 1200px, where the side column sits right of
-  // a stacked board; the side-by-side width reserves it either way (the user's numbers: stacked at 1000x900).
+  // .stage, so the choice never changes with a beat. `wide` is the window above 1200px; the side column sits right of the
+  // boards at every size (SIDE wide, NARROW otherwise) and both widths subtract it, except that play's own board (the
+  // baseline) has its log below it up to 1200px and so the full width.
   export const FLOOR = 0.55;
   export const stacks = (width: number, vh: number, wide = true, floor = FLOOR) => {
-    const side = (width - SIDE - 2 * GAP) / 2 - SPLIT_PAD - lane(vh);
+    const side = (width - (wide ? SIDE : NARROW) - 2 * GAP) / 2 - SPLIT_PAD - lane(vh);
     const play = width - (wide ? SIDE + GAP : 0) - PLAY_PAD - rail(vh);
     return width > 0 && side < floor * play;
   };
@@ -297,25 +300,23 @@
     pointer-events: none;
   }
 
-  /* Up to 1200px the side column is a sticky band above the boards (the graph across its full width), so the boards
-     keep the window's width. Last, so it wins over the column's own rules above. */
+  /* Up to 1200px the side column keeps its place right of the boards but narrows to NARROW (the graph's own width; the
+     boards give up that much, which is why the floor above reserves it). Too thin to hold the hover preview, so that hangs
+     left of the graph over the boards' right edge, drawn from the column so no board moves; .side-col keeps its z-index
+     (sticky makes it a stacking context) so Board's z-indexed piles and stack never paint over the preview, and the
+     preview keeps pointer-events: none so a card under it never flickers. Last, so it wins over the rules above. */
   @media (max-width: 1200px) {
     .stage {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) 14rem;
     }
     .side-col {
-      order: -1;
       z-index: 20;
-      flex-direction: row;
-      height: 9rem;
-      padding: 4px 0;
-      background: var(--bg);
     }
-    /* From the band's top right, so it is in view whatever the scroll, and hangs over the boards' right edge. */
     .side-col .preview {
       top: 0;
       left: auto;
-      right: 0;
+      right: calc(100% + 8px);
+      max-width: none;
       max-height: min(70vh, 30rem);
       translate: none;
     }

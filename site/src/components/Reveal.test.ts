@@ -7,7 +7,7 @@ import { SPEEDS, type Speed } from "../lib/play";
 import { beatOf, LOCKED, MATCHED, MERGED, SPLIT, timeline, UNTIMED } from "../lib/reveal";
 import { start, type Walk } from "../lib/walk";
 import { card, fixture, info, node, puzzle, view } from "../test/fixture";
-import Reveal, { clip, FLOOR, stacks } from "./Reveal.svelte";
+import Reveal, { clip, FLOOR, NARROW, SIDE, stacks } from "./Reveal.svelte";
 import source from "./Reveal.svelte?raw";
 
 // Only `snap` is watched: Board calls it for a slide and for nothing else, so a call means a beat animated.
@@ -346,6 +346,8 @@ describe("Reveal", () => {
     expect(stacks(stage(1280), 720, true, FLOOR)).toBe(true);
     expect(stacks(stage(2000), 1064, true, FLOOR)).toBe(false);
     expect(stacks(stage(1000), 900, false, FLOOR)).toBe(true);
+    expect(stacks(stage(1200), 800, false, FLOOR)).toBe(true);
+    expect(stacks(stage(1100), 700, false, FLOOR)).toBe(true);
     render([1, 1, 0]);
     app.measure(stage(1000), 0.9, false);
     flushSync();
@@ -353,6 +355,28 @@ describe("Reveal", () => {
     app.measure(stage(1000), 0.1, false);
     flushSync();
     expect(target.querySelector(".boards")!.classList.contains("stacked")).toBe(false);
+  });
+
+  it("the side-by-side width reserves the column that is there: SIDE when wide, NARROW otherwise", () => {
+    expect(NARROW).toBe(14 * 16);
+    expect(SIDE).toBe(18 * 16);
+    // 1100x800 side by side is ~0.40 of a stacked board's width with the narrow column (0.36 had it reserved SIDE).
+    expect(stacks(1100, 800, false, 0.38)).toBe(false);
+    expect(stacks(1100, 800, false, 0.42)).toBe(true);
+  });
+
+  it("up to 1200px the graph stays in a narrow right column: two stage columns, no band, the preview hangs left", () => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+    const narrow = style.slice(style.indexOf("@media (max-width: 1200px)"));
+    expect(narrow).toMatch(/\.stage\s*{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) 14rem/);
+    expect(narrow).not.toMatch(/order:\s*-1/);
+    expect(narrow).not.toMatch(/height:\s*9rem/);
+    expect(narrow).not.toMatch(/flex-direction:\s*row/);
+    expect(narrow).toMatch(/z-index:\s*20/);
+    expect(narrow).toMatch(/\.side-col \.preview\s*{[^}]*right:\s*calc\(100% \+ 8px\)/);
+    expect(narrow).toMatch(/\.side-col \.preview\s*{[^}]*max-width:\s*none/);
+    expect(narrow).not.toMatch(/pointer-events/);
+    expect(style).toMatch(/\.preview\s*{[^}]*pointer-events:\s*none/);
   });
 
   it("a count that differs between the boards is marked", () => {
