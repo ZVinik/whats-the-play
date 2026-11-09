@@ -1009,9 +1009,21 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 - **Comparison.svelte:** a `<p class="why">` after the `.result` label in each column (~60) holding `row.note` when it has one, as text (never `{@html}`), in a small muted style; the subgrid (~150, ~159) gains a fifth row (`auto auto auto auto auto`) so the notes line up across columns. The chips keep `title={row.note}`. Rows without a note leave the cell empty.
 - **Tests:** Reveal.test.ts `note()` (~51) and its uses (~90, 183, 191, 215, 223) move to what each test means: the split's "Only the expert" and a row note to the comparison's `.why`; MATCHED to the comparison's matched count or the graph's tooltip; MERGED to the single "Both of you" board; the side-column note test (~279–287) becomes "the side column holds only the graph (and the preview)". Comparison.test.ts (~30): each row with a note shows it as `.why` text; one without has none.
 
+**Reviews of Amendment 8 (2026-11-09, Opus; technical and Limited both ready after fixes). These override the calls above:**
+- **Comparison grid (Comparison.svelte):** line ~150 `grid-template-rows` gets five `auto`s; `.col`'s `grid-row: span 4` (~158) becomes `span 5` (159's `subgrid` stays); `.labels` (~53) gets a fifth empty `<span>`. With no note anywhere the empty row adds one row-gap (accepted).
+- **Line breaks:** a note can hold `\n` ("Not Counted: …", compare.ts ~327): `.why` gets `white-space: pre-line`; a test pins a two-line note.
+- **Only the grading reason shows, not a repeat of the chips (Limited; Claude's call, cost if wrong: one field):** compare.ts gives each Row a `why` beside `note`. `why` holds the grading reasons only: the attack-board difference, `unrecorded(...)` (not compared / didn't show a card), "Either is reasonable", the timing note, "Not Counted"; it leaves out the "Expert: X; you: Y", land and "Only you / Only the expert" texts that repeat the chips and label. **The held-up row's `why` is its full note** (its chips are "—", so it is the only place the held plays show). Chips keep `title={row.note}`; `.why` shows `row.why`. Tests: a `different` row has an empty `.why`; a timing row's `.why` holds only the timing text; the held-up row's `.why` is its note.
+- **Clamp:** `.why` clamps to 3 lines (`-webkit-line-clamp`, full text in its `title`), except the held-up row's, which never clamps.
+- **Narrow windows (Reveal.svelte ~346–350):** the ≤1200px override `.graph { flex: none; width: 220px }` goes, so the graph fills the band; check the preview (~352–358) still reads over it.
+- **Also remove** the `notes` derived (~67, it reads `focus`); `onjump` (~95–98) shrinks to `jump(...)`. Reword the comments at ~185–186 ("the graph fills the lower box") and ~328 ("the note and the graph side by side").
+- **Play mode:** the comparison is mounted only in the Reveal (Reveal.svelte ~198), so nothing changes before Lock in.
+- **Tests:** Reveal.test.ts ~191 (`not.toBe(row.note)` after Play) is dropped, not replaced; MATCHED is pinned through the graph row's tooltip/`title`; the side-column test (~279–289, style regexes ~281–282) checks the side column holds only the graph and the preview.
+- **Step 3's screenshots** add HOB-020 or HOB-025 (an uncompared choice) and a puzzle with a timing note, beside HOB-003.
+- Not taken: sentence case for "Timing Difference:" / "Not Counted:" (the user approved that wording at 4b-2's joint review).
+
 **Task 5e: the note box goes (site only)**
 
-**Files:** `site/src/components/Reveal.svelte` (as above), `site/src/components/Comparison.svelte` (~51–62, CSS ~150–210); tests `Reveal.test.ts`, `Comparison.test.ts`.
+**Files:** `site/src/components/Reveal.svelte` (as above), `site/src/components/Comparison.svelte` (~51–62, CSS ~150–210), `site/src/lib/compare.ts` (`Row` ~23–26, `heldRow`'s `row` ~228, `makeRow` ~308–329); tests `Reveal.test.ts`, `Comparison.test.ts`, `compare.test.ts`.
 
 **Steps:**
 - [ ] **Step 1:** failing tests (Comparison `.why`; no `.note` in the side column); run, expect FAIL.
