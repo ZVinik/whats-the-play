@@ -832,6 +832,35 @@ They agree with at most one item on the stack and no pass between. With two item
 
 **Reviews (2026-11-09, Opus).** Technical: ready after fixes (1 blocker, the merged-lines limit, now measured in Step 6; 4 should-fix: empty `cards`, the expert-path rule, decoys, `grade_why` and `index.json`; optional: the name state instead of a node id). Limited: ready (the casting-time naming, taken in by the user's call; the rest deferred above). All folded in.
 
+### Amendment 5 (2026-11-09, from Gate A): the hand holds its size, 2-line captions, a stacked board that grows
+
+**Why.** Gate A (ledger; `.superpowers/sdd/2026-11-06-plan-4b-3-reveal/gateA/report.md`) passed everywhere except two moves. **(1) Your hand resizes on split boards:** `.expert .hand` sizes its cards `min(var(--hand), var(--width) / var(--count) - 8px)` (Board.svelte ~1391–1393), so on a half-width board the cards grow as the hand empties (79 → 97 → 100 px; 40 of 43 puzzles at 1600×1000, 21 at 2000×1064 and 1000×900). **(2) On a stacked split the Expert's board grows taller** at a beat with no split or merge (664 → 731 px at 1280×720, 611 → 682 at scale 1.5; HOB-004, 007, 009, 012, 014, 019, 021, 025, around stops 2→3); its head and captions don't move, the Board inside does. Cause not found.
+
+**User's rulings (2026-11-09, at Gate A):**
+- `FLOOR` stays 0.55: 2000×1064 and 1600×1000 go side by side, 1280×720 and smaller stack.
+- **The hand keeps one size and overlaps when it doesn't fit**, as Arena fans a big hand and as land rows already squeeze. This reverses the comment at ~1392 ("never overlapped, since overlap would cover strips"): each card's left strip (name, cost) still shows, and the hovered card already rises whole (~1410).
+- **Captions cut to 2 lines** (from 3), to win back card size on Reveal boards (joined cards are 0.84–0.90 of play's).
+
+**Claude's calls:**
+- **One hand rule for play and Reveal.** Card width is `var(--hand)` always; when `count × (--hand + gap)` exceeds the row, cards overlap by a negative margin, `min(8px gap, (100% − count × --hand) / (count − 1))`, the same form as the opponent's backs (`.backs .fan + .fan` ~1165). Play's hand never overflowed at the four sizes, so play is unchanged there; the play stability run proves it.
+- **Captions 2 lines:** `.captions` height 51px → 2 lines (~34px), `clip` keeps 2 lines (the second reads "+N more"), `--chrome`'s 51px follows (Reveal.svelte ~26, ~171, ~235, ~266). The full list stays the block's `title`.
+- **The growing board is a bug, debugged before it's fixed** (superpowers:systematic-debugging): reproduce on HOB-009 at 1280×720 stop 2→3, find which of the Board's boxes grows and why (an input of `fit` that changes between beats on one line, e.g. rows counted from the current frame instead of the puzzle-wide max), fix at the cause, with a test.
+
+**Task 5b: the three Gate A fixes (site only)**
+
+**Files:**
+- Modify: `site/src/components/Board.svelte` `.expert .hand` ~1391–1397 (and the hand's `--count` ~628–630 if the margin needs it); whatever the debugging finds for (2).
+- Modify: `site/src/components/Reveal.svelte` captions ~26, ~171, ~235, ~266–280.
+- Test: `site/src/components/Board.test.ts` (the hand rule: card width is `--hand` at any count, the overlap margin's CSS, as the existing CSS-rule tests do since jsdom has no layout); `site/src/components/Reveal.test.ts` (2 caption lines, "+N more"); a test for (2) at its cause.
+- Tools: `.superpowers/sdd/2026-11-06-plan-4b-3-reveal/gateA/reveal.mjs` and `stability.mjs` (Gate A's, already fixed to wait for the opening run).
+
+**Steps:**
+- [ ] **Step 1:** debug (2) to its cause; write it in the report before any fix.
+- [ ] **Step 2:** failing tests for (1), (2) and the captions; run, expect FAIL.
+- [ ] **Step 3:** implement; site checks (vitest, svelte-check).
+- [ ] **Step 4: Re-run Gate A's stability** (gateA/reveal.mjs, all 43, four sizes and scale 1.5, serially) and play's (gateA/stability.mjs, 1600×1000): 0 failures expected in both, hand cards included. Re-measure the card-size table on HOB-003 and HOB-009 (joined cards should gain from the shorter captions) and screenshot a split board with a full hand at 1600×1000 beside the old shot.
+- [ ] **Step 5: Commit** `fix(site): the hand holds its size and overlaps, captions in 2 lines, a stacked board no longer grows`.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
