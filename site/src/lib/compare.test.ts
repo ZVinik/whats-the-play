@@ -738,7 +738,7 @@ describe("uncompared choices", () => {
 
   it("splits the expert's uncompared choice out of the cast and pairs the user's with it, ungraded", () => {
     const p = meal();
-    expect(decisions(p, [0, 0, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Meal", undefined], ["targets", "uncompared"], ["Attack", undefined]]);
+    expect(decisions(p, [0, 0, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Meal", undefined], ["your Meal", "uncompared"], ["Attack", undefined]]);
     const r = compare(p, [0, 1, 0]);
     expect(r.rows.map((x) => [x.status, x.counted])).toEqual([["same", true], ["ungraded", false], ["same", true], ["ungraded", false]]);
     expect(r.rows[1]).toMatchObject({ note: "The real game didn't record this choice" });
@@ -753,6 +753,46 @@ describe("uncompared choices", () => {
     const p = meal();
     const r = compare(p, [0]);
     expect(r.rows.map((x) => x.status)).toEqual(["same", "ungraded", "only_expert", "ungraded"]);
+  });
+
+  // A choice made while casting is named by the spell: Forge stacks the spell after its targets, so the node's own stack
+  // is empty, and the nth "targets" of any spell would otherwise pair across lines.
+  it("names a casting-time choice by its spell, so another spell's target stays graded", () => {
+    const s = view({ expert: { hand: [card(3, "Meal", noCard), card(4, "Shock", noCard)], battlefield: [land(11)] }, opponent: { battlefield: [card(30, "Imp"), card(31, "Sprite")] } });
+    const aim = (next: number) => [[0, { targets: [30] }, next], [1, { targets: [31] }, next]] as [number, Label, number][];
+    const p = puzzle(
+      [
+        node(0, "priority", s, [[0, cast(3, "Meal"), 1], [1, cast(4, "Shock"), 2]]),
+        node(1, "targets", s, aim(9)),
+        node(2, "targets", s, aim(3)),
+        node(3, "priority", s, [[0, cast(3, "Meal"), 4]]),
+        node(4, "targets", s, [[0, { targets: [30] }, 9]]),
+        node(9, "end", view()),
+      ],
+      { expert_path: [0, 0], uncompared: [1] },
+    );
+    const ds = decisions(p, [1, 0, 0, 0]);
+    expect(ds.map((d) => [d.name, d.ungraded])).toEqual([["your Shock", undefined], ["your Meal", undefined], ["your Meal", "uncompared"]]);
+    expect(ds[0].details).toEqual(["Target the opponent's Imp"]);
+  });
+
+  it("names a resolution choice by the item that resolved, not the bottom of the stack", () => {
+    const stack = (...names: [string, "expert" | "opponent"][]) => names.map(([name, controller]) => ({ name, controller, targets: [] }));
+    const at = (...names: [string, "expert" | "opponent"][]) => view({ stack: stack(...names), expert: { hand: [land(10)] }, opponent: { battlefield: [card(30, "Imp")] } });
+    const aim = (next: number) => [[0, { targets: [30] }, next]] as [number, Label, number][];
+    const p = puzzle(
+      [
+        node(0, "priority", at(["Shock", "expert"], ["Bolt", "opponent"]), [[0, pass, 1], [1, pass, 2], [2, { action: "play_land", card: 10 }, 3]]),
+        node(1, "targets", at(["Bolt", "opponent"]), aim(9)),
+        node(2, "targets", at(["Bolt", "opponent"]), aim(9)),
+        node(3, "targets", at(["Bolt", "opponent"]), aim(9)),
+        node(9, "end", view()),
+      ],
+      { expert_path: [0, 0], uncompared: [1] },
+    );
+    expect(decisions(p, [0, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Shock", "uncompared"]]);
+    expect(decisions(p, [1, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Shock", "uncompared"]]);
+    expect(decisions(p, [2, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Mountain", undefined]]); // not split out: the choice stays with the land play
   });
 
   it("leaves the discard it followed graded: a different counter is no difference, a different discard is", () => {

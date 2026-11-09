@@ -293,44 +293,94 @@ def _expert_steps(puzzle: dict, nodes: dict):
         node_id = options[k]["child"]
 
 
-def _choice_key(node: dict) -> tuple:
-    """Which choice a node is: its kind and what it belongs to. The site names an uncompared
-    choice the same way (compare.ts `choiceName`), so both sides skip the same decisions."""
-    stack = node["state"]["stack"]
-    return (
-        node["kind"],
-        json.dumps(node.get("source"), sort_keys=True),
-        stack[-1]["name"] if stack else None,
-    )
+# A choice's name state: (the spell being cast, the top item of the stack at the last pass), each
+# `(controller, name)` or None. Mirrors compare.ts `run`'s `casting` and `passed`.
+_NameState = tuple[tuple | None, tuple | None]
+_UNCOUNTED = frozenset({"priority", "payment", "damage", "trigger_order"})
+
+
+def _top(stack: list) -> tuple | None:
+    """Forge pushes onto the front of its stack: `stack[0]` resolves next (text.ts `top`)."""
+    return (stack[0]["controller"], stack[0]["name"]) if stack else None
+
+
+def _counted(node: dict, option: dict) -> bool:
+    """Whether taking OPTION at NODE is a choice the site counts toward an uncompared position:
+    not a priority step, a payment, damage or trigger order, nor a `cost` of Treasures alone (an
+    empty list too, as `[].every` is true in compare.ts `run`)."""
+    if node["kind"] == "cost":
+        index = _index(node["state"])
+        return not all(
+            c in index and view_name(index[c][2]) == "Treasure"
+            for c in option["label"].get("cards", ())
+        )
+    return node["kind"] not in _UNCOUNTED
+
+
+def _next_state(node: dict, option: dict, state: _NameState) -> _NameState:
+    """The name state after OPTION, as compare.ts `run` carries `casting` and `passed`: a pass
+    names what the next choice resolves and ends the cast; a cast or activation names the choices
+    inside it; a counted choice clears `passed`; the nodes `_counted` skips change nothing."""
+    casting, _ = state
+    label = option["label"]
+    if node["kind"] == "priority":
+        match label.get("action"):
+            case "pass":
+                return None, _top(node["state"]["stack"])
+            case "cast" | "activate":
+                card = _index(node["state"]).get(label["card"])
+                return ("expert", label.get("face", card[2]["name"] if card else None)), None
+        return casting, None
+    return (casting, None) if _counted(node, option) else state
+
+
+def _choice_key(node: dict, state: _NameState) -> tuple:
+    """Which choice a node is: its kind and what it belongs to, in compare.ts `choiceName`'s order:
+    a trigger's source, the spell being cast, the stack top at the pass (the resolving item is off
+    the node's own stack), the node's own top. Both sides skip the same decisions."""
+    if source := node.get("source"):
+        return node["kind"], ("source", source["player"], source["card"])
+    item = state[0] or state[1] or _top(node["state"]["stack"])
+    return node["kind"], ("item", *item) if item else ()
 
 
 def _uncompared_nodes(puzzle: dict, nodes: dict) -> set[int]:
     """Nodes whose choice the real game never showed: the expert path's `uncompared` positions,
-    and the same choice on any other line (the nth node of that key from the root, as the site pairs
-    them; a cast's counter target and its player target share a kind)."""
+    and the same choice on any other line (the nth counted node of that key from the root, as the
+    site pairs them; a cast's counter target and its player target share a kind). The name state
+    and the count both depend on the option taken, so the walk carries them per edge."""
     wanted: dict[tuple, set[int]] = {}
     seen: dict[tuple, int] = {}
-    for i, (node_id, _) in enumerate(_expert_steps(puzzle, nodes)):
-        key = _choice_key(nodes[node_id])
-        seen[key] = seen.get(key, 0) + 1
-        if i in puzzle["uncompared"]:
-            wanted.setdefault(key, set()).add(seen[key])
+    state: _NameState = (None, None)
+    for i, (node_id, k) in enumerate(_expert_steps(puzzle, nodes)):
+        node, option = nodes[node_id], nodes[node_id]["options"][k]
+        if _counted(node, option):
+            key = _choice_key(node, state)
+            seen[key] = seen.get(key, 0) + 1
+            if i in puzzle["uncompared"]:
+                wanted.setdefault(key, set()).add(seen[key])
+        state = _next_state(node, option, state)
     marked: set[int] = set()
     visited: set[tuple] = set()
-    todo = [(puzzle["root"], frozenset())] if wanted else []
+    todo: list[tuple[int, frozenset, _NameState]] = (
+        [(puzzle["root"], frozenset(), (None, None))] if wanted else []
+    )
     while todo:
-        node_id, counts = todo.pop()
-        if (node_id, counts) in visited:
+        node_id, counts, state = todo.pop()
+        if (node_id, counts, state) in visited:
             continue
-        visited.add((node_id, counts))
-        node, key = nodes[node_id], _choice_key(nodes[node_id])
-        if key in wanted:
-            now = dict(counts)
-            now[key] = now.get(key, 0) + 1
-            counts = frozenset(now.items())
-            if now[key] in wanted[key]:
-                marked.add(node_id)
-        todo.extend((o["child"], counts) for o in node["options"])
+        visited.add((node_id, counts, state))
+        node = nodes[node_id]
+        key = _choice_key(node, state)
+        for option in node["options"]:
+            now = counts
+            if key in wanted and _counted(node, option):
+                bumped = dict(counts)
+                bumped[key] = bumped.get(key, 0) + 1
+                now = frozenset(bumped.items())
+                if bumped[key] in wanted[key]:
+                    marked.add(node_id)
+            todo.append((option["child"], now, _next_state(node, option, state)))
     return marked
 
 

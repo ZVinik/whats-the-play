@@ -52,10 +52,13 @@ const unseen = (v: View) =>
 
 const whose = (player: string) => (player === "expert" ? "your" : "the opponent's");
 
-// Only a firing's `source` says which trigger a choice belongs to; a spell's choice names the stack top before the pass,
-// else the spell on the node's own stack.
-function choiceName(n: PuzzleNode, passed: PuzzleNode | null): string {
+// Only a firing's `source` says which trigger a choice belongs to. Else a choice made while casting is the spell's (Forge
+// stacks it after its targets, so the node's own stack is empty), else a resolution choice names the stack top before the
+// pass, else the spell on the node's own stack. grade.py `_choice_key` mirrors this order, so grade and page skip the
+// same decisions; change one and the other.
+function choiceName(n: PuzzleNode, casting: string | null, passed: PuzzleNode | null): string {
   if (n.source) return `${whose(n.source.player)} ${possessive(n.source.card)} trigger`;
+  if (casting) return `your ${casting}`;
   const item = top((passed ?? n).state) ?? top(n.state);
   return item ? `${whose(item.controller)} ${item.name}` : n.kind;
 }
@@ -98,6 +101,7 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
   const out: Decision[] = [];
   let cur: Decision | null = null;
   let passed: PuzzleNode | null = null; // the node whose pass led here: a resolution choice is named from its stack
+  let casting: string | null = null; // the spell cast since the last pass: its targets and costs are named by it
 
   path.forEach((index, i) => {
     const n = nodes[i];
@@ -113,7 +117,7 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
 
     if (n.kind === "priority") {
       if (label.action === "pass") {
-        [cur, passed] = [null, n];
+        [cur, passed, casting] = [null, n, null];
         return;
       }
       const c = find(v, label.card!)?.card;
@@ -121,6 +125,7 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
       cur = start(KIND[label.action as keyof typeof KIND], label.face && c?.name ? full.replace(c.name, label.face) : full);
       if (guess) cur.ungraded = "guessed";
       passed = null;
+      if (label.action !== "play_land") casting = label.face ?? c?.name ?? null;
       return;
     }
     if (n.kind === "payment") return;
@@ -143,7 +148,7 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
     }
     // Anything else after a decision (an exert, a mode) belongs to it; after a pass or a damage step it is a new one.
     // The attack ends with its attackers node: a choice after combat damage with no pass between is its own Decision.
-    const name = choiceName(n, passed);
+    const name = choiceName(n, casting, passed);
     const count = (seen.get(`${n.kind}|${name}`) ?? 0) + 1;
     seen.set(`${n.kind}|${name}`, count);
     const key = `${n.kind}|${name}|${count}`;

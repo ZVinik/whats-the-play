@@ -684,3 +684,128 @@ def test_uncompared_choice_is_skipped_on_the_other_lines_too():
     puzzle = _puzzle(_shock_puzzle(2), expert_path=[0, 0])
     puzzle["uncompared"] = [1]
     assert _grade(puzzle).grade == 1
+
+
+def _item_of(name, controller="opponent"):
+    return {"name": name, "controller": controller, "targets": []}
+
+
+def _at(*stack, hand=(), mine=()):
+    """The shock puzzle's board with STACK (top first); the targets are cards 30 and 31."""
+    view = _view(
+        hand=hand,
+        mine=mine,
+        theirs=[_creature(30, "Ogre", "3", "3"), _creature(31, "Rat", "1", "1")],
+    )
+    return {**view, "stack": list(stack)}
+
+
+def _aims(child):
+    return [(TARGET(30), child), (TARGET(31), child)]
+
+
+def _uncompared(puzzle, positions):
+    nodes = {n["id"]: n for n in puzzle["nodes"]}
+    puzzle["uncompared"] = list(positions)
+    return grade_mod._uncompared_nodes(puzzle, nodes)
+
+
+LAND = {"action": "play_land", "card": 10}
+SHOCK_OVER_BOLT = (_item_of("Shock", "expert"), _item_of("Bolt"))
+
+
+def test_a_choice_is_named_by_the_top_of_the_stack_not_the_bottom():
+    # Node 3 shares node 1's bottom item (Bolt) and not its top: only the old key pairs them.
+    over_bolt = _at(*SHOCK_OVER_BOLT)
+    nodes = [
+        _node(0, "priority", [(LAND, 1), (LAND, 2), (LAND, 3)], _at(hand=[_card(10, "Mountain")])),
+        _node(1, "targets", _aims(9), over_bolt),
+        _node(2, "targets", _aims(9), over_bolt),
+        _node(3, "targets", _aims(9), _at(_item_of("Wall"), _item_of("Bolt"))),
+        _end(9),
+    ]
+    puzzle = _puzzle(nodes, expert_path=[0, 0])
+    assert _uncompared(puzzle, [1]) == {1, 2}
+    assert _grade(puzzle).grade > 1  # node 3 is a real choice
+
+
+def test_a_resolution_choice_is_named_by_the_item_that_resolved():
+    # After the pass the resolving Shock is off the node's own stack; node 3 has Bolt on top.
+    resolved = _at(_item_of("Bolt"))
+    nodes = [
+        _node(0, "priority", [(PASS, 1), (PASS, 2), (LAND, 3)], _at(*SHOCK_OVER_BOLT)),
+        _node(1, "targets", _aims(9), resolved),
+        _node(2, "targets", _aims(9), resolved),
+        _node(3, "targets", _aims(9), resolved),
+        _end(9),
+    ]
+    puzzle = _puzzle(nodes, expert_path=[0, 0])
+    assert _uncompared(puzzle, [1]) == {1, 2}
+    assert _grade(puzzle).grade > 1
+
+
+def test_a_trigger_choice_is_named_by_its_source_alone():
+    bard = {"player": "expert", "card": "Bard"}
+    nodes = [
+        _node(0, "priority", [(LAND, 1), (LAND, 2)], _at()),
+        _node(1, "targets", _aims(9), _at(_item_of("Shock", "expert"))) | {"source": bard},
+        _node(2, "targets", _aims(9), _at(_item_of("Wall"), _item_of("Bolt"))) | {"source": bard},
+        _end(9),
+    ]
+    puzzle = _puzzle(nodes, expert_path=[0, 0])
+    assert _uncompared(puzzle, [1]) == {1, 2}
+    assert _grade(puzzle).grade == 1
+
+
+def _after_pass(between, more):
+    """Expert: pass over Shock on Bolt, BETWEEN's nodes, then a targets node (uncompared). Other
+    lines: a pass straight to targets (node 4), and a land play to targets with Bolt on top (5)."""
+    resolved = _at(_item_of("Bolt"))
+    chain = [_node(10 + i, k, [(lb, 11 + i)], resolved) for i, (k, lb) in enumerate(between)]
+    nodes = [
+        _node(0, "priority", [(PASS, 10), (PASS, 4), (LAND, 5)], _at(*SHOCK_OVER_BOLT)),
+        *chain,
+        _node(10 + len(between), "targets", _aims(9), resolved),
+        _node(4, "targets", _aims(9), resolved),
+        _node(5, "targets", _aims(9), resolved),
+        _end(9),
+    ]
+    return _puzzle(nodes, expert_path=[0] * (2 + len(between))), 10 + len(between)
+
+
+def test_payment_and_treasure_costs_keep_the_pass_and_are_not_counted():
+    treasure = _card(11, "Treasure Token", token=True)
+    puzzle, last = _after_pass([("payment", {"mana": "R"}), ("cost", {"cards": [11]})], None)
+    for n in puzzle["nodes"]:
+        n["state"]["expert"]["battlefield"] = [treasure]
+    # Shock is the key on the expert's line and on the direct pass (4); the land line (5) is Bolt's.
+    assert _uncompared(puzzle, [3]) == {last, 4}
+    assert _grade(puzzle).grade > 1  # node 5 is graded
+
+
+def test_a_cost_that_is_not_all_treasure_clears_the_pass():
+    puzzle, last = _after_pass([("cost", {"cards": [12]})], None)
+    for n in puzzle["nodes"]:
+        n["state"]["expert"]["battlefield"] = [_card(12, "Bear")]
+    # Bolt is the key now: the direct pass (4) is Shock's and stays graded.
+    assert _uncompared(puzzle, [2]) == {last, 5}
+    assert _grade(puzzle).grade > 1
+
+
+def test_a_casting_time_choice_is_named_by_its_spell():
+    # The expert's Meal counter target (node 1) is uncompared. Node 2 is a Shock's target on another
+    # line and node 4 a Meal's after it: with empty stacks all three are "targets", and the old key
+    # ignores the Shock's and grades the Meal's.
+    hand = [_card(12, "Meal"), _card(13, "Shock")]
+    view = _at(hand=hand)
+    nodes = [
+        _node(0, "priority", [(_cast(12, "Meal"), 1), (_cast(13, "Shock"), 2)], view),
+        _node(1, "targets", _aims(9), view),
+        _node(2, "targets", _aims(3), view),
+        _node(3, "priority", [(_cast(12, "Meal"), 4)], view),
+        _node(4, "targets", [(TARGET(30), 9)], view),
+        _end(9),
+    ]
+    puzzle = _puzzle(nodes, expert_path=[0, 0])
+    assert _uncompared(puzzle, [1]) == {1, 4}
+    assert _grade(puzzle).grade > 1  # the Shock's target is graded
