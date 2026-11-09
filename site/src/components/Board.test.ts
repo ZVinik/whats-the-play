@@ -337,6 +337,12 @@ describe("Board", () => {
       expect(r.walk.path).toEqual([0]);
     });
 
+    it("always shows a card on an adventure beside the hand, unlit where its cast isn't offered", () => {
+      render([], small({ expert: { exile: [card(32, "Aura", { on_adventure: true })] } }));
+      expect(beside(32)!.textContent).toContain("On an adventure");
+      expect(beside(32)!.classList.contains("playable")).toBe(false);
+    });
+
     it("lets it be dragged like a hand card", () => {
       render([], exiled());
       expect(beside(32)!.querySelector("button")!.getAttribute("draggable")).toBe("true");

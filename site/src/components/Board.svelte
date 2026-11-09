@@ -382,14 +382,15 @@
   // A card of yours castable from exile, the graveyard or the library (an adventure, flashback, impulse draw, plot, escape, the
   // top of the library) also sits at the hand's right end, tagged by where it is. Read from the graph's options, not from
   // keywords; a graveyard activation is no cast, so it keeps only its pile's glow. The pile keeps the card too.
+  // A card on an adventure is there always, castable or not (user, 2026-11-09: HOB-029's Bilbo vanished when the mana ran
+  // short, so it never read as a card you could cast); the view says it is on an adventure, so no option is needed.
+  const offered = (c: ViewCard) => !busy && node.kind === "priority" && castOptions(puzzle, node, c.id).length > 0;
   const beside = $derived(
-    !busy && node.kind === "priority"
-      ? (["exile", "graveyard", "library"] as const).flatMap((zone) =>
-          view.expert[zone]
-            .filter((c) => castOptions(puzzle, node, c.id).length > 0)
-            .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}` })),
-        )
-      : [],
+    (["exile", "graveyard", "library"] as const).flatMap((zone) =>
+      view.expert[zone]
+        .filter((c) => c.on_adventure || offered(c))
+        .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}` })),
+    ),
   );
   const exileTag = (c: ViewCard) =>
     c.on_adventure ? "on an adventure" : c.until_leaves != null ? `until ${cardName(view, c.until_leaves)} leaves` : undefined;
