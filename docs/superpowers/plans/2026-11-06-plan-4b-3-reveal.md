@@ -1089,6 +1089,63 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 
 **Why and what:** [design](../specs/2026-11-09-reveal-rows-wording-design.md) (approved by the user 2026-11-09, with Claude's calls 1–4 in it), mockup [docs/mockups/reveal-rows.html](../../mockups/reveal-rows.html). In HOB-009 both lines' Bilbo, Luckwearer triggers drew Lakeshore Apothecary and then discarded (you Patient Instructor, the expert Belladonna Took). The page showed two unrelated columns, "your" on the expert's side, "(Vigilance)" on a card in hand, and "Not Counted" twice. Two tasks: 5g fixes the two bugs and re-grades; 5h reworks the table and the graph hover.
 
+**Reviews of Amendment 12 (2026-11-09, Opus; technical and Limited both "ready after fixes"). These override the tasks above where they differ.**
+
+**Task 5g, the naming rule:**
+- **When `casting` ends.** It ends:
+  - at the next priority action of any kind, `play_land` included (compare.ts ~129 today keeps it across a land);
+  - at a choice node whose own stack top is a different item from the cast. While the cast is being made the node's stack is empty, and the cast permanent's own ETB trigger has the cast's name, so neither of those ends it;
+  - at a node whose phase differs from the cast's.
+
+  The attackers clause is redundant (attackers is a new phase) and goes.
+- **Where it's checked.** In `run`, clear `casting` before `choiceName` on every node, attackers included.
+- **`grade.py`.** It keeps the cast's phase in `_NameState` but out of the key tuple, since `("item", *item)` must not split counts the site keeps together. It checks at use time in `_next_state` / `_choice_key`, with phase = `node.get("phase") or node["state"]["phase"]`.
+- **Real data:** in the 43 puzzles every non-priority node in a cast's chain shares the cast's phase, except attackers/end nodes and 6 combat-damage discards in HOB-019 (cast in declare attackers or blockers). Expect HOB-019 and delayed end-step triggers in the re-grade list.
+- **The 5g tests must fail today.**
+  - The user's main 1 differs from the expert's, so today the combat discard gives only_you / only_expert. The combat discard node has no `source`.
+  - Plus four cases:
+    - a same-phase resolution choice inside the cast (a creature's ETB discard) stays in the cast's row;
+    - a land with a landfall trigger choice after a cast in the same phase is named by the trigger;
+    - a delayed end-step trigger after a main 2 cast is named by itself;
+    - in `test_grade.py`, the same shapes.
+- **`cardText` battlefield-only.** It is shared with `interact.ts` (`cardOptions` / highlight matching), `mana.ts` and Board.svelte's stack key. Off the battlefield those now match on names only. Run their tests and say so in the report.
+
+**Task 5h, the data path:**
+- **Comparison gets the Timeline.** Reveal passes `{t}`, and Comparison renders `t.rows`, so the table and the hover read the same rows. `walk` stays for the summary and the held-up row. Drop the now-unused `Decision` and `beatOf` imports in Reveal.svelte.
+- **A row's frames.** These are that side's frames with `decision` in [d.step, the side's next Decision's step). A `choice` Decision adds the caption of `frameOf(t[side], d.step)` first: the decision board, whose caption holds the draw before the choice. An attack row stops at its first boundary step.
+- **The cause** comes out of the lines, matched by `DID`, a firing "X's trigger" or "Combat damage". It is:
+  - for a cast or activation: its line;
+  - for a resolution choice: "X's trigger resolves" becomes "X trigger" (a spell: its name);
+  - for a land: "Played " + `d.name`;
+  - for an attack: "Attacked with " + `d.details` joined (not `shown`, which carries keywords), or "No attack";
+  - for damage rows: "Combat damage", with lines = the outcome lines (died, life);
+  - for trigger order: "Trigger order", the same way.
+- **The opponent's cause keeps its controller:** "The opponent's X trigger", the same as `choiceName`'s `whose(item.controller)`.
+- **Lines stop at the end of the item's resolution frame.** A state-based death or a life change after it isn't pulled under the cause.
+- **The graded choice is always shown.** If no line contains the decision's `shown` text (a mode, an empty "up to one" target, an alike pick, an exert), append `shown` as a line, so two different modes never give identical chips under "Different". Test it with a modal TST spell.
+- **Real captions, from HOB-009.** The combat draw is on the decision board's frame and the resolve line comes after it: `["You drew Bard's Company"]`, then `["Bilbo, Luckwearer's trigger resolves", "You discarded Belladonna Took"]`. The TST fixture for Review Focus 1 has that shape, and its expected value is `{ cause: "Bilbo, Luckwearer trigger", lines: ["Drew <card>", "Discarded <card>"] }`. (The plan's "Lakeshore Apothecary" was the main 1 draw.)
+
+**Task 5h, wording:**
+- **Seatless names come from the source, not a regex:**
+  - pass a `seatless` flag through `cardName` / `possessive` (text.ts) where the Reveal's lines are built, rather than rewriting finished text (a card named "Your…" would break);
+  - leading "You <verb>" maps to past tense: activate → "Activated", cast → "Cast", discard → "Discarded", draw → "Drew", play → "Played";
+  - the life line "You: 20 → 18" (events.ts ~151) becomes "Life: 20 → 18". The opponent's stays "The opponent: …";
+  - a player target `cardName("expert")` = "you" becomes "yourself" in seatless text.
+- **Equip pinned:** HOB-028's shape (an equip activation) reads "Activated Axe: …" (TST).
+- **Hidden info:** an opponent's discard of a hidden card reads "The opponent discarded 1 card" in both the chip and the hover (TST).
+
+**Task 5h, the timeline and the hover:**
+- **The fallback fires only on beats with no rows.** reveal.ts ~313 tests `b.rows.length` as well as `b.notes.length`, and `says` no longer goes into `notes`. Branches `head` (~36) stops adding `says`.
+- **`partsOf` covers every beat with no rows**, stops, step rows and hold rows alike, with the `says`-based part. `Beat.notes` keeps only `MERGED`, the split fact and the matched-turn line.
+- **"Both of you" in the hover** comes only from joined beats with no rows: Same rows never land on beats (the loop skips `same`). Both labels stay ("Both" on the chip, "Both of you" in the hover); the chip's aria text is "Both".
+- **`notCounted` is parsed from `row.why`** with `/Not Counted: it came after (different blocks|a different attack)/`, giving "Not counted: after different blocks" / "Not counted: after a different attack". The table keeps "Not Counted: …" (Review Focus 1 means that text).
+- **The chip** renders its cause in a `.src` span, then ": " and the lines, as in the mockup.
+
+**Fixes to refs and checks:**
+- `timeline` is lines 186–319: the row-note loop is 290–307, the fallback 313–317.
+- Removing `.labels` also removes its `grid-template-columns: 3.5rem` column.
+- Step 3: `gateA/reveal.mjs` doesn't measure the table. Add the `.decisions` box's height to what it checks, or the "table height never changes" claim is untested.
+
 **Task 5g: a choice's name ends with its cast; card notes only on the battlefield (site + pipeline)**
 
 **Files:**
