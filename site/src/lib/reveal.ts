@@ -12,20 +12,22 @@ export type LineFrame = Frame & { at?: number; decision?: number; pause: Pause; 
 const texts = (ls: { text: string; heading?: boolean }[]) => ls.filter((l) => !l.heading).map((l) => l.text);
 
 // Forge takes a spell's targets and costs (and a trigger's target) before it stacks the spell, so those nodes show a board
-// with the card gone from the hand and nothing on the stack: a limbo no player saw. They end no run; the cast frame
-// answers them.
-const casting = (n: PuzzleNode) => (n.kind === "targets" || n.kind === "cost") && !n.state.stack.length;
+// with the card gone from the hand and the stack no taller than the node before it had: a limbo no player saw. They end no
+// run; the cast frame answers them. Compared with the node before, not with empty, because a trigger's target can be
+// chosen while another item waits on the stack.
+const casting = (nodes: PuzzleNode[], i: number) => (nodes[i].kind === "targets" || nodes[i].kind === "cost") && nodes[i].state.stack.length <= (nodes[i - 1]?.state.stack.length ?? 0);
 
 // A line is the runs play showed the player, one after another: Board's `take` plays the frames from the last decision
 // to the next, so the Reveal draws the boards play drew (bar the one a decision repeats, below), with the same pauses and the same log. A position the site
 // takes by itself (a payment, a lone pass) is inside a run; every other position ends one.
 export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
   const nodes = nodesOf(p, path);
-  const decisions = path.map((_, i) => i).filter((i) => nodes[i].kind !== "payment" && !forced(nodes[i]) && !casting(nodes[i]));
+  const decisions = path.map((_, i) => i).filter((i) => nodes[i].kind !== "payment" && !forced(nodes[i]) && !casting(nodes, i));
   const ends = [...decisions, path.length];
   const rootLead = frames(p, [], 0).length - 1;
   const out: LineFrame[] = [];
   let before: string[] = [];
+  let prior: string[] = []; // the previous frame's caption
   ends.forEach((end, k) => {
     const [prefix, from] = [path.slice(0, end), k ? decisions[k - 1] : 0];
     const lead = k && !from ? rootLead : 0;
@@ -38,7 +40,7 @@ export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
     // The casting nodes this run skipped answer to the first frame at or after their edge (the last, when the dropped
     // frame was the only one); a frame two of them land on takes the later, since frameOf reads `at` with >=.
     const answers = new Map<number, number>();
-    for (let t = k ? decisions[k - 1] + 1 : 0; t < end; t++) if (casting(nodes[t])) answers.set((i => (i < 0 ? run.length - 1 : i))(run.findIndex((f) => f.edge >= t)), t);
+    for (let t = k ? decisions[k - 1] + 1 : 0; t < end; t++) if (casting(nodes, t)) answers.set((i => (i < 0 ? run.length - 1 : i))(run.findIndex((f) => f.edge >= t)), t);
     const watched = k === 0 || (end === path.length && nodes.at(-1)!.kind === "end");
     run.forEach((f, j) => {
       const last = j === run.length - 1;
@@ -46,6 +48,10 @@ export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
       let shared = 0;
       while (shared < before.length && before[shared] === log[shared]) shared++;
       before = log;
+      // A decision made mid-resolution regroups the step's lines under "X resolves", so the log after the common prefix can
+      // repeat lines the frame before already captioned; the new choice would then fold away under "+N more".
+      const caption = log.slice(shared).filter((l) => !prior.includes(l));
+      prior = caption;
       const at = last && k < decisions.length ? end : answers.get(j);
       const pause: Pause = last || answers.has(j) ? "stop" : !pausesAfter(run, j, k ? nodes[from].state : undefined) ? "step" : watched ? "hold" : "stop";
       out.push({
@@ -53,7 +59,7 @@ export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
         ...(at !== undefined && { at }),
         ...(k && { decision: decisions[k - 1] }),
         pause,
-        caption: log.slice(shared),
+        caption,
       });
     });
   });
@@ -131,6 +137,7 @@ export type Timeline = { you: LineFrame[]; expert: LineFrame[]; beats: Beat[]; r
 export const MATCHED = "You and the expert made the same plays all turn";
 export const MERGED = "Your line and the expert's meet again here";
 export const SPLIT = "Lines split here";
+export const NO_ATTACKERS = "No attackers";
 export const LOCKED = "You locked in here", SIMULATED = "Blocks simulated", UNTIMED = "Timing not recorded";
 
 // Only a decision board or the frame that stacks a cast (see `casting`) carries an `at`; other step frames answer no path
@@ -157,14 +164,16 @@ const DID = /^(You|The opponent) (cast|casts|activate|activates) | resolves$/;
 // A life line ("You: 20 → 16") is what a play did, never the play.
 const LIFE = /^(You|The opponent): \d/;
 const action = (f: LineFrame) => f.caption.find((l) => DID.test(l)) ?? f.caption.find((l) => !LIFE.test(l));
-const unvoiced = (l: string) => l.replace(/^Your? /, "");
+const unvoiced = (l: string) => cap(l.replace(/^Your? /, ""));
+const cap = (l: string) => l.charAt(0).toUpperCase() + l.slice(1);
 
 // What each side did at beat `i`, for a stop no rule spoke for and a step row's tooltip. Captions are in the player's
 // voice, so on a split beat, where "You:" and "The expert:" already name who, the leading "You "/"Your " is cut.
 export function says(t: Timeline, i: number): string {
   const b = t.beats[i];
   const did = SIDES.map((side) => (i && b[side] === t.beats[i - 1][side] ? undefined : action(t[side][b[side]])));
-  const said = b.split ? [did[0] && `You: ${unvoiced(did[0])}`, did[1] && `The expert: ${unvoiced(did[1])}`] : [did[0]];
+  const [u, e] = did.map((d) => d && unvoiced(d));
+  const said = !b.split ? [did[0]] : u && u === e ? [`Both lines: ${u}`] : [u && `You: ${u}`, e && `The expert: ${e}`];
   return said.filter(Boolean).join(". ");
 }
 
@@ -214,7 +223,7 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
     const said = (nodes: PuzzleNode[], path: number[]) => (path[s] === undefined ? "locked in" : describe(optionAt(nodes[s], path[s])!, nodes[s], p));
     const [lu, le] = [mine.findLast((d) => d.step <= s), theirs.findLast((d) => d.step <= s)];
     // The lines part at the first frame that differs, not at the decision board both lines still show (user, 2026-11-09:
-    // HOB-029 split at main 1's start, a beat before Ori and Bilbo went on the stack). Only leading frames: once apart,
+    // a real puzzle split at main 1's start, a beat before the first casts went on the stack). Only leading frames: once apart,
     // two boards that happen to match stay split, so the boards don't join and part again.
     // The split's stop and its note go to that first differing frame, where the two plays show side by side.
     const parted = merge < 0 ? pairs : pairs.slice(0, merge);
@@ -223,11 +232,20 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
       const b = beat(x.you, x.expert, k >= at, x.pause);
       beats.push(b);
       const name = STEPS[rankStep(x.rank)]?.arena; // a phase the table lacks has no name to give
-      SIDES.forEach((side, i) => name === undefined || ranks[i].has(x.rank) || b.captions[side].push(`This line skips ${name}`));
+      // A line that has no later step (it locked in, or its turn ended) skips nothing, and a board already in the step
+      // skips nothing of it; one at Declare attackers that never declared says so.
+      SIDES.forEach((side, i) => {
+        if (name === undefined || ranks[i].has(x.rank) || x.rank > Math.max(...ranks[i])) return;
+        const here = phaseStep([you, expert][i][x[side]].view.phase);
+        if (here === rankStep(x.rank)) x.rank % 4 === 1 && b.captions[side].push(NO_ATTACKERS);
+        else if (here < rankStep(x.rank)) b.captions[side].push(`This line skips ${name}`);
+      });
       if (k === at) {
         b.pause = "stop";
-        add(b, `You: ${said(uNodes, userPath)}. The expert: ${said(eNodes, expertPath)}`);
-        for (const r of rows) if (r.note && ((lu && r.you?.step === lu.step) || (le && r.expert?.step === le.step))) add(b, r.note);
+        // The row notes that name both moves say what the fallback would, so the fallback is for a split no row spoke of.
+        const spoken = rows.filter((r) => r.note && ((lu && r.you?.step === lu.step) || (le && r.expert?.step === le.step)));
+        if (!spoken.some((r) => r.you && r.expert)) add(b, `You: ${said(uNodes, userPath)}. The expert: ${said(eNodes, expertPath)}`);
+        for (const r of spoken) add(b, r.note);
       }
     });
 
@@ -236,7 +254,10 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
       const first = beats.length;
       for (let j = 0; j < Math.max(you.length - iu, expert.length - ie); j++) {
         const [u, e] = [Math.min(iu + j, you.length - 1), Math.min(ie + j, expert.length - 1)];
-        beats.push(beat(u, e, false, j ? (iu + j < you.length ? you[u] : expert[e]).pause : "stop"));
+        const b = beat(u, e, false, j ? (iu + j < you.length ? you[u] : expert[e]).pause : "stop");
+        // The joined board is yours, so the expert's own lines at this beat (a trigger only its play had) join its caption.
+        b.captions.you = expert[e].caption.filter((l) => !you[u].caption.includes(l));
+        beats.push(b);
       }
       add(beats[first], MERGED);
     }
@@ -261,15 +282,20 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
   }
 
   const t: Timeline = { you, expert, beats, rows };
+  const split = Math.max(0, beats.findIndex((b) => b.split));
   for (const r of rows)
     for (const side of SIDES) {
       const d = r[side];
       if (!d || r.status === "same" || !r.note) continue;
       // The note lands where the move shows (the first frame of the decision's run: the cast on the stack), not on the
       // decision board before it, which the lines may still share. A decision with no frames of its own keeps the board.
+      // A no-attack decision's run starts in main 2 or the end, past the combat its board is in: the move shows on the board.
       const f = t[side].findIndex((x) => x.decision === d.step);
-      const i = f < 0 ? beatOf(t, side, d.step) : beats.findIndex((x) => x[side] >= f);
-      const b = beats[i < 0 ? beats.length - 1 : i];
+      const [nodes, path] = side === "you" ? [uNodes, userPath] : [eNodes, expertPath];
+      const late = f >= 0 && optionAt(nodes[d.step], path[d.step])?.label.attackers?.length === 0;
+      // Never before the split: a first run frame both lines share is joined, and the split beat names the moves.
+      const i = f < 0 || late ? beatOf(t, side, d.step) : beats.findIndex((x) => x[side] >= f);
+      const b = beats[i < 0 ? beats.length - 1 : Math.max(i, split)];
       add(b, r.note);
       b.pause = "stop";
     }

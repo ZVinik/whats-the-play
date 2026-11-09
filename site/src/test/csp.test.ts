@@ -23,7 +23,7 @@ it("build adds the CSP", async () => {
   for (const face of faces) expect(face).toMatch(/url\("?\/assets\/[\w.-]+\.woff2"?\)/);
   expect(faces.join("")).not.toContain("data:");
   // The board's cards are sized to its width, so its height grows with its width: without a reserved scrollbar strip,
-  // windows between the two heights loop (the scrollbar appears, the cards shrink, the page fits, it goes; HOB-003 at
+  // windows between the two heights loop (the scrollbar appears, the cards shrink, the page fits, it goes; a real puzzle at
   // a 921 px viewport). Pinned here because this is the shipped CSS (vitest blanks CSS imports); a headless sweep of
   // window sizes is what proved it.
   expect(css).toMatch(/html\{[^}]*scrollbar-gutter:stable/);

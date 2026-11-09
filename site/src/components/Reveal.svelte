@@ -56,7 +56,9 @@
   const puzzle = $derived(walk.puzzle);
   const t = $derived(timeline(puzzle, walk.path));
   let beat = $state(0);
-  let playing = $state(true);
+  // A first beat that is a stop (a lone beat, or lines that part at once) waits for Play: it has nothing to play through to.
+  const playsFrom = () => t.beats[0].pause !== "stop";
+  let playing = $state(untrack(playsFrom));
   // Only the timer's step slides: Back, a chip and the graph land at once, so a far board never sweeps across. Next plays the
   // beats between (a cast, then its resolve) to the next stop, and when already playing lands on that stop as Skip does.
   let animate = $state(false);
@@ -74,7 +76,7 @@
   }
   // A hold lingers as Board's watched runs do. The speed is read untracked: a change takes effect at the next step.
   $effect(() => {
-    if (!playing) return;
+    if (!playing || beat >= last) return;
     const ms = SPEEDS[untrack(() => speed)];
     const id = setTimeout(() => {
       animate = true;
@@ -88,7 +90,7 @@
   const next = () => (playing ? jump(stops.find((i) => i > beat) ?? last) : (playing = true));
   function restart() {
     jump(0);
-    playing = true;
+    playing = playsFrom();
   }
   const onjump = (side: Side, d: Decision | undefined) => jump(d ? beatOf(t, side, d.step) : last);
   // The row the boards are at: the one whose earliest chip is the latest at or before this beat.

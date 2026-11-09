@@ -1970,7 +1970,7 @@ describe("Board in a Reveal's window", () => {
     expect(style).toMatch(/\.table\s*\{[^}]*min-height:\s*calc\(100vh - 3\.5rem - var\(--chrome, 0px\)\)/);
     expect(style).toMatch(/\.side\s*\{[^}]*100vh - 3\.5rem - var\(--chrome, 0px\)/);
   });
-  // At stop 2->3 of a stacked split (HOB-009 at 1280x720) the Expert's board grew 664 -> 731px: a spell on the stack made
+  // At stop 2->3 of a stacked split (a real puzzle at 1280x720) the Expert's board grew 664 -> 731px: a spell on the stack made
   // .stack-cards 192px, taller than the 177px of rail the table's chrome-reduced height left it, and an auto-height row
   // grows to its rail's content. The stack's width cap assumed a window-tall table, so it must take --chrome off too.
   it("the stack's card width takes --chrome off the window height, as the table does", () => {

@@ -319,7 +319,8 @@ export function compare(p: Puzzle, userPath: number[]) {
       if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) why = note = "Either is reasonable: these are alike";
       const timing = status === "ungraded" ? { note: "" } : timingNote(p, you, expert);
       if (timing.outside) status = "different";
-      note = [note, timing.note].filter(Boolean).join(" ");
+      // The label alone would float free of its play on a Reveal beat, so the play leads it.
+      note = [note || (timing.note === UNRECORDED && you.name), timing.note].filter(Boolean).join(" ");
       why = [why, timing.note].filter(Boolean).join(" ");
     } else {
       const d = (you ?? expert)!;

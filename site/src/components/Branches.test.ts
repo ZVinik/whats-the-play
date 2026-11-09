@@ -150,7 +150,7 @@ describe("Branches", () => {
     flushSync();
     const tip = target.querySelector(".tip")!;
     expect(tip.textContent).toContain(STEPS[rowStep(t, 3)].arena);
-    expect(tip.textContent).toContain("You: cast Shock. The expert: Goblin Army attacks");
+    expect(tip.textContent).toContain("You: Cast Shock. The expert: Goblin Army attacks");
   });
 
   it("pointerdown on the track jumps to the nearest row, and dragging jumps as it crosses rows", () => {

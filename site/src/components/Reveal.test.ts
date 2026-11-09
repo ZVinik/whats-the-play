@@ -97,11 +97,37 @@ describe("Reveal", () => {
   it("plays at the chosen speed and stops at a stop", () => {
     render([1, 1, 0]);
     expect(beat()).toBe(0);
+    advance(10 * SPEEDS.Fast);
+    expect(beat()).toBe(0); // the decision board is a stop, so the Reveal waits for Play
+    click(button("Play"));
     advance(SPEEDS.Fast);
     expect(beat()).toBe(1);
     expect(button("Play")).not.toBeNull();
     advance(10 * SPEEDS.Fast);
     expect(beat()).toBe(1);
+  });
+
+  it("starts paused on a timeline whose first beat is a stop, and Restart does too; a lone beat never steps past the end", () => {
+    const lone = puzzle([node(0, "end", view())], { expert_path: [] });
+    const t = render([], lone);
+    expect(t.beats).toHaveLength(1);
+    expect(button("Play")).not.toBeNull();
+    advance(10 * SPEEDS.Fast);
+    expect(beat()).toBe(0);
+    expect(titles()).toEqual(["Both of you"]);
+    click(button("Restart"));
+    expect(button("Play")).not.toBeNull();
+    advance(10 * SPEEDS.Fast);
+    expect(beat()).toBe(0);
+  });
+
+  it("names each split board's count buttons by whose pile and how many", () => {
+    render([1, 1, 0]);
+    toNext();
+    toNext();
+    const names = [...target.querySelectorAll(".counts .count")].map((e) => e.getAttribute("aria-label"));
+    expect(names.slice(0, 3)).toEqual(["The opponent's library: 30", "The opponent's graveyard: 0", "The opponent's exile: 0"]);
+    expect(names).toContainEqual(expect.stringMatching(/^Your graveyard: /));
   });
 
   it("Next and Back jump between stops; Restart goes to the start and plays", () => {
@@ -117,7 +143,8 @@ describe("Reveal", () => {
     toNext();
     click(button("Restart"));
     expect(beat()).toBe(0);
-    expect(button("Pause")).not.toBeNull();
+    expect(button("Play")).not.toBeNull(); // beat 0 is a stop
+    click(button("Play"));
     advance(SPEEDS.Fast);
     expect(beat()).toBe(1);
   });
@@ -128,7 +155,6 @@ describe("Reveal", () => {
     const from = stops.at(-2)!; // the split stop; the joined decision board and the beat before it stop earlier
     const to = stops.at(-1)!;
     expect(to - from).toBeGreaterThan(1); // step beats between the two stops
-    click(button("Pause"));
     while (beat() < from) toNext(); // the earlier stops
     expect(button("Play")).not.toBeNull();
     click(button("Next"));
@@ -202,6 +228,7 @@ describe("Reveal", () => {
     const path = [1, 1, 0];
     render(path);
     expect(motion.snap).not.toHaveBeenCalled();
+    click(button("Play"));
     advance(SPEEDS.Fast);
     const timed = vi.mocked(motion.snap).mock.calls.length;
     expect(timed).toBeGreaterThan(0);

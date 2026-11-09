@@ -662,7 +662,7 @@ describe("plan 4a final fix B1", () => {
     it("a file without timing proves nothing", () => {
       const row = shock("MAIN1", "MAIN2");
       expect(row).toMatchObject({ status: "same", counted: true });
-      expect(row.note).toBe("(timing not recorded: not compared)");
+      expect(row.note).toBe("your Shock (timing not recorded: not compared)") // led by the play it is about;
     });
 
     it("why holds the timing text alone", () => {

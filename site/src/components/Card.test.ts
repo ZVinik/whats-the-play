@@ -9,7 +9,7 @@ import source from "./Card.svelte?raw";
 describe("Card styles", () => {
   // A filter on an element also filters its own box-shadow, and the playable, target and gold edges are box-shadows on
   // .face (gold's ring on .copy). A tapped card's dim on those boxes hid the blue edge of a tapped creature with an
-  // ability (HOB-023's Desolation Prowler attacking), so the dim goes on what is inside them.
+  // ability (a real creature attacking), so the dim goes on what is inside them.
   it("no rule filters the boxes that carry the edges", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1].replace(/\/\*[\s\S]*?\*\//g, "");
     const rules = [...style.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, sel, body]) => [sel.trim(), body] as const);

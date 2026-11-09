@@ -382,7 +382,7 @@
   // A card of yours castable from exile, the graveyard or the library (an adventure, flashback, impulse draw, plot, escape, the
   // top of the library) also sits at the hand's right end, tagged by where it is. Read from the graph's options, not from
   // keywords; a graveyard activation is no cast, so it keeps only its pile's glow. The pile keeps the card too.
-  // A card on an adventure is there always, castable or not (user, 2026-11-09: HOB-029's Bilbo vanished when the mana ran
+  // A card on an adventure is there always, castable or not (user, 2026-11-09: in a real puzzle a card on an adventure vanished when the mana ran
   // short, so it never read as a card you could cast); the view says it is on an adventure, so no option is needed.
   const offered = (c: ViewCard) => !busy && node.kind === "priority" && castOptions(puzzle, node, c.id).length > 0;
   const beside = $derived(
@@ -662,7 +662,7 @@
   <div class="counts" data-seat={seat}>
     {#each ["library", "graveyard", "exile"] as const as zone}
       {@const key = `${seat}-${zone}`}
-      <button type="button" class="count" class:diff={differs.includes(key)} data-zone={key} data-count disabled={zone === "library"} aria-expanded={zone === "library" ? undefined : open.includes(key)} onclick={() => toggle(key)}>
+      <button type="button" class="count" class:diff={differs.includes(key)} data-zone={key} data-count disabled={zone === "library"} aria-label="{seat === "expert" ? "Your" : "The opponent's"} {zone}: {zone === "library" ? p.library_count : p[zone].length}" aria-expanded={zone === "library" ? undefined : open.includes(key)} onclick={() => toggle(key)}>
         <span>{zone === "library" ? "Library" : zone === "exile" ? "Exile" : "Graveyard"}</span> <span class="n">{zone === "library" ? p.library_count : p[zone].length}</span>
       </button>
     {/each}
