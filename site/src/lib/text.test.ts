@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, info, node, puzzle, view } from "../test/fixture";
 import type { Label, Option, PuzzleNode } from "./puzzle";
-import { cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, possessive, grantedKeywords, isCreature, keywordText, phaseStep, printedPT, prompt, STEPS } from "./text";
+import { cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, possessive, grantedKeywords, isCreature, keywordText, phaseGroup, phaseStep, printedPT, prompt, stackKind, stackName, STEPS } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
 const opt = (label: Label): Option => ({ index: 0, label, child: 0 });
@@ -22,6 +22,39 @@ describe("cardName", () => {
     expect(cardName(rv, 20)).toBe("the opponent's Grizzly Bears");
     expect(cardName(rv, 21)).toBe("a hidden card");
     expect(cardName(rv, 99)).toBe("#99");
+  });
+});
+
+describe("seatless names (the Reveal's lines)", () => {
+  it("drop the seat from the player's own cards, keep the opponent's, and name the player yourself", () => {
+    expect(cardName(rv, 4, true)).toBe("Grizzly Bears");
+    expect(cardName(rv, 20, true)).toBe("the opponent's Grizzly Bears");
+    expect(cardName(rv, "expert", true)).toBe("yourself");
+    expect(cardName(rv, "opponent", true)).toBe("the opponent");
+    expect(cardName(view({ expert: { battlefield: [card(1, "Your Hoard")] } }), 1, true)).toBe("Your Hoard");
+    expect(cardText(fixture, rv, 4, true)).toBe("Grizzly Bears");
+    expect(firingText({ player: "expert", card: "Stony-Voiced Goblins" }, true)).toBe("Stony-Voiced Goblins' trigger");
+    expect(firingText({ player: "opponent", card: "Wolf" }, true)).toBe("The opponent's Wolf's trigger");
+  });
+});
+
+describe("stackKind", () => {
+  const item = (more: object) => ({ name: "Wolf", controller: "opponent" as const, targets: [], ...more });
+  it("gives the long and short words for each kind, and null for a spell", () => {
+    expect(stackKind(item({ trigger: true }))).toEqual({ long: "Triggered ability", short: "Trigger" });
+    expect(stackKind(item({ ability: true }))).toEqual({ long: "Activated ability", short: "Activated" });
+    expect(stackKind(item({ copy: true }))).toEqual({ long: "Copy", short: "Copy" });
+    expect(stackKind(item({}))).toBeNull();
+  });
+  it("names the item in the long form", () => {
+    expect(stackName(item({ trigger: true }))).toBe("Triggered ability: Wolf");
+    expect(stackName(item({ ability: true }))).toBe("Activated ability: Wolf");
+    expect(stackName(item({ copy: true }))).toBe("Copy of Wolf");
+    expect(stackName(item({}))).toBe("Wolf");
+  });
+  it("a copied ability keeps its kind and says it is a copy", () => {
+    expect(stackKind(item({ trigger: true, copy: true }))).toEqual({ long: "Triggered ability", short: "Trigger" });
+    expect(stackName(item({ ability: true, copy: true }))).toBe("Activated ability (copy): Wolf");
   });
 });
 
@@ -113,6 +146,7 @@ describe("describe", () => {
   });
 
   it("targets say whose card, and a bad ID stays visible", () => {
+    expect(d({ targets: [] })).toBe("No target");
     expect(d({ targets: [4] })).toBe("Target your Grizzly Bears");
     expect(d({ targets: [20] })).toBe("Target the opponent's Grizzly Bears (2/3)");
     expect(d({ targets: [99, "opponent"] })).toBe("Target #99, the opponent");
@@ -217,6 +251,17 @@ describe("phaseStep", () => {
   });
 });
 
+describe("phaseGroup", () => {
+  it("groups every step into the five phase marks", () => {
+    const group = (bar: string) => phaseGroup(STEPS.findIndex((s) => s.bar === bar));
+    expect(["Untap", "Upkeep", "Draw"].map(group)).toEqual(Array(3).fill("Beginning"));
+    expect(group("Main 1")).toBe("Main 1");
+    expect(["Begin combat", "Attackers", "Blockers", "Damage", "End combat"].map(group)).toEqual(Array(5).fill("Combat"));
+    expect(group("Main 2")).toBe("Main 2");
+    expect(["End", "Cleanup"].map(group)).toEqual(["End", "End"]);
+  });
+});
+
 describe("possessive", () => {
   it("takes a bare apostrophe after an s", () => {
     expect(possessive("Wolf")).toBe("Wolf's");
@@ -230,5 +275,14 @@ describe("firingText", () => {
   it("names the trigger's host by seat, and a token host without Forge's Token suffix", () => {
     expect(firingText({ player: "expert", card: "Nighthowl Pursuer" })).toBe("Your Nighthowl Pursuer's trigger");
     expect(firingText({ player: "opponent", card: "Goblin Army Token", token: true })).toBe("The opponent's Goblin Army's trigger");
+  });
+});
+
+describe("cardText off the battlefield", () => {
+  it("is the bare name in hand and keeps its notes on the battlefield", () => {
+    const wolf = (extra: object) => card(1, "Wolf", { power: 0, toughness: 0, keywords: ["Vigilance"], ...extra });
+    const v = view({ expert: { hand: [wolf({})], battlefield: [wolf({ id: 2 })] } });
+    expect(cardText(fixture, v, 1)).toBe("your Wolf");
+    expect(cardText(fixture, v, 2)).toBe("your Wolf (Vigilance)");
   });
 });

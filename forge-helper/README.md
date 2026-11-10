@@ -389,7 +389,8 @@ applied to the live view; any difference is `export_mismatch`, `detail` naming t
      "expert":{"life":20,"lands_played":1,"pool":["B"],"hand":[<card>],"battlefield":[<card>],"graveyard":[],
                "exile":[],"library":[<card>]},
      "opponent":{...},
-     "stack":[{"name":"Shock","controller":"expert","targets":[13]}],
+     "stack":[{"name":"Shock","controller":"expert","targets":[13]},
+              {"name":"Ajani's Pridemate","controller":"expert","targets":[],"trigger":true}],
      "combat":[{"attacker":12,"blockers":[13]}]}
 
 View cards are `{"id","name","tapped","sick","counters","attached_to","damage","power","toughness","token",
@@ -411,7 +412,11 @@ an Adventure in exile has `"on_adventure":true`, and the effect that lets its cr
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
 can't block this turn", as `{"id","name","text":[...],"affects":[...]}` (`text` the effect's rules text,
 `affects` the card IDs or `"expert"`/`"opponent"` it applies to). `stack` is top first (`stack[0]` resolves next, as Forge pushes with `addFirst`). A stack object's `targets` are card IDs
-or players, in target order, sub-abilities' included.
+or players, in target order, sub-abilities' included. It also says what kind of item it is, with the `resolve` step's
+rule (`TurnRunner`) and each flag left off when false: `trigger: true` for a triggered ability, `ability: true` for an
+activated ability (loyalty abilities included), neither for a spell; and `copy: true` on a copy, since Forge reports a
+copied spell as a spell with the original's name. The flags are part of the fingerprint: a trigger and an activated
+ability of one card with the same targets resolve differently, so they are different positions.
 
 The fingerprint is the SHA-256 of the view with IDs removed: zones other than the library are sorted as
 multisets (identical cards are interchangeable), every reference to another card (an attachment's host,

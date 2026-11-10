@@ -51,7 +51,7 @@ describe("App", () => {
     expect(target.querySelector('a[href="https://creativecommons.org/licenses/by/4.0/"]')).not.toBeNull();
   });
 
-  it("the expert's own line matches in full, and Lock in freezes the board", async () => {
+  it("the expert's own line matches in full", async () => {
     await render("#/p/TST-001");
     click(cardButton(8));
     click(cardButton(4));
@@ -61,11 +61,6 @@ describe("App", () => {
     const { total } = compare(puzzle, puzzle.expert_path);
     expect(target.textContent).toContain(`Matched ${total} of ${total}`);
     expect(target.textContent).toContain("Same final position");
-    // Each region must still have buttons, so a renamed container fails here instead of passing with nothing checked.
-    for (const region of [".table", ".controls"]) expect(target.querySelectorAll(`${region} button`).length).toBeGreaterThan(0);
-    const buttons = [...target.querySelectorAll(".table button, .controls button")] as HTMLButtonElement[];
-    expect(buttons.filter((b) => !b.matches(":disabled")).map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([]);
-    expect(button("Lock in my play")!.matches(":disabled")).toBe(true); // via the fieldset: the .disabled property stays false
   });
 
   it("a different attack says the blocks were simulated", async () => {
@@ -73,7 +68,7 @@ describe("App", () => {
     click(cardButton(4));
     click(button("Attack"));
     click(button("Lock in my play"));
-    expect(target.textContent).toContain("The opponent's blocks were simulated: your attack or board at blocks differed from the real game's");
+    expect(target.textContent).toContain("The opponent's blocks were simulated: your attack, the blocks or how combat ended differed from the real game's");
   });
 
   it("says when you went back after seeing the blocks", async () => {
@@ -129,15 +124,6 @@ describe("App choices on the board", () => {
     expect(target.querySelector(".stack")!.textContent).toContain("Shock");
     expect(button("Resolve Shock")).not.toBeNull();
   });
-
-  it("Lock in refuses a drop", async () => {
-    await render("#/p/TST-001");
-    click(button("Lock in my play"));
-    cardButton(3)!.dispatchEvent(new Event("dragstart", { bubbles: true }));
-    target.querySelector(".expert .front")!.dispatchEvent(new Event("drop", { bubbles: true, cancelable: true }));
-    flushSync();
-    expect(target.querySelector('[data-card="3"]')).not.toBeNull();
-  });
 });
 
 describe("App mana", () => {
@@ -191,13 +177,6 @@ describe("App mana", () => {
     expect(tapped(1)).toBe(false);
   });
 
-  it("Lock in freezes the lands", async () => {
-    await render("#/p/TST-001");
-    click(button("Lock in my play"));
-    click(cardButton(5));
-    expect(tapped(5)).toBe(false);
-  });
-
   // Review Focus 10: each payment option is reached by tapping exactly its lands, then casting. The child views differ
   // by which land is tapped, so the land tapped afterwards names the option taken.
   const options = manaPuzzle.nodes
@@ -236,16 +215,19 @@ describe("App, simulated blocks", () => {
 });
 
 describe("App, locked in", () => {
-  it("drops the centre Lock in once the play is locked", async () => {
+  it("Lock in replaces the board with the Reveal", async () => {
     vi.stubGlobal("fetch", async (url: string) => ({ ok: true, json: async () => (url.endsWith("index.json") ? [{ id: "TST-001" }] : puzzle) }));
     await render("#/p/TST-001");
     click(cardButton(8));
     click(cardButton(4));
     click(button("Attack"));
     click(target.querySelector(".choices button"));
-    expect(target.querySelector(".lock-centre")).not.toBeNull();
     click(target.querySelector(".lock-centre"));
+    for (const name of ["Undo", "Reset", "Lock in my play"]) expect(button(name), name).toBeNull();
     expect(target.querySelector(".lock-centre")).toBeNull();
+    expect(target.querySelector(".reveal")).not.toBeNull();
+    const { total } = compare(puzzle, puzzle.expert_path);
+    expect(target.textContent).toContain(`Matched ${total} of ${total}`);
   });
 });
 

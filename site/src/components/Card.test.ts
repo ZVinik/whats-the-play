@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { card, node, puzzle, view } from "../test/fixture";
+import { card, info, node, puzzle, view } from "../test/fixture";
 import { settle } from "../lib/motion";
 import Card from "./Card.svelte";
 import source from "./Card.svelte?raw";
@@ -9,7 +9,7 @@ import source from "./Card.svelte?raw";
 describe("Card styles", () => {
   // A filter on an element also filters its own box-shadow, and the playable, target and gold edges are box-shadows on
   // .face (gold's ring on .copy). A tapped card's dim on those boxes hid the blue edge of a tapped creature with an
-  // ability (HOB-023's Desolation Prowler attacking), so the dim goes on what is inside them.
+  // ability (a real creature attacking), so the dim goes on what is inside them.
   it("no rule filters the boxes that carry the edges", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1].replace(/\/\*[\s\S]*?\*\//g, "");
     const rules = [...style.matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, sel, body]) => [sel.trim(), body] as const);
@@ -80,5 +80,32 @@ describe("Card damage flash", () => {
 describe("Card face image", () => {
   it("decodes synchronously so a moving card never slides as a black box", () => {
     expect(source).toMatch(/<img decoding="sync" src=\{image\.src\} alt=\{card\.name\}/);
+  });
+});
+
+// A split Reveal board draws cards at about 0.6 of play's size, where the image's own printed P/T is too small to read:
+// compact adds the P/T badge to every creature in play, and sets the badges at a text size that doesn't scale with the card.
+describe("Card in a compact board", () => {
+  const mountCard = (props: { compact?: boolean; inPlay?: boolean }) => {
+    const p = puzzle([node(0, "end", view())], { cards: { Bear: info("Bear") } });
+    const target = document.body.appendChild(document.createElement("div"));
+    const app = mount(Card, { target, props: { puzzle: p, card: card(1, "Bear"), inPlay: true, ...props } });
+    flushSync();
+    const pt = target.querySelector(".mark.pt")?.textContent ?? null;
+    unmount(app);
+    target.remove();
+    return pt;
+  };
+
+  it("shows an unmodified creature's P/T only when compact", () => {
+    expect(mountCard({})).toBeNull();
+    expect(mountCard({ compact: true })).toBe("2/2");
+    expect(mountCard({ compact: true, inPlay: false })).toBeNull();
+  });
+
+  it("keeps a named px floor for its badges", () => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+    expect(style).toMatch(/--mark-text:\s*11px/);
+    expect(style).toMatch(/\.compact\s+\.mark\s*\{[^}]*font-size:\s*var\(--mark-text\)/);
   });
 });

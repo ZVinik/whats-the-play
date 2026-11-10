@@ -5,7 +5,7 @@
   import { glide, settle, slide, snap, type Snap } from "../lib/motion";
   import { boards, boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
   import type { Option, View, ViewCard, ViewPlayer } from "../lib/puzzle";
-  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, STEPS, top, type Seat } from "../lib/text";
+  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, stackKind, stackName, STEPS, top, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, forced, nodesOf, type Walk } from "../lib/walk";
   import Arrows from "./Arrows.svelte";
   import Card from "./Card.svelte";
@@ -13,11 +13,12 @@
   import Controls from "./Controls.svelte";
   import Lands, { type Extra } from "./Lands.svelte";
 
-  // `children` is the page title: App passes it in so the top bar is one row, with the controls inside the
-  // fieldset that Lock in disables.
+  // `children` is the page title: App passes it in so the top bar is one row.
   // `speed` is the session's pace, held by App so it outlives a puzzle.
-  // `locked` hides the centre Lock in: the fieldset only disables it, and a pulsing button that does nothing reads as a prompt.
-  let { walk = $bindable(), onlock, locked = false, speed = $bindable("Normal"), children }: { walk: Walk; onlock: () => void; locked?: boolean; speed?: Speed; children?: Snippet } = $props();
+  // Reveal's boards pass `show`. `compact` is a split board (or a joined one side by side, whose `box` is a split board's width: its cards are capped as a split board's, so the two come out the same height): no rail, but a lane at the right edge: your opponent's piles as buttons, the stack, yours.
+  // `onpreview` takes the hover preview out of the board (Reveal draws it in its side column); `differs` names the counts
+  // that differ from the other board's.
+  let { walk = $bindable(), onlock, speed = $bindable("Normal"), show, compact = false, box, onpreview, differs = [], children }: { walk: Walk; onlock: () => void; speed?: Speed; show?: { frame: Frame; animate: boolean }; compact?: boolean; box?: number; onpreview?: (src: string | null) => void; differs?: string[]; children?: Snippet } = $props();
 
   const puzzle = $derived(walk.puzzle);
   const node = $derived(current(walk));
@@ -32,10 +33,18 @@
   // pause, it `hold`s for a longer beat instead.
   type Run = { at: string; fs: Frame[]; i: number; paused: boolean; hold: boolean; watch: boolean; from: number; lead: number; start?: View };
   let play = $state<Run | null>(null);
+  // The frame on screen is a copy of `show`'s, set by the effect below: a slide measures the old board (`snap`) before
+  // the new one renders, which reading `show` straight into `view` would not allow. Raw: a deep proxy over a View is
+  // slow and breaks the identity the motion code compares.
+  let shown = $state.raw<Frame | undefined>(untrack(() => show?.frame));
   const run = $derived(play?.at === walk.path.join() ? play : null);
   // What the board draws: the run's frame, else the node. The final frame is the node's own state, so a node's clicks
   // always use the node's IDs.
-  const view = $derived(run ? run.fs[run.i].view : node.state);
+  // In display mode (Reveal) the frame comes from `show`, via `shown`. A run is never started then, so `run` stays null.
+  const view = $derived(shown ? shown.view : run ? run.fs[run.i].view : node.state);
+  // Everything that acts on the node, or shows its prompts, is off while the board is not the node's own: mid-run, or
+  // showing a frame. `inert` stays on `run` alone, so hover and the piles' lists work in display mode.
+  const busy = $derived(!!run || !!show);
   const log = $derived(logLines(puzzle, walk.path, run ? { from: run.from, i: run.i + run.lead } : undefined));
 
   // The timer is an effect on the run, so dropping `play` (Undo, Skip, a new puzzle, unmount) clears it. `speed` is read
@@ -81,11 +90,29 @@
   $effect.pre(() => {
     const p = puzzle;
     untrack(() => {
+      if (show) return;
       let w = walk;
       if (w.path.length) return stopRun();
       for (let o; (o = forced(current(w))); ) w = chooseAuto(w, o.index);
       if (w !== walk) walk = w;
       begin(frames(p, w.path, 0), w.path.join(), 0, 0, true);
+    });
+  });
+
+  // A new frame clears the hover: its card may have left the board, and mouseleave never fires then. The same frame
+  // again (Reveal rebuilds `show` on every beat, for a board that did not move too) leaves it.
+  $effect(() => {
+    const next = show;
+    if (!next) return;
+    untrack(() => {
+      if (next.frame === shown) return;
+      hovered = null;
+      onpreview?.(null);
+      if (next.animate && shown) void moveTo(shown.view, next.frame, () => (shown = next.frame));
+      else {
+        settle();
+        shown = next.frame;
+      }
     });
   });
 
@@ -134,7 +161,7 @@
   // A spell or ability is the one move that spends the pool; any other priority option untaps it. The payment node a
   // cast reaches is never shown: the site takes autoPay's pick and marks the step, so Undo takes it back with the cast.
   function take(o: Option, from?: Box) {
-    if (run) return; // inert stops a click in a browser; this stops one that reaches a handler some other way
+    if (busy) return; // inert stops a click in a browser; this stops one that reaches a handler some other way
     const held = pool; // marking the cast below makes `pool` read empty until the walk moves
     const priority = node.kind === "priority";
     const spending = priority && spends(o);
@@ -219,16 +246,16 @@
   const isLand = (c: ViewCard) => !!c.name && !!puzzle.cards[c.name]?.land;
 
   // Mid-run the node's prompts would sit over an older board, so none of them show.
-  const pass = $derived(run ? undefined : passOption(node));
-  const attack = $derived(!run && node.kind === "attackers" ? attackOption(puzzle, node, selected as number[]) : undefined);
-  const noAttack = $derived(!run && node.kind === "attackers" ? attackOption(puzzle, node, []) : undefined);
-  const others = $derived(!run && node.kind === "priority" ? otherOptions(puzzle, node) : []);
+  const pass = $derived(busy ? undefined : passOption(node));
+  const attack = $derived(!busy && node.kind === "attackers" ? attackOption(puzzle, node, selected as number[]) : undefined);
+  const noAttack = $derived(!busy && node.kind === "attackers" ? attackOption(puzzle, node, []) : undefined);
+  const others = $derived(!busy && node.kind === "priority" ? otherOptions(puzzle, node) : []);
   // A choice the board can show is answered by clicking cards and life circles; any other keeps the panel's list.
-  const board = $derived(!run && boardChoice(node));
+  const board = $derived(!busy && boardChoice(node));
   const sel = $derived(board ? selectable(puzzle, node) : new Set<Picked>());
   const matches = $derived(board ? choiceOptions(puzzle, node, selected) : []);
   const items = $derived.by(() => {
-    if (run || ["priority", "attackers", "end", "payment"].includes(node.kind)) return [];
+    if (busy || ["priority", "attackers", "end", "payment"].includes(node.kind)) return [];
     if (!board) return node.options.map((o) => ({ text: describe(o, node, puzzle), run: () => take(o) }));
     const none = choiceOptions(puzzle, node, [])[0];
     return [
@@ -239,7 +266,7 @@
   // Only what the player is asked to decide: the step ladder and phase button carry the phase, and the end node has its
   // own centre button.
   const hint = $derived(
-    run || node.kind === "priority" || node.kind === "end" ? ""
+    busy || node.kind === "priority" || node.kind === "end" ? ""
     : node.kind === "attackers" ? "Choose attackers · click your creatures"
     : prompt(node),
   );
@@ -265,6 +292,7 @@
 
   // A card is clickable when a click can do something: toggle an attacker, take its only option, or open a menu of its options.
   function pick(seat: Seat, c: ViewCard, group: Picked[] = [c.id]): ((e: MouseEvent) => void) | undefined {
+    if (busy) return;
     if (node.kind === "attackers")
       return seat === "expert" && isCreature(c)
         ? () => (picked = { at: here, menu: null, ids: selected.includes(c.id) ? selected.filter((id) => id !== c.id) : [...selected, c.id] })
@@ -282,7 +310,7 @@
 
   // A second click on a tapped land untaps it. Identical lands in a pile are interchangeable, so the pile's first stands in.
   function tapLand(id: number) {
-    if (run) return;
+    if (busy) return;
     tapped = { at: here, cast: false, ids: pool.includes(id) ? pool.filter((x) => x !== id) : [...pool, id] };
     picked = { at: here, ids: [], menu: null };
   }
@@ -292,19 +320,19 @@
   const spenders = (id: number) => (node.kind === "priority" ? cardOptions(puzzle, node, id).filter(spends) : []);
   const glow = $derived.by(() => {
     const id = dragging ?? (aimed?.at === here ? aimed.id : null);
-    const o = id === null ? undefined : spenders(id).find((x) => payable(puzzle, node, x, pool));
+    const o = id === null || busy ? undefined : spenders(id).find((x) => payable(puzzle, node, x, pool));
     return new Set(o ? payPreview(puzzle, node, o, pool) : []);
   });
   // Arena's blue edge on every card of yours the player can use at this node: one with a play (hand, battlefield, graveyard),
   // or an untapped land that can tap for mana (the `mana` path of pick). A shadow, so nothing moves and no pile re-keys.
   // Gold wins: the dragged card, and the lands its pay preview taps, are gold instead.
   const playable = (seat: Seat, c: ViewCard, group: Picked[]) =>
-    !run && node.kind === "priority" && seat === "expert" && dragging !== c.id && !group.some((id) => glow.has(id as number)) &&
+    !busy && node.kind === "priority" && seat === "expert" && dragging !== c.id && !group.some((id) => glow.has(id as number)) &&
     (group.some((id) => cardOptions(puzzle, node, id as number).length > 0) ||
       (view.expert.battlefield.some((x) => x.id === c.id) && tappable(puzzle, c) && !group.every((id) => pool.includes(id as number))));
   const badTip = "Your tapped mana can't pay for this. Click a tapped land to untap it.";
   const unpayable = (id: number) => {
-    const own = pool.length ? spenders(id) : [];
+    const own = pool.length && !busy ? spenders(id) : [];
     return own.length > 0 && !own.some((o) => payable(puzzle, node, o, pool));
   };
 
@@ -312,13 +340,14 @@
 
   // Only a hand card with a cast or a land play can be dragged; an activate stays a click.
   const drag = (c: ViewCard) =>
-    !run && node.kind === "priority" && castOptions(puzzle, node, c.id).length
+    !busy && node.kind === "priority" && castOptions(puzzle, node, c.id).length
       ? {
           draggable: true,
           ondragstart: (e: DragEvent) => {
             if (frozen()) return e.preventDefault();
             dragging = c.id;
             hovered = null;
+            onpreview?.(null);
             e.dataTransfer?.setData("text/plain", "card");
           },
           ondragend: () => (dragging = null),
@@ -346,20 +375,22 @@
   // A drag closes the preview and keeps it shut, so it never shows a card other than the one being played.
   function hover(large: string | null) {
     hovered = large && dragging === null ? { at: here, src: large } : null;
+    onpreview?.(hovered?.src ?? null);
   }
 
   const toggle = (key: string) => (open = open.includes(key) ? open.filter((k) => k !== key) : [key]);
   // A card of yours castable from exile, the graveyard or the library (an adventure, flashback, impulse draw, plot, escape, the
   // top of the library) also sits at the hand's right end, tagged by where it is. Read from the graph's options, not from
   // keywords; a graveyard activation is no cast, so it keeps only its pile's glow. The pile keeps the card too.
+  // A card on an adventure is there always, castable or not (user, 2026-11-09: in a real puzzle a card on an adventure vanished when the mana ran
+  // short, so it never read as a card you could cast); the view says it is on an adventure, so no option is needed.
+  const offered = (c: ViewCard) => !busy && node.kind === "priority" && castOptions(puzzle, node, c.id).length > 0;
   const beside = $derived(
-    !run && node.kind === "priority"
-      ? (["exile", "graveyard", "library"] as const).flatMap((zone) =>
-          view.expert[zone]
-            .filter((c) => castOptions(puzzle, node, c.id).length > 0)
-            .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}` })),
-        )
-      : [],
+    (["exile", "graveyard", "library"] as const).flatMap((zone) =>
+      view.expert[zone]
+        .filter((c) => c.on_adventure || offered(c))
+        .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}` })),
+    ),
   );
   const exileTag = (c: ViewCard) =>
     c.on_adventure ? "on an adventure" : c.until_leaves != null ? `until ${cardName(view, c.until_leaves)} leaves` : undefined;
@@ -491,6 +522,7 @@
     count={group.length}
     tag={extra.tag}
     inPlay={find(view, c.id)?.zone === "battlefield"}
+    {compact}
     selected={n > 0}
     chosen={group.length > 1 ? n : 0}
     tgt={board && sel.has(c.id)}
@@ -609,6 +641,37 @@
   </section>
 {/snippet}
 
+{#snippet list(seat: Seat, zone: "graveyard" | "exile", key: string)}
+  {@const p = view[seat]}
+  {@const who = seat === "expert" ? "Your" : "The opponent's"}
+    <div class="zone-list popover">
+      <div class="zone-head">
+        <strong>{who} {zone}</strong>
+        <button type="button" class="btn" onclick={() => toggle(key)}>Close</button>
+      </div>
+      <div class="zone-cards">
+        {#each p[zone] as c (c.id)}{@render card(seat, c, { tag: zone === "exile" ? exileTag(c) : undefined })}{:else}<span class="none">Empty</span>{/each}
+      </div>
+    </div>
+{/snippet}
+
+<!-- A split board's piles as buttons in its lane, with each pile's data-zone, so a draw or a death still glides to it
+     (data-count: to its centre, without scaling). A library has no list to open, so its button is disabled. -->
+{#snippet counts(seat: Seat)}
+  {@const p = view[seat]}
+  <div class="counts" data-seat={seat}>
+    {#each ["library", "graveyard", "exile"] as const as zone}
+      {@const key = `${seat}-${zone}`}
+      <button type="button" class="count" class:diff={differs.includes(key)} data-zone={key} data-count disabled={zone === "library"} aria-label="{seat === "expert" ? "Your" : "The opponent's"} {zone}: {zone === "library" ? p.library_count : p[zone].length}" aria-expanded={zone === "library" ? undefined : open.includes(key)} onclick={() => toggle(key)}>
+        <span>{zone === "library" ? "Library" : zone === "exile" ? "Exile" : "Graveyard"}</span> <span class="n">{zone === "library" ? p.library_count : p[zone].length}</span>
+      </button>
+    {/each}
+    {#each ["graveyard", "exile"] as const as zone}
+      {#if open.includes(`${seat}-${zone}`)}{@render list(seat, zone, `${seat}-${zone}`)}{/if}
+    {/each}
+  </div>
+{/snippet}
+
 {#snippet zones(seat: Seat)}
   {@const p = view[seat]}
   {@const who = seat === "expert" ? "Your" : "The opponent's"}
@@ -620,7 +683,7 @@
     {#each ["graveyard", "exile"] as const as zone}
       {@const top = p[zone].at(-1)}
       {@const key = `${seat}-${zone}`}
-      {@const holds = !run && p[zone].some((c) => (board ? sel.has(c.id) : cardOptions(puzzle, node, c.id).length > 0))}
+      {@const holds = !busy && p[zone].some((c) => (board ? sel.has(c.id) : cardOptions(puzzle, node, c.id).length > 0))}
       {@const shown = open.includes(key) || (board && holds)}
       {@const img = top && imageFor(puzzle, top)}
       <div class="zone">
@@ -639,21 +702,12 @@
         </button>
         <span class="label">{zone === "exile" ? "Exile" : "Graveyard"}</span>
       </div>
-      {#if shown}
-        <div class="zone-list popover">
-          <div class="zone-head">
-            <strong>{who} {zone}</strong>
-            <button type="button" class="btn" onclick={() => toggle(key)}>Close</button>
-          </div>
-          <div class="zone-cards">
-            {#each p[zone] as c (c.id)}{@render card(seat, c, { tag: zone === "exile" ? exileTag(c) : undefined })}{:else}<span class="none">Empty</span>{/each}
-          </div>
-        </div>
-      {/if}
+      {#if shown}{@render list(seat, zone, key)}{/if}
     {/each}
   </div>
 {/snippet}
 
+{#if !show}
 <header class="topbar">
   {@render children?.()}
   <span class="pill">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
@@ -662,24 +716,47 @@
   </p>
   <Controls bind:walk bind:speed running={!!run} shown={run ? { from: run.from, frames: run.fs.slice(0, run.i + 1) } : undefined} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
 </header>
+{/if}
 
-<div class="arena">
+<div class="arena" class:display={!!show} class:compact>
   <div class="table" bind:this={table}>
-    <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows-you={fit.rows.expert} style:--rows-opp={fit.rows.opponent}>
+    <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--box={box === undefined ? undefined : `${box}px`} style:--cols={fit.cols} style:--rows-you={fit.rows.expert} style:--rows-opp={fit.rows.opponent}>
       {@render side("opponent")}
       <div class="centre" class:combat={fights.length > 0}>
         {#if hint}<span class="hint">{hint}</span>{/if}
-        {#if !run && !locked && node.kind === "end"}<button type="button" class="lock-centre" onclick={() => { stopRun(); onlock(); }}>Lock in my play</button>{/if}
+        {#if !busy && node.kind === "end"}<button type="button" class="lock-centre" onclick={() => { stopRun(); onlock(); }}>Lock in my play</button>{/if}
         {#if items.length}<div class="choice"><ChoicePanel {items} /></div>{/if}
       </div>
       {@render side("expert")}
     </div>
 
+    {#if compact}
+      <!-- Present whether or not the stack is empty, so the board's width never depends on it. Arrows reads the first
+           .stack-card; the label says what the item targets. -->
+      <aside class="lane" aria-label="The stack and piles" inert={!!run}>
+        {@render counts("opponent")}
+        <div class="lane-stack" aria-label="The stack">
+        {#each view.stack as item}
+          {@const img = imageFor(puzzle, { id: -1, name: item.name })}
+          {@const label = item.targets.length ? `→ ${item.targets.map((t) => cardName(view, t).replace(/^(your|the opponent's) /, "")).join(", ")}` : ""}
+          {@const kind = stackKind(item)}
+          <div class="lane-item">
+            <div class="stack-card" data-name={item.name}>
+              {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
+            </div>
+            {#if kind}<span class="lane-kind" title={stackName(item)}>{kind.short}</span>{/if}
+            {#if label}<span class="lane-label" title="{stackName(item)}: {label}">{label}</span>{/if}
+          </div>
+        {/each}
+        </div>
+        {@render counts("expert")}
+      </aside>
+    {:else}
     <aside class="rail">
       {@render zones("opponent")}
       <!-- The hover preview opens here, between the piles, over the stack while it shows: never over the board. -->
       <div class="middle" inert={!!run}>
-        {#if preview}<img class="preview" src={preview.src} alt="" />{/if}
+        {#if preview && !onpreview}<img class="preview" src={preview.src} alt="" />{/if}
         {#if view.stack.length}
           <div class="stack" aria-label="The stack">
             <div class="stack-cards" style:--n={view.stack.length - 1}>
@@ -692,10 +769,8 @@
             </div>
             <ol class="stack-text">
               {#each view.stack as item}
-                <li>
-                  {item.name} ({item.controller === "expert" ? "yours" : "opponent's"}){#if item.targets.length}
-                    targeting {item.targets.map((t) => cardName(view, t)).join(", ")}{/if}
-                </li>
+                {@const text = `${stackName(item)} (${item.controller === "expert" ? "yours" : "opponent's"})${item.targets.length ? ` targeting ${item.targets.map((t) => cardName(view, t)).join(", ")}` : ""}`}
+                <li title={text}>{text}</li>
               {/each}
             </ol>
           </div>
@@ -703,25 +778,28 @@
       </div>
       {@render zones("expert")}
       <div class="go">
-        {#if others.length}
-          <details class="others">
-            <summary class="btn">Other actions</summary>
-            <div class="popover">
-              {#each others as o (o.index)}<button type="button" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>{/each}
-            </div>
-          </details>
-        {/if}
-        {#if run}
-          <!-- Outside the inert parts: the one thing a click can do mid-run. -->
-          <button type="button" class="go-btn" disabled={!run.paused} onclick={() => advance()}>{run.paused ? `Continue${upNext ? ` to ${upNext}` : ""}` : "Playing…"}</button>
-        {:else if node.kind === "attackers"}
-          <button type="button" class="go-btn attack" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
-          <button type="button" class="sub" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
-        {:else if pass}
-          <button type="button" class="go-btn" onclick={() => take(pass)}>{describe(pass, node, puzzle)}</button>
+        {#if !show}
+          {#if others.length}
+            <details class="others">
+              <summary class="btn">Other actions</summary>
+              <div class="popover">
+                {#each others as o (o.index)}<button type="button" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>{/each}
+              </div>
+            </details>
+          {/if}
+          {#if run}
+            <!-- Outside the inert parts: the one thing a click can do mid-run. -->
+            <button type="button" class="go-btn" disabled={!run.paused} onclick={() => advance()}>{run.paused ? `Continue${upNext ? ` to ${upNext}` : ""}` : "Playing…"}</button>
+          {:else if node.kind === "attackers"}
+            <button type="button" class="go-btn attack" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
+            <button type="button" class="sub" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
+          {:else if pass}
+            <button type="button" class="go-btn" onclick={() => take(pass)}>{describe(pass, node, puzzle)}</button>
+          {/if}
         {/if}
       </div>
     </aside>
+    {/if}
 
     <Arrows {table} {view} />
 
@@ -734,6 +812,7 @@
     {/if}
   </div>
 
+  {#if !show}
   <section class="log" aria-label="What happened">
     <h2>What happened</h2>
     {#if log.length}
@@ -745,6 +824,7 @@
       <p class="none">Nothing yet. Your plays show up here.</p>
     {/if}
   </section>
+  {/if}
 </div>
 
 
@@ -770,6 +850,137 @@
     gap: 12px;
     align-items: start;
   }
+  /* Display mode has no log, so the table takes its column. */
+  .arena.display {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* A split Reveal board has no rail. A lane of fixed width at its right edge mirrors play's rail: the opponent's piles at the
+     top, the stack, yours at the bottom, all from the window alone. Its width is the stack card's or the buttons' (COUNT_W),
+     whichever is wider: Reveal's TS mirrors it (`lane`) with the 8px gap and the 6px side padding. Change them together. */
+  .compact .table {
+    --pile: clamp(2.4rem, 6.5vh, 4.6rem);
+    --stack-w: calc(var(--pile) * 0.9);
+    --lane: max(var(--stack-w), 4.6rem);
+    grid-template-columns: minmax(0, 1fr) var(--lane);
+    gap: 0 8px;
+    padding: 6px 6px 8px;
+    /* No slack to share: the cards are about 0.6 of play's, so the window-tall table would leave the rows (in card
+       widths, from `fit`) room that played out as a gap in each half. The table is as tall as its rows, which only grow
+       over the puzzle, so it still holds still. */
+    min-height: 0;
+  }
+  .counts {
+    position: relative;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  /* Buttons as the site's .btn: a border, a raised fill, a hand, a hover and a focus ring. Two lines, label over number. */
+  .count {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 2px 4px;
+    border: 1px solid #39404d;
+    border-radius: 6px;
+    background: var(--raised);
+    color: #e8ecf3;
+    font-size: 11px;
+    line-height: 13px;
+    cursor: pointer;
+  }
+  .count .n {
+    font-weight: 700;
+  }
+  .count:hover:not(:disabled) {
+    background: #2a313d;
+    border-color: #5a6578;
+  }
+  .count:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 1px;
+  }
+  .count:disabled {
+    cursor: default;
+  }
+  /* A count that differs from the other board's. */
+  .count.diff {
+    border-color: var(--diff);
+    color: var(--diff);
+  }
+  /* The list opens leftward over the board, from its seat's end of the lane. */
+  .counts .zone-list {
+    --w: 4.5rem;
+    left: auto;
+    right: calc(100% + 6px);
+    max-width: min(26rem, 60vw);
+  }
+  .counts[data-seat="opponent"] .zone-list {
+    top: 0;
+    bottom: auto;
+  }
+  .counts[data-seat="expert"] .zone-list {
+    top: auto;
+    bottom: 0;
+  }
+  /* The row is the board's, not the lane's content: contain: size keeps a deep stack from making the board taller. */
+  .lane {
+    contain: size;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .lane-stack {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  /* Centred between the two seats' piles, as play's rail centres the stack. The auto margins (not justify-content) keep a
+     deep stack scrollable from its top. */
+  .lane-stack > :first-child {
+    margin-top: auto;
+  }
+  .lane-stack > :last-child {
+    margin-bottom: auto;
+  }
+  .lane-item {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .lane .stack-card {
+    position: relative;
+    top: auto;
+    z-index: auto;
+    width: var(--stack-w);
+    height: calc(var(--stack-w) * 680 / 488);
+  }
+  .lane-kind {
+    font-size: 11px;
+    line-height: 13px;
+    font-weight: 600;
+    text-align: center;
+    max-width: 100%;
+  }
+  .lane-label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    max-width: 100%;
+    font-size: 11px;
+    line-height: 13px;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
   @media (max-width: 1200px) {
     .arena {
       grid-template-columns: minmax(0, 1fr);
@@ -782,7 +993,7 @@
      3.5rem is the page's top bar. */
   .table {
     position: relative;
-    min-height: calc(100vh - 3.5rem);
+    min-height: calc(100vh - 3.5rem - var(--chrome, 0px));
     box-sizing: border-box;
     display: grid;
     /* The piles take their size from the window, like your hand, so the rail is three of them wide. */
@@ -814,7 +1025,7 @@
     min-width: 0;
   }
   .side {
-    --w: max(2.5rem, min(14rem, calc(var(--width) / var(--cols)), calc((100vh - 3.5rem - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(2.5rem, min(14rem, calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - 3.5rem - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1177,13 +1388,19 @@
     justify-content: center;
     padding-top: 4px;
   }
+  /* The hand keeps one card size whatever it holds, so it never resizes as it empties or the board splits (the Reveal's
+     half-width boards). What doesn't fit overlaps by a negative margin, as Arena fans a big hand and the opponent's backs
+     do: each card's left strip (its name) still shows and a hovered card rises whole. --m is that margin, 8px at most; the
+     row is --width because 100% would be circular on this shrink-to-fit item, and --count includes the cards set apart. */
   .expert .hand {
-    /* Its own size, unless the row can't hold that many: never overlapped, since overlap would cover strips. */
-    --w: min(var(--hand), calc(var(--width) / var(--count, 8) - 8px));
+    --w: var(--hand);
+    --m: min(8px, calc((var(--width) - 0.8rem - var(--count) * var(--hand)) / (var(--count) - 1)));
     display: flex;
     justify-content: center;
-    gap: 8px;
     padding: 0.4rem 0 0;
+  }
+  .hand .fan + .fan {
+    margin-left: var(--m);
   }
   /* The fan: each card tilts by its distance from the middle and drops a little at the ends. */
   .fan {
@@ -1192,8 +1409,8 @@
     transition: translate 0.2s;
   }
   /* Set slightly apart, so a card from another zone never reads as one in hand. */
-  .apart {
-    margin-left: 0.8rem;
+  .hand .fan + .apart {
+    margin-left: calc(var(--m) + 0.8rem);
   }
   /* A hovered hand card rises until all of it shows. */
   .hand .fan:hover {
@@ -1390,9 +1607,10 @@
   /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
   /* Sized from the piles, as the rail is, so the stack fills most of the rail's width like the preview does, but no
      wider than lets two items and their text (1.56 card widths and about 3.2rem) fit the rail's middle, which is the
-     window's height less the top bar, the paddings and gaps, the phase button and two zones (17rem and 2.79 piles). */
+     window's height less the top bar, a Reveal's --chrome, the paddings and gaps, the phase button and two zones (17rem and
+     2.79 piles). Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
   .stack-cards {
-    --w: min(calc(var(--pile) * 2.4), calc((100vh - 20.25rem - var(--pile) * 2.79) / 1.56));
+    --w: min(calc(var(--pile) * 2.4), calc((100vh - var(--chrome, 0px) - 20.25rem - var(--pile) * 2.79) / 1.56));
     --h: calc(var(--w) * 680 / 488);
     --step: calc(var(--w) * 0.165);
     position: relative;
@@ -1423,6 +1641,15 @@
     background: #000a;
     font-size: 12px;
     list-style: none;
+  }
+  /* A long trigger's text would wrap to a third line and grow the middle row between frames (a stacked split board at a
+     stop); two lines is the most the row is sized for. The title holds the full text. */
+  .stack-text li {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
 
   /* The phase button: Arena's place at the bottom right, in the display face. */

@@ -1,4 +1,4 @@
-import type { Firing, Label, Option, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
+import type { Firing, Label, Option, Puzzle, PuzzleNode, StackItem, View, ViewCard } from "./puzzle";
 
 // The site holds no rules: this only words what the puzzle file says. Display and comparison read the same
 // words, so a change here changes what counts as "the same play" (see cardKey and describeKey).
@@ -18,6 +18,21 @@ const indexes = new WeakMap<View, Map<number, Found>>();
 // Forge pushes onto the front of its stack, so `stack[0]` is the top (the item that resolves next). Never read `.at(-1)`.
 export const top = (v: View) => v.stack[0];
 
+// What a stack item is, when it isn't a plain spell: the long form heads play's stack list and the lane's tooltip, the
+// short one fits the split boards' narrow lane. A copied ability (Strionic Resonator) is still an ability, so its kind
+// wins and only the long form adds "(copy)".
+export function stackKind(item: StackItem): { long: string; short: string } | null {
+  if (item.trigger) return { long: "Triggered ability", short: "Trigger" };
+  if (item.ability) return { long: "Activated ability", short: "Activated" };
+  return item.copy ? { long: "Copy", short: "Copy" } : null;
+}
+
+export const stackName = (item: StackItem) => {
+  const kind = stackKind(item);
+  if (!kind) return item.name;
+  return kind.long === "Copy" ? `Copy of ${item.name}` : `${kind.long}${item.copy ? " (copy)" : ""}: ${item.name}`;
+};
+
 export function find(view: View, id: Id): Found | undefined {
   let byId = indexes.get(view);
   if (!byId) {
@@ -32,19 +47,23 @@ export function find(view: View, id: Id): Found | undefined {
 // everywhere (cardKey builds on this, so both sides of a comparison strip alike).
 const NO_TOKEN = / Token$/;
 
-// An unknown ID stays visible as #id, so a bad label is noticed rather than hidden.
-export function cardName(view: View, id: Id): string {
-  if (id === "expert") return "you";
+// An unknown ID stays visible as #id, so a bad label is noticed rather than hidden. `seatless` is the Reveal's voice, which
+// names the player's own cards plainly and the player "yourself" (the table says who by its You and Expert columns); it is a
+// flag, not a rewrite of finished text, so a card named "Your Hoard" keeps its name.
+export function cardName(view: View, id: Id, seatless = false): string {
+  if (id === "expert") return seatless ? "yourself" : "you";
   if (id === "opponent") return "the opponent";
   const f = find(view, id);
   if (!f) return `#${id}`;
-  return f.card.hidden || !f.card.name ? "a hidden card" : `${f.seat === "expert" ? "your" : "the opponent's"} ${f.card.token ? f.card.name.replace(NO_TOKEN, "") : f.card.name}`;
+  if (f.card.hidden || !f.card.name) return "a hidden card";
+  const name = f.card.token ? f.card.name.replace(NO_TOKEN, "") : f.card.name;
+  return f.seat === "expert" ? (seatless ? name : `your ${name}`) : `the opponent's ${name}`;
 }
 
 // A name ending in s takes a bare apostrophe ("Sentries' trigger"). Every log and prompt possessive of a card name goes through here.
 export const possessive = (name: string) => (name.endsWith("s") ? `${name}'` : `${name}'s`);
 
-export const firingText = (f: Firing) => `${f.player === "expert" ? "Your" : "The opponent's"} ${possessive(f.card.replace(NO_TOKEN, ""))} trigger`;
+export const firingText = (f: Firing, seatless = false) => `${f.player === "expert" ? (seatless ? "" : "Your ") : "The opponent's "}${possessive(f.card.replace(NO_TOKEN, ""))} trigger`;
 
 const plain = (view: View, id: Id) => find(view, id)?.card.name ?? cardName(view, id);
 
@@ -120,11 +139,13 @@ function lasting(view: View, c: ViewCard, plusOnes = true): string[] {
 }
 
 // Also lists keywords the card doesn't print: the view can't tell them from printed ones, and attack matching
-// (Task 6a) relies on seeing a granted Flying.
-export function cardText(p: Puzzle, view: View, id: Id): string {
-  const base = cardName(view, id);
-  const c = find(view, id)?.card;
-  if (!c || c.hidden) return base;
+// (Task 6a) relies on seeing a granted Flying. Only a permanent has a state worth naming: a card in hand, a graveyard
+// or exile is its bare name, so the shared callers (interact.ts, mana.ts, Board's stack key) match it by name there.
+export function cardText(p: Puzzle, view: View, id: Id, seatless = false): string {
+  const base = cardName(view, id, seatless);
+  const found = find(view, id);
+  const c = found?.card;
+  if (!c || c.hidden || found.zone !== "battlefield") return base;
   const printed = printedPT(p, c);
   const differs = isCreature(c) && (!printed || printed[0] !== String(c.power) || printed[1] !== String(c.toughness));
   return wrap(base, [
@@ -179,6 +200,7 @@ const SLOTS = [
   ["end", "end step", /END_OF_TURN/],
 ] as const;
 
+export const SLOT_ORDER = SLOTS.map(([slot]) => slot);
 export const SLOT_TEXT: Record<string, string> = Object.fromEntries(SLOTS.map(([slot, text]) => [slot, text]));
 
 const COMBAT = ["before_blocks", "blocks", "first_strike", "after_damage"];
@@ -240,7 +262,7 @@ function render(label: Label, v: View, ref: Ref, n?: PuzzleNode, asked = false):
     case "activate":
       return `Activate ${plain(v, l.card)}: ${l.ability}`;
   }
-  if (l.targets) return `Target ${names(l.targets)}`;
+  if (l.targets) return l.targets.length ? `Target ${names(l.targets)}` : "No target";
   if (l.modes) return `Choose: ${l.modes.join("; ")}`;
   if (l.use) return `Pay with ${names(l.use.map((u: { card: number }) => u.card))}${l.float ? ` (float ${l.float.join(", ")})` : ""}`;
   if (l.attackers) return l.attackers.length ? `Attack with ${names(l.attackers)}` : "No attack";
@@ -258,7 +280,7 @@ function render(label: Label, v: View, ref: Ref, n?: PuzzleNode, asked = false):
 }
 
 // describe takes the puzzle only because cardText needs it for the printed P/T.
-export const describe = (o: Option, n: PuzzleNode, p: Puzzle, asked = false) => render(o.label, n.state, (v, id) => cardText(p, v, id), n, asked);
+export const describe = (o: Option, n: PuzzleNode, p: Puzzle, asked = false, seatless = false) => render(o.label, n.state, (v, id) => cardText(p, v, id, seatless), n, asked);
 
 export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state, cardKey, n);
 
@@ -293,3 +315,6 @@ export function prompt(n: PuzzleNode): string {
       return `Choose (${n.kind})`;
   }
 }
+
+// The five marks the Reveal's graph labels a turn with; combat's steps are one mark, and the untap-to-draw steps another.
+export const phaseGroup = (step: number) => (step < 3 ? "Beginning" : step === 3 ? "Main 1" : step < 9 ? "Combat" : step === 9 ? "Main 2" : "End");

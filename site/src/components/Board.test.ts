@@ -2,12 +2,13 @@ import "../test/resize"; // before Board mounts: bind:clientWidth needs ResizeOb
 import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SPEEDS } from "../lib/play";
+import { SPEEDS, type Frame } from "../lib/play";
 import { choose, start, type Walk } from "../lib/walk";
 import { card, fixture, hidden, info, land, manaPuzzle, node, puzzle, view, withStops } from "../test/fixture";
-import type { Option, Puzzle, PuzzleNode, RunStep, ViewCard } from "../lib/puzzle";
+import type { Option, Puzzle, PuzzleNode, RunStep, View, ViewCard } from "../lib/puzzle";
 import { CARD_BACK } from "../lib/interact";
 import Board from "./Board.svelte";
+import source from "./Board.svelte?raw";
 
 let target: HTMLElement;
 let app: object;
@@ -264,7 +265,7 @@ describe("Board", () => {
     });
 
     it("glows a hand card with a cast option, and not one with none", () => {
-      render([], small({ expert: { hand: [card(31, "Aura"), card(32, "Aura", { power: 3 })] } }, cast(31)));
+      render([], small({ expert: { hand: [card(31, "Aura"), card(32, "Wand")] } }, cast(31)));
       expect(lit(31)).toBe(true);
       expect(lit(32)).toBe(false);
     });
@@ -334,6 +335,12 @@ describe("Board", () => {
       expect(beside(31)).toBeNull();
       click(beside(32)!.querySelector("button"));
       expect(r.walk.path).toEqual([0]);
+    });
+
+    it("always shows a card on an adventure beside the hand, unlit where its cast isn't offered", () => {
+      render([], small({ expert: { exile: [card(32, "Aura", { on_adventure: true })] } }));
+      expect(beside(32)!.textContent).toContain("On an adventure");
+      expect(beside(32)!.classList.contains("playable")).toBe(false);
     });
 
     it("lets it be dragged like a hand card", () => {
@@ -748,10 +755,16 @@ describe("Board mana", () => {
   });
 });
 
+// A damage node like the expert's whose Giant is unblocked: the blocks differ from the real ones, which is what makes them simulated.
+const unblocked = (p: Puzzle) => {
+  const real = p.nodes.find((n) => n.id === 14)!;
+  p.nodes.push({ ...structuredClone(real), id: 90, state: { ...structuredClone(real.state), combat: real.state.combat.map((c) => ({ ...c, blockers: [] })) } });
+  return 90;
+};
 describe("Board log, simulated blocks", () => {
   const SIM = "Blocks simulated by Forge's AI: the real opponent never faced this board";
   const noShock = structuredClone(fixture);
-  noShock.nodes.find((n) => n.id === 45)!.options.push({ index: 2, label: { attackers: [4, 8] }, child: 14, blocks: { 4: [], 8: [20] } });
+  noShock.nodes.find((n) => n.id === 45)!.options.push({ index: 2, label: { attackers: [4, 8] }, child: unblocked(noShock), blocks: { 4: [], 8: [20] } });
   const lines = () => [...target.querySelectorAll(".log li")].map((li) => li.textContent);
 
   it("says so once, right after the attack step, when the user's board at blocks was never the real one", () => {
@@ -784,6 +797,7 @@ describe("Board log, fired triggers", () => {
   it("lists an attack's triggers right after the attackers, before the blocks and the damage", () => {
     const p = structuredClone(fixture);
     const attack = { index: 2, label: { attackers: [4, 8] }, child: 14, blocks: { 4: [], 8: [20] }, fired: [{ player: "expert" as const, card: "Nighthowl Pursuer" }] };
+    attack.child = unblocked(p);
     p.nodes.find((n) => n.id === 45)!.options.push(attack);
     render([1, 1, 2, 0, 0], p);
     const lines = [...target.querySelectorAll(".log li")].map((li) => li.textContent!);
@@ -1760,5 +1774,230 @@ describe("Board autoplay", () => {
     expect(target.querySelector(".controls .pulse")).toBeNull();
     click(centre);
     expect(onlock).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Board display mode", () => {
+  type Show = { frame: Frame; animate: boolean };
+  const stateOf = (id: number) => fixture.nodes.find((n) => n.id === id)!.state;
+  const framed = (v: View, animate = false): Show => ({ frame: { view: v, edge: 0, final: true }, animate });
+
+  // Mounted as Reveal will: the walk stays the one the page holds, and `show` moves under a live Board.
+  function display(shown: Show, p: Puzzle = fixture, extra: { compact?: boolean; onpreview?: (src: string | null) => void; differs?: string[] } = {}) {
+    const held = new SvelteMap<string, unknown>([["walk", start(p)], ["show", shown]]);
+    target = document.body.appendChild(document.createElement("div"));
+    app = mount(Board, {
+      target,
+      props: {
+        get walk() { return held.get("walk") as Walk; },
+        set walk(w: Walk) { held.set("walk", w); },
+        get show() { return held.get("show") as Show; },
+        onlock: () => {},
+        ...extra,
+      },
+    });
+    flushSync();
+    return { get walk() { return held.get("walk") as Walk; }, set show(s: Show) { held.set("show", s); flushSync(); } };
+  }
+  const hoverCard = (id: number) => {
+    cardEl(id).dispatchEvent(new MouseEvent("mouseenter"));
+    flushSync();
+  };
+
+  it("in display mode draws the given frame and nothing to act with", () => {
+    const r = display(framed(stateOf(9)));
+    expect(cardEl(8)).not.toBeNull();
+    expect(cardEl(20)).not.toBeNull();
+    for (const sel of [".controls", ".log", ".go-btn", ".topbar", ".menu", "[data-card] button"]) expect(target.querySelector(sel), sel).toBeNull();
+    expect(r.walk.path).toEqual([]);
+  });
+
+  it("in display mode shows the hover preview, and drops it on a new frame", () => {
+    const r = display(framed(stateOf(9)));
+    hoverCard(4);
+    expect(target.querySelector(".preview")).not.toBeNull();
+    r.show = framed(stateOf(20));
+    expect(target.querySelector(".preview")).toBeNull();
+  });
+
+  // Reveal rebuilds `show` on every beat, for a board whose frame stayed the same too; the card under the pointer is still there.
+  it("in display mode keeps the hover when the same frame comes again", () => {
+    const first = framed(stateOf(9));
+    const r = display(first);
+    hoverCard(4);
+    r.show = { frame: first.frame, animate: true };
+    expect(target.querySelector(".preview")).not.toBeNull();
+  });
+
+  it("in display mode follows a new frame", () => {
+    const r = display(framed(stateOf(9)));
+    expect(target.querySelector('[data-card="20"]')).not.toBeNull();
+    r.show = framed(stateOf(20));
+    expect(target.querySelector('[data-card="20"]')).toBeNull();
+    expect(target.querySelector('[data-card="60"]')).not.toBeNull();
+  });
+
+  it("in display mode keeps a sampled card's mark", () => {
+    const v = view({ expert: { exile: [card(70, "Shock", { sampled: true })] } });
+    display(framed(v));
+    click(target.querySelector('[data-zone="expert-exile"]'));
+    expect(cardEl(70).textContent).toContain("simulated");
+  });
+
+  // A split Reveal board has no rail: its lane holds the opponent's piles as buttons, the stack, then yours.
+  const compactBoard = (v: View, extra: { onpreview?: (src: string | null) => void; differs?: string[] } = {}) => display(framed(v), fixture, { compact: true, ...extra });
+
+  it("compact: no rail; the lane holds the opponent's count buttons, the stack, then yours, each with its data-zone", () => {
+    display(framed(stateOf(9)));
+    expect(target.querySelector(".arena")!.classList.contains("compact")).toBe(false);
+    expect(target.querySelector(".rail")).not.toBeNull();
+    expect(target.querySelector(".counts")).toBeNull();
+    unmount(app);
+    target.remove();
+    compactBoard(stateOf(9));
+    expect(target.querySelector(".arena")!.classList.contains("compact")).toBe(true);
+    for (const sel of [".rail", ".zones", ".go", ".pile"]) expect(target.querySelector(sel), sel).toBeNull();
+    const lane = target.querySelector(".table > .lane")!;
+    const keys = ["opponent-library", "opponent-graveyard", "opponent-exile", "expert-library", "expert-graveyard", "expert-exile"];
+    const counts = keys.map((key) => lane.querySelector(`button.count[data-zone="${key}"]`)!);
+    counts.forEach((c, i) => expect(c, keys[i]).not.toBeNull());
+    expect(counts.map((c) => c.textContent!.replace(/\s+/g, " ").trim().replace(/ \d+$/, ""))).toEqual(["Library", "Graveyard", "Exile", "Library", "Graveyard", "Exile"]);
+    const stack = lane.querySelector(".lane-stack")!;
+    const before = (x: Element, y: Element) => !!(x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(counts[2], stack) && before(stack, counts[3])).toBe(true);
+    expect(target.querySelector(".counts")!.closest(".main")).toBeNull();
+  });
+
+  it("compact: a count opens its list", () => {
+    compactBoard(view({ expert: { graveyard: [card(70, "Shock")] } }));
+    const count = target.querySelector('.lane [data-zone="expert-graveyard"]')!;
+    expect(count.textContent).toContain("1");
+    expect(target.querySelector(".zone-list")).toBeNull();
+    click(count);
+    expect(target.querySelector(".lane .zone-list [data-card='70']")).not.toBeNull();
+    click(count);
+    expect(target.querySelector(".zone-list")).toBeNull();
+  });
+
+  it("compact: a count that differs from the other board's is tinted", () => {
+    compactBoard(stateOf(9), { differs: ["opponent-graveyard"] });
+    expect([...target.querySelectorAll(".lane .diff")].map((e) => e.getAttribute("data-zone"))).toEqual(["opponent-graveyard"]);
+  });
+
+  it("the stack lane is present when the stack is empty, and labels each item with its targets", () => {
+    compactBoard(view());
+    expect(target.querySelector(".lane")).not.toBeNull();
+    expect(target.querySelector(".lane .stack-card")).toBeNull();
+    unmount(app);
+    target.remove();
+    const stacked = view({
+      stack: [{ name: "Shock", controller: "expert", targets: [20] }, { name: "Fae Adventurer", controller: "expert", targets: [] }],
+      opponent: { battlefield: [card(20, "Grizzly Bears")] },
+    });
+    compactBoard(stacked);
+    const items = [...target.querySelectorAll(".lane .lane-item")];
+    expect(items.map((i) => i.querySelector(".lane-label")?.textContent ?? null)).toEqual(["→ Grizzly Bears", null]);
+    expect(items.map((i) => i.querySelector(".stack-card")!.getAttribute("data-name"))).toEqual(["Shock", "Fae Adventurer"]);
+  });
+
+  it("the stack lane shows an item's kind in its own element above the label; spells get none", () => {
+    compactBoard(view({
+      stack: [
+        { name: "Wolf", controller: "opponent", targets: [20], trigger: true },
+        { name: "Prodigal Sorcerer", controller: "expert", targets: [], ability: true },
+        { name: "Shock", controller: "expert", targets: [] },
+      ],
+      opponent: { battlefield: [card(20, "Grizzly Bears")] },
+    }));
+    const items = [...target.querySelectorAll(".lane .lane-item")];
+    expect(items.map((i) => i.querySelector(".lane-kind")?.textContent ?? null)).toEqual(["Trigger", "Activated", null]);
+    expect(items.map((i) => i.querySelector(".lane-label")?.textContent ?? null)).toEqual(["→ Grizzly Bears", null, null]);
+    expect(items[0].querySelector(".lane-label")!.getAttribute("title")).toBe("Triggered ability: Wolf: → Grizzly Bears");
+    expect(items[1].querySelector(".lane-kind")!.getAttribute("title")).toBe("Activated ability: Prodigal Sorcerer");
+  });
+
+  it("play's stack list says triggered or activated ability, or a copy", () => {
+    display(framed(view({
+      stack: [
+        { name: "Wolf", controller: "opponent", targets: [], trigger: true },
+        { name: "Shock", controller: "expert", targets: [20], copy: true },
+        { name: "Shock", controller: "expert", targets: [20] },
+      ],
+      opponent: { battlefield: [card(20, "Grizzly Bears")] },
+    })));
+    const lines = [...target.querySelectorAll(".stack-text li")].map((li) => li.textContent!.replace(/\s+/g, " ").trim());
+    expect(lines).toEqual([
+      "Triggered ability: Wolf (opponent's)",
+      "Copy of Shock (yours) targeting the opponent's Grizzly Bears",
+      "Shock (yours) targeting the opponent's Grizzly Bears",
+    ]);
+    // The rail clamps an item to two lines, so the full text rides in its title.
+    expect([...target.querySelectorAll(".stack-text li")].map((li) => li.getAttribute("title"))).toEqual(lines);
+  });
+
+  it("onpreview gets the hovered card, and null on leave and on a new frame; no preview drawn", () => {
+    const seen: (string | null)[] = [];
+    const r = compactBoard(stateOf(9), { onpreview: (src) => seen.push(src) });
+    hoverCard(4);
+    expect(seen.length).toBe(1);
+    expect(seen[0]).toMatch(/^https:\/\/cards\.scryfall\.io\//);
+    expect(target.querySelector(".preview")).toBeNull();
+    cardEl(4).dispatchEvent(new MouseEvent("mouseleave"));
+    expect(seen.at(-1)).toBeNull();
+    hoverCard(4);
+    r.show = framed(stateOf(20));
+    expect(seen.at(-1)).toBeNull();
+    expect(seen.length).toBe(4);
+  });
+
+  it("in display mode never starts the opening run", () => {
+    vi.useFakeTimers();
+    try {
+      const p = puzzle([node(0, "priority", view({ phase: "MAIN1" }), [[0, { action: "pass" }, 1], [1, { action: "pass" }, 1]]), node(1, "end", view())], {
+        root_start: view({ phase: "UPKEEP" }),
+        root_steps: [{ kind: "phase", phase: "MAIN1", diff: { phase: "MAIN1" } }],
+      });
+      const r = display(framed(p.nodes[0].state), p);
+      expect(target.querySelector(".now")!.getAttribute("title")).toBe("Main 1");
+      vi.advanceTimersByTime(5000);
+      flushSync();
+      expect(target.querySelector(".now")!.getAttribute("title")).toBe("Main 1");
+      expect(r.walk.path).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+// A Reveal board sits under the page's bar, a head and a captions block: it passes their height as --chrome, which the table's
+// height and its card width's height cap take off (so the hand shows whole). Play sets none, so nothing changes there.
+describe("Board in a Reveal's window", () => {
+  const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+  it("takes --chrome off the table's height and the card width's height cap, defaulting to none", () => {
+    expect(style).toMatch(/\.table\s*\{[^}]*min-height:\s*calc\(100vh - 3\.5rem - var\(--chrome, 0px\)\)/);
+    expect(style).toMatch(/\.side\s*\{[^}]*100vh - 3\.5rem - var\(--chrome, 0px\)/);
+  });
+  // At stop 2->3 of a stacked split (a real puzzle at 1280x720) the Expert's board grew 664 -> 731px: a spell on the stack made
+  // .stack-cards 192px, taller than the 177px of rail the table's chrome-reduced height left it, and an auto-height row
+  // grows to its rail's content. The stack's width cap assumed a window-tall table, so it must take --chrome off too.
+  it("the stack's card width takes --chrome off the window height, as the table does", () => {
+    expect(style).toMatch(/\.stack-cards\s*\{[^}]*100vh - var\(--chrome, 0px\) - 20\.25rem/);
+  });
+  it("a split board's table is as tall as its rows, and its stack is centred between the piles", () => {
+    expect(style).toMatch(/\.compact \.table\s*\{[^}]*min-height:\s*0/);
+    expect(style).toMatch(/\.lane-stack > :first-child\s*\{[^}]*margin-top:\s*auto/);
+    expect(style).toMatch(/\.lane-stack > :last-child\s*\{[^}]*margin-bottom:\s*auto/);
+  });
+});
+
+// Your hand keeps one card width at any count (Arena), and overlaps by a negative margin when the row can't hold it, as the
+// opponent's backs do. 100% would be circular on the shrink-to-fit .hand, so the row is measured with --width.
+describe("your hand's size", () => {
+  const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+  it("is --hand whatever the count, and overlaps instead of shrinking", () => {
+    expect(style).toMatch(/\.expert \.hand\s*\{[^}]*--w:\s*var\(--hand\);/);
+    expect(style).toMatch(/\.expert \.hand\s*\{[^}]*--m:\s*min\(8px, calc\(\(var\(--width\) - 0\.8rem - var\(--count\) \* var\(--hand\)\) \/ \(var\(--count\) - 1\)\)\)/);
+    expect(style).toMatch(/\.hand \.fan \+ \.fan\s*\{[^}]*margin-left:\s*var\(--m\)/);
+    expect(style).toMatch(/\.hand \.fan \+ \.apart\s*\{[^}]*margin-left:\s*calc\(var\(--m\) \+ 0\.8rem\)/);
   });
 });

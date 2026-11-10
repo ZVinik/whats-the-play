@@ -183,6 +183,13 @@ describe("events", () => {
     expect(events(view(), milled)).toEqual(["You milled Wolf"]);
   });
 
+  it("words life and names seatlessly for the Reveal: Life, no seat on the player's cards, hidden discards counted", () => {
+    const before = view({ expert: { battlefield: [card(1, "Giant")] }, opponent: { hand: [hidden(11), hidden(12)] } });
+    const after = view({ expert: { life: 18, graveyard: [card(1, "Giant")] }, opponent: { life: 17, hand: [hidden(11)], graveyard: [hidden(12)] } });
+    expect(steps(before, after).rest).toEqual(["Your Giant died", "The opponent discarded 1 card", "You: 20 → 18", "The opponent: 20 → 17"]);
+    expect(steps(before, after, { seatless: true }).rest).toEqual(["Giant died", "The opponent discarded 1 card", "Life: 20 → 18", "The opponent: 20 → 17"]);
+  });
+
   it("does not call a resolved spell a mill", () => {
     expect(events(view(), view({ expert: { graveyard: [card(3, "Shock")] } }))).toEqual([]);
   });

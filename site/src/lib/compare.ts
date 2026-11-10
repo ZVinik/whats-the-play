@@ -1,7 +1,7 @@
 import { entries, events } from "./events";
 import type { Label, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
 import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, phaseStep, possessive, slotList, slotOf, SLOT_TEXT, top, type Seat } from "./text";
-import { nodesOf } from "./walk";
+import { applyStep, nodesOf } from "./walk";
 
 export type Decision = {
   kind: "land" | "cast" | "activate" | "attack" | "damage" | "choice";
@@ -10,6 +10,8 @@ export type Decision = {
   step: number; // path position of the option that started it
   details: string[]; // describeKey texts: what is compared
   shown: string[]; // the matching describe texts: what is displayed
+  told: string[]; // the same choices in the Reveal's seatless voice; an attack's is its attackers' names alone, without the keywords `shown` carries
+  named?: string; // a play's card in that voice (a land's, a cast's or an activation's)
   outcome?: string; // set for decisions graded by outcome only (damage, trigger order)
   guessed?: string[]; // choices over cards the real game didn't show: displayed, never compared
   ungraded?: "guessed" | "uncompared"; // uncompared: a choice the real game never recorded, whichever side made it
@@ -24,6 +26,7 @@ export type Row = {
   you?: Decision;
   expert?: Decision;
   note: string;
+  why: string; // the grading reasons within `note` alone: what the chips and the label already say is left out
   counted: boolean;
 };
 
@@ -52,10 +55,14 @@ const unseen = (v: View) =>
 
 const whose = (player: string) => (player === "expert" ? "your" : "the opponent's");
 
-// Only a firing's `source` says which trigger a choice belongs to; a spell's choice names the stack top before the pass,
-// else the spell on the node's own stack.
-function choiceName(n: PuzzleNode, passed: PuzzleNode | null): string {
+// Only a firing's `source` says which trigger a choice belongs to. Else a choice made while casting is the spell's (Forge
+// stacks it after its targets, so the node's own stack is empty; `run` ends `casting` at the next priority action, at
+// another phase, and at a stack top that is neither the spell nor the item it answered), else a resolution choice names the stack top before the pass, else the
+// spell on the node's own stack. grade.py `_choice_key` mirrors this order, so grade and page skip the
+// same decisions; change one and the other.
+function choiceName(n: PuzzleNode, casting: string | null, passed: PuzzleNode | null): string {
   if (n.source) return `${whose(n.source.player)} ${possessive(n.source.card)} trigger`;
+  if (casting) return `your ${casting}`;
   const item = top((passed ?? n).state) ?? top(n.state);
   return item ? `${whose(item.controller)} ${item.name}` : n.kind;
 }
@@ -98,6 +105,9 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
   const out: Decision[] = [];
   let cur: Decision | null = null;
   let passed: PuzzleNode | null = null; // the node whose pass led here: a resolution choice is named from its stack
+  let casting: string | null = null; // the spell being cast: its targets and costs are named by it until its cast ends
+  let castPhase = "";
+  let castOver: string | undefined; // the stack top the cast answered: it stays on top while the cast's choices are made
 
   path.forEach((index, i) => {
     const n = nodes[i];
@@ -105,10 +115,16 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
     const option = n.options.find((o) => o.index === index)!;
     const label = option.label;
     const start = (kind: Decision["kind"], name: string) => {
-      const d: Decision = { kind, name, phase: n.phase ?? v.phase, step: i, details: [], shown: [] };
+      const d: Decision = { kind, name, phase, step: i, details: [], shown: [], told: [] };
       out.push(d);
       return d;
     };
+    // The cast ends when anything else begins. A spell's own choices never cross these: while it is cast the node's stack
+    // is empty, and the permanent's own enter-the-battlefield trigger on the stack bears its name. Checked before
+    // `choiceName` on every node, so a later trigger or a combat choice is named by itself. grade.py `_casting` mirrors it.
+    const phase = n.phase ?? v.phase;
+    const stacked = top(v);
+    if (n.kind === "priority" || phase !== castPhase || (stacked && stacked.name !== casting && stacked.name !== castOver)) casting = null;
     const guess = [...labelIds(label)].some((id) => unseen(v).has(id));
 
     if (n.kind === "priority") {
@@ -119,8 +135,10 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
       const c = find(v, label.card!)?.card;
       const full = cardName(v, label.card!);
       cur = start(KIND[label.action as keyof typeof KIND], label.face && c?.name ? full.replace(c.name, label.face) : full);
+      cur.named = label.face ?? c?.name ?? cardName(v, label.card!, true);
       if (guess) cur.ungraded = "guessed";
       passed = null;
+      if (label.action !== "play_land") [casting, castPhase, castOver] = [label.face ?? c?.name ?? null, phase, top(v)?.name];
       return;
     }
     if (n.kind === "payment") return;
@@ -143,7 +161,7 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
     }
     // Anything else after a decision (an exert, a mode) belongs to it; after a pass or a damage step it is a new one.
     // The attack ends with its attackers node: a choice after combat damage with no pass between is its own Decision.
-    const name = choiceName(n, passed);
+    const name = choiceName(n, casting, passed);
     const count = (seen.get(`${n.kind}|${name}`) ?? 0) + 1;
     seen.set(`${n.kind}|${name}`, count);
     const key = `${n.kind}|${name}|${count}`;
@@ -157,17 +175,19 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
     // Every option of an alike group compares as the first one, so equal() holds across the group; `shown` stays its own.
     const group = n.alike?.find((g) => g.includes(index));
     const keyed = group ? n.options.find((o) => o.index === group[0])! : option;
-    let [details, shown] = [[describeKey(keyed, n)], [describe(option, n, p, true)]];
+    let [details, shown, told] = [[describeKey(keyed, n)], [describe(option, n, p, true)], [describe(option, n, p, true, true)]];
     if (group) d.alike = true;
     if (n.kind === "attackers") {
       const ids = [...(label.attackers ?? [])].sort((a, b) => cardKey(v, a).localeCompare(cardKey(v, b)));
-      [details, shown] = ids.length ? [ids.map((id) => cardName(v, id)).sort(), ids.map((id) => cardText(p, v, id))] : [["no attack"], ["no attack"]];
+      [details, shown, told] = ids.length
+        ? [ids.map((id) => cardName(v, id)).sort(), ids.map((id) => cardText(p, v, id)), ids.map((id) => cardName(v, id, true)).sort()]
+        : [["no attack"], ["no attack"], ["no attack"]];
       // A guessed counter target would make every attack after it look like a different board.
       const plusOnes = !p.guessed?.includes("counter_target");
       d.board = [...new Set(n.options.flatMap((o) => o.label.attackers ?? []))].map((id) => cardKey(v, id, plusOnes)).sort();
     }
     if (guess) (d.guessed ??= []).push(...shown);
-    else [d.details.push(...details), d.shown.push(...shown)];
+    else [d.details.push(...details), d.shown.push(...shown), d.told.push(...told)];
   });
   return out;
 }
@@ -204,12 +224,18 @@ function pair(us: Decision[], es: Decision[]): Map<Decision, Decision> {
 const [ATTACKERS, BLOCKERS] = [phaseStep("DECLARE_ATTACKERS"), phaseStep("DECLARE_BLOCKERS")];
 const phaseOf = (n: PuzzleNode) => phaseStep(n.phase ?? n.state.phase);
 
-// Blocks are compared as cards, not node IDs, so a different land tapped earlier doesn't make them differ. Only a
-// node at the Blockers step or later counts: the declare-attackers priority node can show attackers with `blockers: []`
-// before any block exists.
-function blocksOf(nodes: PuzzleNode[], attack: Decision): string {
-  const v = nodes.slice(attack.step + 1).find((x) => phaseOf(x) >= BLOCKERS && x.state.combat.length)?.state;
-  return JSON.stringify(v?.combat.flatMap((c) => c.blockers.map((b) => `${cardKey(v, c.attacker)} < ${cardKey(v, b)}`)).sort() ?? []);
+// Blocks are compared as cards, not node IDs, so a different land tapped earlier doesn't make them differ. A line that ends at its attack has no node past the blocks, only the attack edge's blockers step, so the blocks are read
+// from the steps' views, as the Reveal's footnote reads them from its frames (`blockKey` is the one reading both).
+export const blockKey = (v?: View) => JSON.stringify(v?.combat.flatMap((c) => c.blockers.map((b) => `${cardKey(v, c.attacker)} < ${cardKey(v, b)}`)).sort() ?? []);
+
+// The steps come first; a puzzle whose edges carry none falls back on the first node at the blockers step or later (the
+// declare-attackers node can show attackers with `blockers: []` before any block exists).
+function blocksOf(nodes: PuzzleNode[], path: number[], attack: Decision): string {
+  for (let i = attack.step; i < path.length; i++) {
+    let v = nodes[i].state;
+    for (const s of nodes[i].options.find((o) => o.index === path[i])?.steps ?? []) if (((v = applyStep(v, s)), s.kind === "blockers")) return blockKey(v);
+  }
+  return blockKey(nodes.slice(attack.step + 1).find((x) => phaseOf(x) >= BLOCKERS && x.state.combat.length)?.state);
 }
 
 const minus = (a: string[], b: string[]) => {
@@ -220,7 +246,7 @@ const list = (h: string[]) => (h.length ? h.join(", ") : "nothing");
 
 // Never silently absent (user, 2026-11-01): where the user's held-up plays aren't known, the row says so.
 function heldRow(p: Puzzle, end: PuzzleNode): Row {
-  const row = (status: Row["status"], note: string, counted = false): Row => ({ status, note, counted });
+  const row = (status: Row["status"], note: string, counted = false): Row => ({ status, note, why: note, counted });
   const expert = p.held_up;
   if (expert === null) {
     const unpriced = [...new Set([...p.held_unpriced, ...(end.held_unpriced ?? [])])];
@@ -239,7 +265,7 @@ function heldRow(p: Puzzle, end: PuzzleNode): Row {
 
 // A tapped land is ignored (which land paid is payment); a creature, mana rock or Treasure still counts. The view has
 // no types, so the card data says what is a land; an animated land (it has power) still counts.
-function endKey(p: Puzzle, v: View): string {
+export function endKey(p: Puzzle, v: View): string {
   const flat = { ...v };
   for (const s of SEATS) {
     const side: Record<string, unknown> = { ...v[s] };
@@ -258,23 +284,27 @@ export function blocksStep(nodes: PuzzleNode[], attack: Decision): number {
   return next < 0 ? nodes.length - 1 : next - 1;
 }
 
-const untapped = (p: Puzzle, v: View, s: Seat) => v[s].battlefield.filter((c) => !c.tapped && !isCreature(c) && c.name && p.cards[c.name]?.land).length;
+const [END_COMBAT, MAIN2] = [phaseStep("COMBAT_END"), phaseStep("MAIN2")];
 
-// Whether the opponent's blocks on this path are the recorded ones: the real opponent only faced the expert's board
-// at blocks. Open mana counts (a blocker's decision reads it) though which land paid does not. Null while there is
-// no attack to judge, or none on the expert's line to compare with.
+// How combat ended: who died and both life totals, read at the first node past the end of combat (main 2 or later,
+// before any main 2 play). The end of the turn would let a main 2 drain or recast change what the combat did.
+function combatEnd(nodes: PuzzleNode[], attack: Decision): string {
+  const end = nodes.find((n, i) => i > attack.step && phaseOf(n) > END_COMBAT) ?? nodes[nodes.length - 1];
+  const died = events(nodes[attack.step].state, end.state).filter((l) => / died$/.test(l)).sort();
+  return JSON.stringify([died, SEATS.map((s) => end.state[s].life)]);
+}
+
+// Whether the opponent's blocks on this path count as the recorded ones (user, 2026-11-09): the same attack, each
+// attacker blocked by the same cards, and the same creatures dead and the same life totals when combat ends. The rest of
+// the board at blocks (hand, summoning-sick creatures, open mana) does not matter: when the blocks and their result
+// match, it is the real game's combat whatever else differed. Null while there is no attack to judge, or none on the
+// expert's line to compare with.
 export function realBlocks(p: Puzzle, path: number[]): boolean | null {
   const attack = decisions(p, path).find((d) => d.kind === "attack");
   const expert = decisions(p, p.expert_path).find((d) => d.kind === "attack");
   if (!attack || !expert) return null;
   const [mine, theirs] = [path, p.expert_path].map((x) => nodesOf(p, x));
-  const [a, b] = [mine[blocksStep(mine, attack)].state, theirs[blocksStep(theirs, expert)].state];
-  return (
-    equal(attack, expert) &&
-    endKey(p, a) === endKey(p, b) &&
-    SEATS.every((s) => untapped(p, a, s) === untapped(p, b, s)) &&
-    blocksOf(mine, attack) === blocksOf(theirs, expert)
-  );
+  return equal(attack, expert) && blocksOf(mine, path, attack) === blocksOf(theirs, p.expert_path, expert) && combatEnd(mine, attack) === combatEnd(theirs, expert);
 }
 
 const unrecorded = (...ds: Decision[]) => (ds.some((d) => d.ungraded === "uncompared") ? "The real game didn't record this choice" : "Involves a card the real game didn't show");
@@ -298,29 +328,41 @@ export function compare(p: Puzzle, userPath: number[]) {
   const [uAttack, eAttack] = [us.find((d) => d.kind === "attack"), es.find((d) => d.kind === "attack")];
   // A side that never declared attackers has no blocks to differ: its missing rows already say so.
   const blocksReal = realBlocks(p, userPath) ?? true;
+  const sameAttack = !!uAttack && !!eAttack && equal(uAttack, eAttack);
   const late = (d: Decision | undefined, attack: Decision | undefined) => !blocksReal && !!d && !!attack && d.step > attack.step;
 
   const makeRow = (you?: Decision, expert?: Decision): Row => {
     let status: Row["status"];
     let note: string;
+    let why = "";
     if (you && expert) {
       const boards = you.kind === "attack" && expert.kind === "attack" && JSON.stringify(you.board) !== JSON.stringify(expert.board);
       status = you.ungraded || expert.ungraded || boards ? "ungraded" : equal(you, expert) ? "same" : "different";
-      note = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? unrecorded(you, expert) : status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`;
+      why = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? unrecorded(you, expert) : "";
+      note = why || (status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`);
       if (you.kind === "land" && status === "different") note = `Expert: ${landName(expert)}; you: ${landName(you)}`;
-      if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) note = "Either is reasonable: these are alike";
+      if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) why = note = "Either is reasonable: these are alike";
       const timing = status === "ungraded" ? { note: "" } : timingNote(p, you, expert);
       if (timing.outside) status = "different";
-      note = [note, timing.note].filter(Boolean).join(" ");
+      // The label alone would float free of its play on a Reveal beat, so the play leads it.
+      note = [note || (timing.note === UNRECORDED && you.name), timing.note].filter(Boolean).join(" ");
+      why = [why, timing.note].filter(Boolean).join(" ");
     } else {
       const d = (you ?? expert)!;
       status = d.ungraded ? "ungraded" : you ? "only_you" : "only_expert";
       note = d.ungraded ? unrecorded(d) : onlyNote(you ? "Only you" : "Only the expert", d);
+      if (d.ungraded) why = note;
     }
-    const after = late(you, uAttack) || late(expert, eAttack);
+    // A row both lines played after the attack is beyond comparison. A play on one side only is dropped too when it came during
+    // combat (user, 2026-11-09): it exists because that line attacked or blocked differently (a combat-damage trigger's choice).
+    // One before combat on either side is graded (a proven timing difference counts against the line that played later), and
+    // so is a one-sided play from main 2 on.
+    const during = (d: Decision | undefined, attack: Decision | undefined) => late(d, attack) && phaseStep(d!.phase) < MAIN2;
+    const after = you && expert ? late(you, uAttack) && late(expert, eAttack) : during(you, uAttack) || during(expert, eAttack);
     // Its own line: it says why the row isn't counted, not something about either side's play.
-    if (after) note = [note, "Not Counted: it came after different blocks from the expert's"].filter(Boolean).join("\n");
-    return { status, you, expert, note, counted: !after && status !== "ungraded" && !you?.inert && !expert?.inert };
+    const notCounted = (x: string) => [x, `Not Counted: it came after ${sameAttack ? "different blocks" : "a different attack"} from the expert's`].filter(Boolean).join("\n");
+    if (after) [note, why] = [notCounted(note), notCounted(why)];
+    return { status, you, expert, note, why, counted: !after && status !== "ungraded" && !you?.inert && !expert?.inert };
   };
 
   const paired = pair(us, es);

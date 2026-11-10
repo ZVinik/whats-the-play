@@ -59,6 +59,11 @@ public final class View {
             s.addProperty("controller", si.getActivatingPlayer() == l.expert() ? "expert" : "opponent");
             // Shock at the Bears and Shock at the Giant are different positions; sub-abilities target too.
             s.add("targets", targets(l, si));
+            // The same rule as TurnRunner's resolve step: a spell has no flag, so its bytes are unchanged. Forge reports a
+            // copied spell as a spell with the original's name, so `copy` is the only thing telling the two apart.
+            if (si.isTrigger()) s.addProperty("trigger", true);
+            else if (!si.isSpell()) s.addProperty("ability", true);
+            if (si.getSpellAbility().isCopied()) s.addProperty("copy", true);
             stack.add(s);
         }
         v.add("stack", stack);

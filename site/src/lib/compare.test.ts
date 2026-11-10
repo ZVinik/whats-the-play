@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
 import { compare, decisions, endSummary, realBlocks, type Row } from "./compare";
-import type { Label, Puzzle, PuzzleNode } from "./puzzle";
+import type { Label, Puzzle, PuzzleNode, RunStep } from "./puzzle";
 
 // The expert's line: Mountain A, Shock at Bears C (pay Mountain 11), Fae Adventurer and its trigger at Bears C,
 // attack with Bears A and Giant, Giant's damage to Bears C, end turn. Variants below change single steps.
@@ -86,7 +86,38 @@ describe("decisions", () => {
     const ds = decisions(p, p.expert_path);
     expect(ds.filter((d) => d.ungraded).map((d) => d.step)).toEqual(p.uncompared);
     const result = compare(p, [0]);
-    expect(result.rows[0]).toMatchObject({ status: "ungraded", note: "Involves a card the real game didn't show", counted: false });
+    expect(result.rows[0]).toMatchObject({ status: "ungraded", note: "Involves a card the real game didn't show", why: "Involves a card the real game didn't show", counted: false });
+  });
+});
+
+describe("Row.why: the grading reason only, not what the chips say", () => {
+  it("a one-sided row's why is empty ('Only the expert: ...' repeats the chip)", () => {
+    const rows = compare(fixture, [1, 0]).rows.filter((x) => x.status === "only_expert" && !/Not Counted/.test(x.note));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const x of rows) expect(x.why).toBe("");
+  });
+
+  it("a different row's why is empty", () => {
+    const r = compare(fixture, [1, 1, 0]);
+    const d = r.rows.filter((x) => x.status === "different" && !/^Expert held up/.test(x.note));
+    for (const x of d) expect(x.why).toBe("");
+  });
+
+  it("the held-up row's why is its full note", () => {
+    const rows = compare(fixture, [1, 0]).rows;
+    const h = rows[rows.length - 1];
+    expect(h.note).not.toBe("");
+    expect(h.why).toBe(h.note);
+  });
+
+  it("Not Counted is a reason: it sits alone in why, after the chips' text in note", () => {
+    const p = structuredClone(fixture);
+    p.nodes.find((n) => n.id === 14)!.state.combat = [{ attacker: 8, blockers: [20] }, { attacker: 4, blockers: [23] }];
+    const r = compare(p, [1, 0, 2, 0, 0, 0, 0, 1, 0, 2, 0, 0]);
+    const late = r.rows.filter((x) => /Not Counted/.test(x.note));
+    expect(late.length).toBeGreaterThan(0);
+    for (const x of late) expect(x.why).toMatch(/(^|\n)Not Counted: it came after different blocks from the expert's$/);
+    for (const x of late) expect(x.note.endsWith(x.why)).toBe(true);
   });
 });
 
@@ -208,7 +239,7 @@ describe("compare", () => {
 
   it("a different attack makes later rows on both sides say they aren't counted, on a line of their own", () => {
     // Same attack, but the expert's damage node shows Giant unblocked; you reach the Wolf branch's blocked one.
-    const p = copy((_, at) => (at(14).state.combat = [{ attacker: 8, blockers: [] }, { attacker: 4, blockers: [] }]));
+    const p = copy((_, at) => (at(14).state.combat = [{ attacker: 8, blockers: [20] }, { attacker: 4, blockers: [23] }]));
     const r = compare(p, [1, 0, 2, 0, 0, 0, 0, 1, 0, 2, 0, 0]);
     expect(r.blocksReal).toBe(false);
     const damage = rowFor(r.rows, (x) => x.expert?.kind === "damage");
@@ -219,7 +250,7 @@ describe("compare", () => {
     expect(r.rows.filter((x) => /Not Counted/.test(x.note)).every((x) => !x.counted)).toBe(true);
   });
 
-  it("a different attack marks both sides' later rows", () => {
+  it("a different attack drops the expert's combat damage row, which you never played: it exists only because the expert attacked", () => {
     const r = compare(fixture, [1, 0, 2, 0, 0, 0, 0, 0, 0, 1]); // attack with Bears A alone, ending at node 38
     expect(r.blocksReal).toBe(false);
     expect(rowFor(r.rows, (x) => x.expert?.kind === "damage")).toMatchObject({ status: "only_expert", counted: false });
@@ -421,10 +452,10 @@ describe("realBlocks", () => {
     expect(compare(p, OTHER_MOUNTAIN).blocksReal).toBe(true);
   });
 
-  it("is false for the same attack on a different board, even when the blocks come out equal", () => {
+  it("is true for the same attack on a different board when the blocks and the result come out equal", () => {
     const p = noShock();
-    expect(realBlocks(p, NO_SHOCK)).toBe(false);
-    expect(compare(p, NO_SHOCK).blocksReal).toBe(false);
+    expect(realBlocks(p, NO_SHOCK)).toBe(true);
+    expect(compare(p, NO_SHOCK).blocksReal).toBe(true);
   });
 
   it("is false when the blocks differ", () => {
@@ -433,11 +464,11 @@ describe("realBlocks", () => {
     expect(realBlocks(p, [1, 0, 2, 0, 0, 0, 0, 1, 0, 2, 0, 0])).toBe(false);
   });
 
-  it("is false when the untapped lands differ", () => {
+  it("is true when only the untapped lands differ", () => {
     const p = withSource();
     p.nodes.find((n) => n.id === 27)!.state.expert.battlefield.find((c) => c.id === 11)!.tapped = true;
-    expect(realBlocks(p, OTHER_MOUNTAIN)).toBe(false);
-    expect(compare(p, OTHER_MOUNTAIN).blocksReal).toBe(false);
+    expect(realBlocks(p, OTHER_MOUNTAIN)).toBe(true);
+    expect(compare(p, OTHER_MOUNTAIN).blocksReal).toBe(true);
   });
 
   it("works when the path goes from the attack straight to the end, with no combat in any view", () => {
@@ -631,7 +662,12 @@ describe("plan 4a final fix B1", () => {
     it("a file without timing proves nothing", () => {
       const row = shock("MAIN1", "MAIN2");
       expect(row).toMatchObject({ status: "same", counted: true });
-      expect(row.note).toBe("(timing not recorded: not compared)");
+      expect(row.note).toBe("your Shock (timing not recorded: not compared)") // led by the play it is about;
+    });
+
+    it("why holds the timing text alone", () => {
+      expect(shock("MAIN1", "MAIN2", { "1": ["main1"] }).why).toBe("Timing Difference: You cast it in main 2. The expert in main 1");
+      expect(shock("MAIN1", "MAIN2").why).toBe("(timing not recorded: not compared)");
     });
 
     it("says nothing when the slots are equal", () => {
@@ -738,7 +774,7 @@ describe("uncompared choices", () => {
 
   it("splits the expert's uncompared choice out of the cast and pairs the user's with it, ungraded", () => {
     const p = meal();
-    expect(decisions(p, [0, 0, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Meal", undefined], ["targets", "uncompared"], ["Attack", undefined]]);
+    expect(decisions(p, [0, 0, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Meal", undefined], ["your Meal", "uncompared"], ["Attack", undefined]]);
     const r = compare(p, [0, 1, 0]);
     expect(r.rows.map((x) => [x.status, x.counted])).toEqual([["same", true], ["ungraded", false], ["same", true], ["ungraded", false]]);
     expect(r.rows[1]).toMatchObject({ note: "The real game didn't record this choice" });
@@ -755,6 +791,46 @@ describe("uncompared choices", () => {
     expect(r.rows.map((x) => x.status)).toEqual(["same", "ungraded", "only_expert", "ungraded"]);
   });
 
+  // A choice made while casting is named by the spell: Forge stacks the spell after its targets, so the node's own stack
+  // is empty, and the nth "targets" of any spell would otherwise pair across lines.
+  it("names a casting-time choice by its spell, so another spell's target stays graded", () => {
+    const s = view({ expert: { hand: [card(3, "Meal", noCard), card(4, "Shock", noCard)], battlefield: [land(11)] }, opponent: { battlefield: [card(30, "Imp"), card(31, "Sprite")] } });
+    const aim = (next: number) => [[0, { targets: [30] }, next], [1, { targets: [31] }, next]] as [number, Label, number][];
+    const p = puzzle(
+      [
+        node(0, "priority", s, [[0, cast(3, "Meal"), 1], [1, cast(4, "Shock"), 2]]),
+        node(1, "targets", s, aim(9)),
+        node(2, "targets", s, aim(3)),
+        node(3, "priority", s, [[0, cast(3, "Meal"), 4]]),
+        node(4, "targets", s, [[0, { targets: [30] }, 9]]),
+        node(9, "end", view()),
+      ],
+      { expert_path: [0, 0], uncompared: [1] },
+    );
+    const ds = decisions(p, [1, 0, 0, 0]);
+    expect(ds.map((d) => [d.name, d.ungraded])).toEqual([["your Shock", undefined], ["your Meal", undefined], ["your Meal", "uncompared"]]);
+    expect(ds[0].details).toEqual(["Target the opponent's Imp"]);
+  });
+
+  it("names a resolution choice by the item that resolved, not the bottom of the stack", () => {
+    const stack = (...names: [string, "expert" | "opponent"][]) => names.map(([name, controller]) => ({ name, controller, targets: [] }));
+    const at = (...names: [string, "expert" | "opponent"][]) => view({ stack: stack(...names), expert: { hand: [land(10)] }, opponent: { battlefield: [card(30, "Imp")] } });
+    const aim = (next: number) => [[0, { targets: [30] }, next]] as [number, Label, number][];
+    const p = puzzle(
+      [
+        node(0, "priority", at(["Shock", "expert"], ["Bolt", "opponent"]), [[0, pass, 1], [1, pass, 2], [2, { action: "play_land", card: 10 }, 3]]),
+        node(1, "targets", at(["Bolt", "opponent"]), aim(9)),
+        node(2, "targets", at(["Bolt", "opponent"]), aim(9)),
+        node(3, "targets", at(["Bolt", "opponent"]), aim(9)),
+        node(9, "end", view()),
+      ],
+      { expert_path: [0, 0], uncompared: [1] },
+    );
+    expect(decisions(p, [0, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Shock", "uncompared"]]);
+    expect(decisions(p, [1, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Shock", "uncompared"]]);
+    expect(decisions(p, [2, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Mountain", undefined]]); // not split out: the choice stays with the land play
+  });
+
   it("leaves the discard it followed graded: a different counter is no difference, a different discard is", () => {
     // Long Lake Nuisance's shape: the cast takes a discard, then the trigger's counter target.
     const s = view({ expert: { hand: [card(3, "Nuisance", noCard), card(6, "Island"), card(7, "Swamp")], battlefield: [bears(), wolf()] } });
@@ -769,5 +845,234 @@ describe("uncompared choices", () => {
     );
     expect(compare(p, [0, 0, 1]).rows.slice(0, 2).map((x) => x.status)).toEqual(["same", "ungraded"]);
     expect(compare(p, [0, 1, 0]).rows.slice(0, 2).map((x) => x.status)).toEqual(["different", "ungraded"]);
+  });
+});
+
+// A cast's name covers only the choices made inside it. Whatever comes after is named by its own item.
+describe("a choice is named by its own item once its cast has ended", () => {
+  const [DAMAGE, END, MAIN] = ["COMBAT_DAMAGE", "END_OF_TURN", "MAIN1"];
+  const item = (name: string) => ({ name, controller: "expert" as const, targets: [] });
+  const aim = (next: number) => [[0, { targets: [4] }, next]] as [number, Label, number][];
+  const at = (phase: string, ...stack: ReturnType<typeof item>[]) =>
+    view({ phase, stack, expert: { hand: [card(3, "Meal", noCard), land(10), card(6, "Island"), card(7, "Swamp")], battlefield: [card(4, "Grizzly Bears")] } });
+
+  it("names a combat discard after an attack by its trigger, not the main 1 spell", () => {
+    const [m, d] = [at(MAIN), at(DAMAGE, item("Bilbo"))];
+    const p = puzzle(
+      [
+        node(0, "priority", m, [[0, cast(3, "Meal"), 1]]),
+        node(1, "discard", m, [[0, { cards: [6] }, 2]]),
+        node(2, "attackers", at("COMBAT_DECLARE_ATTACKERS"), [[0, { attackers: [] }, 3]]),
+        node(3, "discard", d, [[0, { cards: [6] }, 9], [1, { cards: [7] }, 9]]),
+        node(9, "end", view()),
+      ],
+      { expert_path: [0, 0, 0, 0] },
+    );
+    expect(decisions(p, [0, 0, 0, 0]).map((x) => x.name)).toEqual(["your Meal", "Attack", "your Bilbo"]);
+    const row = compare(p, [0, 0, 0, 1]).rows.find((r) => (r.you ?? r.expert)?.name === "your Bilbo")!;
+    expect([row.status, !!row.you, !!row.expert]).toEqual(["different", true, true]);
+  });
+
+  // The expert's choice after the cast is uncompared. A second choice of the cast on the user's line shares the
+  // cast's name, so it must stay graded: the first one's key is its own item's.
+  const uncompared = (later: PuzzleNode, between: PuzzleNode[]) =>
+    puzzle(
+      [
+        node(0, "priority", at(MAIN), [[0, cast(3, "Meal"), 1]]),
+        node(1, "targets", at(MAIN), [[0, { targets: [4] }, between.length ? 2 : 4], [1, { targets: [4] }, 5]]),
+        ...between,
+        later,
+        node(5, "targets", at(MAIN), aim(9)),
+        node(9, "end", view()),
+      ],
+      { expert_path: between.length ? [0, 0, 0, 0] : [0, 0, 0], uncompared: [between.length ? 3 : 2] },
+    );
+  const userSecond = (p: Puzzle) => decisions(p, [0, 1, 0]).map((x) => [x.name, x.ungraded]);
+
+  it("names a landfall choice by its trigger, since a land play ends the cast", () => {
+    const p = uncompared(node(4, "targets", at(MAIN, item("Landfall")), aim(9)), [node(2, "priority", at(MAIN), [[0, { action: "play_land", card: 10 }, 4]])]);
+    expect(decisions(p, [0, 0, 0, 0]).map((x) => [x.name, x.ungraded])).toEqual([["your Meal", undefined], ["your Mountain", undefined], ["your Landfall", "uncompared"]]);
+    expect(userSecond(p)).toEqual([["your Meal", undefined]]);
+  });
+
+  it("names an end-step trigger's choice by itself, since the phase moved on", () => {
+    const p = uncompared(node(4, "targets", at(END, item("Delayed")), aim(9)), []);
+    expect(decisions(p, [0, 0, 0]).map((x) => [x.name, x.ungraded])).toEqual([["your Meal", undefined], ["your Delayed", "uncompared"]]);
+    expect(userSecond(p)).toEqual([["your Meal", undefined]]);
+  });
+
+  it("keeps a creature's own enter-the-battlefield choice in its cast, in the same phase", () => {
+    const p = puzzle(
+      [
+        node(0, "priority", at(MAIN), [[0, cast(3, "Meal"), 1]]),
+        node(1, "discard", at(MAIN, item("Meal")), [[0, { cards: [6] }, 9], [1, { cards: [7] }, 9]]),
+        node(9, "end", view()),
+      ],
+      { expert_path: [0, 0] },
+    );
+    expect(decisions(p, [0, 0]).map((x) => x.name)).toEqual(["your Meal"]);
+    expect(compare(p, [0, 1]).rows[0].status).toBe("different");
+  });
+});
+
+describe("a cast made in response", () => {
+  it("names its own targets by the spell, though the answered item is still the stack top", () => {
+    const s = view({ stack: [{ name: "Goblin", controller: "opponent", targets: [] }], expert: { hand: [card(3, "Meal", noCard)], battlefield: [card(4, "Grizzly Bears")] } });
+    const p = puzzle(
+      [
+        node(0, "priority", s, [[0, cast(3, "Meal"), 1]]),
+        node(1, "targets", s, [[0, { targets: [4] }, 9]]),
+        node(9, "end", view()),
+      ],
+      { expert_path: [0, 0], uncompared: [1] },
+    );
+    expect(decisions(p, [0, 0]).map((d) => [d.name, d.ungraded])).toEqual([["your Meal", undefined], ["your Meal", "uncompared"]]);
+  });
+});
+
+describe("simulated blocks that match the real ones count as real", () => {
+  const [ATT, BLK] = ["BEGIN_COMBAT", "DECLARE_BLOCKERS"];
+  const [ATTACKER, BLOCKER, ELK] = [4, 30, 10];
+  type Line = { cast?: "main1" | "main2"; blockers?: number[]; oppLife?: number; blockerDies?: boolean };
+  const elk = () => card(ELK, "Elk", { sick: true });
+  // One chain per line: [main 1 node (+ the cast's own node)], attackers, blockers, main 2, end. The elk is in hand until cast, so
+  // a line that cast it before combat has a different board at the attack than one that casts it after.
+  function chain(base: number, line: Line): PuzzleNode[] {
+    const board = (phase: string, inPlay: boolean, extra: Partial<ReturnType<typeof view>> = {}, dies = false, over = dies) =>
+      view({
+        phase,
+        ...extra,
+        expert: { hand: inPlay ? [] : [elk()], battlefield: [card(ATTACKER, "Bears"), ...(inPlay ? [elk()] : [])] },
+        opponent: { life: over ? line.oppLife ?? 20 : 20, battlefield: dies ? [] : [card(BLOCKER, "Wolf")], graveyard: dies ? [card(BLOCKER, "Wolf")] : [] },
+      });
+    const play = (n: number, phase: string, to: number, doCast: boolean) =>
+      node(n, "priority", board(phase, false), [[0, doCast ? cast(ELK, "Elk") : pass, to]]);
+    const pre = line.cast === "main1";
+    const post = line.cast === "main2";
+    const [att, blk, m2, end] = [base + 2, base + 3, base + 4, base + 5];
+    const blockers = line.blockers ?? [];
+    return [
+      play(base, "MAIN1", pre ? base + 1 : att, pre),
+      node(base + 1, "priority", board("MAIN1", true), [[0, pass, att]]),
+      node(att, "attackers", board(ATT, pre), [[0, { attackers: [ATTACKER] }, blk]]),
+      node(blk, "priority", board(BLK, pre, { combat: [{ attacker: ATTACKER, blockers }] }), [[0, pass, m2]]),
+      node(m2, "priority", board("MAIN2", pre, {}, line.blockerDies, true), [[0, post ? cast(ELK, "Elk") : pass, end]]),
+      node(end, "end", board("CLEANUP", pre || post, {}, line.blockerDies, true)),
+    ];
+  }
+  // Root passes into the expert's chain (option 0) or the user's (option 1). The expert's cast, when it has one, is path position 1.
+  function build(expert: Line, you: Line, fits?: string[]) {
+    const p = puzzle(
+      [node(0, "priority", view(), [[0, pass, 100], [1, pass, 200]]), ...chain(100, expert), ...chain(200, you)],
+      { expert_path: expert.cast === "main1" ? [0, 0, 0, 0, 0, 0] : [0, 0, 0, 0, 0], ...(fits ? { timing: { "1": fits } } : {}) },
+    );
+    const path = you.cast === "main1" ? [1, 0, 0, 0, 0, 0] : [1, 0, 0, 0, 0];
+    return { p, path, r: compare(p, path) };
+  }
+  const notCounted = (rows: Row[]) => rows.filter((x) => /Not Counted/.test(x.note));
+  const castRow = (rows: Row[]) => rows.find((x) => (x.you ?? x.expert)?.kind === "cast")!;
+
+  it("the board at the attack differs but the attack, the blocks and how combat ended match: real, and nothing is Not Counted", () => {
+    const { p, path, r } = build({ cast: "main1" }, { cast: "main2" }, ["main1"]);
+    expect(realBlocks(p, path)).toBe(true);
+    expect(r.blocksReal).toBe(true);
+    expect(notCounted(r.rows)).toEqual([]);
+    expect(castRow(r.rows)).toMatchObject({ status: "different", counted: true });
+    expect([r.matched, r.total]).toEqual([1, 2]);
+  });
+
+  it("the same board and blocks but a different life total is simulated", () => {
+    const { p, path } = build({ cast: "main1" }, { cast: "main1", oppLife: 14 });
+    expect(realBlocks(p, path)).toBe(false);
+  });
+
+  it("the same board and blocks but a different creature dying is simulated", () => {
+    const { p, path } = build({ cast: "main1" }, { cast: "main1", blockerDies: true });
+    expect(realBlocks(p, path)).toBe(false);
+  });
+
+  it("different blocks are simulated", () => {
+    const { p, path } = build({}, { blockers: [BLOCKER] });
+    expect(realBlocks(p, path)).toBe(false);
+  });
+
+  it("different attackers are simulated", () => {
+    const p = build({}, {}).p;
+    p.nodes.find((n) => n.id === 202)!.options[0].label = { attackers: [] };
+    expect(realBlocks(p, [1, 0, 0, 0, 0])).toBe(false);
+  });
+
+  it("Not Counted blames the attack, not the blocks, when the two lines attacked differently", () => {
+    const { p } = build({ cast: "main2" }, { cast: "main2" });
+    p.nodes.find((n) => n.id === 202)!.options[0].label = { attackers: [] };
+    const late = castRow(compare(p, [1, 0, 0, 0, 0]).rows);
+    expect(late.counted).toBe(false);
+    expect(late.why).toMatch(/(^|\n)Not Counted: it came after a different attack from the expert's$/);
+  });
+
+  describe("when the blocks differ, a row drops out only if both lines played it after the attack", () => {
+    const diff = { blockers: [BLOCKER], oppLife: 20 };
+    it("expert before combat, you after: counted, and Different on a proven timing", () => {
+      const { r } = build({ cast: "main1" }, { cast: "main2", ...diff }, ["main1"]);
+      expect(castRow(r.rows)).toMatchObject({ status: "different", counted: true });
+      expect(notCounted(r.rows)).toEqual([]);
+    });
+
+    it("both after: Not Counted", () => {
+      const { r } = build({ cast: "main2" }, { cast: "main2", ...diff }, ["main2"]);
+      expect(castRow(r.rows)).toMatchObject({ counted: false });
+      expect(castRow(r.rows).note).toMatch(/(^|\n)Not Counted: it came after different blocks from the expert's$/);
+    });
+
+    it("you before combat, the expert after: counted", () => {
+      const { r } = build({ cast: "main2" }, { cast: "main1", ...diff }, ["main2"]);
+      expect(castRow(r.rows).counted).toBe(true);
+    });
+
+    it("a play on one side only: counted", () => {
+      const { r } = build({}, { cast: "main2", ...diff });
+      expect(castRow(r.rows)).toMatchObject({ status: "only_you", counted: true });
+    });
+
+    // A cast at the blockers step (node base + 3) is a play during combat: after the attack, before main 2.
+    const duringCombat = (side: "you" | "expert", line: Line) => {
+      const { p, path, r } = build({}, { ...line, ...diff });
+      const n = p.nodes.find((x) => x.id === (side === "you" ? 203 : 103))!;
+      n.options[0] = { ...n.options[0], label: { action: "cast", card: ELK } };
+      return compare(p, side === "you" ? path : [1, 0, 0, 0, 0]);
+    };
+
+    it("a play on one side only, made during combat: Not Counted", () => {
+      const mine = duringCombat("you", {});
+      const row = mine.rows.find((x) => x.status === "only_you")!;
+      expect(row).toMatchObject({ counted: false });
+      expect(row.note).toMatch(/(^|\n)Not Counted: it came after different blocks from the expert's$/);
+      const theirs = duringCombat("expert", {});
+      expect(theirs.rows.find((x) => x.status === "only_expert" && x.expert?.phase === BLK)).toMatchObject({ counted: false });
+    });
+
+    it("a play on one side only, made during combat, counts when the blocks were real", () => {
+      const { p, path } = build({}, {});
+      const n = p.nodes.find((x) => x.id === 203)!;
+      n.options[0] = { ...n.options[0], label: { action: "cast", card: ELK } };
+      expect(compare(p, path).rows.find((x) => x.status === "only_you")).toMatchObject({ counted: true });
+    });
+  });
+});
+
+describe("real blocks are read from the steps", () => {
+  it("a line that ends at its attack has its blocks only in the attack edge's steps; different ones are simulated", () => {
+    const [A, W, W2] = [4, 30, 31];
+    const board = (phase: string) => view({ phase, expert: { battlefield: [card(A, "Bears")] }, opponent: { battlefield: [card(W, "Wolf"), card(W2, "Elk")] } });
+    const p = puzzle(
+      [node(0, "attackers", board("BEGIN_COMBAT"), [[0, { attackers: [A] }, 1], [1, { attackers: [A] }, 1]]), node(1, "end", board("COMBAT_END"))],
+      { expert_path: [0] },
+    );
+    const blockedBy = (id: number): RunStep[] => [{ kind: "blockers", diff: { phase: "DECLARE_BLOCKERS", combat: [{ attacker: A, blockers: [id] }] } }];
+    p.nodes[0].options[0].steps = blockedBy(W);
+    p.nodes[0].options[1].steps = blockedBy(W2);
+    expect(realBlocks(p, [1])).toBe(false);
+    p.nodes[0].options[1].steps = blockedBy(W);
+    expect(realBlocks(p, [1])).toBe(true);
   });
 });

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reveal graph mockup</title>
+<!-- Plan 4b-3 Task 5 mockup (2026-11-06): the Reveal's branch graph as a scroll bar, GitHub-style lanes, notes only as
+     tooltips. Stops are illustrative, shaped like HOB-009 (split in Main 1, lines meet in Main 2). DOM built with
+     createElement/textContent only. -->
+<style>
+  :root {
+    --gold: #c8a45a; --bg: #08090b; --panel: #151920; --raised: #1d222b; --line: #2a303b;
+    --ink: #e8e8e8; --muted: #9aa3b2; --diff: #e0a52c; --tgt: #4fa8ff;
+    --you: var(--tgt); --expert: var(--gold); --joined: #8a93a3;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.35 system-ui, sans-serif; }
+  .page { display: flex; gap: 16px; padding: 20px; height: 100vh; }
+  .boards { flex: 1; display: flex; gap: 12px; }
+  .boards div { flex: 1; border-radius: 10px; background: #1b2a22; border: 1px solid var(--line);
+    display: grid; place-items: center; color: var(--muted); }
+  .side { flex: none; width: 18rem; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 0; }
+  .note { height: 7.2em; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--panel);
+    border: 1px solid var(--line); }
+  .note h3 { margin: 0 0 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .note p { margin: 0; }
+  .graph { flex: 1; min-height: 0; overflow-y: auto; border-radius: 8px; background: var(--panel); border: 1px solid var(--line);
+    padding: 8px 0; }
+  svg { display: block; margin: 0 auto; touch-action: none; cursor: grab; }
+  svg:active { cursor: grabbing; }
+  .track { fill: var(--raised); }
+  .rule { stroke: var(--line); }
+  .phase { fill: var(--muted); font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; }
+  .lane { fill: none; stroke-width: 3; stroke-linecap: round; }
+  .dot { stroke: var(--panel); stroke-width: 2; }
+  .band { fill: var(--diff); opacity: .16; }
+  .ring { fill: none; stroke: var(--ink); stroke-width: 2; }
+  .hit { fill: transparent; cursor: pointer; }
+  .hit:focus-visible { outline: none; stroke: var(--gold); stroke-width: 2; }
+  .tip { position: fixed; max-width: 16rem; padding: 6px 9px; border-radius: 6px; background: #000d; border: 1px solid var(--line);
+    pointer-events: none; font-size: 12px; display: none; }
+  .legend { display: flex; gap: 14px; justify-content: center; color: var(--muted); font-size: 11px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle;
+    background: var(--c); border-radius: 2px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="boards"><div>Your turn</div><div>Expert's turn</div></div>
+  <aside class="side">
+    <div class="note" aria-live="polite"><h3 id="note-head"></h3><p id="note-text"></p></div>
+    <div class="legend"><span style="--c: var(--you)">You</span><span style="--c: var(--expert)">Expert</span><span style="--c: var(--joined)">Both</span><span style="--c: var(--diff)">Different play</span></div>
+    <div class="graph"><svg id="g" aria-label="The turn's stops"></svg></div>
+  </aside>
+</div>
+<div class="tip" id="tip"></div>
+<script>
+// Illustrative stops. joined: one dot; split: yours and the expert's. diff: the two lines made different plays at this stop.
+const STOPS = [
+  { phase: "Beginning", joined: "Start of turn 3." },
+  { phase: "Main 1", joined: "Both of you play a Forest." },
+  { phase: "Main 1", you: "You cast Ravening Warg.", expert: "The expert casts Patient Instructor.", diff: true, head: "Lines split here" },
+  { phase: "Main 1", you: "Ravening Warg enters.", expert: "Patient Instructor's trigger returns a creature card.", diff: true },
+  { phase: "Combat", you: "You attack with Bilbo, Luckwearer.", expert: "The expert attacks with Bilbo, Luckwearer." },
+  { phase: "Combat", you: "No trigger.", expert: "Bilbo's trigger: draw, then discard.", diff: true },
+  { phase: "Combat", you: "The opponent goes to 17.", expert: "The opponent goes to 17." },
+  { phase: "Main 2", joined: "Lines meet again: the same board from here.", head: "Lines meet again" },
+  { phase: "End", joined: "End of turn." },
+];
+const NS = "http://www.w3.org/2000/svg", ROW = 34, TOP = 18, W = 200, GUTTER = 78;
+const X = { joined: GUTTER + 56, you: GUTTER + 30, expert: GUTTER + 82 };
+const COLOR = { joined: "var(--joined)", you: "var(--you)", expert: "var(--expert)" };
+const svg = document.getElementById("g"), tip = document.getElementById("tip");
+const H = TOP * 2 + ROW * (STOPS.length - 1);
+svg.setAttribute("width", W); svg.setAttribute("height", H); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+const el = (tag, attrs, parent = svg) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent.appendChild(e);
+  return e;
+};
+const y = (i) => TOP + i * ROW;
+const lanes = (s) => (s.joined ? ["joined"] : ["you", "expert"]);
+
+// The track: a scroll-bar groove behind the lanes.
+el("rect", { class: "track", x: GUTTER + 14, y: 4, width: 84, height: H - 8, rx: 42 });
+// Phase marks at the left edge, a faint rule where a phase starts.
+STOPS.forEach((s, i) => {
+  if (i && STOPS[i - 1].phase === s.phase) return;
+  if (i) el("line", { class: "rule", x1: 6, x2: W - 6, y1: y(i) - ROW / 2, y2: y(i) - ROW / 2 });
+  el("text", { class: "phase", x: 8, y: y(i) + 4 }).textContent = s.phase;
+});
+// A stop where the two lines made different plays: a faint band across the track, under the lanes.
+STOPS.forEach((s, i) => s.diff && el("rect", { class: "band", x: GUTTER + 14, y: y(i) - 11, width: 84, height: 22, rx: 11 }));
+// Lanes: straight within a lane, a curve where the lines split or meet.
+for (let i = 1; i < STOPS.length; i++) {
+  const a = lanes(STOPS[i - 1]), b = lanes(STOPS[i]), y1 = y(i - 1), y2 = y(i), m = (y1 + y2) / 2;
+  const pairs = a.length === b.length ? a.map((k, j) => [k, b[j]]) : a.length === 1 ? b.map((k) => ["joined", k]) : a.map((k) => [k, "joined"]);
+  for (const [from, to] of pairs) {
+    const side = from === "joined" ? to : from; // a split or merge curve takes the side's colour
+    el("path", { class: "lane", stroke: COLOR[side], d: `M${X[from]},${y1} C${X[from]},${m} ${X[to]},${m} ${X[to]},${y2}` });
+  }
+}
+// Dots, each a focusable button; the ring marks the current stop.
+const ring = el("circle", { class: "ring", r: 10 });
+const dots = [];
+STOPS.forEach((s, i) => {
+  for (const k of lanes(s)) {
+    el("circle", { class: "dot", cx: X[k], cy: y(i), r: 6, fill: COLOR[k] });
+    const hit = el("circle", { class: "hit", cx: X[k], cy: y(i), r: 12, tabindex: 0, role: "button" });
+    const text = s[k], who = k === "you" ? "Your line" : k === "expert" ? "Expert's line" : "Both of you";
+    hit.setAttribute("aria-label", `${s.phase}, ${who}: ${text}`);
+    hit.addEventListener("pointerenter", (e) => showTip(e, `${s.phase} · ${who}`, text));
+    hit.addEventListener("pointerleave", () => (tip.style.display = "none"));
+    hit.addEventListener("click", () => go(i, k));
+    hit.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), go(i, k)));
+    dots.push({ i, k });
+  }
+});
+function showTip(e, head, text) {
+  tip.replaceChildren();
+  const b = document.createElement("b"); b.textContent = head;
+  tip.append(b, document.createElement("br"), text);
+  const r = e.target.getBoundingClientRect();
+  tip.style.display = "block";
+  tip.style.left = `${Math.max(8, r.left - tip.offsetWidth - 10)}px`;
+  tip.style.top = `${r.top - 4}px`;
+}
+let cur = 0;
+function go(i, k) {
+  cur = i;
+  const s = STOPS[i], lane = s.joined ? "joined" : k ?? "you";
+  ring.setAttribute("cx", X[lane]); ring.setAttribute("cy", y(i));
+  ring.setAttribute("stroke", COLOR[lane]);
+  document.getElementById("note-head").textContent = `${s.phase}${s.head ? " · " + s.head : ""}`;
+  document.getElementById("note-text").textContent = s.joined ?? `You: ${s.you}  Expert: ${s.expert}`;
+}
+// Drag along the track to scrub through the stops.
+let dragging = false;
+svg.addEventListener("pointerdown", (e) => { dragging = true; svg.setPointerCapture(e.pointerId); scrub(e); });
+svg.addEventListener("pointermove", (e) => dragging && scrub(e));
+svg.addEventListener("pointerup", () => (dragging = false));
+function scrub(e) {
+  const r = svg.getBoundingClientRect();
+  const i = Math.max(0, Math.min(STOPS.length - 1, Math.round((e.clientY - r.top - TOP) / ROW)));
+  if (i !== cur) go(i);
+}
+go(0);
+</script>
+</body>
+</html>

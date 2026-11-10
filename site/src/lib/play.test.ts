@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { card, fixture, node, puzzle, view } from "../test/fixture";
 import type { Option, Puzzle, View } from "./puzzle";
 import { loadPuzzle } from "./puzzle";
-import { applyStep, boards, frames, logLines, pausesAfter, SPEEDS, type Diff, type RunStep } from "./play";
+import { boards, frames, logLines, pausesAfter, SPEEDS, type Diff, type RunStep } from "./play";
+import { applyStep } from "./walk";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
 const item = (name: string, targets: (number | string)[] = [], controller: "expert" | "opponent" = "expert") => ({ name, controller, targets });
@@ -137,6 +138,43 @@ describe("merged frames", () => {
     const lines = text(p, [0]);
     expect(lines.indexOf("Bears resolves")).toBeGreaterThanOrEqual(0);
     expect(lines.indexOf("Your Bears' trigger")).toBeGreaterThan(lines.indexOf("Bears resolves"));
+  });
+
+  const gone = card(20, "Wolf");
+  const dies = step("deaths", { opponent: { battlefield: [], graveyard: [gone] } });
+  const resolveShock = step("resolve", { stack: [] }, { card: 3 });
+  const onWolf = view({ stack: [item("Shock", [20])], opponent: { battlefield: [gone] } });
+
+  it("shows a spell's resolve with the deaths it caused on one board, so the creature leaves with the spell", () => {
+    const p = edge(onWolf, [resolveShock, dies], view({ opponent: { graveyard: [gone] } }));
+    const fs = frames(p, [0], 0);
+    expect(fs.map((f) => f.step?.kind)).toEqual(["deaths", undefined]);
+    expect(fs[0].merged).toEqual([resolveShock]);
+    expect(text(p, [0])).toEqual(expect.arrayContaining(["Shock resolves"]));
+  });
+
+  it("folds removal, deaths and a dies trigger into one board", () => {
+    const trigger = step("trigger", { stack: [item("Wolf")] }, { card: 20, fired: { player: "opponent", card: "Wolf" } });
+    const fs = frames(edge(onWolf, [resolveShock, dies, trigger], view({ stack: [item("Wolf")] })), [0], 0);
+    expect(fs.map((f) => f.step?.kind)).toEqual(["trigger", undefined]);
+    expect(fs[0].merged).toEqual([resolveShock, dies]);
+  });
+
+  it("folds end of combat into the next frame even when it changes the board", () => {
+    const attack = { combat: [{ attacker: 4, blockers: [] }] };
+    const ending = step("combat_end", { phase: "COMBAT_END", combat: [] });
+    const p = edge(view({ phase: "COMBAT_DAMAGE", ...attack }), [ending, step("phase", { phase: "MAIN2" }, { phase: "MAIN2" })], view({ phase: "MAIN2" }));
+    const fs = frames(p, [0], 0);
+    expect(fs.map((f) => f.step?.kind)).toEqual([undefined]);
+    expect(fs[0].merged?.map((m) => m.kind)).toEqual(["combat_end", "phase"]);
+  });
+
+  it("keeps combat damage and its deaths as they are: two frames, no pause between", () => {
+    const damage = step("damage", { opponent: { life: 18 } });
+    const p = edge(view({ phase: "COMBAT_DAMAGE", opponent: { battlefield: [gone] } }), [damage, dies], view());
+    const fs = frames(p, [0], 0);
+    expect(fs.map((f) => f.step?.kind)).toEqual(["damage", "deaths", undefined]);
+    expect(pausesAfter(fs, 0)).toBe(false);
   });
 
   it("counts a cut in the frames returned: the absorbed step's line shows with its frame", () => {
@@ -430,6 +468,16 @@ describe("logLines", () => {
     expect(text(p, [0])).toEqual(["Your Plains entered the battlefield", "End step"]);
   });
 
+  it("shows a land on its own frame in the source phase when the edge holds only the phase step that follows it", () => {
+    const end = view({ expert: { battlefield: [plains] }, phase: "END_OF_TURN" });
+    const p = landEdge([ph("END_OF_TURN", { expert: { hand: [], battlefield: [plains] } })], end);
+    const fs = frames(p, [0], 0);
+    expect(fs.map((f) => [f.view.phase, f.view.expert.battlefield.length, f.step?.kind, f.final])).toEqual([["MAIN2", 1, undefined, false], ["END_OF_TURN", 1, "phase", false], ["END_OF_TURN", 1, undefined, true]]);
+    expect(logLines(p, [0], { from: 0, i: 0 }).map((l) => l.text)).toEqual(["Your Plains entered the battlefield"]);
+    expect(pausesAfter(fs, 0)).toBe(true);
+    expect(boards(p).some((b) => b.phase === "MAIN2" && b.expert.battlefield.length === 1)).toBe(true);
+  });
+
   it("says an effect wearing off at cleanup ends, not gets", () => {
     const [up, down] = [card(4, "Bears", { power: 3, toughness: 3 }), card(4, "Bears")];
     const p = edge(view({ phase: "END_OF_TURN", expert: { battlefield: [up] } }), [ph("CLEANUP", { expert: { battlefield: [down] } })], view({ phase: "CLEANUP", expert: { battlefield: [down] } }));
@@ -533,12 +581,15 @@ describe("logLines", () => {
   it("puts the simulated label right after the blockers step", () => {
     const p = structuredClone(fixture);
     const bare = [{ attacker: 4, blockers: [] }, { attacker: 8, blockers: [] }];
+    // Giant unblocked in the blockers step (grading reads the steps): the blocks differ from the real ones.
+    const real = p.nodes.find((n) => n.id === 14)!;
+    p.nodes.push({ ...structuredClone(real), id: 90, state: { ...structuredClone(real.state), combat: bare } });
     p.nodes.find((n) => n.id === 45)!.options.push({
       index: 2,
       label: { attackers: [4, 8] },
-      child: 14,
+      child: 90,
       blocks: { 4: [], 8: [20] },
-      steps: [step("attackers", { combat: bare }), step("blockers", { combat: [bare[0], { attacker: 8, blockers: [20] }] })],
+      steps: [step("attackers", { combat: bare }), step("blockers", { combat: bare })],
     });
     const lines = text(p, [1, 1, 2, 0, 0]);
     const at = lines.indexOf("Blocks simulated by Forge's AI: the real opponent never faced this board");

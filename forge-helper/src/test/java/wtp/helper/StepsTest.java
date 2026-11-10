@@ -20,6 +20,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.testng.annotations.Test;
 
 public class StepsTest extends ForgeTest {
@@ -125,11 +127,24 @@ public class StepsTest extends ForgeTest {
         assertEquals(resolve.get("card").getAsInt(), cast.get("card").getAsInt());
         assertEquals(resolve.getAsJsonObject("view").getAsJsonObject("expert").get("life").getAsInt(), 25);
         assertEquals(trigger.get("kind").getAsString(), "trigger");
+        assertEquals(kindFlags(stackTop(cast)), "");
+        JsonObject onStack = stackTop(trigger);
+        assertEquals(onStack.get("name").getAsString(), "Ajani's Pridemate");
+        assertEquals(kindFlags(onStack), "trigger");
         assertEquals("[" + trigger.get("fired") + "]", GraphTest.PRIDEMATE_FIRED);
         assertEquals(trigger.get("card").getAsInt(), id(rootState(g), "expert", "battlefield", "Ajani's Pridemate"));
         assertEquals(triggerResolve.get("kind").getAsString(), "resolve");
         assertTrue(flag(triggerResolve, "trigger"));
         assertEquals(counters(triggerResolve.getAsJsonObject("view"), "Ajani's Pridemate"), 1);
+    }
+
+    static JsonObject stackTop(JsonObject step) {
+        return step.getAsJsonObject("view").getAsJsonArray("stack").get(0).getAsJsonObject();
+    }
+
+    /** Which of a stack item's kind flags are set, as "trigger", "ability", "copy" joined by commas. */
+    static String kindFlags(JsonObject item) {
+        return Stream.of("trigger", "ability", "copy").filter(f -> flag(item, f)).collect(Collectors.joining(","));
     }
 
     /** The +1/+1 counters on the expert's permanent of that name. */
@@ -226,8 +241,17 @@ public class StepsTest extends ForgeTest {
         JsonObject cast = stepOf(edgeWith(g, s -> flag(s, "ability")), s -> flag(s, "ability"));
         assertEquals(cast.get("kind").getAsString(), "cast");
         assertEquals(cast.get("card").getAsInt(), sorcerer);
+        assertEquals(kindFlags(stackTop(cast)), "ability");
         JsonObject resolve = stepOf(edgeWith(g, s -> kind("resolve").test(s) && flag(s, "ability")), s -> kind("resolve").test(s) && flag(s, "ability"));
         assertEquals(resolve.get("card").getAsInt(), sorcerer);
+    }
+
+    /** The stack item's `name` is the card's current state's: the Adventure half's name, which players expect. */
+    @Test
+    public void anAdventureOnTheStackIsNamedByItsHalf() {
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Mountain\"},{\"id\":2,\"name\":\"Mountain\"}],"
+                + "\"hand\":[{\"id\":3,\"name\":\"Bonecrusher Giant\"}]},\"opponent\":{\"battlefield\":[{\"id\":4,\"name\":\"Grizzly Bears\"}]}}");
+        assertEquals(stackTop(stepOf(edgeWith(g, kind("cast")), kind("cast"))).get("name").getAsString(), "Stomp");
     }
 
     /** An Adventure spell leaves the stack twice (exiled mid-resolution, then removed by finishResolving): one resolve, showing the card in exile. */

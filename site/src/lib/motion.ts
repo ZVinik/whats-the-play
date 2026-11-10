@@ -134,6 +134,8 @@ export function glide(table: HTMLElement, s: Snap, prev: View, next: Frame, ms: 
   if (still()) return;
   const done = new Set(skip);
   const zone = (key: string) => table.querySelector(`[data-zone="${key}"]`);
+  // A ghost shrinks to a pile's size; a count is a line of text, so it only travels there (a scale would stretch it).
+  const scaleTo = (key: string, from: number, to: number) => (zone(key)?.hasAttribute("data-count") || !from ? 1 : to / from);
   for (const { id, seat } of drawn(prev, next.view, next.final)) {
     const [el, pile] = [cardEl(table, id), zone(`${seat}-library`)];
     if (el && pile) slide(el, pile.getBoundingClientRect(), ms);
@@ -151,7 +153,7 @@ export function glide(table: HTMLElement, s: Snap, prev: View, next: Frame, ms: 
     const from = s.rects.get(id)!;
     const dx = dest.left + dest.width / 2 - (from.left + from.width / 2);
     const dy = dest.top + dest.height / 2 - (from.top + from.height / 2);
-    const to: Keyframe = { transform: `translate(${dx}px, ${dy}px) scale(${from.width ? dest.width / from.width : 1})`, opacity: 0 };
+    const to: Keyframe = { transform: `translate(${dx}px, ${dy}px) scale(${scaleTo(key, from.width, dest.width)})`, opacity: 0 };
     const start: Keyframe = { transform: "none", opacity: 1 };
     if (red) [start.filter, to.filter] = ["none", "sepia(1) saturate(8) hue-rotate(-50deg)"];
     const anim = keep(ghost.animate([start, to], { duration: ms * 1.4, easing: "ease-in", fill: "forwards" }), ghost);

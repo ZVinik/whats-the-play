@@ -11,6 +11,7 @@
     count?: number; // a pile of identical lands
     tag?: string; // why an exiled card is there
     inPlay?: boolean; // on the battlefield, where a counter, anthem or pump applies
+    compact?: boolean; // on a split Reveal board: P/T on every creature, badges at a fixed text size
     selected?: boolean;
     tgt?: boolean; // a choice on the board can take this card
     dim?: boolean; // a choice is open and this card is not an answer
@@ -25,7 +26,7 @@
     onhover?: (large: string | null) => void; // the Board draws the preview, outside any rotation
     onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
   };
-  let { puzzle, card, count = 1, tag, inPlay = false, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
+  let { puzzle, card, count = 1, tag, inPlay = false, compact = false, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
 
   const image = $derived(imageFor(puzzle, card));
   const creature = $derived(isCreature(card));
@@ -58,7 +59,7 @@
 
 {#snippet marks()}
   <span class="marks">
-    {#if image && changed}<span class="mark pt">{card.power}/{card.toughness}</span>{/if}
+    {#if image && (changed || (compact && inPlay && creature))}<span class="mark pt">{card.power}/{card.toughness}</span>{/if}
     {#each counters as [kind, n]}<span class="mark">{counterText(kind, n)}</span>{/each}
     {#if card.damage}<span class="mark hurt">{card.damage} damage</span>{/if}
     {#if card.sick && creature}<span class="mark">summoning sick</span>{/if}
@@ -90,6 +91,7 @@
 <div
   class="card"
   class:tapped={card.tapped}
+  class:compact
   class:hidden={card.hidden}
   class:selected
   class:tgt
@@ -274,6 +276,15 @@
     color: #fff;
     font-size: 9.5px;
     line-height: 14px;
+  }
+  /* A split board's cards are about 0.6 of play's, and the image's printed P/T would shrink with them: the badges keep a
+     fixed text size instead (the board's attack chevron is in rem already). */
+  .compact {
+    --mark-text: 11px;
+  }
+  .compact .mark {
+    font-size: var(--mark-text);
+    line-height: 16px;
   }
   .mark.pt {
     background: #1f8f4a;

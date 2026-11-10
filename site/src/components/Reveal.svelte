@@ -1,0 +1,320 @@
+<script lang="ts" module>
+  // The size floor's layout constants mirror CSS. Change them together.
+  // - GAP: .stage's and .boards' gap. SIDE: the side column (18rem, as Board's log column in play). NARROW: the same column
+  //   up to 1200px (14rem: the graph's 200px plus its scroller's border and scrollbar; the legend, nowrap, needs ~210px).
+  // - rail: Board's play rail (.table's rail column and its --pile clamp, plus the 12px column gap), at a window `vh` px tall.
+  // - lane: Board's `.compact .table` lane (--lane: the wider of the stack card, 0.9 of its --pile clamp, and the count buttons,
+  //   COUNT_W = 4.6rem, plus its 8px gap).
+  // - PLAY_PAD and SPLIT_PAD: the .table side padding of a play board (2 x 14px) and of a split one (2 x 6px).
+  const REM = 16;
+  const clamp = (lo: number, x: number, hi: number) => Math.min(hi, Math.max(lo, x));
+  export const GAP = 12;
+  export const SIDE = 18 * REM;
+  export const NARROW = 14 * REM;
+  const PLAY_PAD = 2 * 14, SPLIT_PAD = 2 * 6;
+  export const rail = (vh: number) => Math.max(9.5 * REM, 3 * clamp(3.1 * REM, (vh * 9) / 100, 6.5 * REM) + 16) + 12;
+  const COUNT_W = 4.6 * REM;
+  export const lane = (vh: number) => Math.max(0.9 * clamp(2.4 * REM, (vh * 6.5) / 100, 4.6 * REM), COUNT_W) + 8;
+  // Side by side, a board's cards must be at least FLOOR times the width of a stacked board's (docs/workflow.md, "Card
+  // size"): below that the boards stack and keep the play size. Both widths are caps from the window alone, measured on
+  // .stage, so the choice never changes with a beat. `wide` is the window above 1200px; the side column sits right of the
+  // boards at every size (SIDE wide, NARROW otherwise) and both widths subtract it, except that play's own board (the
+  // baseline) has its log below it up to 1200px and so the full width.
+  export const FLOOR = 0.55;
+  // The room a split board's battlefield has. The joined board, side by side, caps its card width by it (Board's `box`), so
+  // it comes out the split boards' height and the page below never moves when the lines split or merge.
+  export const splitWidth = (width: number, vh: number, wide = true) => (width - (wide ? SIDE : NARROW) - 2 * GAP) / 2 - SPLIT_PAD - lane(vh);
+  export const stacks = (width: number, vh: number, wide = true, floor = FLOOR) => {
+    const side = splitWidth(width, vh, wide);
+    const play = width - (wide ? SIDE + GAP : 0) - PLAY_PAD - rail(vh);
+    return width > 0 && side < floor * play;
+  };
+  // A board's captions are a block of 2 lines; past that the second reads "+N more" and the full list is its title. The side's own
+  // action is the first caption and is never folded; triggers and the rest fold. When lines must fold, "X resolves" goes first if
+  // its results follow it (user, 2026-11-09): what a trigger did matters more than that it resolved, which the stack lane shows.
+  const RESOLVES = / resolves$/;
+  export function clip(lines: string[], max = 2) {
+    if (lines.length <= max) return lines;
+    const kept = lines.filter((l, i) => !(RESOLVES.test(l) && i + 1 < lines.length && !RESOLVES.test(lines[i + 1])));
+    return kept.length > max ? [...kept.slice(0, max - 1), `+${kept.length - max + 1} more`] : kept;
+  }
+</script>
+
+<script lang="ts">
+  import { onDestroy, untrack, type Snippet } from "svelte";
+  import { settle } from "../lib/motion";
+  import { SPEEDS, type Speed } from "../lib/play";
+  import { SPLIT, timeline, type Beat, type Side } from "../lib/reveal";
+  import { SEATS } from "../lib/text";
+  import type { ViewPlayer } from "../lib/puzzle";
+  import type { Walk } from "../lib/walk";
+  import Board from "./Board.svelte";
+  import Branches from "./Branches.svelte";
+  import Comparison from "./Comparison.svelte";
+
+  // `children` is the page title, as Board takes it. `speed` is the session's pace, held by App.
+  let { walk, speed = $bindable("Normal"), children }: { walk: Walk; speed?: Speed; children?: Snippet } = $props();
+
+  const puzzle = $derived(walk.puzzle);
+  const t = $derived(timeline(puzzle, walk.path));
+  let beat = $state(0);
+  // A lone beat, or lines that part at the first beat, wait for Play: there is nothing to play through to, or the split
+  // would pass unseen. A plain decision board at beat 0 still plays on.
+  const playsFrom = () => t.beats.length > 1 && !t.beats[0].split;
+  let playing = $state(untrack(playsFrom));
+  // Only the timer's step slides: Back, a chip and the graph land at once, so a far board never sweeps across. Next plays the
+  // beats between (a cast, then its resolve) to the next stop, and when already playing lands on that stop as Skip does.
+  let animate = $state(false);
+
+  const cur = $derived(t.beats[beat]);
+  const last = $derived(t.beats.length - 1);
+  const frames = $derived({ you: t.you[cur.you], expert: t.expert[cur.expert] });
+  const stops = $derived(t.beats.flatMap((b, i) => (b.pause === "stop" ? [i] : [])));
+
+  onDestroy(settle);
+  function jump(to: number) {
+    beat = to;
+    animate = false;
+    playing = false;
+  }
+  // A hold lingers as Board's watched runs do. The speed is read untracked: a change takes effect at the next step.
+  $effect(() => {
+    if (!playing || beat >= last) return;
+    const ms = SPEEDS[untrack(() => speed)];
+    const id = setTimeout(() => {
+      animate = true;
+      beat += 1;
+      if (beat >= last || t.beats[beat].pause === "stop") playing = false;
+    }, cur.pause === "hold" ? Math.max(2 * ms, 1200) : ms);
+    return () => clearTimeout(id);
+  });
+
+  const back = () => jump(stops.findLast((i) => i < beat) ?? 0);
+  const next = () => (playing ? jump(stops.find((i) => i > beat) ?? last) : (playing = true));
+  function restart() {
+    jump(0);
+    playing = playsFrom();
+  }
+  // The stage's width, for the floor. jsdom has no layout, so `measure` lets a test set it (and the floor).
+  let measured = $state(0);
+  let forced = $state<{ width: number; floor: number; wide?: boolean }>();
+  export function measure(width: number, floor = FLOOR, wide?: boolean) {
+    forced = { width, floor, wide };
+  }
+  let vh = $state(innerHeight);
+  let vw = $state(innerWidth);
+  const stacked = $derived(stacks(forced?.width ?? measured, vh, forced?.wide ?? vw > 1200, forced?.floor));
+  // Side by side the joined board takes a split board's shape (lane, no window-tall table) at the two boards' combined width.
+  // Before the stage is measured there is no box, and the joined board is as when stacked.
+  const box = $derived(!stacked && (forced?.width ?? measured) > 0 ? splitWidth(forced?.width ?? measured, vh, forced?.wide ?? vw > 1200) : undefined);
+
+  const split = $derived(cur.split);
+  const view = $derived(frames.you.view);
+  const sides = $derived(split ? (["you", "expert"] as const) : (["you"] as const));
+  const heading = (side: Side) => (!split ? "Both of you" : side === "you" ? "Your turn" : "Expert's turn");
+  // The first split beat is where the lines part, whichever beat that is (an order swap splits at beat 0).
+  const splitHere = $derived(split && !t.beats[beat - 1]?.split);
+  // Joined, one board shows both lines' tags; split, each shows only its own.
+  const tagsOf = (b: Beat, side: Side) => [...(splitHere ? [SPLIT] : []), ...(split ? b.tags[side] : [...b.tags.you, ...b.tags.expert])];
+  const captionsOf = (side: Side) => [...frames[side].caption, ...cur.captions[side]];
+
+  // The zones whose count differs between the two boards, which each board tints in its counts bar.
+  const sizeOf = (p: ViewPlayer, zone: "library" | "graveyard" | "exile") => (zone === "library" ? p.library_count : p[zone].length);
+  const differs = $derived(
+    split ? SEATS.flatMap((s) => (["library", "graveyard", "exile"] as const).filter((z) => sizeOf(frames.you.view[s], z) !== sizeOf(frames.expert.view[s], z)).map((z) => `${s}-${z}`)) : [],
+  );
+
+  // The hover preview of either board, drawn in the side column. It belongs to the beat it was hovered at, as Board keeps
+  // its own with its node: a board that goes away under the pointer never sends the leave.
+  let hovered = $state<{ beat: number; src: string } | null>(null);
+  const preview = $derived(hovered?.beat === beat ? hovered.src : null);
+  const onpreview = (src: string | null) => (hovered = src ? { beat, src } : null);
+</script>
+
+<svelte:window bind:innerHeight={vh} bind:innerWidth={vw} />
+
+<section class="reveal" data-beat={beat}>
+  <header class="topbar">
+    {@render children?.()}
+    <span class="pill">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
+    <div class="controls">
+      <button type="button" class="btn" onclick={restart}>Restart</button>
+      <button type="button" class="btn" disabled={beat === 0} onclick={back}>Back</button>
+      <button type="button" class="btn" disabled={beat >= last} onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</button>
+      <button type="button" class="btn" title="Play to the next stop" disabled={beat >= last} onclick={next}>Next</button>
+      <select class="btn" aria-label="Speed" bind:value={speed}>
+        {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
+      </select>
+    </div>
+  </header>
+
+  <div class="stage" bind:clientWidth={measured}>
+    <div class="boards" class:stacked class:split>
+      {#each sides as side (side)}
+        {@const tags = tagsOf(cur, side)}
+        {@const lines = captionsOf(side)}
+        {@const shown = clip(lines)}
+        <div class="reveal-board" data-side={side}>
+          <div class="board-head" title={[heading(side), ...tags].join(" · ")}>
+            <h2>{heading(side)}</h2>
+            {#each tags as tag}<span class="pill tag">{tag}</span>{/each}
+          </div>
+          <ul class="captions">
+            {#each shown as line, i}
+              {#if shown.length < lines.length && i === shown.length - 1}
+                <!-- Focusable, so a keyboard reaches the folded lines; the title is hover-only. -->
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                <li tabindex="0" title={lines.join("\n")} aria-label={lines.join(". ")}>{line}</li>
+              {:else}<li>{line}</li>{/if}
+            {/each}
+          </ul>
+          <Board {walk} onlock={() => {}} show={{ frame: frames[side], animate }} compact={!stacked && (split || box !== undefined)} box={split ? undefined : box} {onpreview} {differs} />
+        </div>
+      {/each}
+    </div>
+
+    <!-- Never re-created: the same element joined and split, so nothing in it moves at a split. It scrolls with the page and
+         stretches to the boards' height; its content is out of the row's sizing (contain), so only the boards set it. The graph fills it; the hover preview is drawn over it. -->
+    <aside class="side-col">
+      <div class="graph">
+        <Branches {t} {beat} onjump={jump} />
+        {#if preview}<img class="preview" src={preview} alt="" />{/if}
+      </div>
+    </aside>
+  </div>
+
+  <Comparison {walk} {t} />
+</section>
+
+<style>
+  .topbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    min-height: 40px;
+    margin-bottom: 4px;
+  }
+  .controls {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+  /* The same two columns as Board's .arena: the boards, then the side column where play has its log. */
+  .stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 18rem;
+    gap: 12px;
+    align-items: start;
+    /* The head and the captions sit above a board, so its table fits the window under them: Board takes --chrome off the
+       window's height (the table's min-height and the card width's height cap), so the hand row shows whole. The graph's
+       legend takes the same band, so its panel starts level with the table. */
+    --chrome: calc(1.75rem + 4px + 34px + 4px);
+  }
+  .boards {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    min-width: 0;
+  }
+  .boards.split:not(.stacked) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .reveal-board {
+    min-width: 0;
+  }
+  /* One line of a fixed height, so no beat moves a board; what doesn't fit is cut off, its full text in the title. */
+  .board-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 1.75rem;
+    margin-bottom: 4px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  h2 {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--gold);
+    font: 700 18px/1.2 var(--display);
+    text-overflow: ellipsis;
+  }
+  .tag {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    color: var(--muted);
+    text-overflow: ellipsis;
+  }
+  /* Two lines, empty or not. */
+  .captions {
+    height: 34px;
+    margin: 0 0 4px;
+    padding: 0;
+    overflow: hidden;
+    color: #aeb6c4;
+    font-size: 13px;
+    line-height: 17px;
+    list-style: none;
+  }
+  .captions li {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .side-col {
+    align-self: stretch;
+    contain: size;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  /* The branch graph's box: its legend above and its panel (the scroller) below; the box itself never scrolls or resizes. */
+  .graph {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+  .preview {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 100;
+    max-width: 100%;
+    max-height: 100%;
+    translate: -50% -50%;
+    border-radius: 4.5% / 3.2%;
+    box-shadow: 0 10px 40px #000;
+    pointer-events: none;
+  }
+
+  /* Up to 1200px the side column keeps its place right of the boards but narrows to NARROW (the graph's own width; the
+     boards give up that much, which is why the floor above reserves it). Too thin to hold the hover preview, so that hangs
+     left of the graph over the boards' right edge, drawn from the column so no board moves; .side-col keeps its z-index
+     (a grid item with a z-index is a stacking context) so Board's z-indexed piles and stack never paint over the preview, and the
+     preview keeps pointer-events: none so a card under it never flickers. Last, so it wins over the rules above. */
+  @media (max-width: 1200px) {
+    .stage {
+      grid-template-columns: minmax(0, 1fr) 14rem;
+    }
+    .side-col {
+      z-index: 20;
+    }
+    .side-col .preview {
+      top: 0;
+      left: auto;
+      right: calc(100% + 8px);
+      max-width: none;
+      max-height: min(70vh, 30rem);
+      translate: none;
+    }
+  }
+</style>

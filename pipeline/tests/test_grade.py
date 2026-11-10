@@ -684,3 +684,188 @@ def test_uncompared_choice_is_skipped_on_the_other_lines_too():
     puzzle = _puzzle(_shock_puzzle(2), expert_path=[0, 0])
     puzzle["uncompared"] = [1]
     assert _grade(puzzle).grade == 1
+
+
+def _item_of(name, controller="opponent"):
+    return {"name": name, "controller": controller, "targets": []}
+
+
+def _at(*stack, hand=(), mine=()):
+    """The shock puzzle's board with STACK (top first); the targets are cards 30 and 31."""
+    view = _view(
+        hand=hand,
+        mine=mine,
+        theirs=[_creature(30, "Ogre", "3", "3"), _creature(31, "Rat", "1", "1")],
+    )
+    return {**view, "stack": list(stack)}
+
+
+def _aims(child):
+    return [(TARGET(30), child), (TARGET(31), child)]
+
+
+def _uncompared(puzzle, positions):
+    nodes = {n["id"]: n for n in puzzle["nodes"]}
+    puzzle["uncompared"] = list(positions)
+    return grade_mod._uncompared_nodes(puzzle, nodes)
+
+
+LAND = {"action": "play_land", "card": 10}
+SHOCK_OVER_BOLT = (_item_of("Shock", "expert"), _item_of("Bolt"))
+
+
+def test_a_choice_is_named_by_the_top_of_the_stack_not_the_bottom():
+    # Node 3 shares node 1's bottom item (Bolt) and not its top: only the old key pairs them.
+    over_bolt = _at(*SHOCK_OVER_BOLT)
+    nodes = [
+        _node(0, "priority", [(LAND, 1), (LAND, 2), (LAND, 3)], _at(hand=[_card(10, "Mountain")])),
+        _node(1, "targets", _aims(9), over_bolt),
+        _node(2, "targets", _aims(9), over_bolt),
+        _node(3, "targets", _aims(9), _at(_item_of("Wall"), _item_of("Bolt"))),
+        _end(9),
+    ]
+    puzzle = _puzzle(nodes, expert_path=[0, 0])
+    assert _uncompared(puzzle, [1]) == {1, 2}
+    assert _grade(puzzle).grade > 1  # node 3 is a real choice
+
+
+def test_a_resolution_choice_is_named_by_the_item_that_resolved():
+    # After the pass the resolving Shock is off the node's own stack; node 3 has Bolt on top.
+    resolved = _at(_item_of("Bolt"))
+    nodes = [
+        _node(0, "priority", [(PASS, 1), (PASS, 2), (LAND, 3)], _at(*SHOCK_OVER_BOLT)),
+        _node(1, "targets", _aims(9), resolved),
+        _node(2, "targets", _aims(9), resolved),
+        _node(3, "targets", _aims(9), resolved),
+        _end(9),
+    ]
+    puzzle = _puzzle(nodes, expert_path=[0, 0])
+    assert _uncompared(puzzle, [1]) == {1, 2}
+    assert _grade(puzzle).grade > 1
+
+
+def test_a_trigger_choice_is_named_by_its_source_alone():
+    bard = {"player": "expert", "card": "Bard"}
+    nodes = [
+        _node(0, "priority", [(LAND, 1), (LAND, 2)], _at()),
+        _node(1, "targets", _aims(9), _at(_item_of("Shock", "expert"))) | {"source": bard},
+        _node(2, "targets", _aims(9), _at(_item_of("Wall"), _item_of("Bolt"))) | {"source": bard},
+        _end(9),
+    ]
+    puzzle = _puzzle(nodes, expert_path=[0, 0])
+    assert _uncompared(puzzle, [1]) == {1, 2}
+    assert _grade(puzzle).grade == 1
+
+
+def _after_pass(between):
+    """Expert: pass over Shock on Bolt, BETWEEN's nodes, then a targets node (uncompared). Other
+    lines: a pass straight to targets (node 4), and a land play to targets with Bolt on top (5)."""
+    resolved = _at(_item_of("Bolt"))
+    chain = [_node(10 + i, k, [(lb, 11 + i)], resolved) for i, (k, lb) in enumerate(between)]
+    nodes = [
+        _node(0, "priority", [(PASS, 10), (PASS, 4), (LAND, 5)], _at(*SHOCK_OVER_BOLT)),
+        *chain,
+        _node(10 + len(between), "targets", _aims(9), resolved),
+        _node(4, "targets", _aims(9), resolved),
+        _node(5, "targets", _aims(9), resolved),
+        _end(9),
+    ]
+    return _puzzle(nodes, expert_path=[0] * (2 + len(between))), 10 + len(between)
+
+
+def test_payment_and_treasure_costs_keep_the_pass_and_are_not_counted():
+    treasure = _card(11, "Treasure Token", token=True)
+    puzzle, last = _after_pass([("payment", {"mana": "R"}), ("cost", {"cards": [11]})])
+    for n in puzzle["nodes"]:
+        n["state"]["expert"]["battlefield"] = [treasure]
+    # Shock is the key on the expert's line and on the direct pass (4); the land line (5) is Bolt's.
+    assert _uncompared(puzzle, [3]) == {last, 4}
+    assert _grade(puzzle).grade > 1  # node 5 is graded
+
+
+def test_a_cost_that_is_not_all_treasure_clears_the_pass():
+    puzzle, last = _after_pass([("cost", {"cards": [12]})])
+    for n in puzzle["nodes"]:
+        n["state"]["expert"]["battlefield"] = [_card(12, "Bear")]
+    # Bolt is the key now: the direct pass (4) is Shock's and stays graded.
+    assert _uncompared(puzzle, [2]) == {last, 5}
+    assert _grade(puzzle).grade > 1
+
+
+def test_a_casting_time_choice_is_named_by_its_spell():
+    # The expert's Meal counter target (node 1) is uncompared. Node 2 is a Shock's target on another
+    # line and node 4 a Meal's after it: with empty stacks all three are "targets", and the old key
+    # ignores the Shock's and grades the Meal's.
+    hand = [_card(12, "Meal"), _card(13, "Shock")]
+    view = _at(hand=hand)
+    nodes = [
+        _node(0, "priority", [(_cast(12, "Meal"), 1), (_cast(13, "Shock"), 2)], view),
+        _node(1, "targets", _aims(9), view),
+        _node(2, "targets", _aims(3), view),
+        _node(3, "priority", [(_cast(12, "Meal"), 4)], view),
+        _node(4, "targets", [(TARGET(30), 9)], view),
+        _end(9),
+    ]
+    puzzle = _puzzle(nodes, expert_path=[0, 0])
+    assert _uncompared(puzzle, [1]) == {1, 4}
+    assert _grade(puzzle).grade > 1  # the Shock's target is graded
+
+
+# A cast names only the choices made inside it: the next priority action, another phase or another
+# stack top ends it (compare.ts `run`). Each shape has a second targets choice on another line whose
+# key is the cast's, so only a cast that wrongly lives on pairs it with the expert's uncompared one.
+BILBO = _item_of("Bilbo", "expert")
+
+
+def _after_cast(*between, later_phase, later_stack):
+    """Expert: cast Meal (main 1), its targets (node 1), BETWEEN's nodes, then a targets node at
+    LATER_PHASE (uncompared). Node 1 also leads to node 5, a second targets of the cast on the
+    user's line."""
+    view = _at(hand=[_card(12, "Meal"), _card(10, "Mountain")])
+    last = 20
+    nodes = [
+        _node(0, "priority", [(_cast(12, "Meal"), 1)], view),
+        _node(1, "targets", [(TARGET(30), 10 if between else last), (TARGET(31), 5)], view),
+        *[
+            _node(10 + i, k, [(lb, 11 + i if i + 1 < len(between) else last)], view, phase=ph)
+            for i, (k, lb, ph) in enumerate(between)
+        ],
+        _node(last, "targets", _aims(9), _at(*later_stack, hand=[_card(12, "Meal")]), later_phase),
+        _node(5, "targets", _aims(9), view),
+        _end(9),
+    ]
+    return _puzzle(nodes, expert_path=[0] * (3 + len(between))), 2 + len(between)
+
+
+@pytest.mark.parametrize(
+    "between,phase,stack",
+    [
+        ([("attackers", ATTACK(), "COMBAT_DECLARE_ATTACKERS")], "COMBAT_DAMAGE", [BILBO]),
+        ([("priority", LAND, "MAIN1")], "MAIN1", [_item_of("Landfall", "expert")]),
+        ([], "END_OF_TURN", [_item_of("Delayed", "expert")]),
+        ([], "MAIN1", [_item_of("Landfall", "expert")]),
+    ],
+    ids=["combat", "land", "end step", "stack top"],
+)
+def test_a_choice_after_the_cast_ends_is_named_by_its_own_item(between, phase, stack):
+    puzzle, position = _after_cast(*between, later_phase=phase, later_stack=stack)
+    assert _uncompared(puzzle, [position]) == {20}
+
+
+def test_a_creatures_own_trigger_choice_stays_in_its_cast():
+    puzzle, position = _after_cast(later_phase="MAIN1", later_stack=[_item_of("Meal", "expert")])
+    assert _uncompared(puzzle, [position]) == {20, 5}
+
+
+def test_a_cast_made_in_response_keeps_its_choices_under_the_item_it_answered():
+    # Node 1 is the Shock's target while the opponent's Bolt is still on top: the pass line's
+    # targets (node 5) are Bolt's, so only the cast's own key leaves it out.
+    bolt = _item_of("Bolt")
+    view = _at(bolt, hand=[_card(12, "Shock")])
+    nodes = [
+        _node(0, "priority", [(_cast(12, "Shock"), 1), (PASS, 5)], view),
+        _node(1, "targets", _aims(9), view),
+        _node(5, "targets", _aims(9), _at(bolt)),
+        _end(9),
+    ]
+    assert _uncompared(_puzzle(nodes, expert_path=[0, 0]), [1]) == {1}

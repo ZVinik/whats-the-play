@@ -1,20 +1,16 @@
 <script lang="ts">
-  import { compare, endSummary, type Decision, type EndSide } from "../lib/compare";
-  import { describe, phaseStep, STEPS } from "../lib/text";
-  import { nodesOf, type Walk } from "../lib/walk";
+  import { compare, endSummary, type Decision, type EndSide, type Row } from "../lib/compare";
+  import { columns, rowSaid, saidText, type Side, type Timeline } from "../lib/reveal";
+  import { phaseStep, slotOf, SLOT_TEXT, STEPS } from "../lib/text";
+  import type { Walk } from "../lib/walk";
 
-  let { walk }: { walk: Walk } = $props();
+  // `t` is the Reveal's timeline: its rows and the chips' words (rowSaid) are the ones the graph's hover reads, so the two
+  // can't disagree. The chips are plain text: moving through the Reveal is the graph's.
+  let { walk, t }: { walk: Walk; t: Timeline } = $props();
 
   const puzzle = $derived(walk.puzzle);
   const result = $derived(compare(puzzle, walk.path));
-  const line = $derived.by(() => {
-    const nodes = nodesOf(puzzle, puzzle.expert_path);
-    return puzzle.expert_path.map((index, i) => ({
-      text: describe(nodes[i].options.find((o) => o.index === index)!, nodes[i], puzzle),
-      // `uncompared` holds positions in expert_path, the steps the real game never showed.
-      simulated: puzzle.uncompared.includes(i),
-    }));
-  });
+  const cols = $derived(columns(t));
   const ends = $derived(result.sameEnd ? null : { you: endSummary(puzzle, walk.path), expert: endSummary(puzzle, puzzle.expert_path) });
 
   const LABEL = {
@@ -25,13 +21,21 @@
     noted: "Noted",
     ungraded: "Not graded",
   };
-  const VERB: Record<string, string> = { land: "Play ", cast: "Cast ", activate: "Activate " };
-  const said = (d: Decision) => {
-    const what = d.outcome !== undefined ? d.outcome || "nothing happened" : [...d.shown, ...(d.guessed ?? [])].join(", ");
-    return `${VERB[d.kind] ?? ""}${d.name}${what ? `: ${what}` : ""}`;
-  };
+  const SIDES: [Side, string][] = [["you", "You"], ["expert", "Expert"]];
   // The held-up row has no decision: it is about the end of the turn.
   const stepOf = (d?: Decision) => (d ? (STEPS[phaseStep(d.phase)]?.arena ?? d.phase) : "End of turn");
+  // The earlier half of a moved play says where the other side made it, in compare's timing-note wording; the later half has
+  // the grading reason. It is the only link between the halves.
+  const VERB: Record<string, string> = { cast: "cast it in", activate: "activated it in", land: "played it in", attack: "attacked in" };
+  const whereElse = (row: Row, side: Side) => {
+    const [other, d] = side === "you" ? (["expert", row.expert!] as const) : (["you", row.you!] as const);
+    return `${other === "you" ? "You" : "The expert"} ${VERB[d.kind] ?? "made this choice in"} ${SLOT_TEXT[slotOf(d.phase) ?? ""] ?? d.phase}`;
+  };
+  // A moved half is earlier when its phase comes first (a phase the table lacks is last, as columns sorts it).
+  const early = (row: Row, side: Side) => {
+    const k = (d: Decision) => (phaseStep(d.phase) < 0 ? Infinity : phaseStep(d.phase));
+    return k(row[side]!) < k(row[side === "you" ? "expert" : "you"]!);
+  };
   const list = (xs: string[]) => (xs.length ? xs.join(", ") : "none");
   const END_ROWS: [string, (s: { expert: EndSide; opponent: EndSide }) => string][] = [
     ["Your life", (s) => String(s.expert.life)],
@@ -50,24 +54,36 @@
     {#if walk.explored.has("blocks")}<p class="flag">You went back after seeing the blocks</p>{/if}
     {#if walk.explored.has("library")}<p class="flag">You went back after seeing cards from your library</p>{/if}
     {#if !result.blocksReal}
-      <p class="sim">The opponent's blocks were simulated: your attack or board at blocks differed from the real game's</p>
+      <p class="sim">The opponent's blocks were simulated: your attack, the blocks or how combat ended differed from the real game's</p>
     {/if}
   </header>
 
-  <table>
-    <thead><tr><th>Step</th><th>You</th><th>Expert</th><th>Result</th><th>Note</th></tr></thead>
-    <tbody>
-      {#each result.rows as row}
-        <tr>
-          <td class="step">{stepOf(row.you ?? row.expert)}</td>
-          <td>{row.you ? said(row.you) : "—"}</td>
-          <td>{row.expert ? said(row.expert) : "—"}</td>
-          <td><span class="result {row.status}">{LABEL[row.status]}</span></td>
-          <td class="note">{row.note}</td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
+  <!-- One column per row on a subgrid, so the step, both chips, the result and the grading note line up across columns whatever a chip's text. -->
+  <div class="decisions" role="group" aria-label="Decisions">
+    {#each cols as { row, sides }, i}
+      {@const said = SIDES.map(([side]) => (sides.includes(side) ? rowSaid(t, side, row[side]!) : undefined))}
+      {@const half = row.you && row.expert && sides.length === 1 ? sides[0] : undefined}
+      <div class="col">
+        <span class="step">{stepOf(row[sides[0]])}</span>
+        <!-- A Same row whose sides read alike is one chip across both chip rows; an alike pick or a different draw keeps two. -->
+        {#if row.status === "same" && !half && said[0] && said[1] && saidText(said[0]) === saidText(said[1])}
+          <div class="chip both {row.status}"><span class="who">Both</span><span class="src">{said[0].cause}</span>{said[0].lines.length ? `: ${said[0].lines.join("; ")}` : ""}</div>
+        {:else}
+          {#each SIDES as [side, label], k}
+            <div class="chip {side} {row.status}" class:none={!said[k]}>
+              <span class="who">{label}</span>{#if said[k]}<span class="src">{said[k].cause}</span>{said[k].lines.length ? `: ${said[k].lines.join("; ")}` : ""}{:else}—{/if}
+            </div>
+          {/each}
+        {/if}
+        <span class="result {row.status}">{LABEL[row.status]}</span>
+        {#if half && early(row, half)}
+          <p class="why">{whereElse(row, half)}</p>
+        {:else}
+          <p class="why" class:held={!row.you && !row.expert} title={row.why}>{row.why}</p>
+        {/if}
+      </div>
+    {/each}
+  </div>
 
   {#if ends}
     <h3>Where the turn ended</h3>
@@ -85,20 +101,8 @@
     <p class="sim">The expert's board shows a guess for where the +1/+1 counter went; the real game didn't record it.</p>
   {/if}
 
-  <div class="expert">
-    <div>
-      <h3>The expert's line</h3>
-      <ol>
-        {#each line as step}
-          <li>{step.text}{#if step.simulated}<span class="tag">simulated: unknown in the real game</span>{/if}</li>
-        {/each}
-      </ol>
-    </div>
-    <div>
-      <h3>The expert's held-up plays</h3>
-      <p>{puzzle.held_up?.length ? puzzle.held_up.join(", ") : puzzle.held_up ? "none" : "not graded"}</p>
-    </div>
-  </div>
+  <h3>The expert's held-up plays</h3>
+  <p class="held">{puzzle.held_up?.length ? puzzle.held_up.join(", ") : puzzle.held_up ? "none" : "not graded"}</p>
 </section>
 
 <style>
@@ -160,14 +164,90 @@
     color: var(--ink);
     font-size: 13px;
   }
+  .decisions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(11rem, 1fr);
+    grid-template-rows: auto auto auto auto auto;
+    gap: 6px 8px;
+    padding-bottom: 6px;
+    overflow-x: auto;
+  }
+  .col {
+    display: grid;
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+  }
+  .col {
+    padding: 6px;
+    border-radius: 10px;
+  }
   .step {
     color: #e5cf9c;
+    font-size: 12px;
     font-weight: 700;
     white-space: nowrap;
   }
-  .note {
-    color: #aeb6c4;
+  .col .chip {
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-left-width: 4px;
+    border-radius: 8px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .col .chip.none {
+    color: var(--muted);
+    border-style: dashed;
+  }
+  /* The Both chip spans the You and Expert chip rows of the column's subgrid, so the pill and the reason still line up across columns. */
+  .chip.both {
+    grid-row: span 2;
+  }
+  .who {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .src {
+    color: #c9d1db;
+  }
+  .chip.same,
+  .chip.both {
+    border-left-color: #3fa36b;
+  }
+  .chip.different {
+    border-left-color: var(--diff);
+  }
+  .chip.only_you,
+  .chip.only_expert {
+    border-left-color: var(--miss);
+  }
+  .result {
+    justify-self: start;
+  }
+  /* The grading reason under the column. A line break in it is real (Not Counted has a line of its own); three lines at most
+     with the full text in the title, except the held-up row's, which is the only account of the held plays. */
+  .why {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.35;
     white-space: pre-line;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+  .why.held {
+    display: block;
+    overflow: visible;
   }
   .result,
   .pill.same {
@@ -206,21 +286,7 @@
   .ends .differs td {
     color: #f2cd78;
   }
-  .expert {
-    display: grid;
-    grid-template-columns: 2fr 1fr;
-    gap: 24px;
-  }
-  .expert ol {
+  .held {
     margin: 0;
-    padding-left: 1.3rem;
-  }
-  .expert p {
-    margin: 0;
-  }
-  .tag {
-    margin-left: 8px;
-    color: var(--muted);
-    font-size: 12px;
   }
 </style>
