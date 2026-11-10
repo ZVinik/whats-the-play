@@ -1488,6 +1488,21 @@ The controller checks every row against 1–4, then shows the tables to the user
 - [ ] **Step 3: the acceptance tables again,** in full, every beat, the same columns plus a Footnote column. Same four lines (HOB-009 `[1,1,1,0,0,2]`, HOB-003 `[1,1,2,1]`, HOB-020 `[0,0,0,3]`, HOB-001 `[1,0,0]`), no abbreviation. Also give HOB-009's and HOB-001's Matched X of Y, and Task 5j's measure re-run for rule 8 (the same 3773 paths).
 - [ ] **Step 4: commit** `fix(site): the Reveal hover reads as play: Played X, X resolves: …, Both, footnotes, no empty phase beats; one-sided combat plays dropped from the score`.
 
+### Amendment 17 (2026-11-09, joint review of Task 5l's tables): four wording fixes and the blocks blind spot
+
+**The user's rulings (2026-11-09):**
+1. **The "Combat damage" line goes** from the hover's lines. It repeats the heading: the beat reads "The opponent: 20 → 19; Bilbo, Luckwearer's trigger".
+2. **A footnote shows only on a side whose lines differ from the other side's.** It never shows under a "Both" column. In HOB-003's beat 6, Forge chose the opponent's sacrifice on the user's line, and the result equals the real one.
+3. **The final beat is kept only when it adds something.** If the last beat has no new lines and no fact, and the beat before it is in the same step, it is dropped. HOB-001's second Cleanup beat is such a case.
+4. **The table chips (Claude's call, user agreed):** a resolution's cause reads "<card>'s trigger: …", with the possessive, and its lines are joined by "; ". For example: "Patient Instructor's trigger: Drew Lakeshore Apothecary; Discarded Lake-town Toymaker". The hover keeps "<card>'s trigger resolves: …", since there "resolves" tells the resolution beat from the beat the trigger went on the stack.
+5. **Bug (Task 5l's concern 1):** `realBlocks` reads blocks with `blocksOf`, which sees only decision nodes. When a line's last decision is the attack, its blocks exist only in the attack edge's steps, so different blocks can compare equal. The fix: read the blocks from the steps' views, as the 5l footnote does, and share one helper between the footnote and `realBlocks`. Test: a TST line ending at its attack, with blocks different from the expert's, gives `realBlocks` false.
+
+### Task 5m (site only)
+- **Step 1:** failing tests, one per item 1–5. Run, expect FAIL.
+- **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- **Step 3:** re-print the four acceptance tables in full (same lines and columns as Task 5l), plus each line's table chips (header, You chip, Expert chip, pill, why), and the 3773-path measure re-run for item 5 (how many paths changed between real and simulated).
+- **Step 4:** commit `fix(site): the hover drops the repeated step line, footnotes only on a differing side, no empty last beat; chips read <card>'s trigger; real blocks read from the steps`.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
