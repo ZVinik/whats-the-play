@@ -32,7 +32,14 @@
 
 ## Review Focus
 
-0. **A size that lives somewhere other than the Board sizing group.** A literal left in a component, or a TS copy, means a later size change silently misses a place, and the Reveal's stack decision drifts from what the CSS draws. Task 3b's tests fail on any such literal. They also check that the TS reads the same values the CSS uses. Reviewers check each task's diff for new size literals.
+0. **Something new that isn't in the system.** Each change lands in `tokens.css` or `app.css` and has a sample on the style page. The checked list:
+   - tokens: Board sizing (3b), `--topbar` (3), `--play-max` and `--card-max` (4);
+   - pieces: `.text-note.one-line` (3), `.btn-group` and the reused `.eyebrow` (6);
+   - game objects: the loading frame (7) is a Card state drawn from tokens, shown as a `loading` card;
+   - the style page: the sizing panel (2).
+
+   Outside the style page on purpose: `fit.mjs` (a check tool), the mockup (a one-time reference), the shortened notice (copy), `tokens.ts` (it reads the tokens, holds none) and placement CSS. Reviewers check each diff for a new look styled locally.
+   **A size that lives somewhere other than the Board sizing group.** A literal left in a component, or a TS copy, means a later size change silently misses a place, and the Reveal's stack decision drifts from what the CSS draws. Task 3b's tests fail on any such literal. They also check that the TS reads the same values the CSS uses. Reviewers check each task's diff for new size literals.
 1. **The top bar wrapping to two or three lines.** The notice is a long sentence, so on narrower windows the top bar grows past the `3.5rem` the height budget assumes, and the table runs off the bottom of the window. Task 3's check is `fit.mjs` at every size, plus 1348×936 and 1366×768, at scale 1 and 1.5, with zero clipped hands.
 2. **The Reveal under the cap.** A capped `main` narrows `.stage`, which moves the split/stack threshold (`stacks`, FLOOR 0.55). At 2000 and 1600 wide, side by side must still hold. Task 4 runs `reveal.mjs` at the four sizes.
 3. **Early Lock in.** One Lock in at the end step must not remove locking in before the end. Task 6 adds a test that the early path still shows before the end node and is gone at it.
@@ -104,11 +111,11 @@
 
 Expected cause, to confirm with Task 1's numbers before any edit: the `3.5rem` term assumes a one-line top bar. At 1348 wide, the notice wraps, so the top bar is taller and the table's bottom (with your hand) ends below the window.
 
-The fix to try first is a top bar of fixed height. The notice is shortened so it fits on one line at the check sizes: `The opponent can't cast spells or activate abilities this turn.` (user, 2026-11-10). Its full sentence goes in `title`: `The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.` It's also clamped to one line with `text-overflow: ellipsis`, as a backstop for narrow windows. The pill, the title and the controls never wrap (`flex-wrap: nowrap`, `min-width: 0` on the notice). `--topbar` is that height, and the board subtracts it. This holds the layout still and needs no TS.
+The fix to try first is a top bar of fixed height. The notice is shortened so it fits on one line at the check sizes: `The opponent can't cast spells or activate abilities this turn.` (user, 2026-11-10). Its full sentence goes in `title`: `The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.` It's also clamped to one line with `text-overflow: ellipsis`, as a backstop for narrow windows. That clamp is a new piece modifier, `.text-note.one-line`, in `app.css`, with a sample on the style page; it is not a local rule in Board. The pill, the title and the controls never wrap (`flex-wrap: nowrap`, `min-width: 0` on the notice). `--topbar` is that height, and the board subtracts it. This holds the layout still and needs no TS.
 
 - [ ] **Step 1: Write the failing test** in `Board.test.ts`, `"the play top bar never wraps"`: read `Board.svelte`'s source (as `safety.test.ts` reads sources), and assert:
   - the `.topbar` rule has `flex-wrap: nowrap`;
-  - the `.notice` rule has `white-space: nowrap` and `text-overflow: ellipsis`;
+  - the rendered `.notice` has the classes `text-note one-line`, and `app.css`'s `.text-note.one-line` rule has `white-space: nowrap` and `text-overflow: ellipsis`;
   - neither `.table` nor `.side` contains the literal `3.5rem`;
   - the rendered `.notice` reads `The opponent can't cast spells or activate abilities this turn.`, and its `title` is the full sentence.
 - [ ] **Step 2: Run** `npx vitest run src/components/Board.test.ts`. Expected: FAIL.
@@ -134,7 +141,9 @@ The fix to try first is a top bar of fixed height. The notice is shortened so it
   - `.go` height `8.5rem` (~1610).
 - Modify: `site/src/components/Reveal.svelte`: `.stage` columns `18rem` (~206). In the module script (~lines 10–17), `SIDE`, `rail` and `lane` take their numbers from `tokens.css`.
 - Create: `site/src/lib/tokens.ts` (the exception)
-- Modify: `site/src/style/StylePage.svelte`: `<Sizing />` (Task 2) moves under the Board sizing group's swatches.
+- Modify: `site/src/style/StylePage.svelte`:
+  - `<Sizing />` (Task 2) moves under the Board sizing group's swatches.
+  - `kindOf` gives every Board sizing token a `"size"` sample. Today the new tokens would fall to `"fill"` and draw as a broken colour swatch. A `"size"` sample is a bar of the token's width for a `rem` or `px` value, and the value as text for a `vh` value. `--card-max` keeps its real card (Task 2).
 - Modify: `docs/design-system.md`: the tokens table gains the group. The "How to change a thing" table gains a row: board, card, hand or pile size → the Board sizing group → the style page's sizing panel.
 - Test: `site/src/lib/tokens.test.ts`, `site/src/test/design.test.ts`, `site/src/components/Reveal.test.ts`
 
@@ -157,6 +166,7 @@ Values stay literal where their numbers are proportions of a card inside `fit`'s
     - `"size reads a token's number and unit"`: `size("--pile-min")` equals `{ n: 3.1, unit: "rem" }`.
     - `"size throws on an unknown token"`.
   - `design.test.ts`, `"board sizes come only from the Board sizing group"`: in `Board.svelte` and `Reveal.svelte` styles, none of `18rem`, `9.5rem`, `8.5rem`, `2.5rem`, `clamp(3.5rem`, `clamp(3.1rem` or `clamp(2.4rem` appears. In Reveal's script, no `18 * REM`, `3.1 * REM` or `2.4 * REM`.
+  - `StylePage.test.ts`, `"board sizing tokens show as sizes, not colours"`: no token in the Board sizing group renders a sample with a `background` set.
   - `Reveal.test.ts`, `"the stack decision is unchanged"`: `rail(vh)`, `lane(vh)` and `SIDE` at vh 720, 900 and 1064 equal their values before the change (compute and pin them in the test before editing).
 - [ ] **Step 2: Run** `npx vitest run src/lib/tokens.test.ts src/test/design.test.ts src/components/Reveal.test.ts`. Expected: the new tests FAIL. The pinned-values test passes before the edit too; it is there to hold through the edit.
 - [ ] **Step 3: Implement.**
@@ -224,8 +234,13 @@ Copy changes (fixed copy, allowed): `Lock in my play` stays on the end-step butt
 - Modify: `site/src/components/Controls.svelte`:
   - add the prop `early: boolean`;
   - the lock button becomes `{#if early}<button class="btn quiet lock">Lock in early</button>{/if}`;
-  - Reset, Skip and Speed go in a `<div class="secondary">`.
-- Modify: `site/src/app.css` and `tokens.css`, only if the mockup needs a new piece (e.g. `.action-head`, the step and instruction above the phase button), with its style-page sample.
+  - Reset, Skip and Speed go in a `<div class="btn-group">`.
+- Modify: `site/src/app.css` and `tokens.css`. Every new element is a piece with a style-page sample, and none is styled locally:
+  - the step's name above the phase button reuses `.eyebrow`, unless the mockup approves a different look; a different look is a new piece;
+  - `.btn-group` (new): a row of related secondary buttons, set apart from the buttons before it by a divider. Its gap and divider colour come from tokens.
+
+  The only local CSS Board and Controls keep is placement (where the group sits in the top bar, the step line's place in `.go`).
+- Modify: `site/src/style/StylePage.svelte` (samples: `.btn-group` holding three `.btn`s, and `.eyebrow` above a `.btn-go`, as in the rail)
 - Test: `site/src/components/Board.test.ts`, `site/src/components/Controls.test.ts` (create it if missing)
 - Modify: `docs/design-system.md` (Rules: "One primary action per state" gets its play-screen meaning; the pieces table, if a piece was added)
 
