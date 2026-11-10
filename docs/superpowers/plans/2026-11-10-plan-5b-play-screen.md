@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Fix the play screen's layout friction with the design system 5a built. The board gets a maximum size, which sets the largest card. The hand is never clipped. Phase, instruction and the one primary action sit together, and Lock in shows once. Loading cards show a frame with their name instead of a black face. The style page gets a board-sizing panel, so the sizing rules can be seen.
+**Goal:** Fix the play screen's layout friction with the design system 5a built. The board gets a maximum size, which sets the largest card. The hand is never clipped. The current step sits beside the one primary action, the instruction stays on the board's centre line, and Lock in shows once. Loading cards show a frame with their name instead of a black face. The style page gets a board-sizing panel, so the sizing rules can be seen.
 
 **Architecture:** CSS and markup only (the design-only rule).
 - The cap is a token, `--play-max`, set as a max width on the puzzle page's `main`. Board's `fit` already measures `.main`'s width, and the Reveal measures `.stage`, so both follow the cap with no change to their math.
 - `--card-max` is re-valued from screenshots.
 - The hand fix is in the CSS height budget: the `3.5rem` top-bar term in `.table`'s `min-height` and `.side`'s `--w`.
-- The action cluster moves existing elements (the hint pill and the phase button) into one place, from an approved mockup.
+- The action cluster puts the current step's name beside the phase button, from an approved mockup. The hint pill stays on the board's centre line (user, 2026-11-10).
 - The loading frame is the card's name painted under its image, so the image covers it once it loads.
 - The style page's panel embeds the real dev site in four scaled iframes and reads each one's card widths from its DOM.
 
@@ -99,15 +99,13 @@
 
 Expected cause, to confirm with Task 1's numbers before any edit: the `3.5rem` term assumes a one-line top bar. At 1348 wide, the notice wraps, so the top bar is taller and the table's bottom (with your hand) ends below the window.
 
-The fix to try first is a top bar of fixed height. The notice is clamped to one line with `text-overflow: ellipsis` and its full text in `title`. The pill, the title and the controls never wrap (`flex-wrap: nowrap`, `min-width: 0` on the notice). `--topbar` is that height, and the board subtracts it. This holds the layout still and needs no TS.
-
-If clamping the notice hides text the user wants visible, the alternative is to move it under the board's opponent edge. Bring that choice to the controller; don't pick it alone.
+The fix to try first is a top bar of fixed height. The notice is shortened so it fits on one line at the check sizes: `The opponent can't cast spells or activate abilities this turn.` (user, 2026-11-10). Its full sentence goes in `title`: `The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.` It's also clamped to one line with `text-overflow: ellipsis`, as a backstop for narrow windows. The pill, the title and the controls never wrap (`flex-wrap: nowrap`, `min-width: 0` on the notice). `--topbar` is that height, and the board subtracts it. This holds the layout still and needs no TS.
 
 - [ ] **Step 1: Write the failing test** in `Board.test.ts`, `"the play top bar never wraps"`: read `Board.svelte`'s source (as `safety.test.ts` reads sources), and assert:
   - the `.topbar` rule has `flex-wrap: nowrap`;
   - the `.notice` rule has `white-space: nowrap` and `text-overflow: ellipsis`;
   - neither `.table` nor `.side` contains the literal `3.5rem`;
-  - the `.notice` element in the rendered board has a `title` equal to its text.
+  - the rendered `.notice` reads `The opponent can't cast spells or activate abilities this turn.`, and its `title` is the full sentence.
 - [ ] **Step 2: Run** `npx vitest run src/components/Board.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Add `--topbar` with its comment, and put its value on the style page (the Sizes group picks it up automatically).
 - [ ] **Step 4: Run** `npm run check`. Expected: PASS. Then run `fit.mjs` at all six sizes, at scale 1 and 1.5. Expected: 0 clipped, 0 overflow. Compare card widths with the "before" numbers in the ledger, and report any puzzle whose battlefield card shrank by more than 2px.
@@ -151,7 +149,9 @@ Why `main`: `.main` (Board's `bind:clientWidth`) and the Reveal's `.stage` both 
 - Modify: `docs/mockups/README.md`
 
 What the mockup shows, at 1600×1000 and 1280×720, in four states: a main phase with a pass button, choosing attackers, mid-run (Continue), and the end step.
-- **Phase and instruction beside the primary action.** In the rail's `.go` box, above the phase button: the current step's name (the ladder's lit step, `STEPS[step].bar`) and the instruction (today's `hint`). The step ladder stays by your emblem, and the hint pill leaves the midline. The `.go` box keeps one fixed height (today 8.5rem), so nothing moves between states. The mockup shows whether that height is enough with the two lines added.
+- **The phase beside the primary action.** In the rail's `.go` box, just above the phase button: the current step's name (the ladder's lit step, `STEPS[step].bar`), so the button and the step it ends read together. The audit's complaint was the phase shown by the life emblem, far from the button. The step ladder stays by your emblem as the overview.
+- **The instruction stays on the centre line (user, 2026-11-10).** The hint pill, and the Choose nothing and Confirm buttons under it, stay where they are. You answer them by clicking cards on the board, so the centre is where your eyes already are.
+- The `.go` box keeps one fixed height (today 8.5rem), so nothing moves between states. The mockup shows whether that height is enough with the step line added.
 - **One primary action per state.** The phase button is the `.btn-go`. Other actions stay a `.btn`.
 - **One Lock in.**
   - Before the end step, the top bar has a secondary `Lock in early` (`.btn quiet`).
@@ -170,8 +170,8 @@ Copy changes (fixed copy, allowed): `Lock in my play` stays on the end-step butt
 
 **Files:**
 - Modify: `site/src/components/Board.svelte`:
-  - markup: `.topbar` (~line 711), the `.centre` hint (~726), and the rail `.go` (~782–800);
-  - CSS: `.go` (~1600), `.lock-centre` (~1614), and the hint's rule;
+  - markup: `.topbar` (~line 711), the `.centre` lock button (~727), and the rail `.go` (~782–800);
+  - CSS: `.go` (~1600) and `.lock-centre` (~1614);
   - the script, only to pass `early` to Controls.
 - Modify: `site/src/components/Controls.svelte`:
   - add the prop `early: boolean`;
@@ -189,11 +189,11 @@ Copy changes (fixed copy, allowed): `Lock in my play` stays on the end-step butt
   - `Controls.test.ts` `"early lock in shows only when asked"`: with `early: true`, one button named `Lock in early` that calls `onlock`; with `early: false`, none.
   - `Board.test.ts` `"one Lock in at the end step"`: on a fixture whose node is `end`, exactly one button whose text contains `Lock in`, and it has class `btn-go`.
   - `Board.test.ts` `"early lock in before the end"`: on a `priority` node, a `Lock in early` button exists and clicking it calls `onlock`.
-  - `Board.test.ts` `"instruction sits with the phase button"`: on an `attackers` node, `.go` contains the text `Choose attackers` and the Attack button, and `.centre` holds no `.hint-pill`.
+  - `Board.test.ts` `"the step's name sits with the phase button"`: on an `attackers` node, `.go` holds the current step's `STEPS[step].bar` text and the Attack button, and `.centre` still holds the `.hint-pill` with `Choose attackers`.
 - [ ] **Step 2: Run** `npx vitest run src/components/Board.test.ts src/components/Controls.test.ts`. Expected: the new tests FAIL.
 - [ ] **Step 3: Implement** to the mockup. Existing tests that select `.hint` or the old lock button are updated to the new place, not deleted. List each one in the report.
 - [ ] **Step 4: Run** `npm run check`. Expected: PASS.
-- [ ] **Step 5: Commit:** `feat(site): phase, instruction and action together; one Lock in`
+- [ ] **Step 5: Commit:** `feat(site): the step beside the phase button; one Lock in`
 
 **Gate D (controller):**
 - `stability.mjs` at the four sizes and at scale 1.5 shows 0 failures.
