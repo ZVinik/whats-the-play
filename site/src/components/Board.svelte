@@ -814,7 +814,7 @@
 
   {#if !show}
   <section class="log panel" aria-label="What happened">
-    <h2 class="h-display soft">What happened</h2>
+    <h2 class="h-display board soft">What happened</h2>
     {#if log.length}
       <ol>{#each log as line, i}
           <!-- An explicit number: the headings are list items too, and would otherwise take one. -->

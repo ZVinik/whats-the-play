@@ -64,7 +64,7 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn ok
 | `.ladder` | the turn's steps as diamonds | `.done`, `.now` |
 | `.eyebrow` | the small caps label naming a side or group | |
 | `.text-note` | secondary text | `.warn` `.alert` `.fine` `.caption` `.legal` |
-| `.h-display` | headings in the display face | `.page` `.list` `.board` `.soft` |
+| `.h-display` | headings in the display face | `.page` `.list` `.board` `.board.soft` (colour only) |
 | `.h-section` | headings in the UI face | `.small` `.score` |
 | `.data-table` | a table of labelled values | row `.differs` |
 | `.tooltip` | the hover box over the graph | |
@@ -120,7 +120,7 @@ Moved here from `docs/workflow.md`; the dates and reasons are the user's.
 
 | Rule | Test |
 |---|---|
-| No raw colours outside `tokens.css`, in styles or in scripts: hex, functional notations (`rgb`, `hsl`, `oklch`, `color`...) and all CSS named colours in declarations | `design.test.ts`: "no raw colours outside tokens.css", "no raw colours in scripts" |
+| No raw colours outside `tokens.css`, in styles, in markup `style:` directives or in scripts: hex, functional notations (`rgb`, `hsl`, `oklch`, `color`...) and all CSS named colours in declarations | `design.test.ts`: "no raw colours outside tokens.css", "no raw colours in scripts" |
 | Every `var()` names a declared property, in styles, markup, scripts and TS (a misspelling in a `<script>` fails too) | `design.test.ts`: "every var() names a declared property" |
 | `tokens.css` holds only custom properties | `design.test.ts`: "tokens.css holds only custom properties in :root" |
 | Every token says what it is for | `design.test.ts`: "every token in tokens.css says what it is for" |

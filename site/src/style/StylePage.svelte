@@ -124,7 +124,7 @@
     <p class="text-note warn">warn</p><p class="text-note alert">alert</p><p class="text-note fine">fine</p>
     <p class="text-note caption">caption</p><p class="text-note legal">legal</p>
     <p class="h-display page"><a href="/">h-display page</a></p>
-    <p class="h-display list">h-display list</p><p class="h-display board">h-display board</p><p class="h-display soft">h-display soft</p>
+    <p class="h-display list">h-display list</p><p class="h-display board">h-display board</p><p class="h-display board soft">h-display soft</p>
     <p class="h-section">h-section</p><p class="h-section small">h-section small</p><p class="h-section score">h-section score</p>
     <span class="eyebrow">eyebrow</span>
 

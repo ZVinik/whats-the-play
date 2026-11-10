@@ -39,6 +39,20 @@ describe("StylePage", () => {
     expect(missing).toEqual([]);
   });
 
+  // Each state's prop must reach Card's markup; counting samples would pass with every prop dropped.
+  it("renders each card state's marker", () => {
+    const root = render();
+    const sample = (label: string) => [...root.querySelectorAll(".card-sample")].find((f) => f.querySelector("figcaption")!.textContent === label)!;
+    const card = (label: string) => sample(label).querySelector(".card")!;
+    expect(["playable", "selected", "tgt", "dim", "bad", "gold", "compact"].filter((s) => card("rest").classList.contains(s))).toEqual([]);
+    for (const state of ["playable", "selected", "tgt", "dim", "bad", "gold", "compact"]) {
+      expect(card(state).classList.contains(state), state).toBe(true);
+    }
+    expect(sample("gold").querySelector(".count.glowing")!.textContent).toBe("1 of 3");
+    expect(sample("chosen, count").querySelector(".count.picked")!.textContent).toBe("2 picked");
+    expect(sample("chosen, count").querySelector(".count:not(.picked)")!.textContent).toBe("x3");
+  });
+
   it("shows a card in each of its states, and a link back to the list", () => {
     const root = render();
     expect(root.querySelectorAll(".card-sample").length).toBeGreaterThanOrEqual(9);

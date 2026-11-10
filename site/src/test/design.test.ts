@@ -39,10 +39,15 @@ const KEYWORD = new RegExp(String.raw`:[^;{}]*(?<![\w-])(${NAMED.join("|")})\b(?
 const styles = (text: string) => (text.match(/<style[\s\S]*?<\/style>/g) ?? []).join("\n");
 const hasRaw = (path: string, text: string) =>
   FUNCTIONAL.test(strip(text)) || KEYWORD.test(path.endsWith(".svelte") ? styles(comments(text)) : strip(text));
+// style:prop="value" and style:prop={expr} in markup set declarations the <style> scan never sees. The value is a CSS value or a JS
+// expression producing one, so its keywords are matched like a declaration's: standing alone, not inside var(--gold) or a hyphenated word.
+const NAMED_WORD = new RegExp(String.raw`(?<![\w-])(${NAMED.join("|")})\b(?!-)`);
+const directiveValues = (text: string) => [...strip(text).replace(/<style[\s\S]*?<\/style>/g, "").matchAll(/\bstyle:[\w-]+=("[^"]*"|\{[^}]*\})/g)].map((m) => m[1]);
+const hasRawDirective = (text: string) => directiveValues(text).some((v) => FUNCTIONAL.test(v) || NAMED_WORD.test(v));
 
 describe("design tokens", () => {
   it("no raw colours outside tokens.css", () => {
-    const bad = files.filter(([path, text]) => !path.endsWith("tokens.css") && hasRaw(path, text));
+    const bad = files.filter(([path, text]) => !path.endsWith("tokens.css") && (hasRaw(path, text) || (path.endsWith(".svelte") && hasRawDirective(text))));
     expect(bad.map(([path]) => path)).toEqual([]);
   });
 

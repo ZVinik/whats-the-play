@@ -189,10 +189,10 @@ describe("Branches", () => {
     expect(hover(k).querySelector(".facts")!.textContent).toContain(MERGED);
   });
 
-  it("is a styled box of text: at most 340px, 12px, never a native title", () => {
+  it("is a styled box of text: at most 340px, the meta text size, never a native title", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
     expect(style).toMatch(/\.tip\s*\{[^}]*max-width:\s*340px/);
-    expect(style).toMatch(/\.tip\s*\{[^}]*font-size:\s*12px/);
+    expect(style).toMatch(/\.tip\s*\{[^}]*font-size:\s*var\(--text-meta\)/);
     expect(source).not.toMatch(/\btitle=/);
   });
 

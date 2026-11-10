@@ -291,7 +291,7 @@
     z-index: 200;
     width: max-content;
     max-width: 340px;
-    font-size: 12px;
+    font-size: var(--text-meta);
     line-height: 1.35;
     pointer-events: none;
     translate: -100% 0;

@@ -318,7 +318,7 @@ button {
   line-height: 1.5;
 }
 
-/* Headings in the display face: the site title (page), the puzzle list (list) and a board (board) and the log's (soft). */
+/* Headings in the display face: the site title (page), the puzzle list (list) and a board (board). soft only recolours a board heading, for the log's. */
 .h-display.page {
   font: 700 var(--text-title)/1 var(--display);
 }
@@ -335,7 +335,6 @@ button {
 }
 .h-display.soft {
   color: var(--gold-soft);
-  font: 700 var(--text-subhead)/1.2 var(--display);
 }
 
 /* A heading in the UI face. small labels a column; score is the result headline. */
