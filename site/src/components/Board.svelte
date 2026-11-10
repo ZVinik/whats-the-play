@@ -15,10 +15,10 @@
 
   // `children` is the page title: App passes it in so the top bar is one row.
   // `speed` is the session's pace, held by App so it outlives a puzzle.
-  // Reveal's boards pass `show`. `compact` is a split board: no rail, but a lane at the right edge: your opponent's piles as buttons, the stack, yours.
+  // Reveal's boards pass `show`. `compact` is a split board (or a joined one side by side, whose `box` is a split board's width: its cards are capped as a split board's, so the two come out the same height): no rail, but a lane at the right edge: your opponent's piles as buttons, the stack, yours.
   // `onpreview` takes the hover preview out of the board (Reveal draws it in its side column); `differs` names the counts
   // that differ from the other board's.
-  let { walk = $bindable(), onlock, speed = $bindable("Normal"), show, compact = false, onpreview, differs = [], children }: { walk: Walk; onlock: () => void; speed?: Speed; show?: { frame: Frame; animate: boolean }; compact?: boolean; onpreview?: (src: string | null) => void; differs?: string[]; children?: Snippet } = $props();
+  let { walk = $bindable(), onlock, speed = $bindable("Normal"), show, compact = false, box, onpreview, differs = [], children }: { walk: Walk; onlock: () => void; speed?: Speed; show?: { frame: Frame; animate: boolean }; compact?: boolean; box?: number; onpreview?: (src: string | null) => void; differs?: string[]; children?: Snippet } = $props();
 
   const puzzle = $derived(walk.puzzle);
   const node = $derived(current(walk));
@@ -720,7 +720,7 @@
 
 <div class="arena" class:display={!!show} class:compact>
   <div class="table" bind:this={table}>
-    <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--cols={fit.cols} style:--rows-you={fit.rows.expert} style:--rows-opp={fit.rows.opponent}>
+    <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--box={box === undefined ? undefined : `${box}px`} style:--cols={fit.cols} style:--rows-you={fit.rows.expert} style:--rows-opp={fit.rows.opponent}>
       {@render side("opponent")}
       <div class="centre" class:combat={fights.length > 0}>
         {#if hint}<span class="hint">{hint}</span>{/if}
@@ -1025,7 +1025,7 @@
     min-width: 0;
   }
   .side {
-    --w: max(2.5rem, min(14rem, calc(var(--width) / var(--cols)), calc((100vh - 3.5rem - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(2.5rem, min(14rem, calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - 3.5rem - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;

@@ -7,7 +7,7 @@ import { SPEEDS, type Speed } from "../lib/play";
 import { beatOf, LOCKED, MATCHED, MERGED, SPLIT, timeline, UNTIMED } from "../lib/reveal";
 import { start, type Walk } from "../lib/walk";
 import { card, fixture, info, movedPlay, node, puzzle, view } from "../test/fixture";
-import Reveal, { clip, FLOOR, NARROW, SIDE, stacks } from "./Reveal.svelte";
+import Reveal, { clip, FLOOR, lane, NARROW, SIDE, splitWidth, stacks } from "./Reveal.svelte";
 import source from "./Reveal.svelte?raw";
 import branches from "./Branches.svelte?raw";
 
@@ -439,5 +439,31 @@ describe("Reveal, a play moved between phases", () => {
       expect(target.querySelector(".decisions .col.current")).toBeNull();
       toNext();
     }
+  });
+});
+
+describe("Reveal, the joined board's box", () => {
+  const main = () => target.querySelector<HTMLElement>(".reveal-board .main")!;
+  const arena = () => target.querySelector(".reveal-board .arena")!;
+
+  it("side by side, the joined board is a split board's box: the same lane and the split cards' width cap", () => {
+    render([1, 1, 0]);
+    app.measure(2000 - 55, 0.1, true);
+    flushSync();
+    expect(titles()).toEqual(["Both of you"]);
+    expect(arena().classList.contains("compact")).toBe(true);
+    expect(main().style.getPropertyValue("--box")).toBe(`${splitWidth(2000 - 55, innerHeight, true)}px`);
+  });
+
+  it("stacked, the joined board is as before", () => {
+    render([1, 1, 0]);
+    app.measure(1000 - 55, 0.9, false);
+    flushSync();
+    expect(arena().classList.contains("compact")).toBe(false);
+    expect(main().style.getPropertyValue("--box")).toBe("");
+  });
+
+  it("a split board's width is what stacks() judges", () => {
+    expect(splitWidth(1000, 800, true)).toBe((1000 - SIDE - 2 * 12) / 2 - 12 - lane(800));
   });
 });

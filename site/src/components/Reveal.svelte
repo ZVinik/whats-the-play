@@ -21,8 +21,11 @@
   // boards at every size (SIDE wide, NARROW otherwise) and both widths subtract it, except that play's own board (the
   // baseline) has its log below it up to 1200px and so the full width.
   export const FLOOR = 0.55;
+  // The room a split board's battlefield has. The joined board, side by side, caps its card width by it (Board's `box`), so
+  // it comes out the split boards' height and the page below never moves when the lines split or merge.
+  export const splitWidth = (width: number, vh: number, wide = true) => (width - (wide ? SIDE : NARROW) - 2 * GAP) / 2 - SPLIT_PAD - lane(vh);
   export const stacks = (width: number, vh: number, wide = true, floor = FLOOR) => {
-    const side = (width - (wide ? SIDE : NARROW) - 2 * GAP) / 2 - SPLIT_PAD - lane(vh);
+    const side = splitWidth(width, vh, wide);
     const play = width - (wide ? SIDE + GAP : 0) - PLAY_PAD - rail(vh);
     return width > 0 && side < floor * play;
   };
@@ -101,6 +104,9 @@
   let vh = $state(innerHeight);
   let vw = $state(innerWidth);
   const stacked = $derived(stacks(forced?.width ?? measured, vh, forced?.wide ?? vw > 1200, forced?.floor));
+  // Side by side the joined board takes a split board's shape (lane, no window-tall table) at the two boards' combined width.
+  // Before the stage is measured there is no box, and the joined board is as when stacked.
+  const box = $derived(!stacked && (forced?.width ?? measured) > 0 ? splitWidth(forced?.width ?? measured, vh, forced?.wide ?? vw > 1200) : undefined);
 
   const split = $derived(cur.split);
   const view = $derived(frames.you.view);
@@ -162,7 +168,7 @@
               {:else}<li>{line}</li>{/if}
             {/each}
           </ul>
-          <Board {walk} onlock={() => {}} show={{ frame: frames[side], animate }} compact={split && !stacked} {onpreview} {differs} />
+          <Board {walk} onlock={() => {}} show={{ frame: frames[side], animate }} compact={!stacked && (split || box !== undefined)} box={split ? undefined : box} {onpreview} {differs} />
         </div>
       {/each}
     </div>
