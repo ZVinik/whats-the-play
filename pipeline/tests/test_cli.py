@@ -1186,6 +1186,25 @@ def test_publish_accepts_scryfall_uuids(tmp_path):
     assert publish(src, out, hidden) == 0
 
 
+@pytest.mark.parametrize("where", ["same", "parent"])
+def test_publish_never_deletes_its_source(tmp_path, capsys, where):
+    src, _, hidden = publish_fixture(tmp_path, hide={})
+    before = sorted(p.name for p in src.iterdir())
+    assert publish(src, src if where == "same" else tmp_path, hidden) == 1
+    assert capsys.readouterr().err.strip()
+    assert sorted(p.name for p in src.iterdir()) == before
+
+
+def test_publish_refuses_an_empty_puzzles_folder(tmp_path, capsys):
+    _, out, hidden = publish_fixture(tmp_path, hide={})
+    out.mkdir()
+    (out / "keep.txt").write_text("x")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert publish(empty, out, hidden) == 1
+    assert capsys.readouterr().err.strip() and (out / "keep.txt").exists()
+
+
 def test_expert_lines_turns_runs_only_those(tmp_path, monkeypatch):
     data = expert_lines_data(tmp_path)
     log = stub_run(monkeypatch)

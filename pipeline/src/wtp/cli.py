@@ -1,7 +1,7 @@
 """Command line: `python -m wtp fetch|candidates|show|forge-coverage|expert-lines|history
 --set SET`, and `python -m wtp graph POSITION_JSON --seed N`, and
-`python -m wtp grade --puzzles DIR`, and `python -m wtp remove-worktree PATH`. The set is always
-an argument; nothing here knows any
+`python -m wtp grade --puzzles DIR`, and `python -m wtp publish`, and
+`python -m wtp remove-worktree PATH`. The set is always an argument; nothing here knows any
 particular set."""
 
 import argparse
@@ -612,6 +612,14 @@ def _publish(args: argparse.Namespace) -> int:
     if unknown := sorted(set(hidden) - set(files)):
         print(f"publish: hidden ids with no puzzle file: {', '.join(unknown)}", file=sys.stderr)
         return 1
+    if not files:
+        print(f"publish: no puzzle files in {args.puzzles}", file=sys.stderr)
+        return 1
+    # rmtree below must never reach the source: --out may not be --puzzles or any parent of it.
+    src = args.puzzles.resolve()
+    if args.out.resolve() in (src, *src.parents):
+        print(f"publish: --out {args.out} would delete --puzzles {args.puzzles}", file=sys.stderr)
+        return 1
     kept = {i: files[i].read_bytes() for i in sorted(set(files) - set(hidden))}
     # A draft ID is 32 hex digits. Scryfall UUIDs are hyphenated, so their runs stay under 13.
     if leaky := [i for i, b in kept.items() if re.search(rb"[0-9a-fA-F]{32}", b)]:
@@ -752,12 +760,23 @@ def main(argv: list[str] | None = None) -> int:
     puzzles.set_defaults(run=_puzzles)
     pub = sub.add_parser("publish", help="copy the kept puzzles into the site's build folder")
     pub.add_argument(
-        "--puzzles", type=Path, default=paths.repo_root() / "site" / "public" / "puzzles"
+        "--puzzles",
+        type=Path,
+        default=paths.repo_root() / "site" / "public" / "puzzles",
+        help="the full set of puzzle files",
     )
     pub.add_argument(
-        "--hidden", type=Path, default=paths.repo_root() / "docs" / "publish" / "hidden.json"
+        "--hidden",
+        type=Path,
+        default=paths.repo_root() / "docs" / "publish" / "hidden.json",
+        help="a JSON object {puzzle_id: reason} of puzzles to leave out",
     )
-    pub.add_argument("--out", type=Path, default=paths.repo_root() / "site" / "dist" / "puzzles")
+    pub.add_argument(
+        "--out",
+        type=Path,
+        default=paths.repo_root() / "site" / "dist" / "puzzles",
+        help="the build folder, emptied and rewritten",
+    )
     pub.set_defaults(run=_publish)
     grade = sub.add_parser("grade", help="write each puzzle's predicted grade and the index")
     grade.add_argument("--data-dir", type=Path, default=None, help="defaults to the repo's data/")
