@@ -56,7 +56,7 @@
 - Consumes: `launch`, `SITE`, `ready`, `puzzleIds` from `cdp.mjs`.
 - Produces: `node scripts/visual/fit.mjs <out.json> <w> <h> [scale] [puzzles, default all]`. It writes one row per puzzle: `{ id, w, h, topbar, table: {top, bottom}, battlefield, hand, handBottom, clipped, overflowX }`.
   - `battlefield` and `hand` are the width in CSS px of the first `.side .face` and `[data-zone="expert-hand"] .face`, or `null` if the zone is empty.
-  - `clipped` is true when a hand card's visible row ends below `innerHeight`.
+  - `clipped` is about **your** hand only (user, 2026-11-10). It is true when your hand's visible row ends below `innerHeight`. That row is the bottom of `.expert .bottom`, the 62% of each card that shows above the table's edge. The rest of each card hangs off the table on purpose, as in Arena, and isn't counted. The opponent's hand (`[data-zone="opponent-hand"]`) is meant to be cut off at the table's top edge. The tool never measures it, and nothing in this plan changes it.
   - `overflowX` is true when `document.documentElement.scrollWidth > innerWidth`.
   - The tool prints a summary (puzzles, clipped count, card width min and max) and exits non-zero if any puzzle is clipped or overflows.
 
@@ -90,7 +90,9 @@
 - [ ] **Step 5: Look:** `npm run dev`, open `localhost:5173/style.html`, and screenshot the panel (`shot.mjs`, `PORT=5173`). The captions' widths must match `fit.mjs`'s numbers for the first puzzle within 1px.
 - [ ] **Step 6: Commit:** `feat(style): board-sizing panel and --card-max drawn as a card`
 
-## Task 3: The hand is never clipped
+## Task 3: Your hand is never clipped
+
+"Clipped" means your hand's visible row (the 62% above the table's edge) runs past the bottom of the window. Two things stay as they are: your cards hanging off the table's edge, and the opponent's hand cut off at the table's top edge (user, 2026-11-10).
 
 **Files:**
 - Modify: `site/src/components/Board.svelte`: `.topbar` (~line 832), `.notice` (~839), `.table`'s `min-height` (~971), and `.side`'s `--w` height term (~1003). Edit only the CSS terms named in the diagnosis.
