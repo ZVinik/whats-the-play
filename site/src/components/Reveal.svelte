@@ -192,7 +192,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 6px 14px;
-    min-height: 40px;
+    height: calc(var(--topbar) - 12px);
     margin-bottom: 4px;
   }
   .controls {

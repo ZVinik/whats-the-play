@@ -9,6 +9,7 @@ import type { Option, Puzzle, PuzzleNode, RunStep, View, ViewCard } from "../lib
 import { CARD_BACK } from "../lib/interact";
 import Board from "./Board.svelte";
 import source from "./Board.svelte?raw";
+import appCss from "../app.css?raw";
 
 let target: HTMLElement;
 let app: object;
@@ -119,11 +120,25 @@ describe("Board", () => {
     expect(button("Resolve Shock")).not.toBeNull();
   });
 
-  it("says the opponent can't respond", () => {
+  it("says the opponent can't respond in one line, with the full sentence on hover", () => {
     render();
-    expect(target.textContent).toContain(
-      "The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.",
+    const notice = target.querySelector(".notice")!;
+    expect(notice.textContent!.trim()).toBe("The opponent can't cast spells or activate abilities this turn.");
+    expect(notice.getAttribute("title")).toBe(
+      "The opponent can't cast spells or activate abilities this turn. They still block, their triggered abilities still happen, and they make the choices your cards or theirs ask of them.",
     );
+  });
+
+  it("the play top bar never wraps", () => {
+    render();
+    const styles = source.slice(source.indexOf("<style>"));
+    expect(styles).toMatch(/\.topbar\s*\{[^}]*height: calc\(var\(--topbar\) - 12px\);/);
+    expect([...target.querySelector(".notice")!.classList]).toEqual(expect.arrayContaining(["text-note", "one-line"]));
+    expect(appCss).toMatch(/\.text-note\.one-line\s*\{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
+    // Task 3b turns the hand's 3.5rem minimum into a token; strip it until then.
+    const rest = styles.replace("clamp(3.5rem,", "");
+    expect(rest).not.toContain("3.5rem");
+    expect(rest).not.toContain("20.25rem");
   });
 
   it("names the choice in the prompt", () => {
@@ -1974,14 +1989,14 @@ describe("Board display mode", () => {
 describe("Board in a Reveal's window", () => {
   const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
   it("takes --chrome off the table's height and the card width's height cap, defaulting to none", () => {
-    expect(style).toMatch(/\.table\s*\{[^}]*min-height:\s*calc\(100vh - 3\.5rem - var\(--chrome, 0px\)\)/);
-    expect(style).toMatch(/\.side\s*\{[^}]*100vh - 3\.5rem - var\(--chrome, 0px\)/);
+    expect(style).toMatch(/\.table\s*\{[^}]*min-height:\s*calc\(100vh - var\(--topbar\) - var\(--chrome, 0px\)\)/);
+    expect(style).toMatch(/\.side\s*\{[^}]*100vh - var\(--topbar\) - var\(--chrome, 0px\)/);
   });
   // At stop 2->3 of a stacked split (a real puzzle at 1280x720) the Expert's board grew 664 -> 731px: a spell on the stack made
   // .stack-cards 192px, taller than the 177px of rail the table's chrome-reduced height left it, and an auto-height row
   // grows to its rail's content. The stack's width cap assumed a window-tall table, so it must take --chrome off too.
   it("the stack's card width takes --chrome off the window height, as the table does", () => {
-    expect(style).toMatch(/\.stack-cards\s*\{[^}]*100vh - var\(--chrome, 0px\) - 20\.25rem/);
+    expect(style).toMatch(/\.stack-cards\s*\{[^}]*100vh - var\(--chrome, 0px\) - var\(--topbar\) - 16\.75rem/);
   });
   it("a split board's table is as tall as its rows, and its stack is centred between the piles", () => {
     expect(style).toMatch(/\.compact \.table\s*\{[^}]*min-height:\s*0/);

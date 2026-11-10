@@ -110,4 +110,10 @@ describe("StylePage", () => {
     expect(sample.querySelector(".card")).not.toBeNull();
     expect(sample.textContent).toMatch(/--card-max: \S/);
   });
+
+  it("--topbar is drawn as a bar of its size, not a colour swatch", async () => {
+    const sample = [...(await render()).querySelectorAll("li")].find((li) => li.querySelector(".token-name")?.textContent === "--topbar")!;
+    expect(sample.querySelector(".size")).not.toBeNull();
+    expect(sample.querySelector(".swatch")).toBeNull();
+  });
 });

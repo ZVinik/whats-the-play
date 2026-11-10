@@ -313,6 +313,12 @@ button {
   color: var(--caption);
   font-size: var(--text-control);
 }
+/* One line, cut with an ellipsis; put the full text in title. */
+.text-note.one-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .text-note.legal {
   font-size: var(--text-legal);
   line-height: 1.5;

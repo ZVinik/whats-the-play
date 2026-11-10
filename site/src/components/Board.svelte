@@ -711,9 +711,7 @@
 <header class="topbar">
   {@render children?.()}
   <span class="pill">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
-  <p class="notice text-note">
-    The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.
-  </p>
+  <p class="notice text-note one-line" title="The opponent can't cast spells or activate abilities this turn. They still block, their triggered abilities still happen, and they make the choices your cards or theirs ask of them.">The opponent can't cast spells or activate abilities this turn.</p>
   <Controls bind:walk bind:speed running={!!run} shown={run ? { from: run.from, frames: run.fs.slice(0, run.i + 1) } : undefined} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
 </header>
 {/if}
@@ -829,15 +827,22 @@
 
 
 <style>
+  /* Layout rules: "The play screen's top bar has one fixed height." The height budgets below subtract --topbar, so a
+     wrapped notice can't push the table, and your hand, past the window's bottom. */
   .topbar {
     display: flex;
     align-items: center;
     gap: 6px 14px;
-    min-height: 40px;
+    height: calc(var(--topbar) - 12px);
     margin-bottom: 4px;
+  }
+  /* global: the title and the controls come from other components, which this component's scoped class can't reach. */
+  .topbar > :global(:not(.notice)) {
+    flex: none;
   }
   .notice {
     flex: 1;
+    min-width: 0;
     margin: 0;
     font-size: var(--text-meta);
     line-height: 1.3;
@@ -965,10 +970,10 @@
   /* The playmat: slate lit warm at the centre, darker toward a vignette, with a faint line where the halves meet. */
   /* The table fills the window's height whatever it holds, so the battlefield's cards resizing never moves the
      table's edges, your hand or the piles. It only grows when the cards are at their smallest and still don't fit.
-     3.5rem is the page's top bar. */
+     --topbar is the whole band above it. */
   .table {
     position: relative;
-    min-height: calc(100vh - 3.5rem - var(--chrome, 0px));
+    min-height: calc(100vh - var(--topbar) - var(--chrome, 0px));
     box-sizing: border-box;
     display: grid;
     /* The piles take their size from the window, like your hand, so the rail is three of them wide. */
@@ -1000,7 +1005,7 @@
     min-width: 0;
   }
   .side {
-    --w: max(2.5rem, min(var(--card-max), calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - 3.5rem - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(2.5rem, min(var(--card-max), calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - var(--topbar) - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1551,10 +1556,10 @@
   /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
   /* Sized from the piles, as the rail is, so the stack fills most of the rail's width like the preview does, but no
      wider than lets two items and their text (1.56 card widths and about 3.2rem) fit the rail's middle, which is the
-     window's height less the top bar, a Reveal's --chrome, the paddings and gaps, the phase button and two zones (17rem and
+     window's height less the top bar, a Reveal's --chrome, the paddings and gaps, the phase button and two zones (16.75rem and
      2.79 piles). Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
   .stack-cards {
-    --w: min(calc(var(--pile) * 2.4), calc((100vh - var(--chrome, 0px) - 20.25rem - var(--pile) * 2.79) / 1.56));
+    --w: min(calc(var(--pile) * 2.4), calc((100vh - var(--chrome, 0px) - var(--topbar) - 16.75rem - var(--pile) * 2.79) / 1.56));
     --h: calc(var(--w) * 680 / 488);
     --step: calc(var(--w) * 0.165);
     position: relative;

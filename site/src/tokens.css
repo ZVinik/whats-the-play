@@ -164,4 +164,5 @@
 
   /* Sizes */
   --card-max: 14rem; /* the largest a battlefield card grows to */
+  --topbar: 3.5rem; /* the whole band above the table: main's 8px top padding, the top bar (this less 12px) and its 4px margin */
 }

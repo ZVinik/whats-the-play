@@ -22,6 +22,7 @@
     : t.name.startsWith("--radius-") ? "radius"
     : t.name === "--font-ui" || t.name === "--display" ? "font"
     : t.name === "--card-max" ? "width"
+    : t.name === "--topbar" ? "size"
     : /^\d+px \d+px/.test(t.value) ? "shadow"
     : "fill";
 
@@ -58,6 +59,8 @@
           <li>
             {#if kind === "width"}
               <figure class="max-sample"><div class="frame" style:--w="var(--card-max)"><Card puzzle={p} card={card(1, "Bear")} /></div><figcaption class="text-note fine">{t.name}: {t.value}</figcaption></figure>
+            {:else if kind === "size"}
+              <span class="size" style:width={`var(${t.name})`}></span>
             {:else}
             <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
               style:background={kind === "fill" ? `var(${t.name})` : null}
@@ -127,6 +130,7 @@
     <p class="text-note">text-note</p>
     <p class="text-note warn">warn</p><p class="text-note alert">alert</p><p class="text-note fine">fine</p>
     <p class="text-note caption">caption</p><p class="text-note legal">legal</p>
+    <p class="text-note one-line narrow">one-line: cut with an ellipsis when the text is longer than its room</p>
     <p class="h-display page"><a href="/">h-display page</a></p>
     <p class="h-display list">h-display list</p><p class="h-display board">h-display board</p><p class="h-display board soft">h-display soft</p>
     <p class="h-section">h-section</p><p class="h-section small">h-section small</p><p class="h-section score">h-section score</p>
@@ -180,6 +184,8 @@
   .pad { padding: 1rem; }
   .card-sample { width: 9rem; margin: 0; }
   .frame { position: relative; height: 12.5rem; }
+  .size { display: block; height: 0.75rem; border: 1px solid var(--muted); box-sizing: border-box; }
+  .one-line.narrow { max-width: 16rem; }
   .max-sample { margin: 0; }
   .max-sample .frame { width: var(--card-max); height: calc(var(--card-max) * 680 / 488); }
 </style>
