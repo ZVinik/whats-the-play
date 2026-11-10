@@ -1238,6 +1238,60 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 - [x] **Step 3: light check** (layout changed; docs/workflow.md): screenshot HOB-009 at 1600×1000, the table, and the graph tip open on the combat-damage dot, beside `docs/mockups/reveal-rows.html`. Run `gateA/reveal.mjs` on HOB-003, HOB-009 and HOB-020 at 1600×1000: 0 failures (the table's height never changes while the Reveal plays).
 - [x] **Step 4: commit** `feat(site): the Reveal's table says what each side did; the graph hover compares them side by side`.
 
+### Amendment 13 (2026-11-09, joint review, HOB-009 with a moved play): turn-order columns, a narrower "Blocks simulated", a join at the end
+
+**Why:** the user's line in HOB-009 was: Main 1 pass; attack with Bilbo, Luckwearer, discard Lake-town Toymaker to its trigger; Main 2 Island, Patient Instructor, discard Belladonna Took. Path `[1, 1, 1, 0, 0, 2]`, with the expert's `[0, 0, 0, 1, 2]`. Three faults:
+1. **The table pairs a play across phases.** `compare` pairs the same play wherever it happened, and grades the move as "Timing Difference". Comparison then heads the column with your phase (`row.you ?? row.expert`) but keeps the expert's order. The columns read Main 2, Main 2, Declare attackers, Combat damage, End: no Main 1, and Main 2 before combat.
+2. **"Blocks simulated" spreads.** reveal.ts ~349 tags every beat of yours from the first blockers frame to the end of the turn, so the hover shows it in Main 2 and Cleanup.
+3. **No join at the end.** Both paths end at the same node (8). `meets` (~295) needs a decision board (`at` defined), and the end frame has none, so the lines never meet again.
+
+**User's ruling (2026-11-09):** the table follows the turn. A play made in different phases on the two lines gets two columns, each at its own place in the turn, with "—" on the other side. The grading (`compare`'s rows, "Matched N of M") is unchanged.
+
+### Task 5i (site only)
+
+**Files:**
+- `site/src/lib/reveal.ts`: `timeline` (~265–394): the merge's `meets` (~295), the SIMULATED tag (~348–349), the row placement loop (~364–385); `partsOf` (~242).
+- `site/src/components/Comparison.svelte`: `stepOf` (~25), the rows loop (~50–70).
+- Tests: `reveal.test.ts`, `Comparison.test.ts`.
+
+**1. Columns in turn order.**
+- **The helper.** Add `export type Column = { row: Row; sides: Side[] }` and `export function columns(t: Timeline): Column[]` to reveal.ts.
+- **Which rows split.** A row with both sides is "moved" when `phaseStep(row.you.phase) !== phaseStep(row.expert.phase)`. A moved row gives two columns, `{ row, sides: ["expert"] }` and `{ row, sides: ["you"] }`. Every other row gives one column with both sides, or with the side it has.
+- **Order.** Sort the columns stably by `phaseStep` of the phase they show (a moved half by its own side's phase). Ties keep `t.rows` order. A row with no decision on either side (the end row) goes last.
+- **Comparison.svelte.** Renders `columns(t)`.
+  - A side not in `sides` shows the "—" chip.
+  - The header is the phase of the column's side or sides.
+  - The pill is the row's status on both halves.
+  - `.why` (the grading reason, Timing Difference included) goes under the later half only. The earlier half's `.why` reads "You made this play in <phase>" / "The expert made this play in <phase>", naming where the other half is, with the phase in lower case as compare's timing note writes it.
+  - The Both chip never shows on a moved half.
+- **The hover.**
+  - A moved row's halves land on each side's own beat, through the placement loop's per-side beat (the `at` list), instead of the earlier one only. Each beat shows only that side's part.
+  - `partsOf` gives a moved row's part with the other side empty. No line is red on a moved half: red marks lines missing from the other side, and the other side's play isn't on this beat.
+  - Every other row keeps the "one note per row, on the earlier beat" rule.
+
+**2. "Blocks simulated" only in combat after blocks.** Tag your beats whose frame is at or after the first blockers frame, but only while that frame's `phaseStep` is a combat step: declare blockers, combat damage or end of combat (`STEPS`). Your main 2 and end-of-turn beats lose the tag.
+
+**3. A join at the end.**
+- **When the lines meet at the end.** In `meets`, a pair of the two lines' last frames also counts when both paths end at an `end` node and those nodes' `endKey` views are equal. The same node, as in HOB-009, is the usual case. Nothing is left to agree on, since both sides have no remaining plays.
+- **What the join shows.** The merge code adds that final beat joined, with `MERGED`.
+- **What doesn't join.** No board earlier than that joins. Two boards in different phases (your Main 2 against the expert's combat) are not the same state.
+
+**Review Focus (tests):**
+1. **HOB-009's moved-play shape** (TST): the expert casts X in main 1 and you cast it in main 2.
+   - `columns` order: the expert's main 1 cast half, the attack, your main 2 cast half, the end.
+   - The headers: Main 1, Declare attackers, Main 2.
+   - Under the Main 1 half: "—" for you, and "You made this play in main 2".
+   - Under the Main 2 half: the Timing Difference note.
+2. **A row in the same phase** on both sides keeps one column, as today, and the Both chip still shows for a Same row with equal texts.
+3. **SIMULATED:** on a line with simulated blocks, the tag is on the blockers and damage beats, and not on a main 2 or end beat.
+4. **Merge at the end:** two paths reaching the same end node with different earlier plays end on a joined beat carrying `MERGED`. Two paths whose ends differ stay split.
+
+**Steps:**
+- [ ] **Step 1:** failing tests (above). Run, expect FAIL.
+- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [ ] **Step 3:** print HOB-009's beats and columns on the user's path `[1, 1, 1, 0, 0, 2]` (a probe as in Task 5h's report; delete it after). Check the columns read Main 1, Main 1, Declare attackers, Combat damage, Main 2, Main 2, End, and the last beat is joined. No screenshots: the user looks at the joint review.
+- [ ] **Step 4: commit** `fix(site): the Reveal's table follows the turn; simulated blocks tagged in combat only; lines join at a shared end`.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
