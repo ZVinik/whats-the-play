@@ -42,11 +42,11 @@
   <svg class="arrows" aria-hidden="true">
     <defs>
       <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-        <path d="M0 0 L10 5 L0 10 z" fill="#ff7a52" />
+        <path d="M0 0 L10 5 L0 10 z" class="head" />
       </marker>
     </defs>
     {#each lines as l}
-      <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="#ff7a52" stroke-width="4" stroke-linecap="round" marker-end="url(#arrowhead)" />
+      <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} class="shaft" stroke-width="4" stroke-linecap="round" marker-end="url(#arrowhead)" />
     {/each}
   </svg>
 {/if}
@@ -61,6 +61,13 @@
     height: 100%;
     overflow: visible;
     pointer-events: none;
-    filter: drop-shadow(0 0 4px #000);
+    filter: drop-shadow(0 0 4px var(--shadow-solid));
+  }
+  /* Classes, not presentation attributes: those don't reliably take var(). */
+  .head {
+    fill: var(--board-arrow);
+  }
+  .shaft {
+    stroke: var(--board-arrow);
   }
 </style>

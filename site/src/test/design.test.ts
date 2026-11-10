@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 // Every design value lives in tokens.css; components say what a thing is (var(--miss)), never what it looks like (#d9534f).
-// This keeps the source honest as components convert, one at a time, and PENDING shrinks to [].
+// This keeps the source honest as the design grows.
 const sources = import.meta.glob<string>("/src/**/*.{svelte,css}", { query: "?raw", import: "default", eager: true });
 const files = Object.entries(sources).filter(([path]) => !path.endsWith("design.test.ts"));
 // TS is scanned only for var() uses and setProperty declarations.
 const tsSources = import.meta.glob<string>("/src/**/*.ts", { query: "?raw", import: "default", eager: true });
-
-// Files not yet converted to tokens. A converted file must leave this list (the second test enforces it).
-const PENDING = ["Arrows.svelte", "Card.svelte"];
 
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|<script[\s\S]*?<\/script>/g, "");
 // Hex and functional notations anywhere; colour keywords only in declarations, so white-space and prose pass.
@@ -17,13 +14,8 @@ const hasRaw = (text: string) => RAW.test(strip(text));
 
 describe("design tokens", () => {
   it("no raw colours outside tokens.css", () => {
-    const bad = files.filter(([path, text]) => !path.endsWith("tokens.css") && !PENDING.some((p) => path.endsWith(p)) && hasRaw(text));
+    const bad = files.filter(([path, text]) => !path.endsWith("tokens.css") && hasRaw(text));
     expect(bad.map(([path]) => path)).toEqual([]);
-  });
-
-  it("PENDING only lists files that still have raw colours", () => {
-    const stale = PENDING.filter((p) => !files.some(([path, t]) => path.endsWith(p) && hasRaw(t)));
-    expect(stale).toEqual([]);
   });
 
   it("every var() names a declared property", () => {

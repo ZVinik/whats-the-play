@@ -125,6 +125,20 @@
   --board-name-ink: #ddd; /* a card name in a pile list */
   --board-stack-back: #222; /* a stack card's backing until its image loads */
   --board-stack-ring: #9fd4ff; /* the pale-blue ring round a spell on the stack */
+  --board-arrow: #ff7a52; /* the attack arrow and its head (not --atk: 32 apart in green) */
+
+  /* Cards: a card face is a game object, drawn as a card rather than a control */
+  --card-hover-glow: #ffbf4799; /* soft amber glow round a clickable card under the pointer */
+  --card-playable-ring: #bfe0ff; /* pale ring marking a playable card (its glow is --tgt) */
+  --card-bad: #e5484d; /* ring and glow on a card that cannot be chosen */
+  --card-count-bg: #15171c; /* the stack-count pill's fill, and its text when lit gold */
+  --card-count-ink: #f3e3bd; /* the stack-count pill's text */
+  --card-text-bg: #e9e4d4; /* parchment of a text-only card face */
+  --card-text-edge: #3a4150; /* border of a text-only card face */
+  --card-text-ink: #111; /* text on a text-only card face */
+  --card-mark-ink: #fff; /* text of the badges over a card's art */
+  --card-pt-fill: #1f8f4a; /* power/toughness badge */
+  --card-hurt-fill: #8e2a1f; /* damage badge */
 
   /* Type */
   --font-ui: system-ui, sans-serif; /* every UI font stack except headings */
