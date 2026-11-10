@@ -1452,6 +1452,42 @@ The controller checks every row against 1–4, then shows the tables to the user
 - [ ] **Step 3:** the acceptance tables (above), written to the report.
 - [ ] **Step 4: commit** `fix(site): the graph hover says what happened on that beat; a choice during a resolution folds into it`.
 
+### Amendment 16 (2026-11-09, joint review of the beat tables): the hover's wording, Both, footnotes, no empty phase beats; one-sided combat plays dropped
+
+**The user's rulings on Task 5k's acceptance tables (2026-11-09):**
+1. **Lands read "Played <land>"** in the Reveal's lines, not "<land> entered the battlefield".
+2. **On a split beat, identical lines show once.** When both sides' new lines are identical, the hover shows one column headed "Both", as the table's Both chip does. The board stays split.
+3. **A resolution leads with its cause.** "Patient Instructor's trigger resolves: Drew Lakeshore Apothecary; Discarded Lake-town Toymaker; Human Soldier was created". Every frame with a resolve line works this way, the folded choice frames included: the resolve line first, then a colon, then its effects in order, joined by "; ". This is the hover's and the table's text for the beat. The board's own caption may keep its lines.
+4. **The hover is what happened, not grading.**
+   - "Timing not recorded" and "Blocks simulated" leave the hover's facts. "You locked in here", the split and MERGED stay.
+   - **A footnote**, small and below the table, reads "Forge's AI chose these blocks: the real opponent never faced this board". It shows only on the Declare blockers beat, and only when that side's blocks differ from the real ones (`blocksOf` differs). It does not show merely because the outcome differed.
+   - The "(simulated by Forge's AI)" suffix comes off the hover's lines. Where it was, the same beat gets a footnote: "Forge's AI made the opponent's choice here".
+5. **"No attackers" comes back** as that side's line on the Declare attackers beat of a line that didn't attack.
+6. **No empty phase beats.**
+   - A beat where neither side has a new line is dropped from the Reveal, with its graph dot, when it is the entry board of a main phase (HOB-009's beats 2 and 12 in Task 5k's table).
+   - The board just before attackers are declared is kept and headed **"Beginning of combat"**.
+   - The final beat is kept (Cleanup, the end of the turn).
+   - The split and merge points must not move. Rows that landed on a dropped beat move to the next kept beat, which is a stop.
+7. **Grading: the outcome rule stays** (user: "different life totals is a different outcome"). HOB-020's line, the same blocks and life 16 against 15, stays simulated for the grade. It gets no hover footnote, since its blocks match.
+8. **Grading: one-sided plays during combat are dropped.** When the user's combat is not real (different attack, blocks or outcome), a row only one line has is Not Counted when its play came during combat: after its side's attack, before main 2. This covers, for example, the expert's combat-damage trigger choices that exist only because it attacked. One-sided main 2 and end-step plays stay graded.
+
+### Task 5l (site only)
+
+**Files:**
+- `reveal.ts`: `lineFrames` (the fold), `partsOf`, `timeline` (beat drop, Beginning of combat, No attackers).
+- `text.ts` / `events.ts` / `play.ts`: seatless land and resolve wording, where the Reveal's lines are built.
+- `Branches.svelte`: Both column, footnote.
+- `compare.ts`: rule 8.
+- Tests beside each.
+
+**Review Focus (tests, TST):** one test per numbered ruling. Rule 3 on a folded trigger and a plain spell. Rule 6 on HOB-009's shape, checking that the merge beat and the split beat are unchanged.
+
+**Steps:**
+- [ ] **Step 1:** failing tests. Run, expect FAIL.
+- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [ ] **Step 3: the acceptance tables again,** in full, every beat, the same columns plus a Footnote column. Same four lines (HOB-009 `[1,1,1,0,0,2]`, HOB-003 `[1,1,2,1]`, HOB-020 `[0,0,0,3]`, HOB-001 `[1,0,0]`), no abbreviation. Also give HOB-009's and HOB-001's Matched X of Y, and Task 5j's measure re-run for rule 8 (the same 3773 paths).
+- [ ] **Step 4: commit** `fix(site): the Reveal hover reads as play: Played X, X resolves: …, Both, footnotes, no empty phase beats; one-sided combat plays dropped from the score`.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:
