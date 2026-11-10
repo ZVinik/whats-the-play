@@ -196,6 +196,17 @@ describe("Branches", () => {
     expect(source).not.toMatch(/\btitle=/);
   });
 
+  it("a row's hit target draws no browser outline; keyboard focus shows the hover pill or band instead", () => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+    expect(style).toMatch(/\.hit\s*\{[^}]*outline:\s*none/);
+    expect(style).not.toMatch(/\.hit:focus-visible\s*\{[^}]*stroke/);
+    const { t, rows } = render([1, 1, 0]);
+    const k = rows.find((i) => i && isStop(t, i))!;
+    hit(k).dispatchEvent(new FocusEvent("focus"));
+    flushSync();
+    expect(target.querySelector(`.pill.on, .band.on`)!.getAttribute("data-row")).toBe(String(k));
+  });
+
   it("a dot's tooltip and aria-label hold its step name and notes as text; shown on focus, hidden on blur", () => {
     const { t, rows } = render([1, 1, 0]);
     const k = rows.find((i) => i && isStop(t, i))!;

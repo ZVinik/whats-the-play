@@ -41,7 +41,7 @@
   import { onDestroy, untrack, type Snippet } from "svelte";
   import { settle } from "../lib/motion";
   import { SPEEDS, type Speed } from "../lib/play";
-  import { beatOf, columns, SPLIT, timeline, type Beat, type Side } from "../lib/reveal";
+  import { SPLIT, timeline, type Beat, type Side } from "../lib/reveal";
   import { SEATS } from "../lib/text";
   import type { ViewPlayer } from "../lib/puzzle";
   import type { Walk } from "../lib/walk";
@@ -92,18 +92,6 @@
     jump(0);
     playing = playsFrom();
   }
-  // The column the boards are at: the one whose earliest chip is the latest at or before this beat. A moved play's half
-  // counts only its own side, so each half is current at its own side's beat.
-  const at = $derived.by(() => {
-    let best = -1, from = -1;
-    columns(t).forEach(({ row: r, sides }, i) => {
-      const ks = sides.map((s) => beatOf(t, s, r[s]!.step));
-      const k = ks.length ? Math.min(...ks) : -1;
-      if (k >= 0 && k <= beat && k >= from) [best, from] = [i, k];
-    });
-    return best;
-  });
-
   // The stage's width, for the floor. jsdom has no layout, so `measure` lets a test set it (and the floor).
   let measured = $state(0);
   let forced = $state<{ width: number; floor: number; wide?: boolean }>();
@@ -179,8 +167,8 @@
       {/each}
     </div>
 
-    <!-- Never re-created: the same element joined and split, so nothing in it moves at a split. Sticky, so it stays in view
-         while the page scrolls. The graph fills it; the hover preview is drawn over it. -->
+    <!-- Never re-created: the same element joined and split, so nothing in it moves at a split. It scrolls with the page and
+         stretches to the boards' height; its content is out of the row's sizing (contain), so only the boards set it. The graph fills it; the hover preview is drawn over it. -->
     <aside class="side-col">
       <div class="graph">
         <Branches {t} {beat} onjump={jump} />
@@ -189,7 +177,7 @@
     </aside>
   </div>
 
-  <Comparison {walk} {t} current={at} />
+  <Comparison {walk} {t} />
 </section>
 
 <style>
@@ -212,6 +200,10 @@
     grid-template-columns: minmax(0, 1fr) 18rem;
     gap: 12px;
     align-items: start;
+    /* The head and the captions sit above a board, so its table fits the window under them: Board takes --chrome off the
+       window's height (the table's min-height and the card width's height cap), so the hand row shows whole. The graph's
+       legend takes the same band, so its panel starts level with the table. */
+    --chrome: calc(1.75rem + 4px + 34px + 4px);
   }
   .boards {
     display: grid;
@@ -222,10 +214,7 @@
   .boards.split:not(.stacked) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
-  /* The head and the captions sit above a board, so its table fits the window under them: Board takes --chrome off the
-     window's height (the table's min-height and the card width's height cap), so the hand row shows whole. */
   .reveal-board {
-    --chrome: calc(1.75rem + 4px + 34px + 4px);
     min-width: 0;
   }
   /* One line of a fixed height, so no beat moves a board; what doesn't fit is cut off, its full text in the title. */
@@ -272,12 +261,11 @@
     white-space: nowrap;
   }
   .side-col {
-    position: sticky;
-    top: 0;
+    align-self: stretch;
+    contain: size;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    height: min(calc(100vh - 1rem), 42rem);
     min-width: 0;
   }
   /* The branch graph's box: its legend above and its panel (the scroller) below; the box itself never scrolls or resizes. */
@@ -305,7 +293,7 @@
   /* Up to 1200px the side column keeps its place right of the boards but narrows to NARROW (the graph's own width; the
      boards give up that much, which is why the floor above reserves it). Too thin to hold the hover preview, so that hangs
      left of the graph over the boards' right edge, drawn from the column so no board moves; .side-col keeps its z-index
-     (sticky makes it a stacking context) so Board's z-indexed piles and stack never paint over the preview, and the
+     (a grid item with a z-index is a stacking context) so Board's z-indexed piles and stack never paint over the preview, and the
      preview keeps pointer-events: none so a card under it never flickers. Last, so it wins over the rules above. */
   @media (max-width: 1200px) {
     .stage {

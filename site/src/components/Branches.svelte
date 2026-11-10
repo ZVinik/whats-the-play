@@ -181,9 +181,13 @@
 {/if}
 
 <style>
+  /* --chrome is the band a board's head and captions take, so the panel below starts level with the board's table. */
   .legend {
     display: flex;
     flex: none;
+    align-items: flex-start;
+    box-sizing: border-box;
+    height: var(--chrome);
     justify-content: center;
     gap: 8px;
     padding: 0 0 6px;
@@ -277,14 +281,12 @@
   .band.on {
     opacity: 0.3;
   }
+  /* No browser focus box on the full-width rect. Focus sets the tip, which turns on the same pill or band the pointer does, so
+     keyboard focus needs no ring of its own. */
   .hit {
     fill: transparent;
     cursor: pointer;
-  }
-  .hit:focus-visible {
     outline: none;
-    stroke: var(--gold);
-    stroke-width: 2;
   }
   /* The row is already 34px tall, so a finger needs nothing larger. */
   .tip {

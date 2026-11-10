@@ -9,6 +9,7 @@ import { start, type Walk } from "../lib/walk";
 import { card, fixture, info, movedPlay, node, puzzle, view } from "../test/fixture";
 import Reveal, { clip, FLOOR, NARROW, SIDE, stacks } from "./Reveal.svelte";
 import source from "./Reveal.svelte?raw";
+import branches from "./Branches.svelte?raw";
 
 // Only `snap` is watched: Board calls it for a slide and for nothing else, so a call means a beat animated.
 vi.mock("../lib/motion", async (orig) => {
@@ -416,19 +417,27 @@ describe("Reveal", () => {
 describe("Reveal chrome", () => {
   it("a board's table fits the window under the head and captions", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
-    expect(style).toMatch(/\.reveal-board\s*\{[^}]*--chrome:/);
+    expect(style).toMatch(/--chrome:/);
+  });
+
+  it("the side column scrolls with the page and stretches to the boards; the legend's band is --chrome", () => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+    const side = style.match(/\.side-col\s*\{[^}]*\}/)![0];
+    expect(side).not.toMatch(/sticky/);
+    expect(side).not.toMatch(/(?<![-\w])height:/);
+    expect(side).toMatch(/align-self:\s*stretch/);
+    expect(style).toMatch(/\.stage\s*\{[^}]*--chrome:/);
+    expect(branches).toMatch(/\.legend\s*\{[^}]*height:\s*var\(--chrome\)/);
   });
 });
 
 describe("Reveal, a play moved between phases", () => {
-  it("marks the Main 2 half current at your main 2 beat, and the Main 1 half at the expert's", () => {
-    const p = movedPlay();
-    const t = render([1, 0, 0], p);
-    const current = () => [...target.querySelectorAll(".decisions .col")].map((c) => c.classList.contains("current"));
-    expect(t.beats.length).toBeGreaterThan(2);
+  it("no decision column is ever current", () => {
+    const t = render([1, 0, 0], movedPlay());
     click(button("Restart"));
-    const mine = beatOf(t, "you", 1);
-    for (let i = 0; i < mine; i++) toNext();
-    expect(current()).toEqual([false, true, false]);
+    for (let i = 0; i < t.beats.length; i++) {
+      expect(target.querySelector(".decisions .col.current")).toBeNull();
+      toNext();
+    }
   });
 });

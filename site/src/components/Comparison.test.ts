@@ -15,11 +15,11 @@ afterEach(() => {
   target.remove();
 });
 
-function mountChips(p: Puzzle, path: number[], tweak?: (t: ReturnType<typeof timeline>) => void, current?: number) {
+function mountChips(p: Puzzle, path: number[], tweak?: (t: ReturnType<typeof timeline>) => void) {
   const t = timeline(p, path);
   tweak?.(t);
   target = document.body.appendChild(document.createElement("div"));
-  app = mount(Comparison, { target, props: { walk: { ...start(p), path }, t, current } });
+  app = mount(Comparison, { target, props: { walk: { ...start(p), path }, t } });
   flushSync();
   return [...target.querySelectorAll(".decisions .col")];
 }
@@ -51,9 +51,10 @@ describe("Comparison decision rows", () => {
   it("one column per row, the chips plain text: no buttons, no title, no click", () => {
     const path = [1, 1, 0];
     const rows = compare(fixture, path).rows;
-    const cols = mountChips(fixture, path, undefined, 1);
+    const cols = mountChips(fixture, path);
     expect(cols.length).toBe(rows.length);
-    expect(cols[1].classList.contains("current")).toBe(true);
+    expect(cols.some((c) => c.classList.contains("current"))).toBe(false);
+    expect(source).not.toMatch(/current/);
     expect(target.querySelectorAll(".decisions button").length).toBe(0);
     for (const c of target.querySelectorAll(".chip")) {
       expect(c.tagName).toBe("DIV");
@@ -184,11 +185,6 @@ describe("Comparison, a play made in different phases", () => {
     expect(cols.map((c) => c.querySelector(".result")!.textContent).slice(0, 2)).toEqual(["Same", "Same"]);
     expect(target.querySelector(".chip.both")).toBeNull();
     expect(cols[0].querySelector(".why")!.textContent).toBe("You cast it in main 2");
-  });
-
-  it("the current column is a column index: the Main 2 half", () => {
-    const cols = mountChips(movedPlay(), path, undefined, 1);
-    expect(cols.map((c) => c.classList.contains("current"))).toEqual([false, true, false]);
   });
 
   it("a row played in the same phase keeps one column, and the Both chip shows for a Same row with equal texts", () => {

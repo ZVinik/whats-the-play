@@ -5,8 +5,8 @@
   import type { Walk } from "../lib/walk";
 
   // `t` is the Reveal's timeline: its rows and the chips' words (rowSaid) are the ones the graph's hover reads, so the two
-  // can't disagree. `current` is the column the Reveal is at. The chips are plain text: moving through the Reveal is the graph's.
-  let { walk, t, current }: { walk: Walk; t: Timeline; current?: number } = $props();
+  // can't disagree. The chips are plain text: moving through the Reveal is the graph's.
+  let { walk, t }: { walk: Walk; t: Timeline } = $props();
 
   const puzzle = $derived(walk.puzzle);
   const result = $derived(compare(puzzle, walk.path));
@@ -63,7 +63,7 @@
     {#each cols as { row, sides }, i}
       {@const said = SIDES.map(([side]) => (sides.includes(side) ? rowSaid(t, side, row[side]!) : undefined))}
       {@const half = row.you && row.expert && sides.length === 1 ? sides[0] : undefined}
-      <div class="col" class:current={i === current}>
+      <div class="col">
         <span class="step">{stepOf(row[sides[0]])}</span>
         <!-- A Same row whose sides read alike is one chip across both chip rows; an alike pick or a different draw keeps two. -->
         {#if row.status === "same" && !half && said[0] && said[1] && saidText(said[0]) === saidText(said[1])}
@@ -181,10 +181,6 @@
   .col {
     padding: 6px;
     border-radius: 10px;
-    outline: 2px solid transparent;
-  }
-  .col.current {
-    outline-color: var(--gold);
   }
   .step {
     color: #e5cf9c;
