@@ -147,6 +147,7 @@
   --text-caption: 11px; /* fine print, labels under cards */
   --text-meta: 12px; /* pills, secondary lines */
   --text-legal: 12.5px; /* the footer credits */
+  --text-log: 12.5px; /* the "What happened" log */
   --text-control: 13px; /* buttons, chips and captions */
   --text-body: 14px; /* default page text */
   --text-subhead: 18px; /* board headings in the Reveal */

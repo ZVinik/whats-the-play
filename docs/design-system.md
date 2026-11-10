@@ -41,7 +41,7 @@ Each token's purpose is in its comment in `tokens.css`; the style page shows its
 | Primary actions on the board | `--action-top` `--action-mid` `--action-bottom` `--action-edge` `--action-ring` `--action-glow` `--action-ink` `--action-shine` `--attack-top` `--attack-mid` `--attack-bottom` `--attack-edge` `--attack-ring` `--attack-ink` `--shade-soft` `--quiet-ink` `--quiet-line` `--quiet-hover` `--count-ink` `--count-hover` `--count-hover-line` `--hint-bg` `--hint-line` `--hint-ink` `--alert-ink` `--step-off` `--step-done` `--step-now` `--step-now-deep` `--step-now-ink` | the phase, Lock in and Attack buttons, text-only buttons, lane pile buttons, the hint pill, the turn-step diamonds |
 | Board: the table and its game objects | `--board-felt` `--board-warmth` `--board-vignette` `--board-grain-light` `--board-grain-dark` `--board-rim` `--board-who` `--board-mana` `--board-amber` `--board-label` `--board-seat-you` `--board-seat-opp` `--board-disc-shine` `--board-disc-rays` `--board-disc-edge` `--board-emblem-dark` `--board-emblem-halo` `--board-well` `--board-tgt-dark` `--board-atk-dark` `--board-badge-rim` `--board-badge-fill` `--board-badge-ink` `--board-chevron` `--board-library-back` `--board-library-edge` `--board-count-ink` `--board-shade` `--board-pile-empty` `--board-name-ink` `--board-stack-back` `--board-stack-ring` `--board-arrow` | the table, life emblems, piles, the stack, the attack arrow |
 | Cards | `--card-hover-glow` `--card-playable-ring` `--card-bad` `--card-count-bg` `--card-count-ink` `--card-text-bg` `--card-text-edge` `--card-text-ink` `--card-mark-ink` `--card-pt-fill` `--card-hurt-fill` `--card-hit` | card states, count pill, text-only face, badges, the hit flash |
-| Type | `--font-ui` `--text-badge` `--text-caption` `--text-meta` `--text-legal` `--text-control` `--text-body` `--text-subhead` `--text-score` `--text-title` `--text-heading` | the UI font and the type scale |
+| Type | `--font-ui` `--text-badge` `--text-caption` `--text-meta` `--text-legal` `--text-log` `--text-control` `--text-body` `--text-subhead` `--text-score` `--text-title` `--text-heading` | the UI font and the type scale |
 | Shape | `--radius-sm` `--radius-md` `--radius-lg` `--radius-xl` `--radius-pill` | corner radii, small to full |
 | Sizes | `--card-max` | the largest a battlefield card grows to |
 
@@ -120,7 +120,7 @@ Moved here from `docs/workflow.md`; the dates and reasons are the user's.
 
 | Rule | Test |
 |---|---|
-| No raw colours outside `tokens.css`, in styles, in markup `style:` directives or in scripts: hex, functional notations (`rgb`, `hsl`, `oklch`, `color`...) and all CSS named colours in declarations | `design.test.ts`: "no raw colours outside tokens.css", "no raw colours in scripts" |
+| No raw colours outside `tokens.css`, in styles, in markup `style:` directives or in scripts: hex, functional notations (`rgb`, `hsl`, `oklch`, `color`...) and all CSS named colours in declarations | `design.test.ts`: "no raw colours outside tokens.css", "no raw colours in scripts", "scans a style: expression past an inner template literal" |
 | Every `var()` names a declared property, in styles, markup, scripts and TS (a misspelling in a `<script>` fails too) | `design.test.ts`: "every var() names a declared property" |
 | `tokens.css` holds only custom properties | `design.test.ts`: "tokens.css holds only custom properties in :root" |
 | Every token says what it is for | `design.test.ts`: "every token in tokens.css says what it is for" |

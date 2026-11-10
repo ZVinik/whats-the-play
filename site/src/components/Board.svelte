@@ -1660,7 +1660,7 @@
   .log {
     max-height: 80vh;
     padding: 10px 12px;
-    font-size: 12.5px;
+    font-size: var(--text-log);
     overflow-y: auto;
   }
   .log h2 {
