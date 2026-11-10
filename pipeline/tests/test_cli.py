@@ -1125,6 +1125,67 @@ def test_grade_writes_grade_and_index(tmp_path, monkeypatch, capsys):
     )
 
 
+def publish_fixture(tmp_path, hide, note=None):
+    src, out, hidden = tmp_path / "src", tmp_path / "out", tmp_path / "hidden.json"
+    src.mkdir()
+    ids = ["TST-001", "TST-002", "TST-003"]
+    for n, name in enumerate(ids, 1):
+        puzzle = build_puzzle(synthetic_row(), synthetic_graph(), synthetic_oracle(), name)
+        puzzle["grade"] = n
+        if note and name == "TST-003":
+            puzzle["note"] = note
+        (src / f"{name}.json").write_bytes((json.dumps(puzzle) + "\n").encode())
+    (src / "index.json").write_text(json.dumps([{"id": i, "grade": 1} for i in ids]))
+    hidden.write_text(json.dumps(hide))
+    return src, out, hidden
+
+
+def publish(src, out, hidden):
+    return main(["publish", "--puzzles", str(src), "--hidden", str(hidden), "--out", str(out)])
+
+
+def test_publish_writes_only_kept_puzzles(tmp_path, capsys):
+    src, out, hidden = publish_fixture(tmp_path, hide={"TST-002": "graded 1"})
+    assert publish(src, out, hidden) == 0
+    assert sorted(p.name for p in out.iterdir()) == ["TST-001.json", "TST-003.json", "index.json"]
+    assert (out / "TST-001.json").read_bytes() == (src / "TST-001.json").read_bytes()
+    index = json.loads((out / "index.json").read_text())
+    assert [(e["id"], e["grade"]) for e in index] == [("TST-001", 1), ("TST-003", 3)]
+    assert "2 of 3" in capsys.readouterr().out
+    assert all(b"\r" not in p.read_bytes() for p in out.iterdir())
+
+
+def test_publish_drops_stale_files(tmp_path):
+    src, out, hidden = publish_fixture(tmp_path, hide={"TST-002": "graded 1"})
+    out.mkdir()
+    (out / "TST-002.json").write_text("{}")
+    (out / "index.json").write_text("[]")
+    assert publish(src, out, hidden) == 0
+    assert sorted(p.name for p in out.iterdir()) == ["TST-001.json", "TST-003.json", "index.json"]
+    assert len(json.loads((out / "index.json").read_text())) == 2
+
+
+def test_publish_refuses_an_unknown_hidden_id(tmp_path, capsys):
+    src, out, hidden = publish_fixture(tmp_path, hide={"TST-02": "typo"})
+    assert publish(src, out, hidden) == 1
+    assert "TST-02" in capsys.readouterr().err and not out.exists()
+
+
+@pytest.mark.parametrize(
+    "draft_id", ["0047785e08644353a335cc204db5a344", "0047785E08644353A335CC204DB5A344"]
+)
+def test_publish_refuses_a_17lands_id(tmp_path, capsys, draft_id):
+    src, out, hidden = publish_fixture(tmp_path, hide={}, note=draft_id)
+    assert publish(src, out, hidden) == 1
+    assert "TST-003" in capsys.readouterr().err and not out.exists()
+
+
+def test_publish_accepts_scryfall_uuids(tmp_path):
+    uuid = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+    src, out, hidden = publish_fixture(tmp_path, hide={}, note=uuid)
+    assert publish(src, out, hidden) == 0
+
+
 def test_expert_lines_turns_runs_only_those(tmp_path, monkeypatch):
     data = expert_lines_data(tmp_path)
     log = stub_run(monkeypatch)
