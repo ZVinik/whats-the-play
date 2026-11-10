@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
-import { endKey, type Decision } from "./compare";
+import { card, fixture, hidden, info, land, movedPlay, node, puzzle, view } from "../test/fixture";
+import { endKey, type Decision, type Row } from "./compare";
 import { applyStep, logLines, type Diff, type RunStep } from "./play";
 import type { Option, Puzzle, View } from "./puzzle";
-import { beatOf, frameOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, partsOf, rowSaid, saidText, seatless, SIMULATED, stepOf, timeline, UNTIMED, type LineFrame, type Timeline } from "./reveal";
-import { phaseStep } from "./text";
+import { beatOf, columns, frameOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, partsOf, rowSaid, saidText, seatless, SIMULATED, stepOf, timeline, UNTIMED, type Beat, type LineFrame, type Side, type Timeline } from "./reveal";
+import { phaseStep, STEPS } from "./text";
 
+// The graded rows a beat carries (its columns' rows).
+const rowsOn = (x: Timeline, i: number) => x.beats[i].rows.map((c) => c.row);
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
 const item = (name: string, targets: (number | string)[] = [], controller: "expert" | "opponent" = "expert") => ({ name, controller, targets });
 
@@ -210,8 +212,8 @@ describe("timeline", () => {
     const x = t([1, 1, 0]); // Mountain, then pass instead of Shock, then no attack
     expect(sides(x)).toEqual([[0, 0, false], [1, 1, false], [1, 2, true], [2, 3, true], [2, 4, true], [3, 5, true]]);
     expect(x.beats[2].pause).toBe("stop");
-    expect(x.beats[2].rows.map((r) => r.status)).toEqual(["only_expert"]);
-    expect(x.beats[2].rows[0].expert!.name).toMatch(/Shock/);
+    expect(rowsOn(x, 2).map((r) => r.status)).toEqual(["only_expert"]);
+    expect(rowsOn(x, 2)[0].expert!.name).toMatch(/Shock/);
   });
 
   it("opens joined on a puzzle with an opening run", () => {
@@ -329,11 +331,14 @@ const twin: Puzzle = puzzle(
 );
 
 describe("review fixes", () => {
-  it("labels the user's blocks simulated from the first frame with a blockers step, and only when they are", () => {
+  it("labels the user's blocks simulated from the first frame with a blockers step until combat ends, and only when they are", () => {
     const x = timeline(attackLines, [1]);
     const first = x.you.findIndex((f) => f.step?.kind === "blockers");
     expect(first).toBe(2);
-    expect(x.beats.filter((b) => b.you >= first).every((b) => b.tags.you.includes(SIMULATED))).toBe(true);
+    const combat = (b: Beat) => phaseStep(x.you[b.you].view.phase) <= phaseStep("COMBAT_END");
+    expect(x.beats.filter((b) => b.you >= first && combat(b)).every((b) => b.tags.you.includes(SIMULATED))).toBe(true);
+    expect(x.beats.some((b) => b.you >= first && !combat(b))).toBe(true); // the end (main 2) frame
+    expect(x.beats.filter((b) => b.you >= first && !combat(b)).some((b) => b.tags.you.includes(SIMULATED))).toBe(false);
     expect(x.beats.filter((b) => b.you < first).some((b) => b.tags.you.includes(SIMULATED))).toBe(false);
     expect(timeline({ ...attackLines, expert_path: [1] }, [1]).beats.some((b) => b.tags.you.includes(SIMULATED))).toBe(false);
   });
@@ -341,7 +346,7 @@ describe("review fixes", () => {
   it("captions the board that waits through a step only the other line has", () => {
     const x = timeline(attackLines, [1]);
     expect(x.beats.flatMap((b) => b.captions.expert)).toEqual(["This line skips Declare attackers", "This line skips Declare blockers"]);
-    expect(x.beats.flatMap((b) => b.captions.you)).toEqual([]);
+    expect(x.beats.flatMap((b) => (b.notes.includes(MERGED) ? [] : b.captions.you))).toEqual([]); // the joined end shows the expert's own lines
   });
 
   it("leaves out the caption for a step the table doesn't know", () => {
@@ -360,20 +365,20 @@ describe("review fixes", () => {
     const row = x.rows.find((r) => r.you?.kind === "attack")!;
     expect(row.status).toBe("different");
     const board = beatOf(x, "you", 8); // the decision board; the note waits for the attack's own first frame
-    const i = x.beats.findIndex((b) => b.rows.includes(row));
+    const i = x.beats.findIndex((b) => b.rows.some((c) => c.row === row));
     expect(i).toBeGreaterThan(board);
     // The sides reach the attack on different beats; the row shows once, on the earlier.
-    expect(x.beats.filter((b) => b.rows.includes(row))).toHaveLength(1);
-    expect(x.beats[board].rows).not.toContain(row);
+    expect(x.beats.filter((b) => b.rows.some((c) => c.row === row))).toHaveLength(1);
+    expect(rowsOn(x, board)).not.toContain(row);
     expect(x.beats[i].pause).toBe("stop");
-    expect(x.beats[0].rows).not.toContain(row);
+    expect(rowsOn(x, 0)).not.toContain(row);
     expect(x.beats.flatMap((b) => b.notes)).not.toContain(row.note);
   });
 
   it("says what each side cast on the beat where the plays show, never on the joined decision board before it", () => {
     const x = t([1, 1, 0]);
     const first = x.beats.findIndex((b) => b.split);
-    expect(x.beats[first].rows.map((r) => r.status)).toEqual(["only_expert"]);
+    expect(rowsOn(x, first).map((r) => r.status)).toEqual(["only_expert"]);
     expect(partsOf(x, first)[0].cause).toMatch(/^Cast .*Shock/);
     expect(x.beats[first - 1].rows).toEqual([]);
   });
@@ -392,8 +397,9 @@ describe("review fixes", () => {
     // Shock first, the trigger on the Wolf instead of Bears, and 3 damage to Bears: the boards at node 13 match, the plays after don't.
     const x = t([0, 2, 0, 0, 0, 0, 1, 0, 2, 1, 0]);
     expect(endKey(fixture, x.you[4].view)).toBe(endKey(fixture, x.expert[4].view));
-    expect(x.beats.slice(1).every((b) => b.split)).toBe(true);
-    expect(x.beats.some((b) => b.notes.includes(MERGED))).toBe(false);
+    // The ends match, so the lines join there and nowhere before.
+    expect(x.beats.slice(1, -1).every((b) => b.split)).toBe(true);
+    expect(x.beats.flatMap((b, i) => (b.notes.includes(MERGED) ? [i] : []))).toEqual([x.beats.length - 1]);
   });
 });
 
@@ -519,7 +525,7 @@ describe("final fixes: captions", () => {
   it("puts a note once, on the split beat, when the decision's first run frame is the same on both sides", () => {
     const x = timeline(discarding(true), [0, 1]);
     const row = x.rows.find((r) => r.status === "different")!;
-    expect(x.beats.map((b, i) => (b.rows.includes(row) ? i : -1)).filter((i) => i >= 0)).toEqual([x.beats.findIndex((b) => b.split)]);
+    expect(x.beats.map((b, i) => (b.rows.some((c) => c.row === row) ? i : -1)).filter((i) => i >= 0)).toEqual([x.beats.findIndex((b) => b.split)]);
   });
 });
 
@@ -568,7 +574,7 @@ describe("final fixes: notes", () => {
   it("puts a no-attack decision's note on the attackers beat, once, not again in main 2", () => {
     const x = timeline(noAttack(), [1]);
     const row = x.rows.find((r) => r.status === "different")!;
-    expect(x.beats.map((b, i) => (b.rows.includes(row) ? i : -1)).filter((i) => i >= 0)).toEqual([1]);
+    expect(x.beats.map((b, i) => (b.rows.some((c) => c.row === row) ? i : -1)).filter((i) => i >= 0)).toEqual([1]);
   });
 
   it("a split beat with a row carries no You/The expert note: the row says it", () => {
@@ -703,7 +709,7 @@ describe("partsOf", () => {
     const x = timeline(discarding(), [0, 1]);
     const r = x.rows.find((r) => r.status === "different")!;
     r.why = "Not Counted: it came after different blocks from the expert's";
-    const i = x.beats.findIndex((b) => b.rows.includes(r));
+    const i = x.beats.findIndex((b) => b.rows.some((c) => c.row === r));
     expect(partsOf(x, i)).toEqual([
       { cause: "Instructor trigger", you: ["Drew Swamp", "Discarded Swamp"], expert: ["Drew Swamp", "Discarded Wolf"], both: false, notCounted: "Not counted: after different blocks" },
     ]);
@@ -721,5 +727,79 @@ describe("partsOf", () => {
   it("a Same row lands on no beat", () => {
     const x = t(fixture.expert_path);
     expect(x.beats.every((b) => b.rows.length === 0)).toBe(true);
+  });
+});
+
+// Amendment 13. A play made in different phases on the two lines gets a column per phase; the lines join at the first
+// identical board whatever the phases; "Blocks simulated" ends with combat.
+describe("a play moved between phases", () => {
+  const yours = [1, 0, 0];
+  const x = () => timeline(movedPlay(), yours);
+  const phaseOf = (c: { row: Row; sides: Side[] }) => c.row[c.sides[0]]?.phase;
+
+  it("columns follow the turn: the expert's main 1 half, your main 2 half, then the end; an unmoved row keeps one column", () => {
+    expect(columns(x()).map((c) => c.sides.join("+"))).toEqual(["expert", "you", ""]);
+    expect(columns(x()).map(phaseOf)).toEqual(["MAIN1", "MAIN2", undefined]);
+    expect(columns(timeline(movedPlay(), [0, 0])).map((c) => c.sides.join("+"))).toEqual(["you+expert", ""]);
+  });
+
+  it("puts each half on its own side's beat, with the other side's line empty and no half marked missing", () => {
+    const t = x();
+    const [e, u] = columns(t).slice(0, 2);
+    const at = (c: typeof e) => t.beats.findIndex((b) => b.rows.some((k) => k.row === c.row && k.sides.join() === c.sides.join()));
+    expect(at(e)).toBeGreaterThanOrEqual(0);
+    expect(at(u)).toBeGreaterThan(at(e));
+    expect(partsOf(t, at(e))[0]).toMatchObject({ half: "expert", you: [] });
+    expect(partsOf(t, at(u))[0]).toMatchObject({ half: "you", expert: [] });
+    expect(t.beats[at(u)].pause).toBe("stop");
+  });
+
+  it("a moved row graded Same still gets both halves a beat", () => {
+    const t = timeline({ ...movedPlay(), timing: undefined }, yours);
+    expect(t.rows[0].status).toBe("same");
+    expect(t.beats.filter((b) => b.rows.some((k) => k.row === t.rows[0]))).toHaveLength(2);
+  });
+
+  it("joins at the first identical board, though the phases differ", () => {
+    const t = timeline(movedPlay({ cross: true }), [1, 0, 1]);
+    const i = t.beats.findIndex((b) => b.notes.includes(MERGED));
+    expect(i).toBeGreaterThan(0);
+    expect(columns(t).map((c) => c.sides.join())).toEqual(["expert", "expert", "you", "you", ""]);
+    expect([t.you[t.beats[i].you].view.phase, t.expert[t.beats[i].expert].view.phase]).toEqual(["MAIN2", "MAIN1"]);
+    expect(t.beats[i - 1].split).toBe(true);
+    expect(t.beats.slice(i).every((b) => !b.split)).toBe(true);
+  });
+
+  it("joins at a shared end when the boards before it differ", () => {
+    const t = timeline(movedPlay({ mid: { opponent: { life: 19 } } }), yours);
+    const i = t.beats.findIndex((b) => b.notes.includes(MERGED));
+    expect(i).toBe(t.beats.length - 1);
+    expect(t.beats.slice(0, i).every((b) => b.split || b.you === 0)).toBe(true);
+    expect(t.beats[i].split).toBe(false);
+  });
+
+  it("stays split while one line still has a different play, or the ends differ", () => {
+    const t = timeline(movedPlay({ last: 1 }), yours); // the expert activates where you pass, and ends elsewhere
+    expect(t.beats.slice(1).every((b) => b.split)).toBe(true);
+    expect(t.beats.some((b) => b.notes.includes(MERGED))).toBe(false);
+  });
+});
+
+describe("blocks simulated, merged frames", () => {
+  it("tags a damage-trigger frame that absorbed the blockers step, not the main 2 after it", () => {
+    const p = structuredClone(attackLines);
+    p.nodes[0].options[1].steps = [
+      step("attackers", { phase: "DECLARE_ATTACKERS", combat: combat("").combat }),
+      step("blockers", { phase: "DECLARE_BLOCKERS", combat: combat("", [20]).combat }),
+      step("trigger", { stack: [item("Wolf")] }, { fired: { player: "expert", card: "Wolf" } }),
+    ];
+    const x = timeline(p, [1]);
+    const f = x.you.findIndex((fr) => fr.merged?.some((m) => m.kind === "blockers"));
+    expect(f).toBeGreaterThan(0);
+    expect(x.you[f].step?.kind).toBe("trigger");
+    const tagged = x.beats.filter((b) => b.tags.you.includes(SIMULATED)).map((b) => b.you);
+    expect(tagged).toContain(f);
+    expect(tagged.every((j) => phaseStep(x.you[j].view.phase) <= STEPS.findIndex((s) => s.arena === "End of combat"))).toBe(true);
+    expect(x.beats.at(-1)!.tags.you).not.toContain(SIMULATED);
   });
 });

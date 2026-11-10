@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunStep } from "../lib/play";
 import { MERGED, partsOf, timeline, type Timeline } from "../lib/reveal";
 import type { Puzzle } from "../lib/puzzle";
-import { card, fixture, node, puzzle, view } from "../test/fixture";
+import { card, fixture, movedPlay, node, puzzle, view } from "../test/fixture";
 import { phaseGroup, phaseStep, STEPS } from "../lib/text";
 import Branches from "./Branches.svelte";
 import source from "./Branches.svelte?raw";
@@ -119,7 +119,7 @@ describe("Branches", () => {
   };
   const combatDamage = (tweak?: (row: Timeline["rows"][number]) => void) => {
     const made = render([1, 1, 0], 0, vi.fn(), (x) => tweak?.(x.rows.find((r) => r.expert?.kind === "damage")!));
-    const k = made.rows.findIndex((i) => made.t.beats[i].rows.some((r) => r.expert?.kind === "damage"));
+    const k = made.rows.findIndex((i) => made.t.beats[i].rows.some((r) => r.row.expert?.kind === "damage"));
     return { ...made, k };
   };
 
@@ -306,7 +306,7 @@ describe("Branches, the discard-trigger shape", () => {
     target = document.body.appendChild(document.createElement("div"));
     app = mount(Branches, { target, props: { t, beat: 0, onjump: vi.fn() } });
     flushSync();
-    const k = t.beats.findIndex((b) => b.rows.some((r) => r.status === "different"));
+    const k = t.beats.findIndex((b) => b.rows.some((r) => r.row.status === "different"));
     expect(k).toBeGreaterThan(0);
     hit(k).dispatchEvent(new PointerEvent("pointerenter"));
     flushSync();
@@ -316,5 +316,20 @@ describe("Branches, the discard-trigger shape", () => {
     expect(tip.textContent!.split("Instructor trigger").length - 1).toBe(1);
     expect([...tip.querySelectorAll(".miss")].map((e) => e.textContent)).toEqual(["Discarded Wolf", "Discarded Swamp"]);
     expect(tip.textContent).toContain("Drew Swamp");
+  });
+});
+
+describe("Branches, a half of a moved play", () => {
+  it("shows its side's lines with nothing red: the other side's play isn't on this beat", () => {
+    const t = timeline(movedPlay(), [1, 0, 0]);
+    target = document.body.appendChild(document.createElement("div"));
+    app = mount(Branches, { target, props: { t, beat: 0, onjump: vi.fn() } });
+    flushSync();
+    const k = t.beats.findIndex((b) => b.rows.some((c) => c.sides.join() === "expert"));
+    hit(k).dispatchEvent(new PointerEvent("pointerenter"));
+    flushSync();
+    const tip = target.querySelector(".tip")!;
+    expect([...tip.querySelectorAll(".cols span:not(.k)")].some((e) => e.textContent)).toBe(true);
+    expect(tip.querySelectorAll(".miss").length).toBe(0);
   });
 });

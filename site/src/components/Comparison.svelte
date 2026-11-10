@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { compare, endSummary, type Decision, type EndSide } from "../lib/compare";
-  import { rowSaid, saidText, type Side, type Timeline } from "../lib/reveal";
-  import { phaseStep, STEPS } from "../lib/text";
+  import { compare, endSummary, type Decision, type EndSide, type Row } from "../lib/compare";
+  import { columns, rowSaid, saidText, type Side, type Timeline } from "../lib/reveal";
+  import { phaseStep, slotOf, SLOT_TEXT, STEPS } from "../lib/text";
   import type { Walk } from "../lib/walk";
 
   // `t` is the Reveal's timeline: its rows and the chips' words (rowSaid) are the ones the graph's hover reads, so the two
@@ -10,6 +10,7 @@
 
   const puzzle = $derived(walk.puzzle);
   const result = $derived(compare(puzzle, walk.path));
+  const cols = $derived(columns(t));
   const ends = $derived(result.sameEnd ? null : { you: endSummary(puzzle, walk.path), expert: endSummary(puzzle, puzzle.expert_path) });
 
   const LABEL = {
@@ -23,6 +24,18 @@
   const SIDES: [Side, string][] = [["you", "You"], ["expert", "Expert"]];
   // The held-up row has no decision: it is about the end of the turn.
   const stepOf = (d?: Decision) => (d ? (STEPS[phaseStep(d.phase)]?.arena ?? d.phase) : "End of turn");
+  // The earlier half of a moved play says where the other side made it, in compare's timing-note wording; the later half has
+  // the grading reason. It is the only link between the halves.
+  const VERB: Record<string, string> = { cast: "cast it in", activate: "activated it in", land: "played it in", attack: "attacked in" };
+  const whereElse = (row: Row, side: Side) => {
+    const [other, d] = side === "you" ? (["expert", row.expert!] as const) : (["you", row.you!] as const);
+    return `${other === "you" ? "You" : "The expert"} ${VERB[d.kind] ?? "made this choice in"} ${SLOT_TEXT[slotOf(d.phase) ?? ""] ?? d.phase}`;
+  };
+  // A moved half is earlier when its phase comes first (a phase the table lacks is last, as columns sorts it).
+  const early = (row: Row, side: Side) => {
+    const k = (d: Decision) => (phaseStep(d.phase) < 0 ? Infinity : phaseStep(d.phase));
+    return k(row[side]!) < k(row[side === "you" ? "expert" : "you"]!);
+  };
   const list = (xs: string[]) => (xs.length ? xs.join(", ") : "none");
   const END_ROWS: [string, (s: { expert: EndSide; opponent: EndSide }) => string][] = [
     ["Your life", (s) => String(s.expert.life)],
@@ -47,12 +60,13 @@
 
   <!-- One column per row on a subgrid, so the step, both chips, the result and the grading note line up across columns whatever a chip's text. -->
   <div class="decisions" role="group" aria-label="Decisions">
-    {#each t.rows as row, i}
-      {@const said = SIDES.map(([side]) => (row[side] ? rowSaid(t, side, row[side]) : undefined))}
+    {#each cols as { row, sides }, i}
+      {@const said = SIDES.map(([side]) => (sides.includes(side) ? rowSaid(t, side, row[side]!) : undefined))}
+      {@const half = row.you && row.expert && sides.length === 1 ? sides[0] : undefined}
       <div class="col" class:current={i === current}>
-        <span class="step">{stepOf(row.you ?? row.expert)}</span>
+        <span class="step">{stepOf(row[sides[0]])}</span>
         <!-- A Same row whose sides read alike is one chip across both chip rows; an alike pick or a different draw keeps two. -->
-        {#if row.status === "same" && said[0] && said[1] && saidText(said[0]) === saidText(said[1])}
+        {#if row.status === "same" && !half && said[0] && said[1] && saidText(said[0]) === saidText(said[1])}
           <div class="chip both {row.status}"><span class="who">Both</span><span class="src">{said[0].cause}</span>{said[0].lines.length ? `: ${said[0].lines.join(". ")}` : ""}</div>
         {:else}
           {#each SIDES as [side, label], k}
@@ -62,7 +76,11 @@
           {/each}
         {/if}
         <span class="result {row.status}">{LABEL[row.status]}</span>
-        <p class="why" class:held={!row.you && !row.expert} title={row.why}>{row.why}</p>
+        {#if half && early(row, half)}
+          <p class="why">{whereElse(row, half)}</p>
+        {:else}
+          <p class="why" class:held={!row.you && !row.expert} title={row.why}>{row.why}</p>
+        {/if}
       </div>
     {/each}
   </div>

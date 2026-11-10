@@ -170,8 +170,8 @@
         <div class="cols">
           <span class="k">You</span><span class="k">Expert</span>
           {#each { length: Math.max(part.you.length, part.expert.length) } as _, n}
-            <span class:miss={part.you[n] !== undefined && !part.expert.includes(part.you[n])}>{part.you[n] ?? ""}</span>
-            <span class:miss={part.expert[n] !== undefined && !part.you.includes(part.expert[n])}>{part.expert[n] ?? ""}</span>
+            <span class:miss={!part.half && part.you[n] !== undefined && !part.expert.includes(part.you[n])}>{part.you[n] ?? ""}</span>
+            <span class:miss={!part.half && part.expert[n] !== undefined && !part.you.includes(part.expert[n])}>{part.expert[n] ?? ""}</span>
           {/each}
         </div>
       {/if}

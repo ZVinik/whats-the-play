@@ -41,7 +41,7 @@
   import { onDestroy, untrack, type Snippet } from "svelte";
   import { settle } from "../lib/motion";
   import { SPEEDS, type Speed } from "../lib/play";
-  import { beatOf, SPLIT, timeline, type Beat, type Side } from "../lib/reveal";
+  import { beatOf, columns, SPLIT, timeline, type Beat, type Side } from "../lib/reveal";
   import { SEATS } from "../lib/text";
   import type { ViewPlayer } from "../lib/puzzle";
   import type { Walk } from "../lib/walk";
@@ -92,11 +92,12 @@
     jump(0);
     playing = playsFrom();
   }
-  // The row the boards are at: the one whose earliest chip is the latest at or before this beat.
+  // The column the boards are at: the one whose earliest chip is the latest at or before this beat. A moved play's half
+  // counts only its own side, so each half is current at its own side's beat.
   const at = $derived.by(() => {
     let best = -1, from = -1;
-    t.rows.forEach((r, i) => {
-      const ks = (["you", "expert"] as const).flatMap((s) => (r[s] ? [beatOf(t, s, r[s].step)] : []));
+    columns(t).forEach(({ row: r, sides }, i) => {
+      const ks = sides.map((s) => beatOf(t, s, r[s]!.step));
       const k = ks.length ? Math.min(...ks) : -1;
       if (k >= 0 && k <= beat && k >= from) [best, from] = [i, k];
     });

@@ -4,7 +4,7 @@ import { compare } from "../lib/compare";
 import type { Puzzle } from "../lib/puzzle";
 import { timeline } from "../lib/reveal";
 import { start } from "../lib/walk";
-import { card, fixture, node, puzzle, view } from "../test/fixture";
+import { card, fixture, movedPlay, node, puzzle, view } from "../test/fixture";
 import Comparison from "./Comparison.svelte";
 import source from "./Comparison.svelte?raw";
 
@@ -155,5 +155,45 @@ describe("Comparison grading notes", () => {
     const cols = mountWith([1, 1, 0]);
     expect(cols.every((c) => c.children.length === (c.querySelector(".chip.both") ? 4 : 5))).toBe(true);
     expect(target.querySelector(".labels")).toBeNull();
+  });
+});
+
+describe("Comparison, a play made in different phases", () => {
+  const path = [1, 0, 0];
+  const stepsOf = () => [...target.querySelectorAll(".col .step")].map((e) => e.textContent);
+
+  it("is a column per phase in turn order: the earlier half names where the other side played it, the later half has the grading reason", () => {
+    const cols = mountChips(movedPlay(), path);
+    expect(stepsOf()).toEqual(["Main 1", "Main 2", "End of turn"]);
+    const [early, late] = cols;
+    expect(early.querySelector(".chip.you")!.classList.contains("none")).toBe(true);
+    expect(chipText(early.querySelector(".chip.you")!)).toBe("—");
+    expect(chipText(early.querySelector(".chip.expert")!)).toMatch(/^Cast Elk/);
+    expect(early.querySelector(".why")!.textContent).toBe("You cast it in main 2");
+    expect(chipText(late.querySelector(".chip.expert")!)).toBe("—");
+    expect(chipText(late.querySelector(".chip.you")!)).toMatch(/^Cast Elk/);
+    const why = late.querySelector(".why")!;
+    expect(why.textContent).toMatch(/^Timing Difference: You cast it in main 2\. The expert in main 1$/);
+    expect(why.getAttribute("title")).toBe(why.textContent);
+    expect(cols.map((c) => c.querySelector(".result")!.textContent)).toEqual(["Different", "Different", "Not graded"]);
+    expect(cols.every((c) => c.children.length === 5)).toBe(true);
+  });
+
+  it("a moved row graded Same shows two halves under the Same pill, never a Both chip; the earlier half's why is its only hint", () => {
+    const cols = mountChips({ ...movedPlay(), timing: undefined }, path);
+    expect(cols.map((c) => c.querySelector(".result")!.textContent).slice(0, 2)).toEqual(["Same", "Same"]);
+    expect(target.querySelector(".chip.both")).toBeNull();
+    expect(cols[0].querySelector(".why")!.textContent).toBe("You cast it in main 2");
+  });
+
+  it("the current column is a column index: the Main 2 half", () => {
+    const cols = mountChips(movedPlay(), path, undefined, 1);
+    expect(cols.map((c) => c.classList.contains("current"))).toEqual([false, true, false]);
+  });
+
+  it("a row played in the same phase keeps one column, and the Both chip shows for a Same row with equal texts", () => {
+    const cols = mountChips(movedPlay(), [0, 0]);
+    expect(stepsOf()).toEqual(["Main 1", "End of turn"]);
+    expect(cols[0].querySelector(".chip.both")).not.toBeNull();
   });
 });

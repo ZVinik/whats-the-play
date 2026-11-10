@@ -406,3 +406,27 @@ export function withStops(p: Puzzle, ...ids: number[]): Puzzle {
   for (const n of q.nodes.filter((x) => ids.includes(x.id))) n.options.push({ index: 9, label: { action: "activate", card: 4, ability: "x" }, child: n.options[0].child });
   return q;
 }
+
+// A play made in different phases (the Reveal's table gives it a column per phase): the expert casts the Elk in main 1 and
+// passes on to main 2 ([0, 0, 0]); you pass and cast it in main 2 ([1, 0, 0]). Both then stand in main 2 with the Elk out and
+// "End turn" left, so the lines join there though the expert took a phase longer. `mid` changes your board after the cast (the
+// lines then meet only at the shared end). `last` 1: the expert activates in main 1 instead and ends on another board.
+// `cross`: both lines activate the Elk to finish (you in main 2, play [1, 0, 1]; the expert in main 1, [0, 1]): a second moved
+// play, and boards that match while the phases differ.
+export function movedPlay({ mid = {}, last = 0, cross = false }: { mid?: Parameters<typeof view>[0]; last?: 0 | 1; cross?: boolean } = {}): Puzzle {
+  const elk = card(7, "Elk");
+  const [pass, cast, act] = [{ action: "pass" }, { action: "cast", card: 7 }, { action: "activate", card: 7, ability: "x" }] as Label[];
+  const out = { expert: { battlefield: [elk] } };
+  return puzzle(
+    [
+      node(0, "priority", view({ phase: "MAIN1", expert: { hand: [elk] } }), [[0, cast, 1], [1, pass, 2]]),
+      node(1, "priority", view({ phase: "MAIN1", ...out }), [[0, pass, 6], [1, act, cross ? 4 : 5]]),
+      node(2, "priority", view({ phase: "MAIN2", expert: { hand: [elk] } }), [[0, cast, 3], [1, pass, 4]]),
+      node(3, "priority", view({ phase: "MAIN2", ...out, ...mid }), [[0, pass, 4], [1, act, 4]]),
+      node(4, "end", view({ phase: "END_OF_TURN", ...out })),
+      node(5, "end", view({ phase: "END_OF_TURN", ...out, opponent: { life: 18 } })),
+      node(6, "priority", view({ phase: "MAIN2", ...out }), [[0, pass, 4], [1, act, 4]]),
+    ],
+    { expert_path: last || cross ? [0, 1] : [0, 0, 0], timing: { "0": ["main1"] } },
+  );
+}

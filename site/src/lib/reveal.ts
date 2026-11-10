@@ -141,9 +141,27 @@ export function inStep(you: LineFrame[], expert: LineFrame[]): Paired[] {
 
 export type Side = "you" | "expert";
 const SIDES: Side[] = ["you", "expert"];
-// `captions`: extra caption lines for a board that waits (a step it skips). `rows`: the graded rows whose play shows at this
-// beat (a Same row lands on none); `notes` keeps the facts about the boards alone (the split, the merge, a matched turn).
-export type Beat = { you: number; expert: number; split: boolean; pause: Pause; rows: Row[]; notes: string[]; tags: Record<Side, string[]>; captions: Record<Side, string[]> };
+// A table column: a graded row and the sides it shows. A play made in different phases on the two lines is two columns (a
+// "moved" row), each holding its own side's half; every other row is one column with the sides it has.
+export type Column = { row: Row; sides: Side[] };
+const moved = (r: Row) => !!r.you && !!r.expert && phaseStep(r.you.phase) !== phaseStep(r.expert.phase);
+
+// The table follows the turn: columns sort by the phase they show, a phase the table lacks last, and within a phase by the
+// decision's path position, so each line keeps its own order. A both-sides column can't show two in-phase orders; it
+// takes the expert's. The held-up row has no decision and ends the table.
+export function columns(t: Timeline): Column[] {
+  const all = t.rows.flatMap((row): Column[] => (moved(row) ? [{ row, sides: ["expert"] }, { row, sides: ["you"] }] : [{ row, sides: SIDES.filter((s) => row[s]) }]));
+  const key = ({ row, sides }: Column) => {
+    const d = row[sides.includes("expert") ? "expert" : "you"];
+    return d ? [phaseStep(d.phase) < 0 ? Infinity : phaseStep(d.phase), d.step] : [Infinity, Infinity];
+  };
+  // Infinity minus Infinity is NaN, which falls through to the next key and then to `t.rows` order.
+  return all.map((c, i) => ({ c, i, k: key(c) })).sort((a, b) => a.k[0] - b.k[0] || a.k[1] - b.k[1] || a.i - b.i).map((x) => x.c);
+}
+
+// `captions`: extra caption lines for a board that waits (a step it skips). `rows`: the graded columns whose play shows at this
+// beat (a Same row lands on none, a moved one on each half's own beat); `notes` keeps the facts about the boards alone (the split, the merge, a matched turn).
+export type Beat = { you: number; expert: number; split: boolean; pause: Pause; rows: Column[]; notes: string[]; tags: Record<Side, string[]>; captions: Record<Side, string[]> };
 // `starts`: the path position of each of a side's decisions, in order, which end one another's runs.
 export type Timeline = { you: LineFrame[]; expert: LineFrame[]; beats: Beat[]; rows: Row[]; starts: Record<Side, number[]> };
 
@@ -236,19 +254,20 @@ export const saidText = ({ cause, lines }: Said) => cause + (lines.length ? `: $
 // What the graph's hover shows for beat `i`, in parts. A beat with rows has one part per row (the cause once, each side's
 // lines; a row whose sides did different things names the step and lists each side's cause as its first line). A beat with
 // none shows each side's new caption lines under the step's name: one "both" column when the board is joined.
-export type Part = { cause: string; you: string[]; expert: string[]; both: boolean; notCounted?: string };
+// `half`: the part shows one side of a moved row. The other side's play isn't on this beat, so no line is missing from it.
+export type Part = { cause: string; you: string[]; expert: string[]; both: boolean; half?: Side; notCounted?: string };
 const NOT_COUNTED = /Not Counted: it came after (different blocks|a different attack)/;
 
 export function partsOf(t: Timeline, i: number): Part[] {
   const b = t.beats[i];
   if (b.rows.length)
-    return b.rows.map((r) => {
-      const [u, e] = SIDES.map((side) => (r[side] ? rowSaid(t, side, r[side]!) : undefined));
-      const d = (r.you ?? r.expert)!;
+    return b.rows.map(({ row: r, sides }) => {
+      const [u, e] = SIDES.map((side) => (sides.includes(side) ? rowSaid(t, side, r[side]!) : undefined));
+      const d = r[sides[0]]!;
       const cause = u && e && u.cause !== e.cause ? (STEPS[phaseStep(d.phase)]?.arena ?? d.phase) : (u ?? e)!.cause;
       const lines = (x?: Said) => (!x ? [] : x.cause === cause ? x.lines : [x.cause, ...x.lines]);
       const nc = NOT_COUNTED.exec(r.why);
-      return { cause, you: lines(u), expert: lines(e), both: false, ...(nc && { notCounted: `Not counted: after ${nc[1]}` }) };
+      return { cause, you: lines(u), expert: lines(e), both: false, ...(moved(r) && { half: sides[0] }), ...(nc && { notCounted: `Not counted: after ${nc[1]}` }) };
     });
   const [you, expert] = SIDES.map((side) => (i && b[side] === t.beats[i - 1][side] ? [] : t[side][b[side]].said));
   if (!you.length && !expert.length) return [];
@@ -282,7 +301,8 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
   while (s < common && agree(s, s)) s++;
 
   let beats: Beat[];
-  const placed = new Set<Row>(); // rows whose note the split beat already carries
+  const placed = new Set<string>(); // the row halves (a row index and a side) the split beat already carries
+  const slot = (r: Row, side: Side) => `${rows.indexOf(r)}${side}`;
   if (s === common && userPath.length === expertPath.length) {
     beats = you.map((f, k) => beat(k, Math.min(k, expert.length - 1), false, f.pause));
     add(beats.at(-1)!, MATCHED);
@@ -291,10 +311,17 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
     beats = Array.from({ length: uS }, (_, k) => beat(k, Math.min(k, eS), false, you[k].pause));
     const pairs = inStep(you.slice(uS), expert.slice(eS)).map((x) => ({ ...x, you: x.you + uS, expert: x.expert + eS }));
 
-    // The lines meet again at two decision boards with the same board, and every play left on each path reads alike.
+    // The lines meet again at two frames with the same board, in whatever phases, when each has the same number of plays left
+    // and they read alike. A frame's position is its decision board's, else the next decision after its run; the last frame
+    // of a line that reaches an end node is at path.length, where nothing is left to agree on. A locked-in line's last board
+    // is a decision it never made, not a state that leads on: it meets nothing.
+    const posOf = (fs: LineFrame[], nodes: PuzzleNode[], path: number[], j: number) => {
+      const last = j === fs.length - 1;
+      return last ? (nodes.at(-1)!.kind === "end" ? path.length : NaN) : (fs[j].at ?? (fs[j].decision ?? -1) + 1);
+    };
     const meets = ({ you: iu, expert: ie }: { you: number; expert: number }) => {
-      const [a, b] = [you[iu].at, expert[ie].at];
-      if (a === undefined || b === undefined || endKey(p, you[iu].view) !== endKey(p, expert[ie].view)) return false;
+      const [a, b] = [posOf(you, uNodes, userPath, iu), posOf(expert, eNodes, expertPath, ie)];
+      if (Number.isNaN(a + b) || endKey(p, you[iu].view) !== endKey(p, expert[ie].view)) return false;
       return userPath.length - a === expertPath.length - b && Array.from({ length: userPath.length - a }, (_, i) => agree(a + i, b + i)).every(Boolean);
     };
     const merge = pairs.findIndex(meets);
@@ -322,8 +349,10 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
       if (k === at) {
         b.pause = "stop";
         for (const r of rows.filter((r) => r.note && ((lu && r.you?.step === lu.step) || (le && r.expert?.step === le.step)))) {
-          b.rows.push(r);
-          placed.add(r);
+          // A moved row takes only the half whose run starts here; the other half is placed on its own side's beat below.
+          const here = moved(r) ? SIDES.filter((side) => r[side]!.step === (side === "you" ? lu : le)?.step) : SIDES.filter((side) => r[side]);
+          b.rows.push({ row: r, sides: here });
+          here.forEach((side) => placed.add(slot(r, side)));
         }
       }
     });
@@ -346,7 +375,11 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
   const tag = (b: Beat, side: Side, label: string) => b.tags[side].includes(label) || b.tags[side].push(label);
   if (uNodes.at(-1)!.kind !== "end") beats.filter((b) => b.you === you.length - 1).forEach((b) => tag(b, "you", LOCKED));
   const firstBlocks = you.findIndex((f) => [f.step, ...(f.merged ?? [])].some((st) => st?.kind === "blockers"));
-  if (!blocksReal && firstBlocks >= 0) beats.filter((b) => b.you >= firstBlocks).forEach((b) => tag(b, "you", SIMULATED));
+  // The simulated blockers matter until combat ends; main 2 and the end are the real game's again (the table's "Not counted"
+  // marks the plays that came after different blocks).
+  const combatEnd = STEPS.findIndex((st) => st.arena === "End of combat");
+  const inCombat = (j: number) => phaseStep(you[j].view.phase) >= 0 && phaseStep(you[j].view.phase) <= combatEnd;
+  if (!blocksReal && firstBlocks >= 0) beats.filter((b) => b.you >= firstBlocks && inCombat(b.you)).forEach((b) => tag(b, "you", SIMULATED));
 
   // A play whose timing the real game left open: the expert's beats from the play until the last slot it fits has passed.
   const slots: readonly string[] = SLOT_ORDER;
@@ -363,7 +396,8 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
   const t: Timeline = { you, expert, beats, rows, starts: { you: mine.map((d) => d.step), expert: theirs.map((d) => d.step) } };
   const split = Math.max(0, beats.findIndex((b) => b.split));
   for (const r of rows) {
-    if (r.status === "same" || !r.note || placed.has(r)) continue;
+    // A moved half is always placed, even a Same row's or one with no note: it is the only mark of where that side played.
+    if (!moved(r) && (r.status === "same" || !r.note || SIDES.some((side) => placed.has(slot(r, side))))) continue;
     // The note lands where the move shows (the first frame of the decision's run: the cast on the stack), not on the
     // decision board before it, which the lines may still share. A decision with no frames of its own keeps the board.
     // A no-attack decision's run starts in main 2 or the end, past the combat its board is in: the move shows on the board.
@@ -371,17 +405,20 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
     // a first run frame both lines share is joined, and the split beat names the moves.
     const at = SIDES.flatMap((side) => {
       const d = r[side];
-      if (!d) return [];
+      if (!d || placed.has(slot(r, side))) return [];
       const f = t[side].findIndex((x) => x.decision === d.step);
       const [nodes, path] = side === "you" ? [uNodes, userPath] : [eNodes, expertPath];
       const late = f >= 0 && optionAt(nodes[d.step], path[d.step])?.label.attackers?.length === 0;
       const i = f < 0 || late ? beatOf(t, side, d.step) : beats.findIndex((x) => x[side] >= f);
-      return [Math.max(i < 0 ? beats.length - 1 : i, split)];
+      return [{ side, beat: Math.max(i < 0 ? beats.length - 1 : i, split) }];
     });
     if (!at.length) continue;
-    const b = beats[Math.min(...at)];
-    b.rows.includes(r) || b.rows.push(r);
-    b.pause = "stop";
+    // A moved row's halves each go to their own side's beat; any other row goes once, to the earlier.
+    for (const { side, beat: i } of moved(r) ? at : [{ side: at[0].side, beat: Math.min(...at.map((x) => x.beat)) }]) {
+      const sides = moved(r) ? [side] : SIDES.filter((s) => r[s]);
+      beats[i].rows.push({ row: r, sides });
+      beats[i].pause = "stop";
+    }
   }
   beats.at(-1)!.pause = "stop";
   // A stop no rule above spoke for names its step; what each side did there is partsOf's.

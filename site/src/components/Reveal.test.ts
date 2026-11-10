@@ -6,7 +6,7 @@ import * as motion from "../lib/motion";
 import { SPEEDS, type Speed } from "../lib/play";
 import { beatOf, LOCKED, MATCHED, MERGED, SPLIT, timeline, UNTIMED } from "../lib/reveal";
 import { start, type Walk } from "../lib/walk";
-import { card, fixture, info, node, puzzle, view } from "../test/fixture";
+import { card, fixture, info, movedPlay, node, puzzle, view } from "../test/fixture";
 import Reveal, { clip, FLOOR, NARROW, SIDE, stacks } from "./Reveal.svelte";
 import source from "./Reveal.svelte?raw";
 
@@ -417,5 +417,18 @@ describe("Reveal chrome", () => {
   it("a board's table fits the window under the head and captions", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
     expect(style).toMatch(/\.reveal-board\s*\{[^}]*--chrome:/);
+  });
+});
+
+describe("Reveal, a play moved between phases", () => {
+  it("marks the Main 2 half current at your main 2 beat, and the Main 1 half at the expert's", () => {
+    const p = movedPlay();
+    const t = render([1, 0, 0], p);
+    const current = () => [...target.querySelectorAll(".decisions .col")].map((c) => c.classList.contains("current"));
+    expect(t.beats.length).toBeGreaterThan(2);
+    click(button("Restart"));
+    const mine = beatOf(t, "you", 1);
+    for (let i = 0; i < mine; i++) toNext();
+    expect(current()).toEqual([false, true, false]);
   });
 });
