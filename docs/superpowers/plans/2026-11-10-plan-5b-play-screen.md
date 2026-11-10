@@ -135,7 +135,8 @@
 
 Expected cause, to confirm with Task 1's numbers before any edit: the `3.5rem` term assumes a one-line top bar. At 1348 wide, the notice wraps, so the top bar is taller and the table's bottom (with your hand) ends below the window.
 
-The fix to try first is a top bar of fixed height. The notice is shortened so it fits on one line at the check sizes: `The opponent can't cast spells or activate abilities this turn.` (user, 2026-11-10). Its full sentence goes in `title`: `The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.` It's also clamped to one line with `text-overflow: ellipsis`, which keeps the start and cuts the end ("The opponent can't cast spells or acti…"), with the full text on hover (user, 2026-11-10). That clamp is a new piece modifier, `.text-note.one-line`, in `app.css`, with a sample on the style page; it is not a local rule in Board.
+The fix to try first is a top bar of fixed height. The notice is shortened so it fits on one line at the check sizes: `The opponent can't cast spells or activate abilities this turn.` (user, 2026-11-10). Its full sentence goes in `title`: `The opponent can't cast spells or activate abilities this turn. They still block, their triggered abilities still happen, and they make the choices your cards or theirs ask of them.` (The Limited review: players need the blocks and triggers for combat math.)
+- All 43 puzzles today are on your own turn. If a puzzle on the opponent's turn is ever published, revisit both the notice and the step name above the phase button ("Their turn · Attackers"). This is noted in the guide's top-bar rule. It's also clamped to one line with `text-overflow: ellipsis`, which keeps the start and cuts the end ("The opponent can't cast spells or acti…"), with the full text on hover (user, 2026-11-10). That clamp is a new piece modifier, `.text-note.one-line`, in `app.css`, with a sample on the style page; it is not a local rule in Board.
 - `.topbar` already defaults to nowrap; the growth comes from the notice's own text wrapping. `min-width: 0` on the notice lets it shrink.
 - The pill, the title and the controls never shrink (`flex: none`).
 
@@ -235,6 +236,7 @@ Why `main`: `.main` (Board's `bind:clientWidth`) and the Reveal's `.stage` both 
   - a creature with counters and an Aura or Equipment;
   - a text-only token;
   - a combat state with blockers lined up and arrows.
+- For reference, from the Limited review: Arena at 1080p shows battlefield cards about 100–130px wide, and the reviewer expects 10–12rem to read better than 14rem.
 - Show the user one sheet per candidate, built with `crop.mjs`, with the battlefield card width for each. Point out the badges (changed P/T, counters, damage), land-pile counts and arrow targets at each candidate's smallest card, so legibility is judged with them.
 - The user picks. Commit the chosen values, `fix(site): --play-max and --card-max at the chosen values`.
 - Then run `reveal.mjs` at the four sizes on all puzzles, with 0 failures. At 2000 and 1600 wide, the split boards still go side by side (Review Focus 2). If a candidate stacks them at 1600, report it with that candidate's sheet.
@@ -355,7 +357,7 @@ Copy changes (fixed copy, allowed):
 - Modify: `site/src/components/Card.svelte`:
   - the `face` snippet (~line 72): in the `image` branch, before the `<img>`, add `<span class="loading" aria-hidden="true">{card.name}</span>`;
   - CSS: the frame and the image share one grid cell in the face (`display: grid`, both `grid-area: 1 / 1`), so DOM order decides the painting: the image comes later and paints over the frame. Don't position `.loading` absolutely: a positioned element paints above an unpositioned `img` whatever the DOM order, and it would cover the art and its artist line for good (a Scryfall rule). The marks (badges) are already positioned and still paint over both;
-  - the frame has the text-face's look (`--card-text-edge`, `--card-text-bg`, `--card-text-ink`), with the name at the top, centred, and its spacing from `--space-*`;
+  - the frame has the text-face's look (`--card-text-edge`, `--card-text-bg`, `--card-text-ink`), with the name at the top, centred, and its spacing from `--space-*`. A creature's frame also shows its P/T at the bottom (`card.power`/`card.toughness`, as the text-only face already does), so a slow connection still leaves the board playable (Limited review);
   - the face's black background stays for card backs only.
   - Accepted, as said in the guide:
     - an image that fails shows the browser's broken-image icon and its `alt` (the name) over the frame, so the name shows twice. The `alt` stays, for screen readers;
@@ -367,6 +369,7 @@ A loaded image is opaque and covers the name. A card whose image fails shows its
 
 - [ ] **Step 1: Write the failing tests:**
   - `"an image card shows its name under the image until it loads"`: an image card renders `.loading` with the card's name, and it comes before the `img` in the DOM. Read Card.svelte's source and assert the `.loading` rule has no `position: absolute`, and that the `.loading` and face `img` rules both set `grid-area: 1 / 1`.
+  - `"a creature's loading frame shows its P/T"`: a creature with an image has `.loading` text containing `2/2`, using the fixture's power and toughness; a non-creature's frame has no P/T.
   - `"a text-only card has no loading frame"`: a card with no image renders no `.loading`.
   - `"a hidden card has no loading frame"`.
 - [ ] **Step 2: Run** `npx vitest run src/components/Card.test.ts`. Expected: FAIL.
