@@ -1326,10 +1326,131 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 4. **Merge at the end:** two paths reaching the same end node with different earlier plays end on a joined beat carrying `MERGED`. Two paths whose ends differ stay split.
 
 **Steps:**
-- [ ] **Step 1:** failing tests (above). Run, expect FAIL.
+- [x] **Step 1:** failing tests (above). Run, expect FAIL.
+- [x] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [x] **Step 3:** print HOB-009's beats and columns on the user's path `[1, 1, 1, 0, 0, 2]` (a probe as in Task 5h's report; delete it after). Check the columns read Main 1, Main 1, Declare attackers, Combat damage, Main 2, Main 2, End, and the last beat is joined. No screenshots: the user looks at the joint review.
+- [x] **Step 4: commit** `fix(site): the Reveal's table follows the turn; simulated blocks tagged in combat only; lines join at a shared end`.
+
+### Amendment 14 (2026-11-09, joint review, HOB-009): when simulated blocks count as real, and which rows a simulated combat drops
+
+**Why:** on the user's HOB-009 line (path `[1, 1, 1, 0, 0, 2]`) the score was "Matched 1 of 1".
+- **The board didn't match.** Their board at the attack lacked the expert's summoning-sick Patient Instructor and Human Soldier, so the helper's block key missed and Forge's AI blocked.
+- **The blocks did match.** The AI left Bilbo, Luckwearer unblocked, as the real opponent had.
+- **Today's rule** (`realBlocks`, compare.ts ~286) wants the whole board equal at blocks. Once it fails, `late` (~322) drops every row with a play after the attack on either line. That includes the main 1 Patient Instructor the user only cast in main 2.
+
+**Design (user, 2026-11-09; short note per docs/workflow.md):**
+1. **Real for the grade.** The user's line counts as having the real blocks when all three hold:
+   - the attack equals the expert's (`equal(attack, expert)`, as today);
+   - the blocks are the same: each attacker blocked by the same creatures, compared by card (`blocksOf`, as today);
+   - the combat ends the same way: the same creatures died in combat, and both players' life totals are equal at the end of combat.
+
+   The rest of the board (hand, summoning-sick creatures, untapped lands) no longer matters. The end of combat is the user's call; it is not the end of the turn, since main 2 plays (a drain) would change the totals. When the line counts as real, nothing is "Not Counted", and the "Blocks simulated" tag and caption don't show.
+2. **When the blocks or the outcome differ,** a row drops out of the score only when both plays came after the attack: the user's after the simulated combat, the expert's after the real one. Every other row is graded:
+   - the expert played before combat and the user only after: graded, and a proven timing difference makes it Different (user: "you should be penalized that you didn't make the play in the first place");
+   - the user played before combat and the expert after: graded;
+   - a play on one side only: graded, as today.
+3. **Unchanged:** the attack row's own grading, the pipeline (grade.py's puzzle grade, the helper's block key), the puzzle files, and Task 5i's split columns.
+
+**Expected on HOB-009's line:** "Matched 2 of 4". The attack and the Island are Same. Patient Instructor is Different (main 2 against a proven main 1, and a different discard). The Bilbo discard is Different.
+
+**Approaches:** one sensible way: the two rules in compare.ts (`realBlocks`, `late`). Everything that shows "simulated" reads `blocksReal`. The other ways considered:
+- a pipeline change (key the helper's block overrides on combat only): it would change every fingerprint and regenerate all puzzles for the same effect on the score;
+- a separate "same blocks" flag beside `blocksReal`: two flags for one fact.
+
+### Task 5j (site only; after Task 5i)
+
+**Files:**
+- `site/src/lib/compare.ts`: `realBlocks` (~286–298), `compare`'s `late` / `after` (~318–350), and the outcome helper near ~75 (`DEATH_OR_LIFE` events).
+- Wherever the "Blocks simulated by Forge's AI" caption is written (play.ts / events.ts: find it). It shows only when `blocksReal` is false.
+- reveal.ts reads `blocksReal` already (SIMULATED tag).
+- Tests: `compare.test.ts`, `reveal.test.ts`.
+
+**Review Focus (tests, TST):**
+1. **HOB-009's shape.** The boards differ at the attack, and the attack, the blocks (none) and the outcome are the same. `realBlocks` is true, no row is Not Counted, the score is 2 of 4 as above, and there is no SIMULATED tag.
+2. **The same blocks, a different outcome.** A pump before combat on the user's line makes a creature die on the other side, or a life total differ. The line is simulated.
+3. **Different blocks.**
+   - Expert before combat, user after: counted, and Different on a proven timing.
+   - Both after: Not Counted.
+   - User before, expert after: counted.
+4. **Different attackers:** simulated, as today.
+
+**Steps:**
+- [ ] **Step 1:** failing tests. Run, expect FAIL.
 - [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
-- [ ] **Step 3:** print HOB-009's beats and columns on the user's path `[1, 1, 1, 0, 0, 2]` (a probe as in Task 5h's report; delete it after). Check the columns read Main 1, Main 1, Declare attackers, Combat damage, Main 2, Main 2, End, and the last beat is joined. No screenshots: the user looks at the joint review.
-- [ ] **Step 4: commit** `fix(site): the Reveal's table follows the turn; simulated blocks tagged in combat only; lines join at a shared end`.
+- [ ] **Step 3: measure.** Over the 43 puzzles, take every user path the earlier Limited probe enumerated (all paths through each puzzle's graph, or a capped sample per puzzle; say which). Count:
+  - how many paths change from simulated to real;
+  - how many rows change from Not Counted to counted;
+  - how the scores move (a histogram of old against new).
+
+  List HOB-009's line, and three others where the score changed, for the user.
+- [ ] **Step 4: commit** `fix(site): simulated blocks that match the real ones and their outcome count as real; a simulated combat drops only rows both lines played after it`.
+
+### Amendment 15 (2026-11-09, joint review, HOB-009): the graph hover says what happened on that beat, nothing else
+
+**Why:** on the user's HOB-009 line (`[1, 1, 1, 0, 0, 2]`) the hover was wrong on most beats. The full table is in the ledger.
+- A play's whole result showed on its first beat: the discard appeared on the cast beat.
+- Headings named the play instead of the step.
+- A draw and its discard were two beats.
+- The user's lone main 2 resolution read "Both of you".
+
+**The cause:** Amendment 12 had the hover read the table's rows. A row describes a whole play, and a beat shows one moment of it.
+
+**Design (user, 2026-11-09; approach A, short note per docs/workflow.md):**
+1. **The heading** is the beat's step (`stepOf`'s name: Main 1, Declare attackers, Combat damage, Main 2, …), always.
+2. **The body** is a You | Expert table.
+   - Each column holds that side's lines that are new on this beat: the frame's caption, seatless.
+   - A side with nothing new is blank, which is correct.
+   - On a joined beat before the lines part, one "Both of you" column.
+   - From the merge on, the joined beat shows the lines each side newly has. In HOB-009 the merge beat is the user's main 2 trigger resolving: You has those lines, Expert is blank.
+   - The beat's facts (MERGED, the split, "Blocks simulated", "You locked in here") stay as the grey line.
+3. **No grading in the hover.** No `notCounted`, no row text: grading is the table's. `partsOf` stops reading `Beat.rows`. The table keeps `rowSaid`, the rows and the columns.
+4. **A choice made while an item resolves has no beat of its own in the Reveal.** This covers a discard, a scry or a "choose" at a node whose stack top is the resolving item.
+   - Its decision board's frame folds into the resolution frame that follows. The captions join: the draw, then the discard and the rest. The folded frame keeps the board's `at`.
+   - A cast is then three beats: on the stack; resolves with its trigger on the stack; the trigger resolves with draw, discard and token.
+   - Targets chosen as a spell or trigger goes on the stack are not folded.
+   - The beat the row note lands on is now the folded beat, which is a stop.
+   - Play mode is untouched: `lineFrames` is the Reveal's.
+
+**Acceptance (user, 2026-11-09): the beat tables, checked in chat before anyone opens the site.** For each line, print one row per beat with these columns:
+- beat number;
+- stop or step;
+- joined or split;
+- each line's step;
+- the heading;
+- the facts;
+- the You lines;
+- the Expert lines.
+
+The lines:
+- HOB-009 `[1, 1, 1, 0, 0, 2]` (the user's);
+- HOB-003 `[1, 1, 2, 1]` (Ravening Warg first);
+- one HOB-020 path that differs from the expert's in main 1;
+- one puzzle whose lines part at the first beat.
+
+The controller checks every row against 1–4, then shows the tables to the user. No screenshots or stability runs for this task.
+
+### Task 5k (site only; with Task 5j in one dispatch)
+
+**Files:**
+- `site/src/lib/reveal.ts`:
+  - `lineFrames` (~23–70): the fold;
+  - `partsOf` (~242): per-beat lines only;
+  - `timeline`'s merge loop: merge-beat captions.
+- `site/src/components/Branches.svelte`: the tip's heading is the step; no `notCounted` line; `half` red-marking goes.
+- Tests: `reveal.test.ts`, `Branches.test.ts`. Remove or rewrite the Task 5h/5i tests that pin row-based hover parts.
+
+**Review Focus (tests, TST):**
+1. **A cast with an ETB draw-then-discard** gives three beats, and the discard is on the third, not the first.
+2. **A trigger's draw and discard** are one beat.
+3. **A beat where one side does nothing** has a blank column, not a missing table.
+4. **A merge beat** whose lines only one side had shows them under that side, never as "Both of you".
+5. **No hover contains "Not counted"**, a pill, or a row's cause as its heading.
+
+**Steps:**
+- [ ] **Step 1:** failing tests. Run, expect FAIL.
+- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [ ] **Step 3:** the acceptance tables (above), written to the report.
+- [ ] **Step 4: commit** `fix(site): the graph hover says what happened on that beat; a choice during a resolution folds into it`.
 
 ### Gate A: card size (stop point)
 
