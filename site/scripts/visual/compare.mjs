@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { decode, diff } from "./png.mjs";
 
 const [A, B, tolArg = "8"] = process.argv.slice(2), tol = +tolArg;
-const load = f => decode(readFileSync(f));
+const load = f => decode(readFileSync(f), f);
 let same = 0;
 for (const size of readdirSync(A)) {
   if (!existsSync(join(B, size))) { console.log(`${size}: missing in ${B}`); continue; }

@@ -2,20 +2,20 @@
 // that's needed. compare, crop and pixels share this decoder; crop alone needs encode.
 import { deflateSync, inflateSync } from "node:zlib";
 
-const SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+export const SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-export function decode(b) {
+export function decode(b, name = "PNG") {
   let p = 8, w, h, ct;
   const idat = [];
   while (p < b.length) {
     const len = b.readUInt32BE(p), type = b.toString("ascii", p + 4, p + 8), d = b.subarray(p + 8, p + 8 + len);
     if (type === "IHDR") {
       w = d.readUInt32BE(0); h = d.readUInt32BE(4); ct = d[9];
-      if (d[8] !== 8 || d[12]) throw new Error("unsupported PNG (need 8-bit, not interlaced)");
+      if (d[8] !== 8 || d[12]) throw new Error(`${name}: unsupported PNG (need 8-bit, not interlaced)`);
     } else if (type === "IDAT") idat.push(d);
     p += 12 + len;
   }
-  if (ct !== 6 && ct !== 2) throw new Error(`unsupported PNG colour type ${ct}`);
+  if (ct !== 6 && ct !== 2) throw new Error(`${name}: unsupported PNG colour type ${ct}`);
   const bpp = ct === 6 ? 4 : 3;
   const raw = inflateSync(Buffer.concat(idat)), stride = w * bpp, px = Buffer.alloc(h * stride);
   for (let y = 0; y < h; y++) {
@@ -33,7 +33,7 @@ export function decode(b) {
 
 const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc = b => { let c = 0xffffffff; for (const v of b) c = crcTable[(c ^ v) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-const chunk = (type, d) => {
+export const chunk = (type, d) => {
   const len = Buffer.alloc(4), sum = Buffer.alloc(4), td = Buffer.concat([Buffer.from(type), d]);
   len.writeUInt32BE(d.length); sum.writeUInt32BE(crc(td));
   return Buffer.concat([len, td, sum]);

@@ -10,6 +10,7 @@ import { SITE, launch, sleep, ready, click, puzzleIds } from "./cdp.mjs";
 const [outArg, label, W, H, DSF, which, shots] = process.argv.slice(2);
 const dir = resolve(outArg), vw = +W, vh = +H;
 mkdirSync(`${dir}/shots`, { recursive: true });
+const list = await puzzleIds(which, "all"); // before launch: with no site there is no Edge to clean up
 const cdp = await launch({ width: vw, height: vh });
 const { send, ev, errors } = cdp;
 const shot = async name => { await sleep(300); writeFileSync(`${dir}/shots/${name}.png`, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64")); };
@@ -35,7 +36,6 @@ const SNAP = `() => {
 const settled = async () => { let prev = JSON.stringify(await ev(SNAP)); for (let i = 0; i < 25; i++) { await sleep(120); const cur = JSON.stringify(await ev(SNAP)); if (cur === prev) return JSON.parse(cur); prev = cur; } return JSON.parse(prev); };
 const hasButton = t => ev(`() => [...document.querySelectorAll('button')].some(b => b.textContent.trim() === ${JSON.stringify(t)})`);
 const result = { label, vw, vh, dsf: +DSF, puzzles: {}, errors };
-const list = await puzzleIds(which, "all");
 const t0 = Date.now();
 try {
   await send("Runtime.enable"); await send("Page.enable");
@@ -80,9 +80,10 @@ try {
     const first = S.find(s => s.n === 2);
     P.summary = { stops: S.length, joinedHead: S[0]?.heads, joined: median(S[0]?.bf[0] ?? []), splitMode: first ? (first.stacked ? "stacked" : "side") : "none", split: first ? median(first.bf[0]) : null, splitB: first ? median(first.bf[1]) : null, play: median(P.play ?? []), playMax: Math.max(...(P.play ?? [0])), joinedMax: Math.max(...(S[0]?.bf[0] ?? [0])), splitMax: first ? Math.max(...first.bf[0]) : null, stageAtSplit: first?.stage, stage: first?.stage ?? S[0]?.stage };
     console.log(id, JSON.stringify(P.summary), "fails", P.fails.length, ((Date.now() - t0) / 1000).toFixed(0) + "s");
+    if (P.fails.length) process.exitCode = 1;
     for (const f of P.fails.slice(0, 3)) console.log("   ", f.slice(0, 300));
   }
-} catch (e) { console.log("ERR", e); } finally {
+} catch (e) { console.log("ERR", e); process.exitCode = 1; } finally {
   result.seconds = (Date.now() - t0) / 1000;
   for (const p of Object.values(result.puzzles)) delete p.stops;
   writeFileSync(`${dir}/result-${label}.json`, JSON.stringify(result));

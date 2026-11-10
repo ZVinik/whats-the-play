@@ -5,6 +5,7 @@
 import { launch, sleep, ready, SITE, puzzleIds } from "./cdp.mjs";
 
 const [scale = "1", w = "1600", h = "1000", only] = process.argv.slice(2);
+const list = await puzzleIds(only, "all"); // before launch: with no site there is no Edge to clean up
 const cdp = await launch({ width: +w, height: +h, scale });
 const { send, ev, errors } = cdp;
 // Every card and emblem by a stable key (data-card is unique per element; life by seat order).
@@ -30,7 +31,6 @@ let fails = 0, checks = 0, drags = 0;
 const report = (...a) => { fails++; console.log("FAIL", ...a); };
 try {
   await send("Runtime.enable"); await send("Page.enable");
-  const list = await puzzleIds(only, "all");
   for (const p of list) {
     await load(p);
     await mouse(2, 2); await sleep(100);
@@ -97,4 +97,5 @@ try {
     }
   }
   console.log(`scale ${scale} ${w}x${h}: ${checks} checks (${drags} drags), ${fails} failures${errors.length ? `, ${errors.length} exceptions: ` + errors[0] : ""}`);
+  if (fails || errors.length) process.exitCode = 1;
 } finally { await cdp.close(); }

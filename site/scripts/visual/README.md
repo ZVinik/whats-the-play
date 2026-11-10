@@ -5,9 +5,10 @@ Node scripts that drive headless Edge to screenshot the site and check its layou
 ## Setup
 
 - Edge: set `EDGE` to its path if it is not `C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe`. Its profile goes under the OS temp folder and is removed afterwards.
-- Site: `npm run build`, then `npx vite preview --port 4180`. `PORT` is the site's port (default 4180). Use `npm run dev` instead to check the style page.
+- Site: `npm run build`, then `npx vite preview --port 4180`. `PORT` is the site's port (default 4180). Use `npm run dev` instead to check the style page; it serves on Vite's port (5173), so set `PORT=5173`.
 - `DBG` is Edge's debugging port (default 9370); change it to run two tools at once.
-- Puzzle arguments are full puzzle IDs (`a,b,c`), a count `N` for the first N entries of the running site's `/puzzles/index.json`, or `all`.
+- Puzzle arguments are full puzzle IDs (`a,b,c`), a positive count `N` for the first N entries of the running site's `/puzzles/index.json`, or `all`; anything else is an error. `stability.mjs` and `reveal.mjs` default to all puzzles, `baseline.mjs` to 4.
+- `stability.mjs`, `reveal.mjs` and `baseline.mjs` set a non-zero exit code on failures or errors.
 
 ## Tools
 
@@ -17,7 +18,7 @@ Node scripts that drive headless Edge to screenshot the site and check its layou
 | `compare.mjs` | Pixel diff of two baseline folders: count and bounding box per differing image. | `node scripts/visual/compare.mjs <dir A> <dir B> [tolerance, default 8]` |
 | `crop.mjs` | Stacks the same box from several PNGs, magnified, into one PNG. | `node scripts/visual/crop.mjs <out.png> <x0> <y0> <x1> <y1> <scale> <png>...` |
 | `pixels.mjs` | Lists the pixels that differ inside a box, with both colours. | `node scripts/visual/pixels.mjs <a.png> <b.png> <x0> <y0> <x1> <y1> [tol]` |
-| `shot.mjs` | One full-page screenshot of a URL. | `node scripts/visual/shot.mjs <url> <out.png> [width] [height]` |
+| `shot.mjs` | One full-page screenshot of a URL (default size 1600×1000). | `node scripts/visual/shot.mjs <url> <out.png> [width] [height]` |
 | `stability.mjs` | Hovers and drags every card; fails if any other card or life emblem moves, the preview covers the board, or the centre strip shifts. | `node scripts/visual/stability.mjs [scale] [width] [height] [puzzles, default all]` |
 | `reveal.mjs` | Steps the Reveal through its beats; fails if boards, captions, the side column, the table height or card sizes change between stops. Writes `result-<label>.json` (and `shots/` with shots=1). | `node scripts/visual/reveal.mjs <out dir> <label> <w> <h> <dsf> <puzzles> <shots 0\|1>` |
 

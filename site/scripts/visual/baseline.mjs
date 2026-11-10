@@ -77,4 +77,4 @@ try {
       console.log(id, `${w}x${h}`, "done");
     }
   }
-} catch (e) { console.log("ERR", e); } finally { await cdp.close(); }
+} catch (e) { console.log("ERR", e); process.exitCode = 1; } finally { await cdp.close(); }
