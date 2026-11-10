@@ -1247,6 +1247,45 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 
 **User's ruling (2026-11-09):** the table follows the turn. A play made in different phases on the two lines gets two columns, each at its own place in the turn, with "—" on the other side. The grading (`compare`'s rows, "Matched N of M") is unchanged.
 
+**Reviews of Amendment 13 (2026-11-09, Opus, technical and Limited, both "ready after fixes"), and the user's join rule. These override Task 5i where they differ.**
+
+**The join (user, 2026-11-09):** "there is no concept of the expert being in a different spot". After your Patient Instructor trigger resolves, the two boards are identical: the expert's line just passes through main 2 with nothing to do. So item 3 becomes a general rule, and the end-frame case is one instance of it.
+- **A frame's position.** It is `f.at` when the frame is a decision board. Otherwise it is `(f.decision ?? -1) + 1`, the next decision after the run the frame belongs to.
+- **When two frames meet.** `meets` takes any pair of frames whose positions `a` and `b` give equal remaining play counts (`userPath.length - a === expertPath.length - b`), whose remaining plays all `agree`, and whose views are equal under `endKey(p, view)`. `endKey` ignores the phase. Today's rule, decision boards only, is the special case where both frames are decision boards.
+- **Where they merge.** At the first such pair. The joined beats show your frames, as the merge loop does today. In HOB-009 this is your board after the trigger resolves (main 2) with the expert's after Bilbo's trigger resolves, so the lines join for the end step.
+- **The last frames.** With both lines at an `end` node and equal views, the last frames are positions `path.length` and meet. The merge loop then runs once and adds MERGED.
+- **The stop's name.** The joined stop keeps MERGED only, as merges do today.
+- **Tests.**
+  - HOB-009's shape (TST): the lines join at the first identical board, though the phases differ.
+  - Two paths whose boards match but where one still has a play left (for example an attack) stay split.
+
+**The data path (technical):**
+- **`Beat.rows` becomes `Column[]`.** A beat then says which half it shows. Non-moved rows carry both sides, as today. `partsOf` reads `sides`.
+- **A `Part` gains `half?: Side`.** Branches.svelte (~173) shows no `.miss` red on a half.
+- **The split beat (~322–328).** It takes a moved row's half only for the side whose run starts there. The other half goes through the per-side placement, so `placed` tracks halves (row and side), not rows.
+- **Moved halves always get placed.** They are exempt from the placement loop's skip of `same` rows and empty notes, so the Island's main 2 half shows in the hover.
+- **The current column.** Reveal.svelte (~96–104) computes `at` over `columns(t)`, using `beatOf` for each column's own `sides`, and `current` is a column index. Add Reveal.svelte and Branches.svelte to Files. Test: in HOB-009's shape, the Main 2 half is current at your main 2 beat.
+
+**The table:**
+- **Order.** Ties in phase are broken by each column's side's decision `step` (the expert's step for a both-sides column), so your own plays keep your order within a phase (Limited 1, technical minor). A column whose `phaseStep` is -1 sorts last. A both-sides column can't show two different in-phase orders. That trade-off is accepted.
+- **The earlier half's `.why`** is the other side's sentence in compare's timing-note wording:
+  - "You cast it in <SLOT_TEXT>" / "The expert cast it in <SLOT_TEXT>";
+  - "activated" for an activation;
+  - "played it" for a land;
+  - "attacked" / "made this choice" otherwise.
+
+  Use `SLOT_TEXT[slotOf(phase)]` ("main 2", "combat before blocks"), never the STEPS name in lower case. This is the only link between the halves. Rulings: no "moved" mark, and no extra line under "Matched" (cost if wrong: one line of copy).
+- **The later half.** It has `row.why`, the `held` class and the `title`.
+- **Headers.** The end column reads "End of turn" (`stepOf(undefined)`). Step 3's list ends with "End of turn".
+- **A moved row graded Same** (HOB-009's Island) shows two halves with the "Same" pill. The earlier half's `.why` is its only hint that the play moved. Pin it with a test.
+
+**"Blocks simulated"** is a range. Tag `b.you >= firstBlocks && phaseStep(you[b.you].view.phase) <=` the index of end of combat in `STEPS`. This covers first-strike damage and a damage trigger's resolution. Test a merged frame whose `merged` holds the blockers step. Your main 2 and end beats get no tag. The user ruled this ("only post blocks in combat"); the graded rows' "Not counted: after different blocks" still marks main 2's plays.
+
+**Existing tests to update (Step 1):**
+- reveal tests that pin a moved row's note on the earlier beat only;
+- Comparison tests that count columns as `t.rows.length`;
+- gateA/reveal.mjs's fixed table height: the column count is still fixed for a given path, so it should still hold. Re-run it on HOB-003, HOB-009 and HOB-020 at 1600×1000.
+
 ### Task 5i (site only)
 
 **Files:**
