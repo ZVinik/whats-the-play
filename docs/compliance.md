@@ -44,6 +44,16 @@ Source: https://github.com/Card-Forge/forge (license: GPL-3.0)
 
 - Arena's terms forbid automating or modifying the client. Trackers that only read the game's log files, such as 17Lands and Untapped, are widely used and tolerated.
 
+## Cloudflare (hosting and analytics)
+
+Sources, read 2026-11-10: https://www.cloudflare.com/web-analytics/, https://developers.cloudflare.com/web-analytics/faq/, https://developers.cloudflare.com/bots/get-started/bot-fight-mode/, https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/
+
+**Decision (user, 2026-11-10): Cloudflare Web Analytics on, Bot Fight Mode off.** This is the decision CLAUDE.md's analytics rule asks for.
+
+- **Web Analytics:** "Cloudflare Web Analytics does not use any client-side state, such as cookies or localStorage, to collect usage metrics", and Cloudflare does not fingerprint individuals by IP or User Agent for analytics. Query strings are not logged. Its beacon is the one third-party script allowed (CLAUDE.md): `script-src` adds `https://static.cloudflareinsights.com`, `connect-src` adds `https://cloudflareinsights.com`. The site's puzzle IDs are in the URL hash, which is never sent to a server.
+- **Bot Fight Mode stays off,** and with it JavaScript detections, which it turns on and can't turn off. They inject a script on every page and set a `cf_clearance` cookie that Cloudflare doesn't describe as strictly necessary: fingerprinting and a tracking-style cookie under CLAUDE.md. A static site with no forms has little to protect, and it "may challenge" automated and mobile traffic. Revisit only if bots become a real problem.
+- Also off, no decision needed: Rocket Loader (rewrites script loading, at odds with the CSP), Zaraz (a third-party tag manager), Email Obfuscation (the site shows no emails).
+
 ## Gray areas (not violations, but watch them)
 
 1. **Playable Magic.** A site that plays out a turn under real Magic rules isn't a different game, but the Fan Content Policy doesn't explicitly allow it either. Precedent: Possibility Storm puzzles (Patreon-funded fan content), Draftsim, Forge. The realistic worst case is a takedown request.

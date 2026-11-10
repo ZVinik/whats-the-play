@@ -13,6 +13,9 @@ build/
 # Downloaded data (Scryfall bulk, 17lands replay files) — large, re-downloadable
 data/
 
+# Wrangler deploy temp files
+.wrangler/
+
 # Secrets
 .env
 

@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "svelte-check --tsconfig ./tsconfig.json && vitest run"
+    "check": "svelte-check --tsconfig ./tsconfig.json && vitest run",
+    "predeploy": "node scripts/check-release.mjs",
+    "deploy": "wrangler pages deploy dist --project-name whatstheplay --branch main --commit-dirty=true"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.3.1",
@@ -17,6 +19,7 @@
     "svelte-check": "4.7.7",
     "typescript": "6.0.3",
     "vite": "8.3.4",
-    "vitest": "5.0.5"
+    "vitest": "5.0.5",
+    "wrangler": "4.160.0"
   }
 }

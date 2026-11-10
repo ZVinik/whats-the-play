@@ -1,13 +1,15 @@
 """Command line: `python -m wtp fetch|candidates|show|forge-coverage|expert-lines|history
 --set SET`, and `python -m wtp graph POSITION_JSON --seed N`, and
-`python -m wtp grade --puzzles DIR`, and `python -m wtp remove-worktree PATH`. The set is always
-an argument; nothing here knows any
+`python -m wtp grade --puzzles DIR`, and `python -m wtp publish`, and
+`python -m wtp remove-worktree PATH`. The set is always an argument; nothing here knows any
 particular set."""
 
 import argparse
 import io
 import json
 import random
+import re
+import shutil
 import statistics
 import sys
 import threading
@@ -590,12 +592,58 @@ def _puzzles(args: argparse.Namespace) -> int:
         _write_lf(args.out / f"{pid}.json", with_grade(puzzle, grade_puzzle(puzzle, oracle)))
         size = (args.out / f"{pid}.json").stat().st_size / 1024
         print(f"{pid}: {len(puzzle['nodes'])} nodes, {size:.0f} KB{note}")
-    written = sorted(p.stem for p in args.out.glob("*.json") if p.name != "index.json")
-    # Read back from the files: the glob also finds files from earlier runs, which may lack a grade.
-    grades = {
-        i: json.loads((args.out / f"{i}.json").read_text("utf-8")).get("grade") for i in written
-    }
-    _write_lf(args.out / "index.json", [{"id": i, "grade": g} for i, g in grades.items()])
+    _write_index(args.out, [p.stem for p in args.out.glob("*.json") if p.name != "index.json"])
+    return 0
+
+
+def _write_index(folder: Path, ids: list[str]) -> None:
+    # The one index writer (puzzles, grade, publish). Grades are read back from the files, since
+    # the folder may hold files from earlier runs that lack one.
+    index = [
+        {"id": i, "grade": json.loads((folder / f"{i}.json").read_text("utf-8")).get("grade")}
+        for i in sorted(ids)
+    ]
+    _write_lf(folder / "index.json", index)
+
+
+def _publish(args: argparse.Namespace) -> int:
+    hidden = json.loads(args.hidden.read_text("utf-8"))
+    files = {p.stem: p for p in args.puzzles.glob("*.json") if p.name != "index.json"}
+    if not files:
+        print(f"publish: no puzzle files in {args.puzzles}", file=sys.stderr)
+        return 1
+    if unknown := sorted(set(hidden) - set(files)):
+        print(f"publish: hidden ids with no puzzle file: {', '.join(unknown)}", file=sys.stderr)
+        return 1
+    # rmtree below must never reach the source: --out may not be --puzzles or any parent of it.
+    src = args.puzzles.resolve()
+    if args.out.resolve() in (src, *src.parents):
+        print(f"publish: --out {args.out} would delete --puzzles {args.puzzles}", file=sys.stderr)
+        return 1
+    # A mistyped --out (site/src, docs) must not be wiped: only a folder of top-level puzzle JSON,
+    # which is all a previous publish leaves, is replaced.
+    if args.out.exists() and not all(
+        p.is_file() and p.suffix == ".json" for p in args.out.iterdir()
+    ):
+        print(
+            f"publish: --out {args.out} holds more than puzzle json; not replacing it",
+            file=sys.stderr,
+        )
+        return 1
+    kept = {i: files[i].read_bytes() for i in sorted(set(files) - set(hidden))}
+    # A draft ID is 32 hex digits. Scryfall UUIDs are hyphenated, so their runs stay under 13.
+    if leaky := [i for i, b in kept.items() if re.search(rb"[0-9a-fA-F]{32}", b)]:
+        print(f"publish: possible 17Lands id in {', '.join(leaky)}", file=sys.stderr)
+        return 1
+    # Gitignored build output holding only what publish and Vite wrote, so a clean slate is safe
+    # and no hidden or stale file can survive into a release.
+    if args.out.exists():
+        shutil.rmtree(args.out)
+    args.out.mkdir(parents=True)
+    for i, data in kept.items():
+        (args.out / f"{i}.json").write_bytes(data)
+    _write_index(args.out, list(kept))
+    print(f"published {len(kept)} of {len(files)} puzzles ({len(hidden)} hidden) to {args.out}")
     return 0
 
 
@@ -631,10 +679,7 @@ def _grade(args: argparse.Namespace) -> int:
         _write_lf(path, with_grade(puzzle, g))
         predicted[puzzle["id"]] = g
         print(f"{puzzle['id']}: grade {g.grade} ({', '.join(g.why)})")
-    _write_lf(
-        args.puzzles / "index.json",
-        [{"id": i, "grade": g.grade} for i, g in sorted(predicted.items())],
-    )
+    _write_index(args.puzzles, list(predicted))
     if args.grades:
         given = json.loads(args.grades.read_text("utf-8"))
         both = {i: given[i] for i in predicted if i in given}
@@ -723,6 +768,26 @@ def main(argv: list[str] | None = None) -> int:
         "--held-up", action="store_true", help="price the plays held up at each end (starts Forge)"
     )
     puzzles.set_defaults(run=_puzzles)
+    pub = sub.add_parser("publish", help="copy the kept puzzles into the site's build folder")
+    pub.add_argument(
+        "--puzzles",
+        type=Path,
+        default=paths.repo_root() / "site" / "public" / "puzzles",
+        help="the full set of puzzle files",
+    )
+    pub.add_argument(
+        "--hidden",
+        type=Path,
+        default=paths.repo_root() / "docs" / "publish" / "hidden.json",
+        help="a JSON object {puzzle_id: reason} of puzzles to leave out",
+    )
+    pub.add_argument(
+        "--out",
+        type=Path,
+        default=paths.repo_root() / "site" / "dist" / "puzzles",
+        help="the build folder, emptied and rewritten",
+    )
+    pub.set_defaults(run=_publish)
     grade = sub.add_parser("grade", help="write each puzzle's predicted grade and the index")
     grade.add_argument("--data-dir", type=Path, default=None, help="defaults to the repo's data/")
     grade.add_argument("--puzzles", type=Path, required=True, help="a directory of puzzle files")
