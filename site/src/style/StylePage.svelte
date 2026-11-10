@@ -1,5 +1,6 @@
 <script lang="ts">
   import Card from "../components/Card.svelte";
+  import Sizing from "./Sizing.svelte";
   import tokenSource from "../tokens.css?raw";
   import { card, info, node, puzzle, view } from "../test/fixture";
 
@@ -55,13 +56,16 @@
         {#each g.tokens as t}
           {@const kind = kindOf(t)}
           <li>
+            {#if kind === "width"}
+              <figure class="max-sample"><div class="frame" style:--w="var(--card-max)"><Card puzzle={p} card={card(1, "Bear")} /></div><figcaption class="text-note fine">{t.name}: {t.value}</figcaption></figure>
+            {:else}
             <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
-              style:background={kind === "fill" ? `var(${t.name})` : kind === "width" ? "var(--line-strong)" : null}
+              style:background={kind === "fill" ? `var(${t.name})` : null}
               style:border-radius={kind === "radius" ? `var(${t.name})` : null}
               style:box-shadow={kind === "shadow" ? `var(${t.name})` : null}
               style:font-size={kind === "text" ? `var(${t.name})` : null}
-              style:font-family={kind === "font" ? `var(${t.name})` : null}
-              style:width={kind === "width" ? `var(${t.name})` : null}>{kind === "text" || kind === "font" ? "Aa" : ""}</span>
+              style:font-family={kind === "font" ? `var(${t.name})` : null}>{kind === "text" || kind === "font" ? "Aa" : ""}</span>
+            {/if}
             <code class="token-name">{t.name}</code>
             <span class="text-note fine">{t.note}</span>
           </li>
@@ -159,6 +163,8 @@
   <section>
     <h2 class="h-display list">Board</h2>
     <p class="text-note">The board needs a puzzle: open one from <a href="/">the puzzle list</a> on this dev server.</p>
+    <p class="text-note fine">The first puzzle on the list at the four check sizes, with the card widths fit.mjs would measure. Works under npm run dev only.</p>
+    <Sizing />
   </section>
 </main>
 
@@ -174,4 +180,6 @@
   .pad { padding: 1rem; }
   .card-sample { width: 9rem; margin: 0; }
   .frame { position: relative; height: 12.5rem; }
+  .max-sample { margin: 0; }
+  .max-sample .frame { width: var(--card-max); height: calc(var(--card-max) * 680 / 488); }
 </style>

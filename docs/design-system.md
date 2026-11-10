@@ -12,7 +12,7 @@ This guide states the rules as they are now, each with a short reason where the 
 | how a button, pill, chip, popover or other piece looks | its class in `site/src/app.css` | the style page |
 | a board, card or arrow's look | its component, using tokens only | the board in a puzzle |
 
-The style page is dev-only: `npm run dev` in `site/`, then `localhost:5173/style.html`. It shows every token and every piece in each state. The build never contains it.
+The style page is dev-only: `npm run dev` in `site/`, then `localhost:5173/style.html`. It shows every token and every piece in each state, draws `--card-max` as a real card, and ends with a board-sizing panel: the first puzzle's play screen in scaled iframes at the four check sizes (the list in `scripts/visual/baseline.mjs`), each captioned with the battlefield and hand card widths measured as `scripts/visual/fit.mjs` does. The panel works only under `npm run dev`: `vite preview` and the deployed site send `frame-ancestors 'none'`, so the frames stay blank there. The build never contains the page.
 
 ## Files
 
@@ -21,7 +21,7 @@ The style page is dev-only: `npm run dev` in `site/`, then `localhost:5173/style
 | `site/src/tokens.css` | Every design value as a custom property in `:root`, grouped under headings, each with a same-line comment saying what it is for. Nothing else. |
 | `site/src/app.css` | Page-wide base styles (`color-scheme`, fonts, focus ring) and the pieces: global classes shared by several components, each with a one-line "when to use" comment. |
 | `site/src/components/*.svelte` | Layout and the game objects. Colour and size roles come from `var(--token)`. |
-| `site/style.html`, `site/src/style/StylePage.svelte` | The style page. |
+| `site/style.html`, `site/src/style/StylePage.svelte`, `site/src/style/Sizing.svelte` | The style page, and its board-sizing panel. |
 
 ## Tokens
 
