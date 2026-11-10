@@ -20,9 +20,11 @@
 
 - **Every board and card size is a token, adjusted in `tokens.css` alone (user, 2026-11-10).** This covers the page cap, the card max and min, the hand card, the pile sizes, the side column, the top bar and the action box. They form one Board sizing group, which the style page shows with the sizing panel beside it. Changing the board's or a card's size is an edit to that group and nothing else, and the panel shows the result live. A value that has to stay a literal is listed in Task 3b with its reason.
 - **Placement is part of the system as rules (user, 2026-11-10).** Every placement that is a design decision is written as a current rule in `docs/design-system.md`'s Layout rules: where a piece sits, such as the primary action at the bottom of the rail or Lock in on the centre line. The CSS that implements a rule carries a one-line comment naming it (`/* Layout rules: "…" */`). Where a test can check the rule, a test does. Placement CSS stays in its component, because it only means something there.
-- **Spacing is tokens from 5b on (user, 2026-11-10).** New and touched elements use the Spacing group (Task 4b). Raw `px` spacing is tracked by a `PENDING` list that 5d must empty.
-- **The one exception to design-only (user, 2026-11-10):** the Reveal's TS copies of three sizes (`rail`'s pile clamp, `lane`'s pile clamp, `SIDE`) are read from `tokens.css`'s source (`?raw`, as the style page already does), not hardcoded. The formulas themselves don't change. Task 3b only.
-- **Design only:** apart from that exception, no file in `site/src/lib/` changes. Board's `fit`, `EDGE`, `BAND` and the other TS sizing constants, and the Reveal's `lane`, `splitWidth`, `stacks` and `FLOOR`, are unchanged. A `.svelte` script block may change only to import a piece or pass a prop. **If a fix turns out to need a change to `fit` or Reveal's TS, stop and bring it to the user** (spec).
+- **Spacing is tokens from 5b on (user, 2026-11-10).** New and touched elements use the Spacing group (Task 4b). The raw spacing left in each file is counted in `SPACING_PENDING`. A count may only go down, and 5d must bring every count to zero.
+- **Two exceptions to design-only (user, 2026-11-10):**
+  - The Reveal's TS copies of its sizes are read from `tokens.css`'s source (`?raw`, as the style page already does), not hardcoded. That covers `rail`'s pile clamp, `lane`'s pile clamp, `COUNT_W`, `SIDE` and `NARROW`. The formulas don't change. Task 3b only.
+  - Controls gets one new prop, `early`, and an `{#if}` on it. Board passes it the negation of the condition its centre Lock in already uses. Task 6 only.
+- **Design only:** apart from those exceptions, no file in `site/src/lib/` changes. Board's `fit`, `EDGE`, `BAND` and the other TS sizing constants, and the Reveal's `lane`, `splitWidth`, `stacks` and `FLOOR`, are unchanged. A `.svelte` script block may change only to import a piece or pass a prop. **If a fix turns out to need a change to `fit` or Reveal's TS, stop and bring it to the user** (spec).
 - **Everything in the system:** new values are tokens in `site/src/tokens.css`, each with a same-line purpose comment. New looks are pieces in `site/src/app.css`. The style page shows each new token and piece, and `design.test.ts` and `StylePage.test.ts` enforce this.
 - **Layout holds still:** no play resizes a card or moves the layout (docs/design-system.md, Layout rules). The stability and Reveal checks pass at every gate that changes layout.
 - **Check sizes:** 2000×1064, 1600×1000, 1280×720 and 1000×900, plus the audit's 1348×936 and 1366×768 for the hand.
@@ -38,7 +40,7 @@
    - tokens: Board sizing (3b), `--topbar` (3), `--play-max` and `--card-max` (4);
    - tokens: Spacing (4b);
    - pieces: `.text-note.one-line` (3), `.btn-group` and the reused `.eyebrow` (6);
-   - placement: guide rules with linked CSS comments (3, 4, 6; checked in 8);
+   - placement: guide rules with linked CSS comments (3, 4, 6), and a test that each comment names a rule (8);
    - game objects: the loading frame (7) is a Card state drawn from tokens, shown as a `loading` card;
    - the style page: the sizing panel (2).
 
@@ -48,7 +50,7 @@
 2. **The Reveal under the cap.** A capped `main` narrows `.stage`, which moves the split/stack threshold (`stacks`, FLOOR 0.55). At 2000 and 1600 wide, side by side must still hold. Task 4 runs `reveal.mjs` at the four sizes.
 3. **Early Lock in.** One Lock in at the end step must not remove locking in before the end. Task 6 adds a test that the early path still shows before the end node and is gone at it.
 4. **A text-only card (no image).** Its face already shows its name, so the loading frame must not double it. Task 7's test covers both kinds.
-5. **The style page's iframes on a slow or broken dev server.** A frame that never loads must say so, not show a stale or zero card width. Task 2's test covers the "not loaded" label.
+5. **The style page's iframes on a slow or broken dev server.** A frame that never loads must say so, not show a stale or zero card width. A frame that loads an error page must read "couldn't measure", not "battlefield none". Task 2's tests cover both.
 
 ---
 
@@ -71,7 +73,7 @@
   - `overflowX` is true when `document.documentElement.scrollWidth > innerWidth`.
   - The tool prints a summary (puzzles, clipped count, card width min and max) and exits non-zero if any puzzle is clipped or overflows.
 
-- [ ] **Step 1:** Write `fit.mjs` from `baseline.mjs`'s pattern (open each puzzle, wait for "Lock in my play", measure with one `Runtime.evaluate`).
+- [ ] **Step 1:** Write `fit.mjs` from `baseline.mjs`'s pattern: open each puzzle, wait for the board (`.arena .table` present, then `ready`), and measure with one `Runtime.evaluate`. Don't wait on a button's text: Task 6 renames the top bar's Lock in.
 - [ ] **Step 2: Run** it on `main` at 1348×936 against `vite preview`. Expected: HOB-001 `clipped: true`, as in the audit. If not, record what the audit saw differently and tell the controller before going on.
 - [ ] **Step 3: Commit:** `feat(visual): fit.mjs measures card widths and hand clipping per puzzle`
 
@@ -87,15 +89,21 @@
 
 **Interfaces:**
 - Produces: `<Sizing />`. It fetches `/puzzles/index.json` and takes the first id. It renders one figure per check size, `SIZES = [[2000, 1064], [1600, 1000], [1280, 720], [1000, 900]]` (the same list as `baseline.mjs`):
-  - an `<iframe src="/#/p/<id>">` that is exactly w×h, scaled by `style:scale` to fit a quarter of the panel's width;
-  - a caption: `"<w>×<h> · battlefield <n>px · hand <m>px"`, measured from the frame's DOM once it loads, as in `fit.mjs`. Before it loads, the caption reads `"<w>×<h> · loading"`. A zone with no card reads `"battlefield none"`. A frame whose DOM can't be read after load reads `"<w>×<h> · couldn't measure"`.
-- The Sizes group's `--card-max` sample becomes a real `Card` (the Bear fixture already on the page), drawn with `style:--w="var(--card-max)"` and labelled `"--card-max: <value>"`. It replaces the grey bar (`kind === "width"`).
+  - an `<iframe src="/#/p/<id>">` that is exactly w×h, scaled by `style:scale` with `transform-origin: 0 0`. It sits inside a wrapper sized to the scaled box, since a scaled iframe still takes w×h of layout. The scale fits a quarter of the panel's width;
+  - a caption: `"<w>×<h> · battlefield <n>px · hand <m>px"`, measured from the frame's DOM once it loads, as in `fit.mjs`.
+    - Before it loads, the caption reads `"<w>×<h> · loading"`.
+    - A zone with no card reads `"battlefield none"`.
+    - After load, a frame whose DOM can't be read, or that has no `.arena .table` (an error or 404 page), reads `"<w>×<h> · couldn't measure"`.
+  - If the index fetch fails, the panel reads `"Couldn't load the puzzle list"`, and nothing throws.
+  - The panel works only on the dev server. `vite preview` sends `frame-ancestors 'none'` (vite.config.ts ~line 14), and the style page never ships anyway. The guide says so.
+- The `--card-max` sample becomes a real `Card` (the Bear fixture already on the page), drawn with `style:--w="var(--card-max)"` and labelled `"--card-max: <value>"`. It replaces the grey bar (`kind === "width"`).
 
-- [ ] **Step 1: Write the failing tests** in `StylePage.test.ts`, with `fetch` stubbed to return `[{ id: "TST-001" }]`:
+- [ ] **Step 1: Write the failing tests** in `StylePage.test.ts`. Stub `fetch` in a `beforeEach` for the whole file to return `[{ id: "TST-001" }]`, since every existing test now mounts the panel too.
   - `"sizing panel shows the first puzzle at the four check sizes"`: four iframes, each with `src` ending `#/p/TST-001` and `width`/`height` attributes 2000/1064, 1600/1000, 1280/720 and 1000/900.
-  - `"a sizing frame reads loading until it loads"`: each caption contains `"2000×1064 · loading"` (and so on).
-  - `"--card-max is drawn as a card"`: the Sizes sample holds a `.card` element and a label containing `--card-max`.
-- [ ] **Step 2: Run** `npx vitest run src/style/StylePage.test.ts`. Expected: the three new tests FAIL.
+  - `"a sizing frame reads loading until it loads"`: assert synchronously right after mount and the fetch's flush, before any `load` event (jsdom's iframes may fire `load` for about:blank). Each caption contains `"2000×1064 · loading"`, and so on.
+  - `"a frame with no board reads couldn't measure"`: fire `load` on a frame whose document is empty. Its caption contains `"couldn't measure"`.
+  - `"--card-max is drawn as a card"`: find the sample by the token name `--card-max`, not by group. It holds a `.card` element and a label containing `--card-max`.
+- [ ] **Step 2: Run** `npx vitest run src/style/StylePage.test.ts`. Expected: the four new tests FAIL.
 - [ ] **Step 3: Implement** `Sizing.svelte` and the `--card-max` sample. The frames are same-origin, so `iframe.contentDocument` is readable. Measure on `load` and again 2 s later, since the board settles after its first frame and its fetch. Any layout CSS goes in the component's `<style>`, using tokens.
 - [ ] **Step 4: Run** `npm run check`. Expected: PASS.
 - [ ] **Step 5: Look:** `npm run dev`, open `localhost:5173/style.html`, and screenshot the panel (`shot.mjs`, `PORT=5173`). The captions' widths must match `fit.mjs`'s numbers for the first puzzle within 1px.
@@ -106,24 +114,40 @@
 "Clipped" means your hand's visible row (the 62% above the table's edge) runs past the bottom of the window. Two things stay as they are: your cards hanging off the table's edge, and the opponent's hand cut off at the table's top edge (user, 2026-11-10).
 
 **Files:**
-- Modify: `site/src/components/Board.svelte`: `.topbar` (~line 832), `.notice` (~839), `.table`'s `min-height` (~971), and `.side`'s `--w` height term (~1003). Edit only the CSS terms named in the diagnosis.
+- Modify: `site/src/components/Board.svelte`:
+  - the notice's markup (~line 713) and its text;
+  - CSS: `.topbar` (~832), `.notice` (~839), `.table`'s `min-height` (~971), `.side`'s `--w` height term (~1003), and `.stack-cards`' `20.25rem` (~1557, whose comment at ~1551–1554 says it includes the top bar).
+
+  Edit only the CSS terms named in the diagnosis.
+- Modify: `site/src/components/Reveal.svelte`: its top bar (~line 137) gets the same fixed height, since `.table` uses `--topbar` there too.
 - Modify: `site/src/tokens.css` (Sizes group)
+- Modify: `site/src/app.css` (`.text-note.one-line`)
+- Modify: `site/src/style/StylePage.svelte`:
+  - the `.text-note.one-line` sample;
+  - `kindOf` gains the `"size"` kind now, so `--topbar` doesn't draw as a broken colour swatch. Task 3b reuses it.
+- Modify: `site/src/components/Board.test.ts` ~122–127, which pins the full notice sentence as visible text. It now pins the short text, and the full sentence as `title`.
 - Modify: `docs/design-system.md` (Layout rules, "The board has a maximum size": the hand paragraph becomes a current rule)
 
 **Interfaces:**
-- Produces: `--topbar` in `tokens.css`, the puzzle page's top bar height, used by Board in place of the literal `3.5rem` (both places).
+- Produces: `--topbar: 3.5rem` in `tokens.css`. It is the whole band above the table: `main`'s top padding (8px, App.svelte ~line 88), the top bar, and its bottom margin (4px). Board uses it in place of the literal `3.5rem` in all three places (`.table`, `.side`, and `.stack-cards`' `20.25rem`, which becomes `calc(var(--topbar) + …)`).
+  - The top bar's own height is fixed at `calc(var(--topbar) - 12px)`, so the band always equals the token. That's 44px, against today's minimum of 40px, so cards keep their exact size.
+  - The `12px` is main's padding plus the bar's margin. Task 4b turns it into `--space-*` terms.
 
 Expected cause, to confirm with Task 1's numbers before any edit: the `3.5rem` term assumes a one-line top bar. At 1348 wide, the notice wraps, so the top bar is taller and the table's bottom (with your hand) ends below the window.
 
-The fix to try first is a top bar of fixed height. The notice is shortened so it fits on one line at the check sizes: `The opponent can't cast spells or activate abilities this turn.` (user, 2026-11-10). Its full sentence goes in `title`: `The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.` It's also clamped to one line with `text-overflow: ellipsis`, as a backstop for narrow windows. That clamp is a new piece modifier, `.text-note.one-line`, in `app.css`, with a sample on the style page; it is not a local rule in Board. The pill, the title and the controls never wrap (`flex-wrap: nowrap`, `min-width: 0` on the notice). `--topbar` is that height, and the board subtracts it. This holds the layout still and needs no TS.
+The fix to try first is a top bar of fixed height. The notice is shortened so it fits on one line at the check sizes: `The opponent can't cast spells or activate abilities this turn.` (user, 2026-11-10). Its full sentence goes in `title`: `The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.` It's also clamped to one line with `text-overflow: ellipsis`, which keeps the start and cuts the end ("The opponent can't cast spells or acti…"), with the full text on hover (user, 2026-11-10). That clamp is a new piece modifier, `.text-note.one-line`, in `app.css`, with a sample on the style page; it is not a local rule in Board.
+- `.topbar` already defaults to nowrap; the growth comes from the notice's own text wrapping. `min-width: 0` on the notice lets it shrink.
+- The pill, the title and the controls never shrink (`flex: none`).
+
+This holds the layout still and needs no TS.
 
 - [ ] **Step 1: Write the failing test** in `Board.test.ts`, `"the play top bar never wraps"`: read `Board.svelte`'s source (as `safety.test.ts` reads sources), and assert:
-  - the `.topbar` rule has `flex-wrap: nowrap`;
+  - the `.topbar` rule sets `height: calc(var(--topbar) - 12px)`;
   - the rendered `.notice` has the classes `text-note one-line`, and `app.css`'s `.text-note.one-line` rule has `white-space: nowrap` and `text-overflow: ellipsis`;
-  - neither `.table` nor `.side` contains the literal `3.5rem`;
+  - Board's styles contain neither `3.5rem` nor `20.25rem`;
   - the rendered `.notice` reads `The opponent can't cast spells or activate abilities this turn.`, and its `title` is the full sentence.
 - [ ] **Step 2: Run** `npx vitest run src/components/Board.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Add `--topbar` with its comment, and put its value on the style page (the Sizes group picks it up automatically).
+- [ ] **Step 3: Implement.** Add `--topbar` with its comment. The Sizes group shows it as a `"size"` sample.
 - [ ] **Step 4: Run** `npm run check`. Expected: PASS. Then run `fit.mjs` at all six sizes, at scale 1 and 1.5. Expected: 0 clipped, 0 overflow. Compare card widths with the "before" numbers in the ledger, and report any puzzle whose battlefield card shrank by more than 2px.
 - [ ] **Step 5: Commit:** `fix(site): the play top bar keeps one height, so the hand always fits`
 
@@ -138,16 +162,20 @@ The fix to try first is a top bar of fixed height. The notice is shortened so it
 - Modify: `site/src/tokens.css`: a `/* Board sizing */` group (the Sizes group's `--card-max` and `--topbar` move into it).
 - Modify: `site/src/components/Board.svelte`: replace the literals with `var()`:
   - `.arena` columns, `18rem` (~line 848);
-  - `.compact .table` `--pile` (~860);
+  - `.compact .table` `--pile` (~860) and `--lane`'s `4.6rem` (~862, mirrored by Reveal's `COUNT_W`);
+  - `.stack-cards`' `8.5rem` share of its `20.25rem` (~1557), now `var(--action-box)`;
   - `.table` `--pile` (~975) and its rail floor `9.5rem`;
   - `.main` `--hand` (~996);
   - `.side` `--w`'s `2.5rem` floor (~1003);
   - `.go` height `8.5rem` (~1610).
-- Modify: `site/src/components/Reveal.svelte`: `.stage` columns `18rem` (~206). In the module script (~lines 10–17), `SIDE`, `rail` and `lane` take their numbers from `tokens.css`.
-- Create: `site/src/lib/tokens.ts` (the exception)
+- Modify: `site/src/components/Reveal.svelte`:
+  - CSS: `.stage` columns `18rem` (~206) and the narrow column `14rem` (~300);
+  - the module script (~lines 10–17): `SIDE`, `NARROW`, `COUNT_W`, `rail` and `lane` take their numbers from `tokens.css`.
+- Create: `site/src/lib/tokens.ts` (the exception). It holds the one parser of `tokens.css`'s lines (`--name: value; /* note */`). `StylePage.svelte`'s own copy of that regex is replaced by an import, so the two can't diverge.
+  - Note: Reveal's import puts the text of `tokens.css` (about 10 KB) into the shipped JS bundle. That's accepted; the CSS itself ships anyway.
 - Modify: `site/src/style/StylePage.svelte`:
   - `<Sizing />` (Task 2) moves under the Board sizing group's swatches.
-  - `kindOf` gives every Board sizing token a `"size"` sample. Today the new tokens would fall to `"fill"` and draw as a broken colour swatch. A `"size"` sample is a bar of the token's width for a `rem` or `px` value, and the value as text for a `vh` value. `--card-max` keeps its real card (Task 2).
+  - `kindOf` gives every Board sizing token the `"size"` sample (added in Task 3): a bar of the token's width for a `rem` or `px` value, and the value as text for a `vh` value. `--card-max` keeps its real card (Task 2).
 - Modify: `docs/design-system.md`: the tokens table gains the group. The "How to change a thing" table gains a row: board, card, hand or pile size → the Board sizing group → the style page's sizing panel.
 - Test: `site/src/lib/tokens.test.ts`, `site/src/test/design.test.ts`, `site/src/components/Reveal.test.ts`
 
@@ -158,10 +186,11 @@ The fix to try first is a top bar of fixed height. The notice is shortened so it
     - `--hand-min: 3.5rem`, `--hand-fill: 10vh`, `--hand-max: 6.75rem`;
     - `--pile-min: 3.1rem`, `--pile-fill: 9vh`, `--pile-max: 6.5rem`, `--rail-min: 9.5rem`;
     - `--split-pile-min: 2.4rem`, `--split-pile-fill: 6.5vh`, `--split-pile-max: 4.6rem`;
-    - `--side-col: 18rem`, `--topbar`, `--action-box: 8.5rem`.
+    - `--count-w: 4.6rem` (the split board's pile-count buttons);
+    - `--side-col: 18rem`, `--side-col-narrow: 14rem`, `--topbar`, `--action-box: 8.5rem`.
 
     The clamps are three tokens each, so the TS reads plain numbers. The CSS writes `clamp(var(--pile-min), var(--pile-fill), var(--pile-max))`.
-  - `site/src/lib/tokens.ts`: `export function size(name: string): { n: number; unit: "rem" | "vh" | "px" }`. It parses `tokens.css?raw` once and throws on an unknown name or another unit. Reveal builds `SIDE`, `rail` and `lane` from it, and their formulas stay as they are.
+  - `site/src/lib/tokens.ts`: `export function size(name: string): { n: number; unit: "rem" | "vh" | "px" }`. It parses `tokens.css?raw` once and throws on an unknown name or another unit. It also exports `tokenLines(source: string): { name: string; value: string; note: string }[]`, which the style page uses. Reveal builds `SIDE`, `NARROW`, `COUNT_W`, `rail` and `lane` from `size`, and their formulas stay as they are.
 
 Values stay literal where their numbers are proportions of a card inside `fit`'s geometry (`EDGE`, `BAND`, `680 / 488`, the `0.62` hand show). They are shapes, not sizes anyone tunes. The guide says so in one line.
 
@@ -169,9 +198,9 @@ Values stay literal where their numbers are proportions of a card inside `fit`'s
   - `tokens.test.ts`:
     - `"size reads a token's number and unit"`: `size("--pile-min")` equals `{ n: 3.1, unit: "rem" }`.
     - `"size throws on an unknown token"`.
-  - `design.test.ts`, `"board sizes come only from the Board sizing group"`: in `Board.svelte` and `Reveal.svelte` styles, none of `18rem`, `9.5rem`, `8.5rem`, `2.5rem`, `clamp(3.5rem`, `clamp(3.1rem` or `clamp(2.4rem` appears. In Reveal's script, no `18 * REM`, `3.1 * REM` or `2.4 * REM`.
+  - `design.test.ts`, `"board sizes come only from the Board sizing group"`: in `Board.svelte` and `Reveal.svelte` styles, none of `18rem`, `14rem`, `9.5rem`, `8.5rem`, `4.6rem`, `2.5rem`, `20.25rem`, `clamp(3.5rem`, `clamp(3.1rem` or `clamp(2.4rem` appears. In Reveal's script, no `18 * REM`, `14 * REM`, `4.6 * REM`, `3.1 * REM` or `2.4 * REM`.
   - `StylePage.test.ts`, `"board sizing tokens show as sizes, not colours"`: no token in the Board sizing group renders a sample with a `background` set.
-  - `Reveal.test.ts`, `"the stack decision is unchanged"`: `rail(vh)`, `lane(vh)` and `SIDE` at vh 720, 900 and 1064 equal their values before the change (compute and pin them in the test before editing).
+  - `Reveal.test.ts`, `"the stack decision is unchanged"`: `rail(vh)`, `lane(vh)`, `SIDE` and `NARROW` at vh 720, 900 and 1064, and `stacks` at widths 1000, 1280, 1600 and 2000, equal their values before the change (compute and pin them in the test before editing).
 - [ ] **Step 2: Run** `npx vitest run src/lib/tokens.test.ts src/test/design.test.ts src/components/Reveal.test.ts`. Expected: the new tests FAIL. The pinned-values test passes before the edit too; it is there to hold through the edit.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `npm run check`. Expected: PASS. Then `fit.mjs` at the four sizes: identical numbers to Task 3's. This task changes no size.
@@ -182,9 +211,9 @@ Values stay literal where their numbers are proportions of a card inside `fit`'s
 
 **Files:**
 - Modify: `site/src/tokens.css` (`--play-max`; re-value `--card-max`)
-- Modify: `site/src/App.svelte`: `<main>` gets `class:puzzle={route.page === "puzzle"}`, and the `main` rule (~line 70) gets `main.puzzle { max-width: var(--play-max); }`. Update the comment that says "No max width".
+- Modify: `site/src/App.svelte`: `<main>` gets `class:puzzle={route.page === "puzzle"}`, and the `main` rule (~line 86) gets `main.puzzle { max-width: var(--play-max); }`. Update the comment that says "No max width".
 - Modify: `docs/design-system.md`: rewrite "Battlefield cards as big as possible…" and "The board has a maximum size" as one current rule with no dates. It names both tokens and says the panel on the style page shows them.
-- Test: `site/src/App.test.ts`
+- Test: `site/src/components/App.test.ts`
 
 **Interfaces:**
 - Produces: `--play-max` (Board sizing group, Task 3b), the widest the puzzle page grows (board, rail and log, or the Reveal's boards and side column). Past it, the window's extra width is margin.
@@ -198,8 +227,15 @@ Why `main`: `.main` (Board's `bind:clientWidth`) and the Reveal's `.stage` both 
 - [ ] **Step 5: Commit:** `feat(site): --play-max caps the puzzle page's width`
 
 **Gate B (controller with the user): choosing the values.**
-- For `--play-max` at 1280, 1440 and 1600px (and 1440 with `--card-max` at 10rem and 12rem), run `fit.mjs` at 2000×1064 and 1600×1000. Screenshot HOB-001, HOB-009 and the widest board in the set (from Task 1's numbers) at 2000×1064.
-- Show the user one sheet per candidate, built with `crop.mjs`, with the battlefield card width for each.
+- For `--play-max` at 1280, 1440 and 1600px (and 1440 with `--card-max` at 10rem and 12rem), run `fit.mjs` at 2000×1064 and 1600×1000.
+- Screenshot at 2000×1064, choosing real puzzles from Task 1's numbers and the puzzle files. The Limited review asked for these:
+  - the sparsest board, where the cap matters most;
+  - the most crowded board;
+  - a board with mostly tapped lands and creatures;
+  - a creature with counters and an Aura or Equipment;
+  - a text-only token;
+  - a combat state with blockers lined up and arrows.
+- Show the user one sheet per candidate, built with `crop.mjs`, with the battlefield card width for each. Point out the badges (changed P/T, counters, damage), land-pile counts and arrow targets at each candidate's smallest card, so legibility is judged with them.
 - The user picks. Commit the chosen values, `fix(site): --play-max and --card-max at the chosen values`.
 - Then run `reveal.mjs` at the four sizes on all puzzles, with 0 failures. At 2000 and 1600 wide, the split boards still go side by side (Review Focus 2). If a candidate stacks them at 1600, report it with that candidate's sheet.
 - Check the style panel shows the chosen values.
@@ -214,17 +250,18 @@ Why `main`: `.main` (Board's `bind:clientWidth`) and the Reveal's `.stage` both 
 - Read: `docs/roadmap.md`, 5d's bullet. It already holds the done-check (`SPACING_PENDING` empty), added when this plan was written. If the test's name differs from what the roadmap says, update the roadmap to match.
 
 **Interfaces:**
-- Produces: the `--space-*` tokens, which Tasks 6 and 7 use for any new or touched `gap`, `margin` and `padding`. Also `SPACING_PENDING` in `design.test.ts`, the files that still hold raw spacing. Later tasks remove a file from it when they clear the file. They never add one.
+- Produces:
+  - the `--space-*` tokens, which Tasks 6 and 7 use for any new or touched `gap`, `margin` and `padding`, and Task 3's `12px` top-bar term;
+  - `SPACING_PENDING` in `design.test.ts`: a map from file path suffix to the number of raw spacing declarations it still holds. A count only goes down; a task that clears some lowers the number, and a file at zero leaves the map.
 
 - [ ] **Step 1: Write the failing tests** in `design.test.ts`:
-  - `"no raw px spacing outside SPACING_PENDING"`:
-    - Scan the styles of every `.css` and `.svelte` file except `tokens.css`, skipping files in `SPACING_PENDING`.
-    - Flag a declaration of `gap`, `row-gap`, `column-gap`, `margin*` or `padding*` whose value has a number followed by `px`, `rem` or `em`.
-    - Allowed: `0`, `auto`, and `calc(...)` expressions that multiply `var(--w)`, `var(--hand)` or `var(--pile)`. Those are card geometry, which is a shape, not spacing.
-    - Assert the offending files equal `[]`.
-  - `"SPACING_PENDING only lists files that still have raw spacing"`, as 5a's colour twin.
-  - `SPACING_PENDING` starts as every file the scan flags today; Step 2 prints the list.
-- [ ] **Step 2: Run** `npx vitest run src/test/design.test.ts` with `SPACING_PENDING = []`. Expected: FAIL, listing today's files. Paste that list into `SPACING_PENDING`. Expected: PASS once the tokens exist.
+  - `"raw spacing per file never exceeds SPACING_PENDING"`:
+    - Scan the styles of every `.css` and `.svelte` file except `tokens.css`. Skip comments, as the colour scan does.
+    - Count declarations of `gap`, `row-gap`, `column-gap`, `margin*` or `padding*` whose value holds a number followed by `px` or `rem`, anywhere in the value, including inside `calc()`.
+    - Allowed: `0`, `auto`, `var()` alone, and `em` lengths. `em` in Board and Card scales with the card's font, so it is card geometry, a shape, not spacing.
+    - Assert each file's count is at most its `SPACING_PENDING` entry, or 0 for a file not in the map.
+  - `"SPACING_PENDING counts are exact"`: each file's entry equals its count, so lowering raw spacing forces lowering the number, and no file is listed with 0.
+- [ ] **Step 2: Run** `npx vitest run src/test/design.test.ts` with an empty map. Expected: FAIL, printing every file's count. Paste the counts into `SPACING_PENDING`. Expected: PASS.
 - [ ] **Step 3: Implement** the tokens, the style-page samples and the guide rows.
 - [ ] **Step 4: Run** `npm run check`. Expected: PASS.
 - [ ] **Step 5: Commit:** `feat(site): spacing tokens and a guard that 5d must empty`
@@ -235,17 +272,27 @@ Why `main`: `.main` (Board's `bind:clientWidth`) and the Reveal's `.stage` both 
 - Create: `docs/mockups/play-actions.html` (static, like the other mockups; it may use `innerHTML`, since it never ships)
 - Modify: `docs/mockups/README.md`
 
-What the mockup shows, at 1600×1000 and 1280×720, in four states: a main phase with a pass button, choosing attackers, mid-run (Continue), and the end step.
+What the mockup shows, at 1600×1000 and 1280×720, in six states:
+- a main phase with a pass button;
+- choosing attackers;
+- choosing targets, where the rail has no pass button, so the step name must not look like it sits over a missing button;
+- an upkeep trigger asking for targets ("Upkeep" above, the trigger's instruction in the centre);
+- mid-run (Continue);
+- the end step.
+
+In every state, the opponent's hand count and their untapped lands are readable, beside the notice in the top bar.
 - **The phase beside the primary action.** In the rail's `.go` box, just above the phase button: the current step's name (the ladder's lit step, `STEPS[step].bar`), so the button and the step it ends read together. The audit's complaint was the phase shown by the life emblem, far from the button. The step ladder stays by your emblem as the overview.
 - **The instruction stays on the centre line (user, 2026-11-10).** The hint pill, and the Choose nothing and Confirm buttons under it, stay where they are. You answer them by clicking cards on the board, so the centre is where your eyes already are.
 - The `.go` box keeps one fixed height (today 8.5rem), so nothing moves between states. The mockup shows whether that height is enough with the step line added.
 - **One primary action per state.** The phase button is the `.btn-go`. Other actions stay a `.btn`.
 - **One Lock in.**
-  - Before the end step, the top bar has a secondary `Lock in early` (`.btn quiet`).
-  - At the end step, the only Lock in is the gold centre `.btn-go`. Today's green top-bar button is gone in that state.
+  - Before the end step, the top bar has a secondary `Lock in now` (`.btn quiet`, user, 2026-11-10).
+  - At the end step, the only Lock in is the gold centre `.btn-go`, and no other `.btn-go` shows. Today's green top-bar button is gone in that state.
 - **Secondary controls grouped.** Undo stays a `.btn`. Reset, Skip and Speed sit in one quiet group to its right, with a divider.
 
-Copy changes (fixed copy, allowed): `Lock in my play` stays on the end-step button. The early button reads `Lock in early`.
+Copy changes (fixed copy, allowed):
+- `Lock in my play` stays on the end-step button.
+- The early button reads `Lock in now`, with `title="Lock in your play so far. The rest of the turn isn't played."`.
 
 - [ ] **Step 1:** Write the mockup from a real screenshot's geometry (Gate A's HOB-001 shots), with the current tokens' values.
 - [ ] **Step 2:** Screenshot it at both sizes (`shot.mjs file:///…`).
@@ -262,7 +309,7 @@ Copy changes (fixed copy, allowed): `Lock in my play` stays on the end-step butt
   - the script, only to pass `early` to Controls.
 - Modify: `site/src/components/Controls.svelte`:
   - add the prop `early: boolean`;
-  - the lock button becomes `{#if early}<button class="btn quiet lock">Lock in early</button>{/if}`;
+  - the lock button becomes `Lock in now` (`.btn quiet lock`, with the title above), shown only when `early` is true;
   - Reset, Skip and Speed go in a `<div class="btn-group">`.
 - Modify: `site/src/app.css` and `tokens.css`. Every new element is a piece with a style-page sample, and none is styled locally:
   - the step's name above the phase button reuses `.eyebrow`, unless the mockup approves a different look; a different look is a new piece;
@@ -272,10 +319,12 @@ Copy changes (fixed copy, allowed): `Lock in my play` stays on the end-step butt
 - Modify: `docs/design-system.md`, Layout rules, with these current rules:
   - the primary action sits at the bottom of the rail, with the current step's name above it;
   - the instruction and its answers (Choose nothing, Confirm) stay on the centre line;
-  - the end-step Lock in sits on the centre line, and it is the only Lock in at the end step; before the end step, Lock in early sits in the top bar's controls;
+  - the end-step Lock in sits on the centre line, and it is the only Lock in at the end step; before the end step, Lock in now sits in the top bar's controls;
   - Undo first, then the secondary group (Reset, Skip, Speed), at the right of the top bar.
 - Modify: `site/src/style/StylePage.svelte` (samples: `.btn-group` holding three `.btn`s, and `.eyebrow` above a `.btn-go`, as in the rail)
-- Test: `site/src/components/Board.test.ts`, `site/src/components/Controls.test.ts` (create it if missing)
+- Test: `site/src/components/Board.test.ts`, `site/src/components/Controls.test.ts` (new)
+- Modify: `site/src/components/App.test.ts` (~lines 60, 70, 80, 212, 226, 241, 259 click `Lock in my play` before the end step; they now click `Lock in now`)
+- Modify: the visual tools that wait for or click `Lock in my play`: `site/scripts/visual/baseline.mjs` (~lines 30, 67) and `reveal.mjs` (~47, 56). Wait on the board as `fit.mjs` does. Lock in by the top bar's `.lock` button before the end step, or the centre button at it. Gates D and E use these tools.
 - Modify: `docs/design-system.md` (Rules: "One primary action per state" gets its play-screen meaning; the pieces table, if a piece was added)
 
 **Interfaces:**
@@ -283,9 +332,9 @@ Copy changes (fixed copy, allowed): `Lock in my play` stays on the end-step butt
 - Produces: `Controls` props gain `early: boolean`. Board passes `early={busy || node.kind !== "end"}`, the negation of the condition the centre button already uses (`!busy && node.kind === "end"`, ~line 727). No other new expression.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `Controls.test.ts` `"early lock in shows only when asked"`: with `early: true`, one button named `Lock in early` that calls `onlock`; with `early: false`, none.
-  - `Board.test.ts` `"one Lock in at the end step"`: on a fixture whose node is `end`, exactly one button whose text contains `Lock in`, and it has class `btn-go`.
-  - `Board.test.ts` `"early lock in before the end"`: on a `priority` node, a `Lock in early` button exists and clicking it calls `onlock`.
+  - `Controls.test.ts` `"early lock in shows only when asked"`: with `early: true`, one button named `Lock in now`, with the title above, that calls `onlock`; with `early: false`, none.
+  - `Board.test.ts` `"one Lock in at the end step"`: on a fixture whose node is `end`, exactly one button whose text contains `Lock in`, it has class `btn-go`, and it is the only `.btn-go` on the page.
+  - `Board.test.ts` `"early lock in before the end"`: on a `priority` node, a `Lock in now` button exists and clicking it calls `onlock`.
   - `Board.test.ts` `"the step's name sits with the phase button"`: on an `attackers` node, `.go` holds the current step's `STEPS[step].bar` text and the Attack button, and `.centre` still holds the `.hint-pill` with `Choose attackers`.
 - [ ] **Step 2: Run** `npx vitest run src/components/Board.test.ts src/components/Controls.test.ts`. Expected: the new tests FAIL.
 - [ ] **Step 3: Implement** to the mockup. Existing tests that select `.hint` or the old lock button are updated to the new place, not deleted. List each one in the report.
@@ -295,27 +344,34 @@ Copy changes (fixed copy, allowed): `Lock in my play` stays on the end-step butt
 **Gate D (controller):**
 - `stability.mjs` at the four sizes and at scale 1.5 shows 0 failures.
 - `fit.mjs` at all six sizes shows 0 clipped.
-- Screenshots of the mockup's four states beside the mockup, at 1600×1000 and 1280×720, for the user.
+- `baseline.mjs` and `reveal.mjs` run end to end with the updated lock-in step.
+- Screenshots of the mockup's six states beside the mockup, at 1600×1000 and 1280×720, for the user.
+- Hovering a hand card still shows the preview, so the 38% of each hand card below the table's edge can always be read.
+- The opponent's hand count stays readable.
 
 ## Task 7: Loading frames
 
 **Files:**
 - Modify: `site/src/components/Card.svelte`:
   - the `face` snippet (~line 72): in the `image` branch, before the `<img>`, add `<span class="loading" aria-hidden="true">{card.name}</span>`;
-  - CSS: `.loading` sits absolute under the image, with the text-face's frame look (`--card-text-edge`, `--card-text-bg`, `--card-text-ink`), the name at the top, centred;
+  - CSS: the frame and the image share one grid cell in the face (`display: grid`, both `grid-area: 1 / 1`), so DOM order decides the painting: the image comes later and paints over the frame. Don't position `.loading` absolutely: a positioned element paints above an unpositioned `img` whatever the DOM order, and it would cover the art and its artist line for good (a Scryfall rule). The marks (badges) are already positioned and still paint over both;
+  - the frame has the text-face's look (`--card-text-edge`, `--card-text-bg`, `--card-text-ink`), with the name at the top, centred, and its spacing from `--space-*`;
   - the face's black background stays for card backs only.
+  - Accepted, as said in the guide:
+    - an image that fails shows the browser's broken-image icon and its `alt` (the name) over the frame, so the name shows twice. The `alt` stays, for screen readers;
+    - the copies under a pile's top card (`.copy`, ~line 119) keep the black background and get no frame. Only the top card is read.
 - Modify: `site/src/style/StylePage.svelte` (a `loading` card state, using the fixture's fake image URL, which never loads)
 - Test: `site/src/components/Card.test.ts`
 
 A loaded image is opaque and covers the name. A card whose image fails shows its name in a frame, which is better than black. No load state in TS.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `"an image card shows its name under the image until it loads"`: an image card renders `.loading` with the card's name, and it comes before the `img` in the DOM.
+  - `"an image card shows its name under the image until it loads"`: an image card renders `.loading` with the card's name, and it comes before the `img` in the DOM. Read Card.svelte's source and assert the `.loading` rule has no `position: absolute`, and that the `.loading` and face `img` rules both set `grid-area: 1 / 1`.
   - `"a text-only card has no loading frame"`: a card with no image renders no `.loading`.
   - `"a hidden card has no loading frame"`.
 - [ ] **Step 2: Run** `npx vitest run src/components/Card.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `npm run check`. Expected: PASS. Check by eye: Edge DevTools network throttling ("Slow 4G") on HOB-001, using `shot.mjs` with a throttle flag, or by hand. Cards show named frames, then art.
+- [ ] **Step 4: Run** `npm run check`. Expected: PASS. Check by eye, by hand: in Edge DevTools, network throttling "Slow 4G" on HOB-001. Cards show named frames, then the art, with the artist line visible once loaded.
 - [ ] **Step 5: Commit:** `feat(site): loading cards show a named frame, not a black face`
 
 ## Task 8: Final gate and the guide
@@ -324,11 +380,16 @@ A loaded image is opaque and covers the name. A card whose image fails shows its
 - Modify: `docs/design-system.md`: no dated ruling that 5b touched is left (the board's maximum, battlefield card size, the hand, one primary action). The pieces and tokens tables list `--topbar`, `--play-max` and any new piece.
 - Modify: `docs/roadmap.md` (row 5: 5b's status)
 
-- [ ] **Step 1:** Rewrite the guide's touched rulings into current rules. Check with `grep -n "user, 2026" docs/design-system.md`: only rulings 5c and 5d own may remain. Then check the placement links both ways:
-  - every 5b Layout rule has at least one CSS comment naming it (`grep -rn "Layout rules:" site/src`);
-  - every such comment names a rule that exists in the guide.
-- [ ] **Step 2: Run** `npm run check`, then `npm run build` and `node scripts/check-release.mjs`. Expected: all pass, and `dist/` has no style page.
-- [ ] **Step 3: Commit:** `docs(design-system): 5b's layout rules as current rules`
+- Test: `site/src/test/design.test.ts`
+
+- [ ] **Step 1: Write the failing test** `"every Layout rules comment names a rule in the guide"`:
+  - read `docs/design-system.md` (a doc, not data, so allowed) and collect the Layout rules' bold rule names;
+  - collect every `/* Layout rules: "…" */` in `site/src`;
+  - assert each comment's name is in the guide;
+  - assert each of 5b's rules (listed in the test by name) has at least one comment.
+- [ ] **Step 2:** Rewrite the guide's touched rulings into current rules. Check with `grep -n "user, 2026" docs/design-system.md`: only rulings 5c and 5d own may remain. Then run the new test. Expected: PASS.
+- [ ] **Step 3: Run** `npm run check`, then `npm run build` and `node scripts/check-release.mjs`. Expected: all pass, and `dist/` has no style page.
+- [ ] **Step 4: Commit:** `docs(design-system): 5b's layout rules as current rules`
 
 **Gate E (user):**
 - The user looks at the four sizes on real puzzles.
