@@ -71,7 +71,31 @@ button {
   cursor: default;
 }
 
-/* Dark popovers: card menus, other actions, the confirm dialog, zone lists. */
+/* A button that sits on a panel and affirms (Lock in my play). */
+.btn.ok {
+  padding: 8px 16px;
+  border-color: var(--go);
+  background: var(--go);
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+.btn.ok:hover:not(:disabled) {
+  background: var(--go-hover);
+}
+
+/* A smaller button, for a popover's header. */
+.btn.small {
+  padding: 3px 10px;
+}
+
+/* A pill with an outline, for a tag that sits beside a heading. */
+.pill.outline {
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+/* Dark popovers: card menus, other actions, the confirm dialog, zone lists. A .btn inside keeps its own look; every
+   other button is a row (.popover-item), and the :not rule covers rows until every popover button carries the class. */
 .popover {
   display: flex;
   flex-direction: column;
@@ -83,7 +107,8 @@ button {
   backdrop-filter: blur(6px);
   box-shadow: 0 10px 30px var(--shadow);
 }
-.popover button {
+.popover-item,
+.popover button:not(.btn) {
   padding: 6px 10px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -91,8 +116,189 @@ button {
   text-align: left;
   cursor: pointer;
 }
-.popover button:hover:not(:disabled) {
+.popover-item:hover:not(:disabled),
+.popover button:not(.btn):hover:not(:disabled) {
   background: var(--raised-hover);
+}
+
+/* Any bordered box that holds content: the results, the graph's scroller. snug is the smaller radius, for a box in a column. */
+.panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--panel);
+}
+.panel.snug {
+  border-radius: var(--radius-md);
+}
+
+/* One side's play in a grading column. The edge colour is the status, from the verdict tokens. */
+.chip {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: var(--text-control);
+  line-height: 1.4;
+}
+.chip.none {
+  color: var(--muted);
+  border-style: dashed;
+}
+.chip.same {
+  border-left-color: var(--ok);
+}
+.chip.different {
+  border-left-color: var(--diff);
+}
+.chip.only_you,
+.chip.only_expert {
+  border-left-color: var(--miss);
+}
+
+/* The small caps label that names a side or a group, as inside a chip. */
+.eyebrow {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: var(--text-badge);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* A grading status as a badge. After .pill, so it wins where a pill carries a status. */
+.verdict {
+  display: inline-block;
+  padding: 1px 9px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.verdict.same {
+  background: var(--ok-fill);
+  color: var(--ok-ink);
+}
+.verdict.different {
+  background: var(--diff-fill);
+  color: var(--diff-ink);
+}
+.verdict.only_you,
+.verdict.only_expert {
+  background: var(--miss-fill);
+  color: var(--miss-ink);
+}
+.verdict.noted,
+.verdict.ungraded {
+  background: var(--neutral-fill);
+  color: var(--pill-ink);
+}
+
+/* Secondary text: notes, loading lines, explanations. warn is a flag the player should see, fine a short reason, caption
+   a line above a board, legal the footer. */
+.text-note {
+  color: var(--muted);
+}
+.text-note.warn {
+  color: var(--diff);
+  font-weight: 700;
+}
+.text-note.fine {
+  font-size: var(--text-meta);
+  line-height: 1.35;
+}
+.text-note.caption {
+  color: var(--caption);
+  font-size: var(--text-control);
+}
+.text-note.legal {
+  font-size: var(--text-legal);
+  line-height: 1.5;
+}
+
+/* Headings in the display face: the site title (page), the puzzle list (list) and a board (board). */
+.h-display.page {
+  font: 700 var(--text-title)/1 var(--display);
+}
+.h-display.page a {
+  color: var(--ink);
+  text-decoration: none;
+}
+.h-display.list {
+  font: 700 var(--text-heading)/1.1 var(--display);
+}
+.h-display.board {
+  color: var(--gold);
+  font: 700 var(--text-subhead)/1.2 var(--display);
+}
+
+/* A heading in the UI face. small labels a column; score is the result headline. */
+.h-section {
+  color: var(--gold-soft);
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+.h-section.small {
+  font-size: var(--text-meta);
+}
+.h-section.score {
+  color: var(--ink);
+  font-size: var(--text-score);
+}
+
+/* A table of labelled values. A row marked differs highlights its values. */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-control);
+}
+.data-table th {
+  padding: 6px 10px;
+  background: var(--table-head);
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  text-align: left;
+}
+.data-table td,
+.data-table tbody th {
+  padding: 8px 10px;
+  border-top: 1px solid var(--line-faint);
+  vertical-align: top;
+}
+.data-table tbody th {
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-control);
+}
+.data-table tr.differs td {
+  color: var(--diff-ink);
+}
+
+/* The hover box over the graph. */
+.tooltip {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--tip-bg);
+}
+
+/* A link to a puzzle on the list: green felt. */
+.tile {
+  display: block;
+  padding: 18px 12px;
+  border: 1px solid var(--tile-line);
+  border-radius: var(--radius-xl);
+  background: radial-gradient(ellipse at 50% 40%, var(--tile-fill-top), var(--tile-fill-bottom));
+  color: var(--ink);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  box-shadow: inset 0 0 30px var(--tile-shade);
+}
+.tile:hover {
+  border-color: var(--gold);
 }
 
 @media (prefers-reduced-motion: reduce) {

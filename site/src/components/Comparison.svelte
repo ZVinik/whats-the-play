@@ -47,14 +47,14 @@
   ];
 </script>
 
-<section class="comparison">
+<section class="comparison panel">
   <header>
-    <h2>Matched {result.matched} of {result.total}</h2>
-    {#if result.sameEnd}<span class="pill same">Same final position{result.blocksReal ? "" : " (blocks simulated)"}</span>{/if}
-    {#if walk.explored.has("blocks")}<p class="flag">You went back after seeing the blocks</p>{/if}
-    {#if walk.explored.has("library")}<p class="flag">You went back after seeing cards from your library</p>{/if}
+    <h2 class="h-section score">Matched {result.matched} of {result.total}</h2>
+    {#if result.sameEnd}<span class="pill verdict same">Same final position{result.blocksReal ? "" : " (blocks simulated)"}</span>{/if}
+    {#if walk.explored.has("blocks")}<p class="flag text-note warn">You went back after seeing the blocks</p>{/if}
+    {#if walk.explored.has("library")}<p class="flag text-note warn">You went back after seeing cards from your library</p>{/if}
     {#if !result.blocksReal}
-      <p class="sim">The opponent's blocks were simulated: your attack, the blocks or how combat ended differed from the real game's</p>
+      <p class="sim text-note">The opponent's blocks were simulated: your attack, the blocks or how combat ended differed from the real game's</p>
     {/if}
   </header>
 
@@ -64,30 +64,30 @@
       {@const said = SIDES.map(([side]) => (sides.includes(side) ? rowSaid(t, side, row[side]!) : undefined))}
       {@const half = row.you && row.expert && sides.length === 1 ? sides[0] : undefined}
       <div class="col">
-        <span class="step">{stepOf(row[sides[0]])}</span>
+        <span class="step h-section small">{stepOf(row[sides[0]])}</span>
         <!-- A Same row whose sides read alike is one chip across both chip rows; an alike pick or a different draw keeps two. -->
         {#if row.status === "same" && !half && said[0] && said[1] && saidText(said[0]) === saidText(said[1])}
-          <div class="chip both {row.status}"><span class="who">Both</span><span class="src">{said[0].cause}</span>{said[0].lines.length ? `: ${said[0].lines.join("; ")}` : ""}</div>
+          <div class="chip both {row.status}"><span class="who eyebrow">Both</span><span class="src">{said[0].cause}</span>{said[0].lines.length ? `: ${said[0].lines.join("; ")}` : ""}</div>
         {:else}
           {#each SIDES as [side, label], k}
             <div class="chip {side} {row.status}" class:none={!said[k]}>
-              <span class="who">{label}</span>{#if said[k]}<span class="src">{said[k].cause}</span>{said[k].lines.length ? `: ${said[k].lines.join("; ")}` : ""}{:else}—{/if}
+              <span class="who eyebrow">{label}</span>{#if said[k]}<span class="src">{said[k].cause}</span>{said[k].lines.length ? `: ${said[k].lines.join("; ")}` : ""}{:else}—{/if}
             </div>
           {/each}
         {/if}
-        <span class="result {row.status}">{LABEL[row.status]}</span>
+        <span class="result verdict {row.status}">{LABEL[row.status]}</span>
         {#if half && early(row, half)}
-          <p class="why">{whereElse(row, half)}</p>
+          <p class="why text-note fine">{whereElse(row, half)}</p>
         {:else}
-          <p class="why" class:held={!row.you && !row.expert} title={row.why}>{row.why}</p>
+          <p class="why text-note fine" class:held={!row.you && !row.expert} title={row.why}>{row.why}</p>
         {/if}
       </div>
     {/each}
   </div>
 
   {#if ends}
-    <h3>Where the turn ended</h3>
-    <table class="ends">
+    <h3 class="h-section">Where the turn ended</h3>
+    <table class="ends data-table">
       <thead><tr><th></th><th>You</th><th>Expert</th></tr></thead>
       <tbody>
         {#each END_ROWS as [label, value]}
@@ -98,10 +98,10 @@
     </table>
   {/if}
   {#if puzzle.guessed?.includes("counter_target")}
-    <p class="sim">The expert's board shows a guess for where the +1/+1 counter went; the real game didn't record it.</p>
+    <p class="sim text-note">The expert's board shows a guess for where the +1/+1 counter went; the real game didn't record it.</p>
   {/if}
 
-  <h3>The expert's held-up plays</h3>
+  <h3 class="h-section">The expert's held-up plays</h3>
   <p class="held">{puzzle.held_up?.length ? puzzle.held_up.join(", ") : puzzle.held_up ? "none" : "not graded"}</p>
 </section>
 
@@ -109,9 +109,6 @@
   .comparison {
     margin-top: 14px;
     padding: 14px 16px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--panel);
   }
   header {
     display: flex;
@@ -122,47 +119,13 @@
   }
   h2 {
     margin: 0;
-    font-size: 20px;
   }
   header p {
     flex-basis: 100%;
     margin: 0;
   }
-  .flag {
-    color: var(--diff);
-    font-weight: 700;
-  }
-  .sim {
-    color: var(--muted);
-  }
   h3 {
     margin: 18px 0 6px;
-    font-size: 14px;
-    color: #e5cf9c;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-  }
-  th {
-    padding: 6px 10px;
-    background: #11151b;
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 600;
-    text-align: left;
-  }
-  td,
-  tbody th {
-    padding: 8px 10px;
-    border-top: 1px solid #242a33;
-    vertical-align: top;
-  }
-  tbody th {
-    background: none;
-    color: var(--ink);
-    font-size: 13px;
   }
   .decisions {
     display: grid;
@@ -183,50 +146,14 @@
     border-radius: 10px;
   }
   .step {
-    color: #e5cf9c;
-    font-size: 12px;
-    font-weight: 700;
     white-space: nowrap;
-  }
-  .col .chip {
-    padding: 6px 8px;
-    border: 1px solid var(--line);
-    border-left-width: 4px;
-    border-radius: 8px;
-    background: var(--raised);
-    color: var(--ink);
-    font-size: 13px;
-    line-height: 1.4;
-  }
-  .col .chip.none {
-    color: var(--muted);
-    border-style: dashed;
   }
   /* The Both chip spans the You and Expert chip rows of the column's subgrid, so the pill and the reason still line up across columns. */
   .chip.both {
     grid-row: span 2;
   }
-  .who {
-    display: block;
-    margin-bottom: 2px;
-    color: var(--muted);
-    font-size: 10.5px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
   .src {
-    color: #c9d1db;
-  }
-  .chip.same,
-  .chip.both {
-    border-left-color: #3fa36b;
-  }
-  .chip.different {
-    border-left-color: var(--diff);
-  }
-  .chip.only_you,
-  .chip.only_expert {
-    border-left-color: var(--miss);
+    color: var(--ink-soft);
   }
   .result {
     justify-self: start;
@@ -235,9 +162,6 @@
      with the full text in the title, except the held-up row's, which is the only account of the held plays. */
   .why {
     margin: 0;
-    color: var(--muted);
-    font-size: 12px;
-    line-height: 1.35;
     white-space: pre-line;
     overflow: hidden;
     display: -webkit-box;
@@ -249,42 +173,12 @@
     display: block;
     overflow: visible;
   }
-  .result,
-  .pill.same {
-    display: inline-block;
-    padding: 1px 9px;
-    border-radius: 99px;
-    font-size: 12px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .same {
-    background: #1d4a31;
-    color: #8fe3b0;
-  }
-  .different {
-    background: #4d3a12;
-    color: #f2cd78;
-  }
-  .only_you,
-  .only_expert {
-    background: #4f1f1e;
-    color: #f3a3a0;
-  }
-  .noted,
-  .ungraded {
-    background: #2a2f38;
-    color: #b9c0cc;
-  }
   .ends {
     max-width: 44rem;
   }
   .ends tbody th {
     width: 15rem;
     white-space: nowrap;
-  }
-  .ends .differs td {
-    color: #f2cd78;
   }
   .held {
     margin: 0;

@@ -45,7 +45,7 @@
   });
 </script>
 
-{#snippet title()}<h1><a href="#/">What's the Play?</a></h1>{/snippet}
+{#snippet title()}<h1 class="h-display page"><a href="#/">What's the Play?</a></h1>{/snippet}
 
 <main>
   {#if route.page === "puzzle" && walk && !error}
@@ -59,22 +59,22 @@
     <header class="topbar">{@render title()}</header>
     {#if route.page === "list"}
       <section class="list">
-        <h2>Puzzles</h2>
-        <p class="lede">Each puzzle is one turn from a recorded game. Play it out, lock in, and compare your line with the expert's.</p>
+        <h2 class="h-display list">Puzzles</h2>
+        <p class="lede text-note">Each puzzle is one turn from a recorded game. Play it out, lock in, and compare your line with the expert's.</p>
         {#await list}
-          <p class="quiet">Loading puzzles</p>
+          <p class="quiet text-note">Loading puzzles</p>
         {:then puzzles}
           <ul>
-            {#each puzzles ?? [] as id}<li><a href="#/p/{id}">{id}</a></li>{/each}
+            {#each puzzles ?? [] as id}<li><a class="tile" href="#/p/{id}">{id}</a></li>{/each}
           </ul>
         {:catch}
-          <p class="quiet">Couldn't load the puzzle list. Reload the page to try again.</p>
+          <p class="quiet text-note">Couldn't load the puzzle list. Reload the page to try again.</p>
         {/await}
       </section>
     {:else if error}
-      <p class="quiet">Couldn't load {route.id}: {error}. <a href="#/">Back to the puzzles</a></p>
+      <p class="quiet text-note">Couldn't load {route.id}: {error}. <a href="#/">Back to the puzzles</a></p>
     {:else}
-      <p class="quiet">Loading</p>
+      <p class="quiet text-note">Loading</p>
     {/if}
   {/if}
   <Credits />
@@ -95,11 +95,6 @@
   /* The title is rendered here and, on a puzzle, inside Board's or the Reveal's top bar: :global reaches it in both. */
   main :global(h1) {
     margin: 0 12px 0 0;
-    font: 700 24px/1 var(--display);
-  }
-  main :global(h1 a) {
-    color: var(--ink);
-    text-decoration: none;
   }
   .list {
     max-width: 52rem;
@@ -107,11 +102,6 @@
   }
   .list h2 {
     margin: 0 0 4px;
-    font: 700 30px/1.1 var(--display);
-  }
-  .lede,
-  .quiet {
-    color: var(--muted);
   }
   ul {
     display: grid;
@@ -120,20 +110,5 @@
     margin: 18px 0 0;
     padding: 0;
     list-style: none;
-  }
-  li a {
-    display: block;
-    padding: 18px 12px;
-    border: 1px solid #2a4a3e;
-    border-radius: 12px;
-    background: radial-gradient(ellipse at 50% 40%, #2d5446, #14231f);
-    color: var(--ink);
-    font-weight: 700;
-    text-align: center;
-    text-decoration: none;
-    box-shadow: inset 0 0 30px #0008;
-  }
-  li a:hover {
-    border-color: var(--gold);
   }
 </style>

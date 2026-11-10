@@ -96,7 +96,7 @@
 </script>
 
 <div class="legend"><span class="you">You</span><span class="expert">Expert</span><span class="joined">Both</span><span class="diff">Spell cast</span></div>
-<div class="scroller" bind:this={scroller}>
+<div class="scroller panel snug" bind:this={scroller}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <svg
     bind:this={svg}
@@ -159,7 +159,7 @@
 </div>
 {#if tip}
   {@const r = rows[tip.row]}
-  <div class="tip" style:left="{tip.left}px" style:top="{tip.top}px">
+  <div class="tip tooltip" style:left="{tip.left}px" style:top="{tip.top}px">
     <b class="head">{r.head}</b>
     {#if r.facts.length}<div class="facts">{r.facts.join(" · ")}</div>{/if}
     {#each r.parts as part}
@@ -207,7 +207,7 @@
   }
   .you { --c: var(--tgt); }
   .expert { --c: var(--gold); }
-  .joined, .both { --c: #8a93a3; }
+  .joined, .both { --c: var(--graph-both); }
   .diff { --c: var(--diff); }
   /* An inner scroller, so the hover preview (the graph box's other child) stays put while this scrolls. */
   .scroller {
@@ -215,9 +215,6 @@
     min-height: 0;
     padding: 8px 0;
     overflow-y: auto;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--panel);
   }
   svg {
     display: block;
@@ -260,15 +257,15 @@
   }
   .ring {
     fill: none;
-    stroke: #8a93a3;
+    stroke: var(--graph-both);
     stroke-width: 2;
     pointer-events: none;
   }
   /* The hover pill is the cast band's shape; a cast row brightens its band instead of stacking a second shape. */
   .pill {
-    fill: #fff;
+    fill: var(--graph-hover-fill);
     fill-opacity: 0.09;
-    stroke: #8a93a3;
+    stroke: var(--graph-both);
     stroke-opacity: 0.8;
     stroke-width: 1.2;
     opacity: 0;
@@ -294,10 +291,6 @@
     z-index: 200;
     width: max-content;
     max-width: 340px;
-    padding: 6px 9px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: #0d1117;
     font-size: 12px;
     line-height: 1.35;
     pointer-events: none;
@@ -310,7 +303,7 @@
     }
   }
   .head {
-    color: #e5cf9c;
+    color: var(--gold-soft);
   }
   .facts,
   .k {

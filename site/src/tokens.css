@@ -22,10 +22,39 @@
   --pill-bg: #222731; /* pill background */
   --pill-ink: #bcc3cf; /* pill text */
 
-  /* Verdicts */
-  --ok: #38b26a; /* right answer, a matching play */
-  --diff: #e0a52c; /* a different play, partial credit */
-  --miss: #d9534f; /* wrong answer, a missed play */
+  /* Verdicts: one set per grading status. The edge colours a chip's left border, the fill and ink colour its verdict badge. */
+  --ok: #3fa36b; /* edge for Same: the player's play matches the expert's */
+  --ok-fill: #1d4a31; /* Same verdict badge background */
+  --ok-ink: #8fe3b0; /* Same verdict badge text */
+  --diff: #e0a52c; /* edge for Different; also flags an attempt note or a count that differs */
+  --diff-fill: #4d3a12; /* Different verdict badge background */
+  --diff-ink: #f2cd78; /* Different verdict badge text, and a differing value in the end-position table */
+  --miss: #d9534f; /* edge for Only you and Only the expert: one side made a play the other did not */
+  --miss-fill: #4f1f1e; /* Only you and Only the expert verdict badge background */
+  --miss-ink: #f3a3a0; /* Only you and Only the expert verdict badge text */
+  --neutral-fill: #2a2f38; /* Noted and Not graded verdict badge background (their text is --pill-ink) */
+
+  /* Actions */
+  --go: #2a7a4c; /* the affirmative button (Lock in my play) */
+  --go-hover: #319159; /* hover fill of the affirmative button */
+
+  /* Tables, tooltips and captions */
+  --table-head: #11151b; /* header row of a data table */
+  --line-faint: #242a33; /* dividers between data-table rows */
+  --tip-bg: #0d1117; /* tooltip background */
+  --ink-soft: #c9d1db; /* the words that matter inside a muted box: a chip's cause */
+  --caption: #aeb6c4; /* caption lines above a board */
+
+  /* Branch graph */
+  --graph-both: #8a93a3; /* the joined lane, the current-row ring and the hover pill outline */
+  --graph-hover-fill: #fff; /* hover pill fill, shown at low opacity */
+  --shadow-solid: #000; /* shadow under the hover card preview */
+
+  /* Puzzle tiles: green felt, not the board's grey */
+  --tile-fill-top: #2d5446; /* centre of the tile's radial fill */
+  --tile-fill-bottom: #14231f; /* edge of the tile's radial fill */
+  --tile-line: #2a4a3e; /* tile border */
+  --tile-shade: #0008; /* inner shade at the tile's edge */
 
   /* Combat states */
   --atk: #ff5a3c; /* attacking creatures and attack arrows */
@@ -38,11 +67,13 @@
   --text-badge: 10.5px; /* counters and tiny card badges */
   --text-caption: 11px; /* fine print, labels under cards */
   --text-meta: 12px; /* pills, secondary lines */
-  --text-control: 13px; /* buttons */
+  --text-legal: 12.5px; /* the footer credits */
+  --text-control: 13px; /* buttons, chips and captions */
   --text-body: 14px; /* default page text */
-  --text-score: 20px; /* scores and verdict numbers */
-  --text-title: 24px; /* puzzle and section titles */
-  --text-heading: 30px; /* page headings */
+  --text-subhead: 18px; /* board headings in the Reveal */
+  --text-score: 20px; /* the Matched n of m heading */
+  --text-title: 24px; /* the site title */
+  --text-heading: 30px; /* the puzzle list heading */
 
   /* Shape */
   --radius-sm: 6px; /* the 5-7px radii merge here */

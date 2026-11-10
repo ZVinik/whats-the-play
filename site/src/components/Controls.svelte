@@ -35,7 +35,7 @@
   <select class="btn" aria-label="Speed" bind:value={speed}>
     {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
   </select>
-  <button type="button" class="btn lock" onclick={onlock}>Lock in my play</button>
+  <button type="button" class="btn ok lock" onclick={onlock}>Lock in my play</button>
   {#if pending}
     <div class="confirm popover" role="alertdialog" aria-label="Going back">
       {#each pending.lines as line}<p>{line}</p>{/each}
@@ -53,16 +53,6 @@
     display: flex;
     gap: 8px;
   }
-  .lock {
-    padding: 8px 16px;
-    border-color: #2a7a4c;
-    background: #2a7a4c;
-    font-size: 14px;
-    font-weight: 700;
-  }
-  .lock:hover:not(:disabled) {
-    background: #319159;
-  }
   .confirm {
     position: absolute;
     top: calc(100% + 8px);
@@ -77,10 +67,5 @@
   .row {
     display: flex;
     gap: 8px;
-  }
-  .confirm .btn {
-    padding: 6px 12px;
-    border: 1px solid #39404d;
-    background: var(--raised);
   }
 </style>
