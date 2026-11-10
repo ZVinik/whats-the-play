@@ -26,13 +26,13 @@ The repo is private and the puzzle files are generated on the user's machine wit
 ## What gets built
 
 1. **Select and publish.** A committed list of hidden puzzle IDs, each with its reason (Claude's call: an explicit list, not a rule over the grades file, so what's hidden is readable in one place and the user can edit it). A `wtp publish` step writes exactly the kept puzzle files and an index of them to the folder the build ships, so a hidden or stale file can never be deployed. It fails if a puzzle file contains anything that looks like a 17Lands identifier (a 32-hex draft ID) (Claude's call: a cheap guard on CLAUDE.md's no-player-link rule).
-2. **Headers for hosting.** The Content-Security-Policy moves from the build's meta tag to a Pages `_headers` file, same policy plus `frame-ancestors 'none'`; `vite preview` serves the same headers so local checks match the real site. Search engines are told not to index: `X-Robots-Tag: noindex` and a `robots.txt` that disallows all (Claude's proposal, user agreed).
+2. **Headers for hosting.** The Content-Security-Policy moves from the build's meta tag to a Pages `_headers` file, same policy plus `frame-ancestors 'none'`; `vite preview` serves the same headers so local checks match the real site. Search engines are told not to index with `X-Robots-Tag: noindex` (Claude's proposal, user agreed). No `robots.txt` (user, 2026-11-10, after the plan review): a Disallow would stop crawlers from fetching the page and so from ever seeing the noindex. **Cloudflare Web Analytics on, Bot Fight Mode off** (user, 2026-11-10; the decision and its sources are in docs/compliance.md): the CSP allows the analytics beacon and nothing else new.
 3. **Deploy.** Wrangler pinned as a dev dependency, an npm script for the deploy, and a README section: login once, publish, build, deploy. The user creates the Pages project and attaches whatstheplay.io (and www) in Cloudflare's dashboard, or Claude does it through Wrangler with the user's go-ahead.
-4. **Check on the live site** (the gate). With the user's go-ahead for the first deploy: the list shows 32 puzzles; the Fan Content notice and the Scryfall and 17Lands credits show on the list and on a puzzle; the CSP, noindex and robots headers are served; card images and card backs load; the console is clean; a hidden puzzle's URL fails.
+4. **Check on the live site** (the gate). With the user's go-ahead for the first deploy: the list shows 32 puzzles; the Fan Content notice and the Scryfall and 17Lands credits show on the list and on a puzzle; the CSP and noindex headers are served; the analytics beacon loads with no CSP violation; card images and card backs load; the console is clean; a hidden puzzle's URL fails.
 
 ## Non-goals
 
-A daily puzzle, the 500-turn run's puzzles, a feedback form, accounts, analytics (Cloudflare Web Analytics stays off: CLAUDE.md, no analytics without a decision in docs/compliance.md), Git-integrated builds, a favicon or other UI polish.
+A daily puzzle, the 500-turn run's puzzles, a feedback form, accounts, analytics beyond Cloudflare Web Analytics, bot protection, Git-integrated builds, a favicon or other UI polish.
 
 ## Left to the builder
 

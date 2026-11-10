@@ -16,18 +16,19 @@
 - No set code in source (CLAUDE.md): the hidden IDs live only in the data file `docs/publish/hidden.json`; tests use `TST`.
 - Tests never read `data/` or the real `site/public/puzzles/`.
 - Files are written LF (`_write_lf`, or `write_bytes` for copies).
-- Published puzzle files contain no 17Lands identifier; `wtp publish` refuses any file containing 32 consecutive lowercase hex digits (a draft ID's shape). Checked 2026-11-10: none of the 43 contains one.
-- Dependencies pinned exactly; Wrangler is the only new one, a devDependency, `4.160.0`.
-- No feedback link, no analytics (Cloudflare Web Analytics stays off), no third-party scripts.
+- Published puzzle files contain no 17Lands identifier; `wtp publish` refuses any file containing 32 consecutive hex digits, either case (a draft ID's shape). Checked 2026-11-10: none of the 43 contains one.
+- Dependencies pinned exactly; Wrangler is the only new one, a devDependency, `4.160.0` (checked on npm 2026-11-10). No `@types/node`: site tests that need Node APIs are plain `.mjs` (svelte-check doesn't type-check them), and the 404 page is read with Vite's `?raw`.
+- No feedback link. **Cloudflare Web Analytics on, Bot Fight Mode off** (user, 2026-11-10; docs/compliance.md, CLAUDE.md). The CSP becomes, exactly: `default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self' https://cards.scryfall.io https://backs.scryfall.io; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none'`. No other third-party script, and no other script Cloudflare injects (Bot Fight Mode's JavaScript detections are served from `/cdn-cgi/challenge-platform/`, which `script-src 'self'` would let through). No `robots.txt` (user, 2026-11-10): noindex is the header alone. Wrangler's telemetry off.
 - Every public page shows the Fan Content notice verbatim (CLAUDE.md), including the 404 page.
 - Deploying, creating the Pages project and attaching the domain each need the user's explicit go-ahead (CLAUDE.md). Implementers never run `wrangler` against the account.
 
 ## Review Focus
 
 - **A build run after publish ships all 43.** `vite build` re-copies `public/puzzles/`; the `predeploy` guard must fail on a hidden ID's file in `dist/puzzles/` (Task 2 test `refuses a hidden puzzle`).
-- **Stale files in the output.** A puzzle hidden since the last publish must not survive in `dist/puzzles/`; publish deletes every `*.json` there first (Task 1 test `test_publish_drops_stale_files`).
+- **Stale files in the output.** A puzzle hidden since the last publish must not survive in `dist/puzzles/`; publish recreates `dist/puzzles/` from scratch (Task 1 test `test_publish_drops_stale_files`).
 - **A typo in the hidden list** (`HOB-05`) would silently publish the puzzle meant to be hidden; publish fails when a hidden ID matches no puzzle file (Task 1 test `test_publish_refuses_an_unknown_hidden_id`).
 - **A missing puzzle on Pages returns the app with status 200** (Pages treats a site without `404.html` as a single-page app), so a hidden puzzle's URL shows a JSON parse error instead of "not found". A static `404.html` makes it a real 404 (Task 2 test `the build ships 404.html with the notice`; Gate check).
+- **A stray file in `public/` ships.** Vite copies all of `public/`; the guard allows only a fixed list of top-level entries and no `*.map` anywhere (Task 2 test `refuses a stray file`).
 - **frame-ancestors is ignored in a meta tag**; it must be in the `_headers` CSP (Task 2 test `build emits _headers`).
 
 ---
@@ -42,7 +43,7 @@
 **Interfaces:**
 - Produces: `python -m wtp publish --puzzles DIR --hidden FILE --out DIR` (exit 0 on success, 1 on refusal with a one-line reason on stderr, nothing written on refusal). `--puzzles` defaults to `site/public/puzzles`, `--out` to `site/dist/puzzles`, `--hidden` to `docs/publish/hidden.json` (all via `paths.repo_root()`).
 - Produces: `docs/publish/hidden.json`, an object `{puzzle_id: reason}`. Task 2's guard reads its keys.
-- Produces: `_write_index(folder: Path, ids: list[str]) -> None`: writes `folder/index.json` as `[{"id": i, "grade": <file's grade or None>}]` for `sorted(ids)`, read back from each `folder/{i}.json`. `_puzzles` calls it with the IDs it globbed.
+- Produces: `_write_index(folder: Path, ids: list[str]) -> None`: writes `folder/index.json` as `[{"id": i, "grade": <file's grade or None>}]` for `sorted(ids)`, read back from each `folder/{i}.json`. `_puzzles` calls it with the IDs it globbed, and `_grade` (~line 634, which writes the same index from its in-memory grades) calls it too, after writing the files, so there is one index writer.
 
 - [ ] **Step 1: Write the hidden list.** Eleven entries, each reason `"graded 1 by the user (docs/grades/HOB.json)"`, for the IDs in Global Constraints. Write it LF.
 
@@ -67,12 +68,15 @@ def test_publish_refuses_an_unknown_hidden_id(tmp_path):
 
 def test_publish_refuses_a_17lands_id(tmp_path):
     # TST-003.json gets "note": "0047785e08644353a335cc204db5a344" -> exit 1, stderr names TST-003, out not created
-    # control: a Scryfall-style UUID with hyphens in a kept file does not trigger it
+    # the uppercase form is refused too
+
+def test_publish_accepts_scryfall_uuids(tmp_path):
+    # a kept file holding only hyphenated UUIDs ("a1b2c3d4-e5f6-...") publishes, exit 0
 ```
 
 - [ ] **Step 3: Run them to verify they fail.** Run: `.venv/Scripts/python -m pytest pipeline/tests/test_cli.py -k publish -v`. Expected: FAIL (`invalid choice: 'publish'`).
 
-- [ ] **Step 4: Implement `_publish(args) -> int` and `_write_index`.** Order: read hidden keys; list `--puzzles/*.json` except `index.json`; refuse unknown hidden IDs; read each kept file's bytes and refuse `re.search(rb"[0-9a-f]{32}", ...)`; only then `mkdir(parents=True, exist_ok=True)` the out folder, unlink its `*.json`, copy kept bytes, `_write_index`. Print `published {kept} of {total} puzzles ({hidden} hidden) to {out}`. Refuse with a `print(..., file=sys.stderr)` and `return 1`.
+- [ ] **Step 4: Implement `_publish(args) -> int` and `_write_index`.** Order: read hidden keys; list `--puzzles/*.json` except `index.json`; refuse unknown hidden IDs; read each kept file's bytes and refuse `re.search(rb"[0-9a-fA-F]{32}", ...)`; only then recreate the out folder from scratch (`shutil.rmtree` if it exists, then `mkdir(parents=True)`: it is gitignored build output holding only files publish and Vite wrote), copy kept bytes, `_write_index`. Print `published {kept} of {total} puzzles ({hidden} hidden) to {out}`. Refuse with a `print(..., file=sys.stderr)` and `return 1`.
 
 - [ ] **Step 5: Run the tests.** Run: `.venv/Scripts/python -m pytest pipeline/tests/test_cli.py -v`. Expected: all pass, including the existing `test_puzzles_*` and `test_grade_*`.
 
@@ -89,10 +93,10 @@ git commit -m "feat(pipeline): wtp publish writes only the kept puzzles"
 
 **Files:**
 - Modify: `site/vite.config.ts` (the `CSP` constant and `csp` plugin, lines 7–16; add `preview.headers`).
-- Create: `site/public/robots.txt`, `site/public/404.html`, `site/scripts/check-release.mjs` and its type stub `site/scripts/check-release.d.mts` (the tsconfig has no `allowJs`, so svelte-check needs it for the test's import).
+- Create: `site/public/404.html`, `site/scripts/check-release.mjs`, `site/scripts/check-release.test.mjs` (Vitest's default include matches `.mjs`).
 - Modify: `site/package.json` (devDependency, `predeploy` / `deploy` scripts), `site/package-lock.json` (via `npm install`).
 - Modify: `site/README.md` (new "Releasing" section after "Running the site").
-- Test: `site/src/test/csp.test.ts` (extend), `site/src/test/release.test.ts` (new).
+- Test: `site/src/test/csp.test.ts` (extend), `site/scripts/check-release.test.mjs` (new).
 
 **Interfaces:**
 - Consumes: `docs/publish/hidden.json` (Task 1), keys only.
@@ -104,31 +108,33 @@ git commit -m "feat(pipeline): wtp publish writes only the kept puzzles"
   X-Robots-Tag: noindex
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=31536000
 ```
 
-  where `<CSP>` is the existing constant unchanged. The meta tag stays (local `vite preview` and a misconfigured host still get the policy); `preview.headers` serves the same four headers.
-- Produces: `export function releaseProblems(dist: string, hiddenFile: string): string[]` in `check-release.mjs` (empty = fine), and running the file as a script (`import.meta.url === pathToFileURL(process.argv[1]).href`) exits 1 printing the problems. Problems: `dist/_headers` missing; `dist/puzzles/index.json` missing; a hidden ID's file present in `dist/puzzles/`; a `*.json` in `dist/puzzles/` (other than the index) not listed in the index, or the reverse.
-- Produces: npm scripts `"predeploy": "node scripts/check-release.mjs"` and `"deploy": "wrangler pages deploy dist --project-name whatstheplay --branch main"`.
+  where `<CSP>` is the constant, changed to the policy in Global Constraints (the existing test's `CSP` literal changes with it). The meta tag stays (local `vite preview` and a misconfigured host still get the policy); `preview.headers` serves the same headers. HSTS has no `preload`, so it can be undone.
+- Produces: `export function releaseProblems(dist, hiddenFile)` returning a list of problem strings, in `check-release.mjs` (empty = fine). Run as a script (`import.meta.main`), it resolves `dist` and `docs/publish/hidden.json` from `import.meta.url` (not the cwd) and exits 1 printing the problems. Problems: `_headers` missing; `puzzles/index.json` missing; a hidden ID's file present in `puzzles/`; a `*.json` in `puzzles/` (other than the index) not listed in the index, or the reverse; a non-`.json` file in `puzzles/`; a top-level entry other than `index.html`, `404.html`, `_headers`, `assets/`, `puzzles/`; any `*.map` anywhere.
+- Produces: npm scripts `"predeploy": "node scripts/check-release.mjs"` and `"deploy": "wrangler pages deploy dist --project-name whatstheplay --branch main --commit-dirty=true"`. Telemetry is turned off per user at the gate (`wrangler telemetry disable`), not in the script.
 
 - [ ] **Step 1: Write the failing tests.**
-  - In `csp.test.ts`, in the existing in-memory build: `it("build emits _headers")` asserts the output has an asset `_headers` whose source equals the block above with the test's `CSP` literal; `it("the build ships 404.html with the notice")` reads `site/public/404.html` from disk (it is a static public file, so `copyPublicDir: false` keeps it out of the in-memory build) and asserts it contains the Fan Content notice verbatim (copy the sentence from `Credits.svelte`), a link to `/`, and no `<script` or `style`.
-  - In `release.test.ts` (`// @vitest-environment node`), each case builds a temp `dist` with `fs.mkdtempSync(os.tmpdir())`: `accepts a published dist` → `[]`; `refuses a hidden puzzle` (dist holds `TST-002.json`, hidden lists `TST-002`) → one problem naming `TST-002`; `refuses an unlisted file`; `refuses a missing index`; `refuses a missing _headers`.
+  - In `csp.test.ts`, update the `CSP` literal to the Global Constraints policy (the meta-tag assertion then fails until the constant changes).
+  - In `csp.test.ts`, in the existing in-memory build: `it("build emits _headers")` asserts the output has an asset `_headers` whose source equals the block above with the test's `CSP` literal; `it("the build ships 404.html with the notice")` imports `../../public/404.html?raw` (it is a static public file, so `copyPublicDir: false` keeps it out of the in-memory build) and asserts it contains the Fan Content notice verbatim (copy the sentence from `Credits.svelte`), a link to `/`, and no `<script` or `style`.
+  - In `check-release.test.mjs` (`// @vitest-environment node`), each case builds a temp `dist` with `fs.mkdtempSync(path.join(os.tmpdir(), "wtp-"))` and a temp hidden file: `accepts a published dist` → `[]`; `refuses a hidden puzzle` (dist holds `TST-002.json`, hidden lists `TST-002`) → one problem naming `TST-002`; `refuses an unlisted file`; `refuses a missing index`; `refuses a missing _headers`; `refuses a stray file` (a top-level `notes.txt`, and separately `assets/index.js.map`).
 
 - [ ] **Step 2: Run them to verify they fail.** Run: `npm --prefix site run check`. Expected: the new cases FAIL.
 
-- [ ] **Step 3: Implement.** In the `csp` plugin add a `generateBundle` that `this.emitFile({ type: "asset", fileName: "_headers", source })`, with the headers built from one `HEADERS` record that `preview.headers` also uses (the CSP header value adds `frame-ancestors 'none'`). Write `robots.txt` (`User-agent: *` / `Disallow: /`), `404.html` (plain HTML, title "Not found", one line and a link back to `/`, the Fan Content notice; no scripts, no inline styles, no stylesheet needed), and `check-release.mjs` (node `fs` only; the script reads `../docs/publish/hidden.json` relative to `site/`).
+- [ ] **Step 3: Implement.** In the `csp` plugin add a `generateBundle` that `this.emitFile({ type: "asset", fileName: "_headers", source })`, with the headers built from one `HEADERS` record that `preview.headers` also uses (the CSP header value adds `frame-ancestors 'none'`). Write `404.html` (plain HTML, title "Not found", one line and a link back to `/`, the Fan Content notice; no scripts, no inline styles, no stylesheet needed), and `check-release.mjs` (node `fs` and `path` only).
 
-- [ ] **Step 4: Add Wrangler.** Run: `npm --prefix site install --save-dev --save-exact wrangler@4.160.0`. Check `package.json` shows `"wrangler": "4.160.0"` and add the two scripts. Do not run `wrangler` against the account.
+- [ ] **Step 4: Add Wrangler.** Run: `npm --prefix site install --save-dev --save-exact wrangler@4.160.0`. Check `package.json` shows `"wrangler": "4.160.0"` and add the two scripts. Run `npm --prefix site audit` and report its output (a finding in a dev-only package is reported, not fixed, unless it reaches the build output). Do not run `wrangler` against the account.
 
-- [ ] **Step 5: Write the README's "Releasing" section.** One-time: `npx --prefix site wrangler login`; the Pages project `whatstheplay` and the custom domain (done once at the gate, with the user). Each release, from the repo root: `npm --prefix site run build`, then `python -m wtp publish`, then `npm --prefix site run deploy` (the guard refuses a dist built after publishing). Note that `site/public/puzzles/` still holds every puzzle for local play, and that the hidden list is `docs/publish/hidden.json`.
+- [ ] **Step 5: Write the README's "Releasing" section.** One-time: `npx --prefix site wrangler login`; the Pages project `whatstheplay` and the custom domain (done once at the gate, with the user). Each release, from the repo root: `npm --prefix site run build`, then `python -m wtp publish`, then `npm --prefix site run deploy` (the guard refuses a dist built after publishing). Deploy only through `npm run deploy`: a bare `wrangler pages deploy` skips the guard. Note that `site/public/puzzles/` still holds every puzzle for local play, and that the hidden list is `docs/publish/hidden.json`.
 
-- [ ] **Step 6: Verify.** Run: `npm --prefix site run check` (all pass) and `npm --prefix site run build`, then check `site/dist/_headers`, `site/dist/robots.txt` and `site/dist/404.html` exist. Then `.venv/Scripts/python -m wtp publish` and `node site/scripts/check-release.mjs` from `site/`: exit 0, `dist/puzzles` holds 32 puzzles and the index. Then `npm --prefix site run build` again and the guard: exit 1 naming the hidden IDs.
+- [ ] **Step 6: Verify.** Run: `npm --prefix site run check` (all pass) and `npm --prefix site run build`, then check `site/dist/_headers` and `site/dist/404.html` exist. Then `.venv/Scripts/python -m wtp publish` and `node site/scripts/check-release.mjs` from `site/`: exit 0, `dist/puzzles` holds 32 puzzles and the index. Then `npm --prefix site run build` again and the guard: exit 1 naming the hidden IDs.
 
 - [ ] **Step 7: Commit.**
 
 ```bash
-git add site/vite.config.ts site/public/robots.txt site/public/404.html site/scripts/check-release.mjs site/scripts/check-release.d.mts site/package.json site/package-lock.json site/README.md site/src/test/csp.test.ts site/src/test/release.test.ts
-git commit -m "feat(site): hosting headers, robots, 404 page and a guarded Wrangler deploy"
+git add site/vite.config.ts site/public/404.html site/scripts/check-release.mjs site/scripts/check-release.test.mjs site/package.json site/package-lock.json site/README.md site/src/test/csp.test.ts
+git commit -m "feat(site): hosting headers, 404 page and a guarded Wrangler deploy"
 ```
 
 ---
@@ -137,12 +143,13 @@ git commit -m "feat(site): hosting headers, robots, 404 page and a guarded Wrang
 
 Not an implementer task: every step touches the user's Cloudflare account and needs the user's go-ahead.
 
-- [ ] **Step 1 (user):** `npx --prefix site wrangler login` (opens a browser).
+- [ ] **Step 1 (user):** `npx --prefix site wrangler login` (opens a browser), then `npx --prefix site wrangler telemetry disable`.
 - [ ] **Step 2 (go-ahead):** `npx --prefix site wrangler pages project create whatstheplay --production-branch main`.
-- [ ] **Step 3 (go-ahead):** build, `wtp publish`, `npm --prefix site run deploy`. Note the `*.pages.dev` URL.
-- [ ] **Step 4 (user, dashboard):** Pages → whatstheplay → Custom domains → add `whatstheplay.io` (and `www.whatstheplay.io` if wanted). Confirm Web Analytics is off.
+- [ ] **Step 3 (go-ahead):** build, `wtp publish`, `npm --prefix site run deploy`. Before deploying, list `site/dist` and check nothing stray is there. Note the `*.pages.dev` URL (it may carry a suffix if `whatstheplay` is taken).
+- [ ] **Step 4 (user, dashboard):** Pages → whatstheplay → Custom domains → add `whatstheplay.io` (and `www.whatstheplay.io` if wanted). Turn on Web Analytics for the Pages project (automatic setup). Confirm off: Bot Fight Mode / JavaScript detections, Rocket Loader, Email Obfuscation, Zaraz. Turn on Always Use HTTPS.
 - [ ] **Step 5: Live check** on `https://whatstheplay.io` (and the `pages.dev` URL until DNS is ready):
-  - `curl -sI` the root: the CSP with `frame-ancestors 'none'`, `X-Robots-Tag: noindex`, `nosniff`, `no-referrer`.
-  - `/robots.txt` disallows all; `/puzzles/index.json` lists 32 IDs, none hidden; `/puzzles/HOB-005.json` is 404.
-  - Headless Edge: the list shows 32 puzzles and the three credit lines; HOB-009 loads with card images and the card back drawn, plays to Lock in, and the console has no errors or CSP violations; `#/p/HOB-005` shows "Couldn't load".
-- [ ] **Step 6:** Report the results to the user; on a pass, update the roadmap row and go on to the final review (workflow step 5).
+  - `curl -sI` the root: the CSP with `frame-ancestors 'none'`, `X-Robots-Tag: noindex`, `nosniff`, `no-referrer`, HSTS. `curl -sI http://whatstheplay.io` is a 301 to https. `curl -s` the root: no `/cdn-cgi/challenge-platform/` in the HTML; the only third-party script is `static.cloudflareinsights.com/beacon.min.js`.
+  - `/puzzles/index.json` lists 32 IDs, none hidden; `/puzzles/HOB-005.json` is 404.
+  - Headless Edge: the list shows 32 puzzles and the three credit lines; HOB-009 loads with card images and the card back drawn, plays to Lock in, and the console has no errors or CSP violations; the analytics beacon loads and its report request succeeds (if automatic setup injects something the CSP blocks, such as an inline script, switch to the manual snippet, an external `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon=…>` in `site/index.html`, its token being public, and redeploy with the user's go-ahead); a page view shows in the dashboard within a few minutes; `#/p/HOB-005` shows "Couldn't load".
+- [ ] **Step 6:** Run `/security-review` over the branch before the PR.
+- [ ] **Step 7:** Report the results to the user; on a pass, update the roadmap row and go on to the final review (workflow step 5).
