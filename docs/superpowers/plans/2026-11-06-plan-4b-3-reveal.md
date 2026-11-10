@@ -1375,15 +1375,15 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 4. **Different attackers:** simulated, as today.
 
 **Steps:**
-- [ ] **Step 1:** failing tests. Run, expect FAIL.
-- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
-- [ ] **Step 3: measure.** Over the 43 puzzles, take every user path the earlier Limited probe enumerated (all paths through each puzzle's graph, or a capped sample per puzzle; say which). Count:
+- [x] **Step 1:** failing tests. Run, expect FAIL.
+- [x] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [x] **Step 3: measure.** Over the 43 puzzles, take every user path the earlier Limited probe enumerated (all paths through each puzzle's graph, or a capped sample per puzzle; say which). Count:
   - how many paths change from simulated to real;
   - how many rows change from Not Counted to counted;
   - how the scores move (a histogram of old against new).
 
   List HOB-009's line, and three others where the score changed, for the user.
-- [ ] **Step 4: commit** `fix(site): simulated blocks that match the real ones and their outcome count as real; a simulated combat drops only rows both lines played after it`.
+- [x] **Step 4: commit** `fix(site): simulated blocks that match the real ones and their outcome count as real; a simulated combat drops only rows both lines played after it`.
 
 ### Amendment 15 (2026-11-09, joint review, HOB-009): the graph hover says what happened on that beat, nothing else
 
@@ -1447,10 +1447,10 @@ The controller checks every row against 1–4, then shows the tables to the user
 5. **No hover contains "Not counted"**, a pill, or a row's cause as its heading.
 
 **Steps:**
-- [ ] **Step 1:** failing tests. Run, expect FAIL.
-- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
-- [ ] **Step 3:** the acceptance tables (above), written to the report.
-- [ ] **Step 4: commit** `fix(site): the graph hover says what happened on that beat; a choice during a resolution folds into it`.
+- [x] **Step 1:** failing tests. Run, expect FAIL.
+- [x] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [x] **Step 3:** the acceptance tables (above), written to the report.
+- [x] **Step 4: commit** `fix(site): the graph hover says what happened on that beat; a choice during a resolution folds into it`.
 
 ### Amendment 16 (2026-11-09, joint review of the beat tables): the hover's wording, Both, footnotes, no empty phase beats; one-sided combat plays dropped
 
@@ -1483,10 +1483,10 @@ The controller checks every row against 1–4, then shows the tables to the user
 **Review Focus (tests, TST):** one test per numbered ruling. Rule 3 on a folded trigger and a plain spell. Rule 6 on HOB-009's shape, checking that the merge beat and the split beat are unchanged.
 
 **Steps:**
-- [ ] **Step 1:** failing tests. Run, expect FAIL.
-- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
-- [ ] **Step 3: the acceptance tables again,** in full, every beat, the same columns plus a Footnote column. Same four lines (HOB-009 `[1,1,1,0,0,2]`, HOB-003 `[1,1,2,1]`, HOB-020 `[0,0,0,3]`, HOB-001 `[1,0,0]`), no abbreviation. Also give HOB-009's and HOB-001's Matched X of Y, and Task 5j's measure re-run for rule 8 (the same 3773 paths).
-- [ ] **Step 4: commit** `fix(site): the Reveal hover reads as play: Played X, X resolves: …, Both, footnotes, no empty phase beats; one-sided combat plays dropped from the score`.
+- [x] **Step 1:** failing tests. Run, expect FAIL.
+- [x] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [x] **Step 3: the acceptance tables again,** in full, every beat, the same columns plus a Footnote column. Same four lines (HOB-009 `[1,1,1,0,0,2]`, HOB-003 `[1,1,2,1]`, HOB-020 `[0,0,0,3]`, HOB-001 `[1,0,0]`), no abbreviation. Also give HOB-009's and HOB-001's Matched X of Y, and Task 5j's measure re-run for rule 8 (the same 3773 paths).
+- [x] **Step 4: commit** `fix(site): the Reveal hover reads as play: Played X, X resolves: …, Both, footnotes, no empty phase beats; one-sided combat plays dropped from the score`.
 
 ### Amendment 17 (2026-11-09, joint review of Task 5l's tables): four wording fixes and the blocks blind spot
 
