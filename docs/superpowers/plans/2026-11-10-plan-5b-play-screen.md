@@ -18,7 +18,9 @@
 
 ## Global Constraints
 
-- **Design only:** no file in `site/src/lib/` changes. Board's `fit`, `EDGE`, `BAND` and the other TS sizing constants, and the Reveal's `lane`, `splitWidth`, `stacks` and `FLOOR`, are unchanged. A `.svelte` script block may change only to import a piece or pass a prop. **If a fix turns out to need a change to `fit` or Reveal's TS, stop and bring it to the user** (spec).
+- **Every board and card size is a token, adjusted in `tokens.css` alone (user, 2026-11-10).** This covers the page cap, the card max and min, the hand card, the pile sizes, the side column, the top bar and the action box. They form one Board sizing group, which the style page shows with the sizing panel beside it. Changing the board's or a card's size is an edit to that group and nothing else, and the panel shows the result live. A value that has to stay a literal is listed in Task 3b with its reason.
+- **The one exception to design-only (user, 2026-11-10):** the Reveal's TS copies of three sizes (`rail`'s pile clamp, `lane`'s pile clamp, `SIDE`) are read from `tokens.css`'s source (`?raw`, as the style page already does), not hardcoded. The formulas themselves don't change. Task 3b only.
+- **Design only:** apart from that exception, no file in `site/src/lib/` changes. Board's `fit`, `EDGE`, `BAND` and the other TS sizing constants, and the Reveal's `lane`, `splitWidth`, `stacks` and `FLOOR`, are unchanged. A `.svelte` script block may change only to import a piece or pass a prop. **If a fix turns out to need a change to `fit` or Reveal's TS, stop and bring it to the user** (spec).
 - **Everything in the system:** new values are tokens in `site/src/tokens.css`, each with a same-line purpose comment. New looks are pieces in `site/src/app.css`. The style page shows each new token and piece, and `design.test.ts` and `StylePage.test.ts` enforce this.
 - **Layout holds still:** no play resizes a card or moves the layout (docs/design-system.md, Layout rules). The stability and Reveal checks pass at every gate that changes layout.
 - **Check sizes:** 2000×1064, 1600×1000, 1280×720 and 1000×900, plus the audit's 1348×936 and 1366×768 for the hand.
@@ -30,6 +32,7 @@
 
 ## Review Focus
 
+0. **A size that lives somewhere other than the Board sizing group.** A literal left in a component, or a TS copy, means a later size change silently misses a place, and the Reveal's stack decision drifts from what the CSS draws. Task 3b's tests fail on any such literal. They also check that the TS reads the same values the CSS uses. Reviewers check each task's diff for new size literals.
 1. **The top bar wrapping to two or three lines.** The notice is a long sentence, so on narrower windows the top bar grows past the `3.5rem` the height budget assumes, and the table runs off the bottom of the window. Task 3's check is `fit.mjs` at every size, plus 1348×936 and 1366×768, at scale 1 and 1.5, with zero clipped hands.
 2. **The Reveal under the cap.** A capped `main` narrows `.stage`, which moves the split/stack threshold (`stacks`, FLOOR 0.55). At 2000 and 1600 wide, side by side must still hold. Task 4 runs `reveal.mjs` at the four sizes.
 3. **Early Lock in.** One Lock in at the end step must not remove locking in before the end. Task 6 adds a test that the early path still shows before the end node and is gone at it.
@@ -116,6 +119,49 @@ The fix to try first is a top bar of fixed height. The notice is shortened so it
 - `baseline.mjs` "after-task3" is compared side by side with Gate 0 at the four sizes.
 - Stop for the user's look at HOB-001 at 1348×936 and 1366×768.
 
+## Task 3b: Board sizing tokens
+
+**Files:**
+- Modify: `site/src/tokens.css`: a `/* Board sizing */` group (the Sizes group's `--card-max` and `--topbar` move into it).
+- Modify: `site/src/components/Board.svelte`: replace the literals with `var()`:
+  - `.arena` columns, `18rem` (~line 848);
+  - `.compact .table` `--pile` (~860);
+  - `.table` `--pile` (~975) and its rail floor `9.5rem`;
+  - `.main` `--hand` (~996);
+  - `.side` `--w`'s `2.5rem` floor (~1003);
+  - `.go` height `8.5rem` (~1610).
+- Modify: `site/src/components/Reveal.svelte`: `.stage` columns `18rem` (~206). In the module script (~lines 10–17), `SIDE`, `rail` and `lane` take their numbers from `tokens.css`.
+- Create: `site/src/lib/tokens.ts` (the exception)
+- Modify: `site/src/style/StylePage.svelte`: `<Sizing />` (Task 2) moves under the Board sizing group's swatches.
+- Modify: `docs/design-system.md`: the tokens table gains the group. The "How to change a thing" table gains a row: board, card, hand or pile size → the Board sizing group → the style page's sizing panel.
+- Test: `site/src/lib/tokens.test.ts`, `site/src/test/design.test.ts`, `site/src/components/Reveal.test.ts`
+
+**Interfaces:**
+- Produces:
+  - Tokens, each with a purpose comment:
+    - `--play-max` (added in Task 4), `--card-max`, `--card-min: 2.5rem`;
+    - `--hand-min: 3.5rem`, `--hand-fill: 10vh`, `--hand-max: 6.75rem`;
+    - `--pile-min: 3.1rem`, `--pile-fill: 9vh`, `--pile-max: 6.5rem`, `--rail-min: 9.5rem`;
+    - `--split-pile-min: 2.4rem`, `--split-pile-fill: 6.5vh`, `--split-pile-max: 4.6rem`;
+    - `--side-col: 18rem`, `--topbar`, `--action-box: 8.5rem`.
+
+    The clamps are three tokens each, so the TS reads plain numbers. The CSS writes `clamp(var(--pile-min), var(--pile-fill), var(--pile-max))`.
+  - `site/src/lib/tokens.ts`: `export function size(name: string): { n: number; unit: "rem" | "vh" | "px" }`. It parses `tokens.css?raw` once and throws on an unknown name or another unit. Reveal builds `SIDE`, `rail` and `lane` from it, and their formulas stay as they are.
+
+Values stay literal where their numbers are proportions of a card inside `fit`'s geometry (`EDGE`, `BAND`, `680 / 488`, the `0.62` hand show). They are shapes, not sizes anyone tunes. The guide says so in one line.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `tokens.test.ts`:
+    - `"size reads a token's number and unit"`: `size("--pile-min")` equals `{ n: 3.1, unit: "rem" }`.
+    - `"size throws on an unknown token"`.
+  - `design.test.ts`, `"board sizes come only from the Board sizing group"`: in `Board.svelte` and `Reveal.svelte` styles, none of `18rem`, `9.5rem`, `8.5rem`, `2.5rem`, `clamp(3.5rem`, `clamp(3.1rem` or `clamp(2.4rem` appears. In Reveal's script, no `18 * REM`, `3.1 * REM` or `2.4 * REM`.
+  - `Reveal.test.ts`, `"the stack decision is unchanged"`: `rail(vh)`, `lane(vh)` and `SIDE` at vh 720, 900 and 1064 equal their values before the change (compute and pin them in the test before editing).
+- [ ] **Step 2: Run** `npx vitest run src/lib/tokens.test.ts src/test/design.test.ts src/components/Reveal.test.ts`. Expected: the new tests FAIL. The pinned-values test passes before the edit too; it is there to hold through the edit.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `npm run check`. Expected: PASS. Then `fit.mjs` at the four sizes: identical numbers to Task 3's. This task changes no size.
+- [ ] **Step 5: Look:** on the dev server, change `--pile-max` in `tokens.css`. The sizing panel's frames must update with no other edit. Revert.
+- [ ] **Step 6: Commit:** `refactor(site): every board and card size is a token in one group`
+
 ## Task 4: The board's maximum size
 
 **Files:**
@@ -125,7 +171,7 @@ The fix to try first is a top bar of fixed height. The notice is shortened so it
 - Test: `site/src/App.test.ts`
 
 **Interfaces:**
-- Produces: `--play-max` (Sizes group), the widest the puzzle page grows (board, rail and log, or the Reveal's boards and side column). Past it, the window's extra width is margin.
+- Produces: `--play-max` (Board sizing group, Task 3b), the widest the puzzle page grows (board, rail and log, or the Reveal's boards and side column). Past it, the window's extra width is margin.
 
 Why `main`: `.main` (Board's `bind:clientWidth`) and the Reveal's `.stage` both sit inside `main`, so one max width caps play and the Reveal alike. The joined Reveal board still takes the split boards' box, because that's computed from `.stage`.
 
