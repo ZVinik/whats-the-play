@@ -161,7 +161,7 @@ describe("Branches", () => {
     for (const k of rows) for (const p of partsOf(t, k)) expect(p.you.length + p.expert.length, `row ${k}`).toBeGreaterThan(0);
   });
 
-  it("a split beat whose sides' lines are identical is one Both column; a footnote sits small below the lines", () => {
+  it("a split beat whose sides' lines are identical is one Both column with no footnote; where they differ, a footnote sits small below the lines", () => {
     const { rows } = render([1, 1, 0], 0, vi.fn(), (x) => {
       x.you[x.beats[3].you].said = x.expert[x.beats[3].expert].said = ["Cast Shock (simulated by Forge's AI)"];
       x.beats[3].tags.you.push(AI_BLOCKS);
@@ -171,8 +171,15 @@ describe("Branches", () => {
     expect(tip.querySelector(".k")!.textContent).toBe("Both");
     expect(tip.textContent).toContain("Cast Shock");
     expect(tip.textContent).not.toContain("simulated by Forge's AI");
-    expect([...tip.querySelectorAll(".note")].map((e) => e.textContent)).toEqual([AI_BLOCKS, AI_CHOICE]);
+    expect(tip.querySelectorAll(".note")).toHaveLength(0);
     expect(tip.querySelector(".facts")?.textContent ?? "").not.toContain(AI_BLOCKS);
+    const split = render([1, 1, 0], 0, vi.fn(), (x) => {
+      x.you[x.beats[3].you].said = ["Cast Shock (simulated by Forge's AI)"];
+      x.expert[x.beats[3].expert].said = ["Cast Bolt"];
+      x.beats[3].tags.you.push(AI_BLOCKS);
+    });
+    const two = hover(split.rows[3]);
+    expect([...two.querySelectorAll(".note")].map((e) => e.textContent)).toEqual([AI_BLOCKS, AI_CHOICE]);
   });
 
   it("a beat's facts follow the heading as one grey line", () => {

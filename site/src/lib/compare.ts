@@ -1,7 +1,7 @@
 import { entries, events } from "./events";
 import type { Label, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
 import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, phaseStep, possessive, slotList, slotOf, SLOT_TEXT, top, type Seat } from "./text";
-import { nodesOf } from "./walk";
+import { applyStep, nodesOf } from "./walk";
 
 export type Decision = {
   kind: "land" | "cast" | "activate" | "attack" | "damage" | "choice";
@@ -224,12 +224,18 @@ function pair(us: Decision[], es: Decision[]): Map<Decision, Decision> {
 const [ATTACKERS, BLOCKERS] = [phaseStep("DECLARE_ATTACKERS"), phaseStep("DECLARE_BLOCKERS")];
 const phaseOf = (n: PuzzleNode) => phaseStep(n.phase ?? n.state.phase);
 
-// Blocks are compared as cards, not node IDs, so a different land tapped earlier doesn't make them differ. Only a
-// node at the Blockers step or later counts: the declare-attackers priority node can show attackers with `blockers: []`
-// before any block exists.
-function blocksOf(nodes: PuzzleNode[], attack: Decision): string {
-  const v = nodes.slice(attack.step + 1).find((x) => phaseOf(x) >= BLOCKERS && x.state.combat.length)?.state;
-  return JSON.stringify(v?.combat.flatMap((c) => c.blockers.map((b) => `${cardKey(v, c.attacker)} < ${cardKey(v, b)}`)).sort() ?? []);
+// Blocks are compared as cards, not node IDs, so a different land tapped earlier doesn't make them differ. A line that ends at its attack has no node past the blocks, only the attack edge's blockers step, so the blocks are read
+// from the steps' views, as the Reveal's footnote reads them from its frames (`blockKey` is the one reading both).
+export const blockKey = (v?: View) => JSON.stringify(v?.combat.flatMap((c) => c.blockers.map((b) => `${cardKey(v, c.attacker)} < ${cardKey(v, b)}`)).sort() ?? []);
+
+// The steps come first; a puzzle whose edges carry none falls back on the first node at the blockers step or later (the
+// declare-attackers node can show attackers with `blockers: []` before any block exists).
+function blocksOf(nodes: PuzzleNode[], path: number[], attack: Decision): string {
+  for (let i = attack.step; i < path.length; i++) {
+    let v = nodes[i].state;
+    for (const s of nodes[i].options.find((o) => o.index === path[i])?.steps ?? []) if (((v = applyStep(v, s)), s.kind === "blockers")) return blockKey(v);
+  }
+  return blockKey(nodes.slice(attack.step + 1).find((x) => phaseOf(x) >= BLOCKERS && x.state.combat.length)?.state);
 }
 
 const minus = (a: string[], b: string[]) => {
@@ -298,7 +304,7 @@ export function realBlocks(p: Puzzle, path: number[]): boolean | null {
   const expert = decisions(p, p.expert_path).find((d) => d.kind === "attack");
   if (!attack || !expert) return null;
   const [mine, theirs] = [path, p.expert_path].map((x) => nodesOf(p, x));
-  return equal(attack, expert) && blocksOf(mine, attack) === blocksOf(theirs, expert) && combatEnd(mine, attack) === combatEnd(theirs, expert);
+  return equal(attack, expert) && blocksOf(mine, path, attack) === blocksOf(theirs, p.expert_path, expert) && combatEnd(mine, attack) === combatEnd(theirs, expert);
 }
 
 const unrecorded = (...ds: Decision[]) => (ds.some((d) => d.ungraded === "uncompared") ? "The real game didn't record this choice" : "Involves a card the real game didn't show");

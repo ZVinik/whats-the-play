@@ -75,9 +75,9 @@ describe("Comparison decision rows", () => {
     const cols = mountChips(discarding(1), [0, 0], (t) => (t.rows[0].why = why));
     expect(cols.length).toBe(2); // the discard, and the held-up row
     const chips = [...cols[0].querySelectorAll(".chip")];
-    expect(chips.map(chipText)).toEqual(["Instructor trigger: Drew Swamp. Discarded Wolf", "Instructor trigger: Drew Swamp. Discarded Swamp"]);
+    expect(chips.map(chipText)).toEqual(["Instructor's trigger: Drew Swamp; Discarded Wolf", "Instructor's trigger: Drew Swamp; Discarded Swamp"]);
     expect(chips.map((c) => c.querySelector(".who")!.textContent)).toEqual(["You", "Expert"]);
-    expect(chips[0].querySelector(".src")!.textContent).toBe("Instructor trigger");
+    expect(chips[0].querySelector(".src")!.textContent).toBe("Instructor's trigger");
     expect(cols[0].querySelector(".result")!.textContent).toBe("Different");
     expect(target.textContent!.split("Not Counted").length - 1).toBe(1);
     expect(cols[0].querySelector(".why")!.textContent).toBe(why);
@@ -89,7 +89,7 @@ describe("Comparison decision rows", () => {
     expect(both.length).toBe(1);
     expect(both[0].classList.contains("both")).toBe(true);
     expect(both[0].querySelector(".who")!.textContent).toBe("Both");
-    expect(chipText(both[0])).toBe("Instructor trigger: Drew Swamp. Discarded Wolf");
+    expect(chipText(both[0])).toBe("Instructor's trigger: Drew Swamp; Discarded Wolf");
     expect(cols[0].querySelector(".result")!.textContent).toBe("Same");
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
     expect(style).toMatch(/\.chip\.both\s*\{[^}]*grid-row:\s*span 2/);
@@ -99,7 +99,7 @@ describe("Comparison decision rows", () => {
     const cols = mountChips(discarding(0, true), [0, 1]);
     expect(cols[0].querySelector(".result")!.textContent).toBe("Same");
     expect(cols[0].querySelector(".chip.both")).toBeNull();
-    expect([...cols[0].querySelectorAll(".chip")].map(chipText)).toEqual(["Instructor trigger: Drew Swamp. Discarded Swamp", "Instructor trigger: Drew Swamp. Discarded Wolf"]);
+    expect([...cols[0].querySelectorAll(".chip")].map(chipText)).toEqual(["Instructor's trigger: Drew Swamp; Discarded Swamp", "Instructor's trigger: Drew Swamp; Discarded Wolf"]);
   });
 
   it("the opponent's cards keep the opponent's and no chip says your; an Adventure face cast names the face", () => {

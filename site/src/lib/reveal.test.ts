@@ -273,7 +273,7 @@ describe("stops", () => {
 
   it("stops where the plays differ, at the merge and the end, not where only the boards' differences change", () => {
     const x = lines();
-    expect(x.beats.map((b) => b.pause)).toEqual(["stop", "stop", "stop", "hold", "step", "stop"]);
+    expect(x.beats.map((b) => b.pause)).toEqual(["stop", "stop", "stop", "hold", "stop"]); // the empty end beat is dropped, the one before it ends the playback
     expect(x.beats[3].notes).toEqual([]); // main 2: the boards differ here as they did a beat before
   });
 
@@ -281,8 +281,7 @@ describe("stops", () => {
     const x = lines();
     expect(x.beats[2].notes).toEqual(["Main 1"]);
     expect(partsOf(x, 2)).toEqual([{ you: [], expert: ["Grizzly Bears resolves: Grizzly Bears entered the battlefield"], both: false }]); // your board holds, so it says nothing new
-    expect(x.beats[5].notes).toEqual(["End step"]); // neither side's frame says anything
-    expect(partsOf(x, 5)).toEqual([]);
+    expect(x.beats).toHaveLength(5); // the end step adds nothing the beat before it didn't (Amendment 17)
     const joined = t(fixture.expert_path).beats.slice(0, -1).filter((b) => b.pause === "stop");
     expect(joined.length).toBeGreaterThan(0);
     for (const b of joined) expect(b.notes.join()).not.toMatch(/^You:|The expert:/);
@@ -627,8 +626,8 @@ describe("rowSaid", () => {
   it("the discard-trigger shape: the trigger is the cause once, the combat draw comes first, then the discard", () => {
     const x = timeline(discarding(), [0, 0]);
     const d = row(x).you!;
-    expect(rowSaid(x, "you", d)).toEqual({ cause: "Instructor trigger", lines: ["Drew Swamp", "Discarded Wolf"] });
-    expect(saidText(rowSaid(x, "you", d))).toBe("Instructor trigger: Drew Swamp. Discarded Wolf");
+    expect(rowSaid(x, "you", d)).toEqual({ cause: "Instructor's trigger", lines: ["Drew Swamp", "Discarded Wolf"] });
+    expect(saidText(rowSaid(x, "you", d))).toBe("Instructor's trigger: Drew Swamp; Discarded Wolf");
   });
 
   it("two discards of one trigger differ only in the card, and the opponent's trigger keeps its controller", () => {
@@ -637,7 +636,7 @@ describe("rowSaid", () => {
     expect(rowSaid(x, "you", r.you!).lines).toEqual(["Drew Swamp", "Discarded Swamp"]);
     expect(rowSaid(x, "expert", r.expert!).lines).toEqual(["Drew Swamp", "Discarded Wolf"]);
     const o = timeline(discarding(false, "opponent"), [0, 0]);
-    expect(rowSaid(o, "you", row(o).you!).cause).toBe("The opponent's Instructor trigger");
+    expect(rowSaid(o, "you", row(o).you!).cause).toBe("The opponent's Instructor's trigger");
   });
 
   it("stops at the end of its item's resolution frame: a later life change is not pulled under the cause", () => {
@@ -650,7 +649,7 @@ describe("rowSaid", () => {
       rows: [],
       starts: { you: [1], expert: [] },
     } as unknown as Timeline;
-    expect(rowSaid(x, "you", d)).toEqual({ cause: "Bilbo trigger", lines: ["Drew X", "Discarded Y"] });
+    expect(rowSaid(x, "you", d)).toEqual({ cause: "Bilbo's trigger", lines: ["Drew X", "Discarded Y"] });
   });
 
   it("a choice made inside a cast that no line shows is added in the past tense", () => {
@@ -922,8 +921,21 @@ describe("Amendment 16: the hover reads as play", () => {
     const x = one(["Crude's trigger resolves (simulated by Forge's AI)", "Goblin died"], ["Crude's trigger resolves", "Goblin died"], true);
     expect(hoverOf(x, 0).parts[0].you).toEqual(["Crude's trigger resolves: Goblin died"]);
     expect(hoverOf(x, 0).parts[0].both).toBe(true); // the suffix was the only difference
-    expect(hoverOf(x, 0).footnotes).toEqual([AI_CHOICE]);
     expect(hoverOf(one(["Crude's trigger resolves"], [], true), 0).footnotes).toEqual([]);
+  });
+
+  // Amendment 17, item 2: a footnote explains a difference between the sides, so it never sits under a Both column.
+  it("A17-2: a footnote shows only when the sides' lines differ", () => {
+    const same = one(["Crude's trigger resolves (simulated by Forge's AI)"], ["Crude's trigger resolves"], true, undefined, { you: [AI_BLOCKS], expert: [] });
+    expect(hoverOf(same, 0).footnotes).toEqual([]);
+    const differ = one(["Crude's trigger resolves (simulated by Forge's AI)", "Goblin died"], ["Crude's trigger resolves"], true, undefined, { you: [AI_BLOCKS], expert: [] });
+    expect(hoverOf(differ, 0).footnotes).toEqual([AI_BLOCKS, AI_CHOICE]);
+  });
+
+  it("A17-1: the Combat damage line is the heading's, so it isn't repeated in the lines", () => {
+    expect(partsOf(one(["Combat damage", "The opponent: 20 → 19", "Bilbo's trigger"], [], false), 0)[0].you).toEqual(["The opponent: 20 → 19", "Bilbo's trigger"]);
+    expect(partsOf(one(["First-strike damage", "The opponent: 20 → 18"], [], false), 0)[0].you).toEqual(["The opponent: 20 → 18"]);
+    expect(partsOf(one(["Combat damage"], [], false), 0)).toEqual([]);
   });
 
   describe("4: the blocks footnote", () => {
@@ -1001,6 +1013,29 @@ describe("Amendment 16: the hover reads as play", () => {
       dropEmpty(x);
       const heads = x.beats.map((_, i) => hoverOf(x, i).head);
       expect(heads).toEqual(["Untap", "Draw", "Main 1", "Beginning of combat", "Declare attackers", "Combat damage", "Main 2", "Cleanup"]);
+    });
+
+    // Amendment 17, item 3.
+    it("A17-3: the last beat goes when it adds no line and no fact and the beat before is in the same step", () => {
+      const x = made();
+      x.you.push(lf("CLEANUP")), x.expert.push(lf("CLEANUP"));
+      x.beats.push({ ...x.beats[9], you: 10, expert: 10, pause: "stop", rows: [] });
+      x.beats[9].pause = "step";
+      dropEmpty(x);
+      expect(x.beats.map((b) => b.you).at(-1)).toBe(9);
+      expect(x.beats.at(-1)!.pause).toBe("stop");
+    });
+
+    it("A17-3: the last beat stays when it has a line or a fact, or is alone in its step", () => {
+      const lined = made();
+      lined.you.push(lf("CLEANUP", undefined, { said: ["Attercop's +1/+1 ends"] })), lined.expert.push(lf("CLEANUP"));
+      lined.beats.push({ ...lined.beats[9], you: 10, expert: 10, pause: "stop", rows: [] });
+      expect(dropEmpty(lined).beats.at(-1)!.you).toBe(10);
+      const locked = made();
+      locked.you.push(lf("CLEANUP")), locked.expert.push(lf("CLEANUP"));
+      locked.beats.push({ ...locked.beats[9], you: 10, expert: 10, pause: "stop", rows: [], tags: { you: [LOCKED], expert: [] } });
+      expect(dropEmpty(locked).beats.at(-1)!.you).toBe(10);
+      expect(dropEmpty(made()).beats.at(-1)!.you).toBe(9);
     });
 
     it("timeline drops a main 1 entry beat that nothing happens on", () => {

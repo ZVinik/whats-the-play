@@ -1,4 +1,4 @@
-import { compare, decisions, endKey, type Decision, type Row } from "./compare";
+import { blockKey, compare, decisions, endKey, type Decision, type Row } from "./compare";
 import { AI_CHOSE, boundaryStep, frames, logLines, pausesAfter, type Frame } from "./play";
 import type { Puzzle, PuzzleNode } from "./puzzle";
 import { cap, cardKey, describeKey, phaseStep, slotOf, SLOT_ORDER, STEPS } from "./text";
@@ -209,8 +209,8 @@ export function stepOf(fs: LineFrame[]) {
 const CAUSE = /^(?:Cast|Activated) |^The opponent (?:casts|activates) | resolves$| trigger$|^(?:Combat|First-strike) damage$/;
 const OPENS = /^(?:Cast|Activated) /;
 const DEATH_OR_LIFE = / (?:died|left the battlefield)$|: \d+ → \d+$/;
-// "Bilbo's trigger resolves" and "Bilbo's trigger" are "Bilbo trigger"; a spell's "Shock resolves" is "Shock".
-const causeOf = (l: string) => l.replace(/'s? (trigger|ability)(?: resolves)?$/, " $1").replace(/ resolves$/, "");
+// "Bilbo's trigger resolves" and "Bilbo's trigger" are both "Bilbo's trigger"; a spell's "Shock resolves" is "Shock".
+const causeOf = (l: string) => l.replace(/ resolves$/, "");
 
 export type Said = { cause: string; lines: string[] };
 
@@ -266,7 +266,7 @@ export function rowSaid(t: Timeline, side: Side, d: Decision): Said {
   return { cause, lines };
 }
 
-export const saidText = ({ cause, lines }: Said) => cause + (lines.length ? `: ${lines.join(". ")}` : "");
+export const saidText = ({ cause, lines }: Said) => cause + (lines.length ? `: ${lines.join("; ")}` : "");
 
 // What the graph's hover shows for beat `i`: the lines each side newly has on that beat, nothing more (user, 2026-11-09). A row
 // describes a whole play and a beat one moment of it, so the hover reads the frames' own lines and never the table's rows or
@@ -280,6 +280,9 @@ export const AI_CHOICE = "Forge's AI made the opponent's choice here";
 
 // The play log's "Blocks simulated by Forge's AI" line is the beat's SIMULATED tag, which grading reads; the hover says it as a footnote.
 const fresh = (t: Timeline, i: number, side: Side) => (i && t.beats[i][side] === t.beats[i - 1][side] ? [] : t[side][t.beats[i][side]].said.filter((l) => !l.startsWith(SIMULATED)));
+
+// The heading already says "Combat damage" (user, 2026-11-09); `said` keeps the line because the chips' rows end at it.
+const STEP_LINE = /^(?:Combat|First-strike) damage$/;
 
 // A resolution leads with its cause, then its effects in order: the draw a folded choice shows before the resolve line comes
 // after it. A cast stays its own line. Every resolve line in the frame starts its own group.
@@ -296,7 +299,7 @@ function led(lines: string[]): string[] {
 export function partsOf(t: Timeline, i: number): Part[] {
   const b = t.beats[i];
   const before = !t.beats.slice(0, i + 1).some((x) => x.split);
-  const [you, expert] = SIDES.map((side) => [...led(fresh(t, i, side).map((l) => (l.endsWith(AI_CHOSE) ? l.slice(0, -AI_CHOSE.length) : l))), ...b.captions[side].filter((c) => c === NO_ATTACKERS)]);
+  const [you, expert] = SIDES.map((side) => [...led(fresh(t, i, side).filter((l) => !STEP_LINE.test(l)).map((l) => (l.endsWith(AI_CHOSE) ? l.slice(0, -AI_CHOSE.length) : l))), ...b.captions[side].filter((c) => c === NO_ATTACKERS)]);
   if (!you.length && !expert.length) return [];
   return [{ you, expert: before ? you : expert, both: before || JSON.stringify(you) === JSON.stringify(expert) }];
 }
@@ -313,12 +316,13 @@ export function hoverOf(t: Timeline, i: number) {
   const head = name === STEPS[ATTACKERS].arena && !parts.length && (!i || stepName(t, i - 1).name !== name) ? STEPS[BEGIN].arena : name;
   const b = t.beats[i];
   const facts = [...new Set([...b.notes, ...b.tags.you, ...b.tags.expert])].filter((f) => f !== name && f !== head && !HIDDEN.has(f));
-  const footnotes = [...(b.tags.you.includes(AI_BLOCKS) ? [AI_BLOCKS] : []), ...(SIDES.some((s) => fresh(t, i, s).some((l) => l.endsWith(AI_CHOSE))) ? [AI_CHOICE] : [])];
+  // A footnote explains how a side differs from the other, so a Both column has none (user, 2026-11-09).
+  const footnotes = parts.some((p) => p.both) ? [] : [...(b.tags.you.includes(AI_BLOCKS) ? [AI_BLOCKS] : []), ...(SIDES.some((s) => fresh(t, i, s).some((l) => l.endsWith(AI_CHOSE))) ? [AI_CHOICE] : [])];
   return { head, facts, parts, footnotes };
 }
 
 // A beat where neither side has a new line and the board is a main phase's entry says nothing the beat before didn't, so it
-// goes, with its graph dot (user, 2026-11-09). Kept: the first and last beats, the beat the lines part on, any beat with a
+// goes, with its graph dot (user, 2026-11-09). Kept: the first beat, the last unless it adds nothing (see below), the beat the lines part on, any beat with a
 // note or a lock-in, and every other empty step (the board before attackers). Rows that landed on a dropped beat move to the
 // next kept one, a stop.
 const MAINS = [phaseStep("MAIN1"), phaseStep("MAIN2")];
@@ -327,7 +331,11 @@ export function dropEmpty(t: Timeline): Timeline {
   const kept: Beat[] = [];
   let carried: Column[] = [];
   t.beats.forEach((b, i) => {
-    const entry = i > 0 && i < t.beats.length - 1 && i !== split && !b.notes.length && !b.tags.you.includes(LOCKED) && MAINS.includes(stepName(t, i).step) && stepName(t, i - 1).step !== stepName(t, i).step && !partsOf(t, i).length;
+    const last = i === t.beats.length - 1;
+    // The last beat is kept only when it adds a line, a fact or a row, or is the only beat of its step (user, 2026-11-09).
+    // The beat before then ends the playback, so it is the stop.
+    if (last && i > 0 && stepName(t, i - 1).step === stepName(t, i).step && !partsOf(t, i).length && !hoverOf(t, i).facts.length && !b.rows.length && !carried.length) return void (kept.at(-1)!.pause = "stop");
+    const entry = i > 0 && !last && i !== split && !b.notes.length && !b.tags.you.includes(LOCKED) && MAINS.includes(stepName(t, i).step) && stepName(t, i - 1).step !== stepName(t, i).step && !partsOf(t, i).length;
     if (entry) return void carried.push(...b.rows);
     if (carried.length) [b.rows, b.pause, carried] = [[...carried, ...b.rows], "stop", []];
     kept.push(b);
@@ -339,7 +347,7 @@ export function dropEmpty(t: Timeline): Timeline {
 // Who blocked what, by card, as the first blockers step shows it; none when the line has no such step.
 const blocksIn = (fs: LineFrame[]) => {
   const v = fs.find((f) => [f.step, ...(f.merged ?? [])].some((s) => s?.kind === "blockers"))?.view;
-  return JSON.stringify(v?.combat.flatMap((c) => c.blockers.map((b) => `${cardKey(v, c.attacker)} < ${cardKey(v, b)}`)).sort() ?? []);
+  return blockKey(v);
 };
 
 const optionAt = (n: PuzzleNode, index: number) => n.options.find((o) => o.index === index);

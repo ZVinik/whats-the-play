@@ -67,11 +67,11 @@
         <span class="step">{stepOf(row[sides[0]])}</span>
         <!-- A Same row whose sides read alike is one chip across both chip rows; an alike pick or a different draw keeps two. -->
         {#if row.status === "same" && !half && said[0] && said[1] && saidText(said[0]) === saidText(said[1])}
-          <div class="chip both {row.status}"><span class="who">Both</span><span class="src">{said[0].cause}</span>{said[0].lines.length ? `: ${said[0].lines.join(". ")}` : ""}</div>
+          <div class="chip both {row.status}"><span class="who">Both</span><span class="src">{said[0].cause}</span>{said[0].lines.length ? `: ${said[0].lines.join("; ")}` : ""}</div>
         {:else}
           {#each SIDES as [side, label], k}
             <div class="chip {side} {row.status}" class:none={!said[k]}>
-              <span class="who">{label}</span>{#if said[k]}<span class="src">{said[k].cause}</span>{said[k].lines.length ? `: ${said[k].lines.join(". ")}` : ""}{:else}—{/if}
+              <span class="who">{label}</span>{#if said[k]}<span class="src">{said[k].cause}</span>{said[k].lines.length ? `: ${said[k].lines.join("; ")}` : ""}{:else}—{/if}
             </div>
           {/each}
         {/if}

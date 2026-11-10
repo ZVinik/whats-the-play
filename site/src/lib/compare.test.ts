@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
 import { compare, decisions, endSummary, realBlocks, type Row } from "./compare";
-import type { Label, Puzzle, PuzzleNode } from "./puzzle";
+import type { Label, Puzzle, PuzzleNode, RunStep } from "./puzzle";
 
 // The expert's line: Mountain A, Shock at Bears C (pay Mountain 11), Fae Adventurer and its trigger at Bears C,
 // attack with Bears A and Giant, Giant's damage to Bears C, end turn. Variants below change single steps.
@@ -1057,5 +1057,22 @@ describe("simulated blocks that match the real ones count as real", () => {
       n.options[0] = { ...n.options[0], label: { action: "cast", card: ELK } };
       expect(compare(p, path).rows.find((x) => x.status === "only_you")).toMatchObject({ counted: true });
     });
+  });
+});
+
+describe("real blocks are read from the steps", () => {
+  it("a line that ends at its attack has its blocks only in the attack edge's steps; different ones are simulated", () => {
+    const [A, W, W2] = [4, 30, 31];
+    const board = (phase: string) => view({ phase, expert: { battlefield: [card(A, "Bears")] }, opponent: { battlefield: [card(W, "Wolf"), card(W2, "Elk")] } });
+    const p = puzzle(
+      [node(0, "attackers", board("BEGIN_COMBAT"), [[0, { attackers: [A] }, 1], [1, { attackers: [A] }, 1]]), node(1, "end", board("COMBAT_END"))],
+      { expert_path: [0] },
+    );
+    const blockedBy = (id: number): RunStep[] => [{ kind: "blockers", diff: { phase: "DECLARE_BLOCKERS", combat: [{ attacker: A, blockers: [id] }] } }];
+    p.nodes[0].options[0].steps = blockedBy(W);
+    p.nodes[0].options[1].steps = blockedBy(W2);
+    expect(realBlocks(p, [1])).toBe(false);
+    p.nodes[0].options[1].steps = blockedBy(W);
+    expect(realBlocks(p, [1])).toBe(true);
   });
 });

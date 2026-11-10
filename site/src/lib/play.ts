@@ -2,30 +2,11 @@ import { blocksStep, decisions, realBlocks } from "./compare";
 import { steps as notes } from "./events";
 import type { Option, Puzzle, PuzzleNode, RunStep, StackItem, View, ViewCard } from "./puzzle";
 import { cap, cardName, find, firingText, phaseStep, possessive, SEATS, STEPS, top, ZONES } from "./text";
-import { nodesOf } from "./walk";
+import { applyStep, nodesOf } from "./walk";
 
 export type { Diff, RunStep } from "./puzzle";
 
-// A step's view is the one before it with the diff's keys replaced, so the stored form stays small. A bare ID is a card
-// unchanged from `before`, looked up across both players' zones, library included: a node's state keeps named library
-// cards. Mirrors pipeline/src/wtp/puzzle.py `apply_step`.
-export function applyStep(before: View, s: RunStep): View {
-  const known = new Map<number, ViewCard>(SEATS.flatMap((seat) => ZONES.flatMap((zone) => before[seat][zone])).map((c) => [c.id, c]));
-  const { expert: _e, opponent: _o, ...top } = s.diff;
-  const out: View = { ...before, ...top };
-  for (const seat of SEATS) {
-    const { hand, battlefield, graveyard, exile, ...whole } = s.diff[seat] ?? {};
-    const zones = Object.entries({ hand, battlefield, graveyard, exile }).flatMap(([zone, list]) =>
-      list ? [[zone, list.map((c) => (typeof c === "number" ? known.get(c) ?? fail(c) : c))]] : [],
-    );
-    out[seat] = { ...before[seat], ...whole, ...Object.fromEntries(zones) };
-  }
-  return out;
-}
-
-function fail(id: number): never {
-  throw new Error(`a step names card ${id}, which the view before it lacks`);
-}
+export { applyStep };
 
 // `edge` is the path position of the option the frame belongs to (-1: the root's own run). `final` is a node's own
 // state: a merged node's view may come from another run with other IDs, so it is never derived from the steps. `merged`

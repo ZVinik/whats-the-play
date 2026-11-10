@@ -1,6 +1,27 @@
 import type { Frame } from "./play";
-import type { Option, Puzzle, PuzzleNode, View } from "./puzzle";
-import { isCreature } from "./text";
+import type { Option, Puzzle, PuzzleNode, RunStep, View, ViewCard } from "./puzzle";
+import { isCreature, SEATS, ZONES } from "./text";
+
+// A step's view is the one before it with the diff's keys replaced, so the stored form stays small. A bare ID is a card
+// unchanged from `before`, looked up across both players' zones, library included: a node's state keeps named library
+// cards. Mirrors pipeline/src/wtp/puzzle.py `apply_step`.
+export function applyStep(before: View, s: RunStep): View {
+  const known = new Map<number, ViewCard>(SEATS.flatMap((seat) => ZONES.flatMap((zone) => before[seat][zone])).map((c) => [c.id, c]));
+  const { expert: _e, opponent: _o, ...top } = s.diff;
+  const out: View = { ...before, ...top };
+  for (const seat of SEATS) {
+    const { hand, battlefield, graveyard, exile, ...whole } = s.diff[seat] ?? {};
+    const zones = Object.entries({ hand, battlefield, graveyard, exile }).flatMap(([zone, list]) =>
+      list ? [[zone, list.map((c) => (typeof c === "number" ? known.get(c) ?? fail(c) : c))]] : [],
+    );
+    out[seat] = { ...before[seat], ...whole, ...Object.fromEntries(zones) };
+  }
+  return out;
+}
+
+function fail(id: number): never {
+  throw new Error(`a step names card ${id}, which the view before it lacks`);
+}
 
 type Reveal = "blocks" | "library";
 
