@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
-import { endKey } from "./compare";
+import { endKey, type Decision } from "./compare";
 import { applyStep, logLines, type Diff, type RunStep } from "./play";
 import type { Option, Puzzle, View } from "./puzzle";
-import { beatOf, frameOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, SIMULATED, says, stepOf, timeline, UNTIMED, type LineFrame, type Timeline } from "./reveal";
+import { beatOf, frameOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, partsOf, rowSaid, saidText, seatless, SIMULATED, stepOf, timeline, UNTIMED, type LineFrame, type Timeline } from "./reveal";
 import { phaseStep } from "./text";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
@@ -48,6 +48,7 @@ const lf = (phase: string, kind?: RunStep["kind"], extra: Partial<LineFrame> = {
   ...(kind && { step: step(kind, {}) }),
   pause: "step",
   caption: [],
+  said: [],
   ...extra,
 });
 
@@ -209,8 +210,8 @@ describe("timeline", () => {
     const x = t([1, 1, 0]); // Mountain, then pass instead of Shock, then no attack
     expect(sides(x)).toEqual([[0, 0, false], [1, 1, false], [1, 2, true], [2, 3, true], [2, 4, true], [3, 5, true]]);
     expect(x.beats[2].pause).toBe("stop");
-    expect(x.beats[2].notes[0]).toMatch(/^You: .*\. The expert: .*Shock/);
-    expect(x.beats[2].notes.join("\n")).toMatch(/^Only the expert: Cast .*Shock/m);
+    expect(x.beats[2].rows.map((r) => r.status)).toEqual(["only_expert"]);
+    expect(x.beats[2].rows[0].expert!.name).toMatch(/Shock/);
   });
 
   it("opens joined on a puzzle with an opening run", () => {
@@ -223,7 +224,9 @@ describe("timeline", () => {
   it("splits on an order swap, names both moves, and merges where the lines meet", () => {
     const x = t([0, 2, 0, 0, 0, 0, 0, 0, 2, 0, 0]); // Shock, then Mountain: both reach node 9
     expect(sides(x)).toEqual([[0, 0, false], [1, 1, true], [2, 2, false], [3, 3, false], [4, 4, false], [5, 5, false]]);
-    expect(x.beats[1].notes[0]).toMatch(/^You: .*Shock.*\. The expert: .*Mountain/);
+    // Swapped plays are Same rows, which land on no beat: the split beat says what each side did from its captions.
+    expect(x.beats[1].rows).toEqual([]);
+    expect(partsOf(x, 1)).toEqual([{ cause: "Main 1", you: [expect.stringMatching(/^Cast .*Shock/), expect.any(String)], expert: ["Mountain entered the battlefield"], both: false }]);
     expect(x.beats[2].notes).toEqual([MERGED]);
   });
 
@@ -259,7 +262,7 @@ describe("stops", () => {
       const x = t(path);
       const stops = x.beats.filter((b) => b.pause === "stop");
       expect(stops.length).toBeGreaterThan(0);
-      for (const b of stops) expect(b.notes.length, path.join()).toBeGreaterThan(0);
+      for (const b of stops) expect(b.notes.length + b.rows.length, path.join()).toBeGreaterThan(0);
     }
   });
 
@@ -274,8 +277,10 @@ describe("stops", () => {
 
   it("states a stop no rule spoke for as what the side that moved did, or the step it is in", () => {
     const x = lines();
-    expect(x.beats[2].notes).toEqual(["The expert: Grizzly Bears resolves"]); // your board holds, so it is left out
+    expect(x.beats[2].notes).toEqual(["Main 1"]);
+    expect(partsOf(x, 2)).toEqual([{ cause: "Main 1", you: [], expert: ["Grizzly Bears resolves", "Grizzly Bears entered the battlefield"], both: false }]); // your board holds, so it says nothing new
     expect(x.beats[5].notes).toEqual(["End step"]); // neither side's frame says anything
+    expect(partsOf(x, 5)).toEqual([]);
     const joined = t(fixture.expert_path).beats.slice(0, -1).filter((b) => b.pause === "stop");
     expect(joined.length).toBeGreaterThan(0);
     for (const b of joined) expect(b.notes.join()).not.toMatch(/^You:|The expert:/);
@@ -355,21 +360,22 @@ describe("review fixes", () => {
     const row = x.rows.find((r) => r.you?.kind === "attack")!;
     expect(row.status).toBe("different");
     const board = beatOf(x, "you", 8); // the decision board; the note waits for the attack's own first frame
-    const i = x.beats.findIndex((b) => b.notes.includes(row.note!));
+    const i = x.beats.findIndex((b) => b.rows.includes(row));
     expect(i).toBeGreaterThan(board);
-    // The sides reach the attack on different beats; the row's note shows once, on the earlier.
-    expect(x.beats.filter((b) => b.notes.includes(row.note!))).toHaveLength(1);
-    expect(x.beats[board].notes).not.toContain(row.note);
+    // The sides reach the attack on different beats; the row shows once, on the earlier.
+    expect(x.beats.filter((b) => b.rows.includes(row))).toHaveLength(1);
+    expect(x.beats[board].rows).not.toContain(row);
     expect(x.beats[i].pause).toBe("stop");
-    expect(x.beats[0].notes).not.toContain(row.note);
+    expect(x.beats[0].rows).not.toContain(row);
+    expect(x.beats.flatMap((b) => b.notes)).not.toContain(row.note);
   });
 
   it("says what each side cast on the beat where the plays show, never on the joined decision board before it", () => {
     const x = t([1, 1, 0]);
     const first = x.beats.findIndex((b) => b.split);
-    expect(x.beats[first].notes[0]).toMatch(/^You: .*\. The expert: /);
-    expect(x.beats[first].notes.join("\n")).toMatch(/^Only the expert: Cast .*Shock/m);
-    expect(x.beats[first - 1].notes.join("\n")).not.toMatch(/^(You: |Only )/m);
+    expect(x.beats[first].rows.map((r) => r.status)).toEqual(["only_expert"]);
+    expect(partsOf(x, first)[0].cause).toMatch(/^Cast .*Shock/);
+    expect(x.beats[first - 1].rows).toEqual([]);
   });
 
   it("keeps the decision board joined where both lines still show it, and splits at the first frame that differs", () => {
@@ -452,19 +458,25 @@ describe("a decision board that shows nothing new", () => {
   });
 });
 
-describe("the fallback note", () => {
-  const frame = (...caption: string[]) => lf("MAIN1", undefined, { caption });
+// A beat no row speaks for shows each side's new caption lines under its step, one column when the board is joined.
+describe("the part of a beat with no row", () => {
   const tl = (you: string[], expert: string[], split: boolean) =>
-    ({ you: [frame(...you)], expert: [frame(...expert)], beats: [{ you: 0, expert: 0, split, pause: "stop", notes: [], tags: { you: [], expert: [] }, captions: { you: [], expert: [] } }], rows: [] }) as Timeline;
+    ({
+      you: [lf("MAIN1", undefined, { said: you })],
+      expert: [lf("MAIN1", undefined, { said: expert })],
+      beats: [{ you: 0, expert: 0, split, pause: "stop", rows: [], notes: [], tags: { you: [], expert: [] }, captions: { you: [], expert: [] } }],
+      rows: [],
+      starts: { you: [], expert: [] },
+    }) as Timeline;
 
-  it("picks the cast or resolve caption, drops the player's voice on a split beat, and never takes a life line", () => {
-    expect(says(tl(["You cast Ravening Warg"], ["Pinecone Strike resolves"], true), 0)).toBe("You: Cast Ravening Warg. The expert: Pinecone Strike resolves");
-    expect(says(tl(["Draw"], ["You: 20 → 16", "Your Goblin Army attacks"], true), 0)).toBe("You: Draw. The expert: Goblin Army attacks");
-    expect(says(tl([], ["The opponent casts Shock"], true), 0)).toBe("The expert: The opponent casts Shock");
+  it("gives each side its lines on a split beat, and says nothing for a side that did nothing new", () => {
+    expect(partsOf(tl(["Cast Ravening Warg"], ["Pinecone Strike resolves"], true), 0)).toEqual([{ cause: "Main 1", you: ["Cast Ravening Warg"], expert: ["Pinecone Strike resolves"], both: false }]);
+    expect(partsOf(tl([], ["Shock resolves"], true), 0)[0]).toMatchObject({ you: [], expert: ["Shock resolves"] });
+    expect(partsOf(tl([], [], true), 0)).toEqual([]);
   });
 
-  it("leaves a joined beat's caption as it is", () => {
-    expect(says(tl(["Your Goblin Army attacks"], [], false), 0)).toBe("Your Goblin Army attacks");
+  it("is one Both of you column on a joined beat", () => {
+    expect(partsOf(tl(["Goblin Army attacks"], [], false), 0)).toEqual([{ cause: "Main 1", you: ["Goblin Army attacks"], expert: ["Goblin Army attacks"], both: true }]);
   });
 
   it("tags a beat once however many untimed plays cover it", () => {
@@ -478,17 +490,17 @@ describe("the fallback note", () => {
 // Final review fixes. A trigger that draws, then stops for a discard; the discard's two choices end in the same turn.
 const swamp = card(5, "Swamp", { power: 0, toughness: 0 });
 const pup = card(6, "Wolf");
-function discarding(same = false) {
+function discarding(same = false, owner: "expert" | "opponent" = "expert") {
   const p = puzzle(
     [
       node(0, "priority", view({ expert: { library_count: 31, hand: [pup] } }), [[0, { action: "pass" }, 1]]),
-      node(1, "discard", view({ stack: [item("Instructor")], expert: { hand: [swamp, pup] } }), [[0, { card: 6 }, 2], [1, { card: 5 }, 3]]),
+      node(1, "discard", view({ stack: [item("Instructor", [], owner)], expert: { hand: [swamp, pup] } }), [[0, { cards: [6] }, 2], [1, { cards: [5] }, 3]]),
       node(2, "end", view({ expert: { hand: [swamp], graveyard: [pup] } })),
       node(3, "end", view({ expert: { hand: [pup], graveyard: [swamp] } })),
     ],
     { expert_path: [0, 0] },
   );
-  p.nodes[0].options[0].steps = [step("trigger", { stack: [item("Instructor")] }, { card: 9, fired: { player: "expert", card: "Instructor" } })];
+  p.nodes[0].options[0].steps = [step("trigger", { stack: [item("Instructor", [], owner)] }, { card: 9, fired: { player: owner, card: "Instructor" } })];
   // `same`: a step both choices share runs first, so the decision's first run frame is the same on both lines.
   const [a, b] = [{ expert: { hand: [swamp], graveyard: [pup] } }, { expert: { hand: [pup], graveyard: [swamp] } }];
   const lead = same ? [step("phase", { stack: [] }, { phase: "MAIN1" })] : [];
@@ -506,8 +518,8 @@ describe("final fixes: captions", () => {
 
   it("puts a note once, on the split beat, when the decision's first run frame is the same on both sides", () => {
     const x = timeline(discarding(true), [0, 1]);
-    const note = x.rows.find((r) => r.status === "different")!.note;
-    expect(x.beats.map((b, i) => (b.notes.includes(note) ? i : -1)).filter((i) => i >= 0)).toEqual([x.beats.findIndex((b) => b.split)]);
+    const row = x.rows.find((r) => r.status === "different")!;
+    expect(x.beats.map((b, i) => (b.rows.includes(row) ? i : -1)).filter((i) => i >= 0)).toEqual([x.beats.findIndex((b) => b.split)]);
   });
 });
 
@@ -555,21 +567,15 @@ describe("final fixes: skip captions", () => {
 describe("final fixes: notes", () => {
   it("puts a no-attack decision's note on the attackers beat, once, not again in main 2", () => {
     const x = timeline(noAttack(), [1]);
-    const note = x.rows.find((r) => r.status === "different")!.note;
-    expect(x.beats.map((b, i) => (b.notes.includes(note) ? i : -1)).filter((i) => i >= 0)).toEqual([1]);
+    const row = x.rows.find((r) => r.status === "different")!;
+    expect(x.beats.map((b, i) => (b.rows.includes(row) ? i : -1)).filter((i) => i >= 0)).toEqual([1]);
   });
 
-  it("drops the You/The expert line from a split beat whose row note names both moves", () => {
+  it("a split beat with a row carries no You/The expert note: the row says it", () => {
     const x = timeline(noAttack(), [1]);
-    expect(x.beats[1].notes).toEqual(["Expert: your Grizzly Bears; you: no attack"]);
-  });
-
-  it("says a stop where both sides did the same action once, and capitalises after the voice", () => {
-    const fr = (...caption: string[]) => lf("MAIN1", undefined, { caption });
-    const tl = (you: string[], expert: string[]) =>
-      ({ you: [fr(...you)], expert: [fr(...expert)], beats: [{ you: 0, expert: 0, split: true, pause: "stop", notes: [], tags: { you: [], expert: [] }, captions: { you: [], expert: [] } }], rows: [] }) as Timeline;
-    expect(says(tl(["You drew Elk"], ["You drew Elk"]), 0)).toBe("Both lines: Drew Elk");
-    expect(says(tl(["You cast Elk"], ["Pinecone resolves"]), 0)).toBe("You: Cast Elk. The expert: Pinecone resolves");
+    expect(x.beats[1].notes).toEqual([]);
+    expect(x.beats[1].rows).toHaveLength(1);
+    expect(partsOf(x, 1)[0]).toMatchObject({ you: ["No attack"], expert: ["Attacked with Grizzly Bears"] });
   });
 
   it("captions the expert's own lines on a merge beat, which the joined board shows once", () => {
@@ -588,5 +594,132 @@ describe("final fixes: casting", () => {
     for (const n of p.nodes.slice(0, 3)) n.state.stack = [item("Other")];
     p.nodes[3].state.stack = [item("Other"), item("Shock", [20])];
     expect(lineFrames(p, [0, 0, 0, 0]).map((f) => f.at)).toEqual([0, 2, undefined, undefined]);
+  });
+});
+
+// Amendment 12: what each side did, in the seatless past tense, as the table's chips and the graph's hover read it.
+describe("seatless", () => {
+  it("turns a leading You <verb> into what the side did, and leaves everything else alone", () => {
+    const said = ["You drew Elk", "You discarded Elk", "You milled Elk", "You cast Shock on Wolf", "You activate Axe's ability", "You play Island", "Your Axe attacks", "The opponent's Wolf died", "You: 20 → 18", "Life: 20 → 18"].map(seatless);
+    expect(said).toEqual(["Drew Elk", "Discarded Elk", "Milled Elk", "Cast Shock on Wolf", "Activated Axe's ability", "Played Island", "Your Axe attacks", "The opponent's Wolf died", "You: 20 → 18", "Life: 20 → 18"]);
+  });
+});
+
+describe("a frame's seatless lines", () => {
+  it("say the same lines as the caption with the player's cards plain and the leading You in the past tense", () => {
+    const fs = lineFrames(discarding(), [0, 0]);
+    expect(fs.map((f) => f.said.length)).toEqual(fs.map((f) => f.caption.length));
+    expect(fs.flatMap((f) => f.said)).toEqual(expect.arrayContaining(["Drew Swamp", "Instructor's trigger", "Instructor's trigger resolves", "Discarded Wolf"]));
+    expect(fs.flatMap((f) => f.caption)).toContain("You discarded Wolf"); // the play page's wording is untouched
+  });
+});
+
+describe("rowSaid", () => {
+  const row = (x: Timeline) => x.rows.find((r) => r.you)!;
+
+  it("HOB-009's shape: the trigger is the cause once, the combat draw comes first, then the discard", () => {
+    const x = timeline(discarding(), [0, 0]);
+    const d = row(x).you!;
+    expect(rowSaid(x, "you", d)).toEqual({ cause: "Instructor trigger", lines: ["Drew Swamp", "Discarded Wolf"] });
+    expect(saidText(rowSaid(x, "you", d))).toBe("Instructor trigger: Drew Swamp. Discarded Wolf");
+  });
+
+  it("two discards of one trigger differ only in the card, and the opponent's trigger keeps its controller", () => {
+    const x = timeline(discarding(), [0, 1]);
+    const r = x.rows.find((r) => r.status === "different")!;
+    expect(rowSaid(x, "you", r.you!).lines).toEqual(["Drew Swamp", "Discarded Swamp"]);
+    expect(rowSaid(x, "expert", r.expert!).lines).toEqual(["Drew Swamp", "Discarded Wolf"]);
+    const o = timeline(discarding(false, "opponent"), [0, 0]);
+    expect(rowSaid(o, "you", row(o).you!).cause).toBe("The opponent's Instructor trigger");
+  });
+
+  it("stops at the end of its item's resolution frame: a later life change is not pulled under the cause", () => {
+    const d = { kind: "choice", name: "your Bilbo's trigger", phase: "COMBAT_DAMAGE", step: 1, details: [], shown: [], told: ["Discard Y"] } as Decision;
+    const fr = (extra: Partial<LineFrame>) => lf("COMBAT_DAMAGE", undefined, extra);
+    const x = {
+      you: [fr({ at: 1, said: ["Drew X"] }), fr({ decision: 1, said: ["Bilbo's trigger resolves", "Discarded Y"] }), fr({ decision: 1, said: ["Life: 20 → 18"] })],
+      expert: [],
+      beats: [],
+      rows: [],
+      starts: { you: [1], expert: [] },
+    } as unknown as Timeline;
+    expect(rowSaid(x, "you", d)).toEqual({ cause: "Bilbo trigger", lines: ["Drew X", "Discarded Y"] });
+  });
+
+  it("a choice made inside a cast that no line shows is added in the past tense", () => {
+    const d = { kind: "cast", name: "your Elk", phase: "MAIN1", step: 0, details: [], shown: [], told: ["Discard Wolf", "Sacrifice Bears"] } as Decision;
+    const x = { you: [lf("MAIN1", undefined, { decision: 0, said: ["Cast Elk"] })], expert: [], beats: [], rows: [], starts: { you: [0], expert: [] } } as unknown as Timeline;
+    expect(rowSaid(x, "you", d)).toEqual({ cause: "Cast Elk", lines: ["Discarded Wolf", "Sacrificed Bears"] });
+  });
+
+  it("names a land, a cast and a no-attack by the play, an attack by its attackers without their keywords, and never says your", () => {
+    const x = t([1, 1, 0]);
+    const said = x.rows.flatMap((r) => [r.you && rowSaid(x, "you", r.you), r.expert && rowSaid(x, "expert", r.expert)]).filter(Boolean);
+    const causes = said.map((s) => s!.cause);
+    expect(causes).toEqual(expect.arrayContaining(["Played Mountain", "No attack", "Attacked with Giant, Grizzly Bears"]));
+    expect(causes.some((c) => /^Cast .*Shock on the opponent's Grizzly Bears$/.test(c))).toBe(true);
+    for (const s of said) expect(JSON.stringify(s)).not.toMatch(/\b[Yy]our\b/);
+  });
+
+  it("a Combat damage row holds the deaths and life only, and an equip reads as an activation", () => {
+    const x = t([1, 1, 0]);
+    const dmg = x.rows.find((r) => r.expert?.kind === "damage")!;
+    expect(rowSaid(x, "expert", dmg.expert!)).toEqual({ cause: "Combat damage", lines: ["The opponent's Grizzly Bears left the battlefield", "The opponent: 20 → 18"] });
+    const axe = card(7, "Axe");
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { battlefield: [axe, bears] } }), [[0, { action: "activate", card: 7, ability: "Equip" }, 1], [1, { action: "pass" }, 1]]),
+        node(1, "end", view({ stack: [item("Axe", [4])], expert: { battlefield: [axe, bears] } })),
+      ],
+      { expert_path: [0] },
+    );
+    p.nodes[0].options[0].steps = [step("cast", { stack: [item("Axe", [4])] }, { player: "expert", card: 7, ability: true })];
+    const y = timeline(p, [1]);
+    expect(rowSaid(y, "expert", y.rows[0].expert!)).toEqual({ cause: "Activated Axe's ability on Bears", lines: [] });
+  });
+
+  it("always shows the graded choice: a mode no line names is added, so two modes never read alike", () => {
+    const charm = card(3, "Charm", { power: 0, toughness: 0 });
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { hand: [charm] } }), [[0, { action: "cast", card: 3 }, 1], [1, { action: "pass" }, 3]]),
+        node(1, "modes", view(), [[0, { modes: ["Draw a card"] }, 2], [1, { modes: ["Gain 3 life"] }, 2]]),
+        node(2, "end", view({ stack: [item("Charm")] })),
+        node(3, "end", view({ expert: { hand: [charm] } })),
+      ],
+      { expert_path: [0, 0] },
+    );
+    p.nodes[1].options[0].steps = [step("cast", { stack: [item("Charm")] }, { player: "expert", card: 3 })];
+    p.nodes[1].options[1].steps = p.nodes[1].options[0].steps;
+    const [x, y] = [timeline(p, [0, 0]), timeline(p, [0, 1])];
+    const [u, e] = [rowSaid(x, "you", x.rows[0].you!), rowSaid(y, "you", y.rows[0].you!)];
+    expect(u).toEqual({ cause: "Cast Charm", lines: ["Choose: Draw a card"] });
+    expect(e).toEqual({ cause: "Cast Charm", lines: ["Choose: Gain 3 life"] });
+  });
+});
+
+describe("partsOf", () => {
+  it("a row's part: the cause once, each side's lines, and a short Not counted from the row's why", () => {
+    const x = timeline(discarding(), [0, 1]);
+    const r = x.rows.find((r) => r.status === "different")!;
+    r.why = "Not Counted: it came after different blocks from the expert's";
+    const i = x.beats.findIndex((b) => b.rows.includes(r));
+    expect(partsOf(x, i)).toEqual([
+      { cause: "Instructor trigger", you: ["Drew Swamp", "Discarded Swamp"], expert: ["Drew Swamp", "Discarded Wolf"], both: false, notCounted: "Not counted: after different blocks" },
+    ]);
+    r.why = "Not Counted: it came after a different attack from the expert's";
+    expect(partsOf(x, i)[0].notCounted).toBe("Not counted: after a different attack");
+    r.why = "";
+    expect(partsOf(x, i)[0]).not.toHaveProperty("notCounted");
+  });
+
+  it("a row whose sides did different things names the step and lists each side's cause first", () => {
+    const x = timeline(noAttack(), [1]);
+    expect(partsOf(x, 1)).toEqual([{ cause: "Declare attackers", you: ["No attack"], expert: ["Attacked with Grizzly Bears"], both: false }]);
+  });
+
+  it("a Same row lands on no beat", () => {
+    const x = t(fixture.expert_path);
+    expect(x.beats.every((b) => b.rows.length === 0)).toBe(true);
   });
 });

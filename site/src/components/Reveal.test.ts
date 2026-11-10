@@ -55,10 +55,6 @@ const advance = (ms: number) => {
   vi.advanceTimersByTime(ms);
   flushSync();
 };
-const chip = (side: "you" | "expert", step: number, path: number[]) => {
-  const i = compare(fixture, path).rows.findIndex((r) => r[side]?.step === step);
-  return target.querySelectorAll(".decisions .col")[i].querySelector(`.chip.${side}`);
-};
 
 // The expert casts Bears (steps: cast, resolve) and passes; you pass at once. Both then play main 2 and the end step, so the
 // lines have step beats between their stops.
@@ -203,21 +199,12 @@ describe("Reveal", () => {
     expect(top).toBeGreaterThan(0);
   });
 
-  it("a chip jumps to its decision at once, and Play goes on from there", () => {
+  it("the table's chips are plain text: clicking one moves nothing (the graph's dots move the boards)", () => {
     const path = [1, 1, 0];
-    const t = render(path);
-    click(chip("expert", 5, path));
-    const at = beatOf(t, "expert", 5);
-    expect(beat()).toBe(at);
-    const rows = compare(fixture, path).rows;
-    expect(target.querySelectorAll(".decisions .col")[rows.findIndex((r) => r.expert?.step === 5)].classList.contains("current")).toBe(true);
-    const drawn = [...boards()[1].querySelectorAll("[data-card]")].map((e) => Number(e.getAttribute("data-card")));
-    const node9 = t.expert[t.beats[at].expert].view;
-    expect(node9.expert.battlefield.length).toBeGreaterThan(0);
-    for (const c of node9.expert.battlefield) expect(drawn).toContain(c.id);
-    click(button("Play"));
-    advance(SPEEDS.Fast);
-    expect(beat()).toBe(at + 1);
+    render(path);
+    expect(target.querySelectorAll(".decisions button").length).toBe(0);
+    click(target.querySelector(".decisions .chip")!);
+    expect(beat()).toBe(0);
   });
 
   // jsdom has no Web Animations, so a slide can't be seen; Board only asks for one (`snap`) when it is told to animate.
@@ -229,7 +216,6 @@ describe("Reveal", () => {
     const timed = vi.mocked(motion.snap).mock.calls.length;
     expect(timed).toBeGreaterThan(0);
     toNext();
-    click(chip("expert", 5, path));
     click(button("Back"));
     expect(vi.mocked(motion.snap).mock.calls.length).toBe(timed);
   });

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { RunStep } from "../lib/play";
-  import { says, stepOf, type Beat, type Timeline } from "../lib/reveal";
+  import { partsOf, stepOf, type Beat, type Part, type Timeline } from "../lib/reveal";
   import { phaseGroup } from "../lib/text";
 
-  // The Reveal's beats as a scroll bar: one row per beat, a dot per line, notes only as the dot's tooltip. Geometry is
+  // The Reveal's beats as a scroll bar: one row per beat, a dot per line, what each side did only as the dot's hover box. Geometry is
   // docs/mockups/reveal-graph.html's. Nothing here changes a board: a jump is Reveal's `jump`, and the graph scrolls
   // itself (`scrollTop`, never `scrollIntoView`, which would scroll the page under the boards).
   let { t, beat, onjump }: { t: Timeline; beat: number; onjump: (beat: number) => void } = $props();
@@ -20,8 +20,10 @@
   const casts = (f: { step?: RunStep; merged?: RunStep[] }) => [f.step, ...(f.merged ?? [])].some((s) => s?.kind === "cast" && !s.ability && s.player === "expert");
 
   // A row's step is the later of its two lines' frames: on a split row one side can hold an earlier frame. A row is banded
-  // when a spell was cast in the frames this beat newly shows. A step or hold row has no note of its own, so its tooltip
-  // says what each side did, from the same helper as a stop's fallback note.
+  // when a spell was cast in the frames this beat newly shows. The hover box is partsOf's, the same rows the table reads:
+  // its heading is the first part's cause, else the step; the beat's facts follow in one grey line.
+  const flat = (head: string, facts: string[], parts: Part[]) =>
+    [head, ...facts, ...parts.map((p) => [p.cause !== head && p.cause, p.both ? `Both of you: ${p.you.join(", ")}` : [["You", p.you], ["Expert", p.expert]].filter(([, ls]) => ls.length).map(([who, ls]) => `${who}: ${(ls as string[]).join(", ")}`).join("; "), p.notCounted].filter(Boolean).join(". "))].join(". ");
   const rows = $derived.by(() => {
     let before: string | null = null;
     let prev: Beat | undefined;
@@ -33,8 +35,10 @@
       if (group) before = group;
       const cast = SIDES.some((s) => t[s].slice(prev ? prev[s] + 1 : 0, b[s] + 1).some(casts));
       prev = b;
-      const head = [...new Set([name, ...b.notes, ...(b.notes.length ? [] : [says(t, i)])].filter(Boolean))];
-      return [{ beat: i, stop: b.pause === "stop" || !i, split: b.split, mark, cast, head: head[0] ?? "", lines: head.slice(1), label: head.join(". ") }];
+      const parts = partsOf(t, i);
+      const head = parts[0]?.cause ?? name;
+      const facts = [...new Set([...b.notes, ...b.tags.you, ...b.tags.expert])].filter((f) => f !== head);
+      return [{ beat: i, stop: b.pause === "stop" || !i, split: b.split, mark, cast, head, facts, parts, label: flat(head, facts, parts) }];
     });
   });
   const height = $derived(2 * TOP + ROW * (rows.length - 1));
@@ -153,7 +157,27 @@
   </svg>
 </div>
 {#if tip}
-  <div class="tip" style:left="{tip.left}px" style:top="{tip.top}px"><b>{rows[tip.row].head}</b>{#each rows[tip.row].lines as line}<div>{line}</div>{/each}</div>
+  {@const r = rows[tip.row]}
+  <div class="tip" style:left="{tip.left}px" style:top="{tip.top}px">
+    <b class="head">{r.head}</b>
+    {#if r.facts.length}<div class="facts">{r.facts.join(" · ")}</div>{/if}
+    {#each r.parts as part}
+      {#if part.cause !== r.head}<div class="cause">{part.cause}</div>{/if}
+      {#if part.both}
+        <div class="k">Both of you</div>
+        {#each part.you as line}<div>{line}</div>{/each}
+      {:else}
+        <div class="cols">
+          <span class="k">You</span><span class="k">Expert</span>
+          {#each { length: Math.max(part.you.length, part.expert.length) } as _, n}
+            <span class:miss={part.you[n] !== undefined && !part.expert.includes(part.you[n])}>{part.you[n] ?? ""}</span>
+            <span class:miss={part.expert[n] !== undefined && !part.you.includes(part.expert[n])}>{part.expert[n] ?? ""}</span>
+          {/each}
+        </div>
+      {/if}
+      {#if part.notCounted}<div class="nc">{part.notCounted}</div>{/if}
+    {/each}
+  </div>
 {/if}
 
 <style>
@@ -252,13 +276,44 @@
   .tip {
     position: fixed;
     z-index: 200;
-    max-width: 16rem;
+    width: max-content;
+    max-width: 340px;
     padding: 6px 9px;
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: #000d;
+    background: #0d1117;
     font-size: 12px;
+    line-height: 1.35;
     pointer-events: none;
     translate: -100% 0;
+  }
+  .head {
+    color: #e5cf9c;
+  }
+  .facts,
+  .k {
+    color: var(--muted);
+  }
+  .k {
+    font-size: 10.5px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .cause {
+    margin-top: 4px;
+    font-weight: 700;
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 14px;
+  }
+  .miss {
+    color: #f19a96;
+  }
+  .nc {
+    margin-top: 4px;
+    color: var(--muted);
+    font-style: italic;
   }
 </style>

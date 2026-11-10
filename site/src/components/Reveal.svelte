@@ -44,7 +44,6 @@
   import { beatOf, SPLIT, timeline, type Beat, type Side } from "../lib/reveal";
   import { SEATS } from "../lib/text";
   import type { ViewPlayer } from "../lib/puzzle";
-  import type { Decision } from "../lib/compare";
   import type { Walk } from "../lib/walk";
   import Board from "./Board.svelte";
   import Branches from "./Branches.svelte";
@@ -93,7 +92,6 @@
     jump(0);
     playing = playsFrom();
   }
-  const onjump = (side: Side, d: Decision | undefined) => jump(d ? beatOf(t, side, d.step) : last);
   // The row the boards are at: the one whose earliest chip is the latest at or before this beat.
   const at = $derived.by(() => {
     let best = -1, from = -1;
@@ -190,7 +188,7 @@
     </aside>
   </div>
 
-  <Comparison {walk} {onjump} current={at} />
+  <Comparison {walk} {t} current={at} />
 </section>
 
 <style>

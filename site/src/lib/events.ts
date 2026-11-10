@@ -28,7 +28,7 @@ const pt = (p: number, t: number) => {
 
 // The parts of one note for a card that stayed. The +1/+1 counter shift is taken out of the P/T change so a counter
 // isn't reported twice; what a counter doesn't explain (a +1/+0 equipment beside it) still shows.
-function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking: boolean, ending: boolean): { parts: string[]; ended?: string } {
+function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking: boolean, ending: boolean, nameOf: (v: View, id: number) => string): { parts: string[]; ended?: string } {
   const parts: string[] = [];
   let shift = 0;
   for (const k of [...new Set([...Object.keys(b.counters ?? {}), ...Object.keys(a.counters ?? {})])].sort()) {
@@ -50,7 +50,7 @@ function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking:
   for (const k of ka.filter((k) => !kb.includes(k) && said(k))) parts.push(`gains ${said(k)}`);
   for (const k of kb.filter((k) => !ka.includes(k) && said(k))) parts.push(`loses ${said(k)}`);
   if ((a.damage ?? 0) !== (b.damage ?? 0)) parts.push(a.damage ? `has ${a.damage} damage` : "is healed");
-  const host = (v: View, c: ViewCard) => (c.attached_to == null ? null : cardName(v, c.attached_to));
+  const host = (v: View, c: ViewCard) => (c.attached_to == null ? null : nameOf(v, c.attached_to));
   if (host(after, a) !== host(before, b)) parts.push(a.attached_to == null ? "is unattached" : `is attached to ${host(after, a)}`);
   if (isCreature(a) && !!a.tapped !== !!b.tapped && !attacking) parts.push(a.tapped ? "taps" : "untaps");
   return { parts, ended };
@@ -66,11 +66,12 @@ export const events = (before: View, after: View): string[] => Object.values(ste
 // never read. `cast` is the card the option casts: whatever it did in its own edge, it was not discarded. `ending`: the step runs into the end of the turn, where a pump wearing off shows as a P/T drop.
 // `creatures`: names seen with a power or toughness anywhere in the walk. A creature shrunk to 0/0 reads as a land in its
 // own view (isCreature), so its death is told by name; the views carry no types.
-export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; ending?: boolean; creatures?: Set<string> };
+export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; ending?: boolean; creatures?: Set<string>; seatless?: boolean };
 
 // A step's notes in Magic's order, in parts so the log can put an attack's triggers and the simulated-blocks label
 // between them.
-export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, ending = false, creatures }: Step = {}) {
+export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, ending = false, creatures, seatless = false }: Step = {}) {
+  const nameOf = (v: View, id: number) => cardName(v, id, seatless);
   const [bs, as] = [entries(before), entries(after)];
   let left: Entry[] = [];
   let entered: Entry[] = [];
@@ -98,7 +99,7 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
     entered = entered.filter((e) => e !== to);
   }
 
-  const combat = Object.entries(blocks).map(([a, bs]) => `${cap(cardName(before, Number(a)))} ${bs.length ? `blocked by ${bs.map((b) => cardName(before, b)).join(" and ")}` : "unblocked"}`);
+  const combat = Object.entries(blocks).map(([a, bs]) => `${cap(nameOf(before, Number(a)))} ${bs.length ? `blocked by ${bs.map((b) => nameOf(before, b)).join(" and ")}` : "unblocked"}`);
   const out: string[] = [];
 
   const gone: [Entry, Entry | undefined][] = [
@@ -111,9 +112,9 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
       ? from.card.token && creature ? "died" : "left the battlefield"
       : to.zone === "graveyard" ? (creature ? "died" : "went to the graveyard")
       : to.zone === "hand" ? "returned to hand"
-      : to.zone === "exile" ? (to.card.until_leaves != null ? `was exiled until ${cardName(after, to.card.until_leaves)} leaves` : "was exiled")
+      : to.zone === "exile" ? (to.card.until_leaves != null ? `was exiled until ${nameOf(after, to.card.until_leaves)} leaves` : "was exiled")
       : "went to the library";
-    out.push(`${cap(cardName(before, from.card.id))} ${fate}`);
+    out.push(`${cap(nameOf(before, from.card.id))} ${fate}`);
   }
 
   for (const seat of SEATS) {
@@ -138,16 +139,16 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
   }
 
   const arrived = [...moves.map(([, t]) => t), ...entered].filter((e) => e.zone === "battlefield");
-  for (const e of arrived) out.push(`${cap(cardName(after, e.card.id))} ${e.card.token ? "was created" : "entered the battlefield"}`);
+  for (const e of arrived) out.push(`${cap(nameOf(after, e.card.id))} ${e.card.token ? "was created" : "entered the battlefield"}`);
 
   for (const [b, a] of stayed.filter(([b]) => b.zone === "battlefield")) {
-    const { parts, ended } = changes(before, after, b.card, a.card, attackers.includes(b.card.id), ending);
-    const name = cap(cardName(after, a.card.id));
+    const { parts, ended } = changes(before, after, b.card, a.card, attackers.includes(b.card.id), ending, nameOf);
+    const name = cap(nameOf(after, a.card.id));
     if (parts.length) out.push(`${name} ${parts.join(", ")}`);
     if (ended) out.push(`${possessive(name)} ${ended} ends`);
   }
 
   for (const seat of SEATS)
-    if (before[seat].life !== after[seat].life) out.push(`${seat === "expert" ? "You" : "The opponent"}: ${before[seat].life} → ${after[seat].life}`);
-  return { attacks: attackers.map((id) => `${cap(cardName(before, id))} attacks`), combat, rest: out };
+    if (before[seat].life !== after[seat].life) out.push(`${seat === "expert" ? (seatless ? "Life" : "You") : "The opponent"}: ${before[seat].life} → ${after[seat].life}`);
+  return { attacks: attackers.map((id) => `${cap(nameOf(before, id))} attacks`), combat, rest: out };
 }

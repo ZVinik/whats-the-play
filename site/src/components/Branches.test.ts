@@ -1,10 +1,11 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunStep } from "../lib/play";
-import { timeline, type Timeline } from "../lib/reveal";
+import { MERGED, partsOf, timeline, type Timeline } from "../lib/reveal";
 import { fixture } from "../test/fixture";
 import { phaseGroup, phaseStep, STEPS } from "../lib/text";
 import Branches from "./Branches.svelte";
+import source from "./Branches.svelte?raw";
 
 let target: HTMLElement;
 let app: object;
@@ -102,11 +103,63 @@ describe("Branches", () => {
     expect(banded((t) => (t.expert[2].step = cast({ player: "opponent" }))).bands).toEqual([]);
   });
 
-  it("the cast shows in the tooltip of the split row, not of the joined decision row before it", () => {
+  it("the cast shows in the hover of the split row, not of the joined decision row before it", () => {
     const { t, rows } = render([1, 1, 0]);
     const k = rows.findIndex((i) => t.beats[i].split);
-    expect(hit(k).getAttribute("aria-label")).toMatch(/You: .*\. The expert: /);
-    expect(hit(k - 1).getAttribute("aria-label")).not.toMatch(/You: |Only /);
+    expect(hit(k).getAttribute("aria-label")).toMatch(/Cast .*Shock/);
+    expect(hit(k - 1).getAttribute("aria-label")).not.toMatch(/You: |Expert: /);
+    expect(hit(k - 1).getAttribute("aria-label")).toMatch(/Both of you: /);
+  });
+
+  const hover = (k: number) => {
+    hit(k).dispatchEvent(new PointerEvent("pointerenter"));
+    flushSync();
+    return target.querySelector(".tip")!;
+  };
+  const combatDamage = (tweak?: (row: Timeline["rows"][number]) => void) => {
+    const made = render([1, 1, 0], 0, vi.fn(), (x) => tweak?.(x.rows.find((r) => r.expert?.kind === "damage")!));
+    const k = made.rows.findIndex((i) => made.t.beats[i].rows.some((r) => r.expert?.kind === "damage"));
+    return { ...made, k };
+  };
+
+  it("the hover box: the cause as the heading, You and Expert columns, what the other side lacks in red, Not counted last", () => {
+    const { k } = combatDamage((r) => (r.why = "Not Counted: it came after a different attack from the expert's"));
+    const tip = hover(k);
+    expect(tip.querySelector(".head")!.textContent).toBe("Combat damage");
+    expect(tip.querySelector(".cause")).toBeNull(); // the heading already names it
+    expect([...tip.querySelectorAll(".cols .k")].map((e) => e.textContent)).toEqual(["You", "Expert"]);
+    const cells = [...tip.querySelectorAll(".cols span:not(.k)")];
+    expect(cells.map((e) => e.textContent)).toEqual(["", "The opponent's Grizzly Bears left the battlefield", "", "The opponent: 20 → 18"]);
+    expect([...tip.querySelectorAll(".miss")].map((e) => e.textContent)).toEqual(["The opponent's Grizzly Bears left the battlefield", "The opponent: 20 → 18"]);
+    expect(tip.lastElementChild!.textContent).toBe("Not counted: after a different attack");
+    expect(tip.lastElementChild!.classList.contains("nc")).toBe(true);
+    expect(tip.hasAttribute("title")).toBe(false);
+    expect(hit(k).getAttribute("aria-label")).toBe(
+      "Combat damage. Expert: The opponent's Grizzly Bears left the battlefield, The opponent: 20 → 18. Not counted: after a different attack",
+    );
+  });
+
+  it("a joined beat with no row shows one Both of you column; a split one shows each side's new lines, none blank", () => {
+    const { t, rows } = render([1, 1, 0]);
+    const tip = hover(1);
+    expect(tip.querySelector(".cols")).toBeNull();
+    expect(tip.querySelector(".k")!.textContent).toBe("Both of you");
+    expect(tip.textContent).toContain("Mountain entered the battlefield");
+    for (const k of rows) for (const p of partsOf(t, k)) expect(p.you.length + p.expert.length, `row ${k}`).toBeGreaterThan(0);
+  });
+
+  it("a beat's facts follow the heading as one grey line", () => {
+    const { t, rows } = render(SHOCK_FIRST);
+    const k = rows.findIndex((i) => t.beats[i].notes.includes(MERGED));
+    expect(k).toBeGreaterThan(0);
+    expect(hover(k).querySelector(".facts")!.textContent).toContain(MERGED);
+  });
+
+  it("is a styled box of text: at most 340px, 12px, never a native title", () => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+    expect(style).toMatch(/\.tip\s*\{[^}]*max-width:\s*340px/);
+    expect(style).toMatch(/\.tip\s*\{[^}]*font-size:\s*12px/);
+    expect(source).not.toMatch(/\btitle=/);
   });
 
   it("a dot's tooltip and aria-label hold its step name and notes as text; shown on focus, hidden on blur", () => {
@@ -138,19 +191,21 @@ describe("Branches", () => {
     expect(onjump).toHaveBeenLastCalledWith(b);
   });
 
-  it("a step row's tooltip names its step and what each side did there", () => {
+  it("a step row's hover names its step and what each side did there", () => {
     const { t, rows } = render([1, 1, 0], 0, vi.fn(), (x) => {
       x.beats[3].pause = "step";
+      x.beats[3].rows = [];
       x.beats[3].notes = [];
-      x.you[x.beats[3].you].caption = ["You cast Shock"];
-      x.expert[x.beats[3].expert].caption = ["Your Goblin Army attacks"];
+      x.you[x.beats[3].you].said = ["Cast Shock"];
+      x.expert[x.beats[3].expert].said = ["Goblin Army attacks"];
     });
     expect(isStop(t, 3)).toBe(false);
     hit(rows[3]).dispatchEvent(new PointerEvent("pointerenter"));
     flushSync();
     const tip = target.querySelector(".tip")!;
-    expect(tip.textContent).toContain(STEPS[rowStep(t, 3)].arena);
-    expect(tip.textContent).toContain("You: Cast Shock. The expert: Goblin Army attacks");
+    expect(tip.querySelector(".head")!.textContent).toBe(STEPS[rowStep(t, 3)].arena);
+    expect(tip.textContent).toContain("Cast Shock");
+    expect(tip.textContent).toContain("Goblin Army attacks");
   });
 
   it("pointerdown on the track jumps to the nearest row, and dragging jumps as it crosses rows", () => {

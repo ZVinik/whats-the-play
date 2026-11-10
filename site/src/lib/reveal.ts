@@ -1,15 +1,22 @@
-import { compare, decisions, endKey, type Row } from "./compare";
+import { compare, decisions, endKey, type Decision, type Row } from "./compare";
 import { boundaryStep, frames, logLines, pausesAfter, type Frame } from "./play";
 import type { Puzzle, PuzzleNode } from "./puzzle";
-import { describe, describeKey, phaseStep, slotOf, SLOT_ORDER, STEPS } from "./text";
+import { cap, describeKey, phaseStep, slotOf, SLOT_ORDER, STEPS } from "./text";
 import { forced, nodesOf } from "./walk";
 
 export type Pause = "step" | "hold" | "stop";
 // `at`: on the board of a node where the line decides, that node's path position. `decision`: the path position of
 // the decision whose run this frame plays (undefined in the opening). `caption`: "What happened" lines new at this frame.
-export type LineFrame = Frame & { at?: number; decision?: number; pause: Pause; caption: string[] };
+// `said`: the same lines in the Reveal's seatless voice (built from the source, see cardName), which the table's chips and the
+// graph's hover read; the play page's own wording stays in `caption`.
+export type LineFrame = Frame & { at?: number; decision?: number; pause: Pause; caption: string[]; said: string[] };
 
 const texts = (ls: { text: string; heading?: boolean }[]) => ls.filter((l) => !l.heading).map((l) => l.text);
+
+// The one rewrite the seatless voice needs after the names: a leading "You <verb>" reads as what the side did. The present
+// forms of the log's cast and activate lines become past; the rest are past already.
+const PAST: Record<string, string> = { activate: "Activated", cast: "Cast", play: "Played" };
+export const seatless = (line: string) => line.replace(/^You (\w+)/, (_, verb: string) => PAST[verb] ?? cap(verb));
 
 // Forge takes a spell's targets and costs (and a trigger's target) before it stacks the spell, so those nodes show a board
 // with the card gone from the hand and the stack no taller than the node before it had: a limbo no player saw. They end no
@@ -26,8 +33,8 @@ export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
   const ends = [...decisions, path.length];
   const rootLead = frames(p, [], 0).length - 1;
   const out: LineFrame[] = [];
-  let before: string[] = [];
-  let prior: string[] = []; // the previous frame's caption
+  // Each voice keeps its own running log: `before` the last frame's whole log, `prior` its caption.
+  const voices = [false, true].map((seats) => ({ seats, before: [] as string[], prior: [] as string[] }));
   ends.forEach((end, k) => {
     const [prefix, from] = [path.slice(0, end), k ? decisions[k - 1] : 0];
     const lead = k && !from ? rootLead : 0;
@@ -44,14 +51,17 @@ export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
     const watched = k === 0 || (end === path.length && nodes.at(-1)!.kind === "end");
     run.forEach((f, j) => {
       const last = j === run.length - 1;
-      const log = texts(last ? logLines(p, prefix) : logLines(p, prefix, { from, i: j + lead }));
-      let shared = 0;
-      while (shared < before.length && before[shared] === log[shared]) shared++;
-      before = log;
-      // A decision made mid-resolution regroups the step's lines under "X resolves", so the log after the common prefix can
-      // repeat lines the frame before already captioned; the new choice would then fold away under "+N more".
-      const caption = log.slice(shared).filter((l) => !prior.includes(l));
-      prior = caption;
+      const [caption, said] = voices.map((v) => {
+        const log = texts(logLines(p, prefix, last ? undefined : { from, i: j + lead }, v.seats)).map((l) => (v.seats ? seatless(l) : l));
+        let shared = 0;
+        while (shared < v.before.length && v.before[shared] === log[shared]) shared++;
+        v.before = log;
+        // A decision made mid-resolution regroups the step's lines under "X resolves", so the log after the common prefix can
+        // repeat lines the frame before already captioned; the new choice would then fold away under "+N more".
+        const fresh = log.slice(shared).filter((l) => !v.prior.includes(l));
+        v.prior = fresh;
+        return fresh;
+      });
       const at = last && k < decisions.length ? end : answers.get(j);
       const pause: Pause = last || answers.has(j) ? "stop" : !pausesAfter(run, j, k ? nodes[from].state : undefined) ? "step" : watched ? "hold" : "stop";
       out.push({
@@ -60,6 +70,7 @@ export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
         ...(k && { decision: decisions[k - 1] }),
         pause,
         caption,
+        said,
       });
     });
   });
@@ -130,9 +141,11 @@ export function inStep(you: LineFrame[], expert: LineFrame[]): Paired[] {
 
 export type Side = "you" | "expert";
 const SIDES: Side[] = ["you", "expert"];
-// `captions`: extra caption lines for a board that waits (a step it skips).
-export type Beat = { you: number; expert: number; split: boolean; pause: Pause; notes: string[]; tags: Record<Side, string[]>; captions: Record<Side, string[]> };
-export type Timeline = { you: LineFrame[]; expert: LineFrame[]; beats: Beat[]; rows: Row[] };
+// `captions`: extra caption lines for a board that waits (a step it skips). `rows`: the graded rows whose play shows at this
+// beat (a Same row lands on none); `notes` keeps the facts about the boards alone (the split, the merge, a matched turn).
+export type Beat = { you: number; expert: number; split: boolean; pause: Pause; rows: Row[]; notes: string[]; tags: Record<Side, string[]>; captions: Record<Side, string[]> };
+// `starts`: the path position of each of a side's decisions, in order, which end one another's runs.
+export type Timeline = { you: LineFrame[]; expert: LineFrame[]; beats: Beat[]; rows: Row[]; starts: Record<Side, number[]> };
 
 export const MATCHED = "You and the expert made the same plays all turn";
 export const MERGED = "Your line and the expert's meet again here";
@@ -158,23 +171,89 @@ export function stepOf(fs: LineFrame[]) {
   return { step, name: step < 0 ? "" : fs.some((f) => f.step?.first_strike) ? "First-strike damage" : STEPS[step].arena };
 }
 
-// What a frame did, in its own caption's words: the cast or resolve line when it has one (a draw merged into the frame may
-// speak first), else its first line. The "This line skips" captions belong to the beat, never to the frame.
-const DID = /^(You|The opponent) (cast|casts|activate|activates) | resolves$/;
-// A life line ("You: 20 → 16") is what a play did, never the play.
-const LIFE = /^(You|The opponent): \d/;
-const action = (f: LineFrame) => f.caption.find((l) => DID.test(l)) ?? f.caption.find((l) => !LIFE.test(l));
-const unvoiced = (l: string) => cap(l.replace(/^Your? /, ""));
-const cap = (l: string) => l.charAt(0).toUpperCase() + l.slice(1);
+// A line that names the item a frame is about, in the seatless voice: a cast or activation, a firing trigger, a resolution,
+// or the combat damage step. They mark where one item's lines end and the next one's begin.
+const CAUSE = /^(?:Cast|Activated) |^The opponent (?:casts|activates) | resolves$| trigger$|^(?:Combat|First-strike) damage$/;
+const OPENS = /^(?:Cast|Activated) /;
+const DEATH_OR_LIFE = / (?:died|left the battlefield)$|: \d+ → \d+$/;
+// "Bilbo's trigger resolves" and "Bilbo's trigger" are "Bilbo trigger"; a spell's "Shock resolves" is "Shock".
+const causeOf = (l: string) => l.replace(/'s? (trigger|ability)(?: resolves)?$/, " $1").replace(/ resolves$/, "");
 
-// What each side did at beat `i`, for a stop no rule spoke for and a step row's tooltip. Captions are in the player's
-// voice, so on a split beat, where "You:" and "The expert:" already name who, the leading "You "/"Your " is cut.
-export function says(t: Timeline, i: number): string {
+export type Said = { cause: string; lines: string[] };
+
+const PAST_CHOICE: Record<string, string> = { Discard: "Discarded", Sacrifice: "Sacrificed" };
+
+// Whether a graded choice already shows in the lines: its text, or what it chose (a card, a target) minus the verb.
+const shows = (lines: string[], s: string) => {
+  const core = s.replace(/^(?:Target|Discard|Sacrifice|Choose|Attack with) /, "").replace(/^the opponent's /, "").replace(/ \(.*\)$/, "");
+  return lines.some((l) => l.includes(s) || (core && l.includes(core)));
+};
+
+// What one side did at `d`, in the seatless past tense: the cause, then the lines of its event. The event is that side's
+// frames from the decision to its next one (a choice also takes the decision board's caption, which holds what came before
+// the choice: a draw). It ends at the next cause and at a boundary step (an attack's and damage's own boundary frame is
+// theirs), and a choice's at the end of its item's resolution frame, so a later death or life change isn't pulled under
+// it. A cast's lines are those after its own line. The chips and the hover both read this, so they can't disagree.
+export function rowSaid(t: Timeline, side: Side, d: Decision): Said {
+  const fs = t[side];
+  const next = t.starts[side].find((x) => x > d.step) ?? Infinity;
+  const run = fs.flatMap((f, j) => (f.decision !== undefined && f.decision >= d.step && f.decision < next ? [j] : []));
+  const board = d.kind === "choice" ? frameOf(fs, d.step) : -1;
+  const [opens, own, outcome] = [d.kind === "cast" || d.kind === "activate", d.kind === "attack" || d.kind === "damage", d.kind === "damage" || d.outcome !== undefined];
+  let cause: string | undefined =
+    d.kind === "attack" ? (d.told[0] === "no attack" ? "No attack" : `Attacked with ${d.told.join(", ")}`) : d.kind === "land" ? `Played ${d.named}` : d.kind === "damage" ? "Combat damage" : d.outcome !== undefined ? d.name : undefined;
+  let lines: string[] = [];
+  let counting = !opens;
+  scan: for (const j of board >= 0 && !run.includes(board) ? [board, ...run] : run) {
+    const f = fs[j];
+    const edge = j !== board && !!boundaryStep(f);
+    if (edge && !own) break;
+    // The decision board's caption also holds the items before this one (a cast, a resolution): its lines count from the last of them.
+    const said = j === board ? f.said.slice(f.said.findLastIndex((l) => OPENS.test(l) || l.endsWith(" resolves")) + 1) : f.said;
+    for (const l of said) {
+      if (!CAUSE.test(l)) counting && lines.push(l);
+      else if (d.kind === "choice") {
+        if (OPENS.test(l)) break scan;
+        cause ??= causeOf(l);
+      }
+      else if (opens && !counting && OPENS.test(l)) [cause, counting] = [l, true];
+      else break scan;
+    }
+    if (edge || (d.kind === "choice" && j !== board && said.some((l) => l.endsWith(" resolves")))) break;
+  }
+  // The opponent's trigger or spell keeps its controller, as the grade names it.
+  if (d.kind === "choice" && !outcome && cause && d.name.startsWith("the opponent's ") && !cause.startsWith("The opponent's")) cause = `The opponent's ${cause}`;
+  cause ??= d.kind === "choice" ? cap(d.name.replace(/^your /, "")) : (d.told[0] ?? d.name);
+  if (d.kind === "land" || (d.kind === "attack" && d.told[0] === "no attack")) lines = [];
+  else if (d.kind === "attack") lines = lines.filter((l) => !l.endsWith(" attacks"));
+  else if (outcome) lines = lines.filter((l) => DEATH_OR_LIFE.test(l));
+  else for (const s of d.told) if (!shows([cause, ...lines], s)) lines.push(s.replace(/ \(.*\)$/, "").replace(/^(Discard|Sacrifice) /, (_, v: string) => `${PAST_CHOICE[v]} `));
+  return { cause, lines };
+}
+
+export const saidText = ({ cause, lines }: Said) => cause + (lines.length ? `: ${lines.join(". ")}` : "");
+
+// What the graph's hover shows for beat `i`, in parts. A beat with rows has one part per row (the cause once, each side's
+// lines; a row whose sides did different things names the step and lists each side's cause as its first line). A beat with
+// none shows each side's new caption lines under the step's name: one "both" column when the board is joined.
+export type Part = { cause: string; you: string[]; expert: string[]; both: boolean; notCounted?: string };
+const NOT_COUNTED = /Not Counted: it came after (different blocks|a different attack)/;
+
+export function partsOf(t: Timeline, i: number): Part[] {
   const b = t.beats[i];
-  const did = SIDES.map((side) => (i && b[side] === t.beats[i - 1][side] ? undefined : action(t[side][b[side]])));
-  const [u, e] = did.map((d) => d && unvoiced(d));
-  const said = !b.split ? [did[0]] : u && u === e ? [`Both lines: ${u}`] : [u && `You: ${u}`, e && `The expert: ${e}`];
-  return said.filter(Boolean).join(". ");
+  if (b.rows.length)
+    return b.rows.map((r) => {
+      const [u, e] = SIDES.map((side) => (r[side] ? rowSaid(t, side, r[side]!) : undefined));
+      const d = (r.you ?? r.expert)!;
+      const cause = u && e && u.cause !== e.cause ? (STEPS[phaseStep(d.phase)]?.arena ?? d.phase) : (u ?? e)!.cause;
+      const lines = (x?: Said) => (!x ? [] : x.cause === cause ? x.lines : [x.cause, ...x.lines]);
+      const nc = NOT_COUNTED.exec(r.why);
+      return { cause, you: lines(u), expert: lines(e), both: false, ...(nc && { notCounted: `Not counted: after ${nc[1]}` }) };
+    });
+  const [you, expert] = SIDES.map((side) => (i && b[side] === t.beats[i - 1][side] ? [] : t[side][b[side]].said));
+  if (!you.length && !expert.length) return [];
+  const frames = [t.you[b.you], ...(b.split ? [t.expert[b.expert]] : [])];
+  return [{ cause: stepOf(frames).name || frames[0].view.phase, you, expert: b.split ? expert : you, both: !b.split }];
 }
 
 const optionAt = (n: PuzzleNode, index: number) => n.options.find((o) => o.index === index);
@@ -189,7 +268,7 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
   const { rows, blocksReal } = compare(p, userPath);
   const [uNodes, eNodes] = [nodesOf(p, userPath), nodesOf(p, expertPath)];
   const [mine, theirs] = [decisions(p, userPath), decisions(p, expertPath)];
-  const beat = (u: number, e: number, split: boolean, pause: Pause): Beat => ({ you: u, expert: e, split, pause, notes: [], tags: { you: [], expert: [] }, captions: { you: [], expert: [] } });
+  const beat = (u: number, e: number, split: boolean, pause: Pause): Beat => ({ you: u, expert: e, split, pause, rows: [], notes: [], tags: { you: [], expert: [] }, captions: { you: [], expert: [] } });
 
   // Two positions are the same play when their options read alike; the payment a player chose is no play. An alike pick
   // reads as its group's first option, as the comparison reads it.
@@ -221,7 +300,6 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
     const merge = pairs.findIndex(meets);
     const ranks = [you.slice(uS), expert.slice(eS)].map((fs) => new Set(groups(fs).map((g) => g.rank)));
 
-    const said = (nodes: PuzzleNode[], path: number[]) => (path[s] === undefined ? "locked in" : describe(optionAt(nodes[s], path[s])!, nodes[s], p));
     const [lu, le] = [mine.findLast((d) => d.step <= s), theirs.findLast((d) => d.step <= s)];
     // The lines part at the first frame that differs, not at the decision board both lines still show (user, 2026-11-09:
     // a real puzzle split at main 1's start, a beat before the first casts went on the stack). Only leading frames: once apart,
@@ -243,11 +321,8 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
       });
       if (k === at) {
         b.pause = "stop";
-        // The row notes that name both moves say what the fallback would, so the fallback is for a split no row spoke of.
-        const spoken = rows.filter((r) => r.note && ((lu && r.you?.step === lu.step) || (le && r.expert?.step === le.step)));
-        if (!spoken.some((r) => r.you && r.expert)) add(b, `You: ${said(uNodes, userPath)}. The expert: ${said(eNodes, expertPath)}`);
-        for (const r of spoken) {
-          add(b, r.note);
+        for (const r of rows.filter((r) => r.note && ((lu && r.you?.step === lu.step) || (le && r.expert?.step === le.step)))) {
+          b.rows.push(r);
           placed.add(r);
         }
       }
@@ -285,7 +360,7 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
     if (from >= 0) beats.filter((b) => b.expert >= from && (to < 0 || b.expert < to)).forEach((b) => tag(b, "expert", UNTIMED));
   }
 
-  const t: Timeline = { you, expert, beats, rows };
+  const t: Timeline = { you, expert, beats, rows, starts: { you: mine.map((d) => d.step), expert: theirs.map((d) => d.step) } };
   const split = Math.max(0, beats.findIndex((b) => b.split));
   for (const r of rows) {
     if (r.status === "same" || !r.note || placed.has(r)) continue;
@@ -305,15 +380,15 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
     });
     if (!at.length) continue;
     const b = beats[Math.min(...at)];
-    add(b, r.note);
+    b.rows.includes(r) || b.rows.push(r);
     b.pause = "stop";
   }
   beats.at(-1)!.pause = "stop";
-  // A stop never shows a blank note: one that no rule above spoke for says what each side did there, else names its step.
-  beats.forEach((b, i) => {
-    if (b.pause !== "stop" || b.notes.length) return;
+  // A stop no rule above spoke for names its step; what each side did there is partsOf's.
+  for (const b of beats) {
+    if (b.pause !== "stop" || b.notes.length || b.rows.length) continue;
     const [u, e] = [you[b.you], expert[b.expert]];
-    add(b, says(t, i) || stepOf(b.split ? [u, e] : [u]).name || u.view.phase);
-  });
+    add(b, stepOf(b.split ? [u, e] : [u]).name || u.view.phase);
+  }
   return t;
 }

@@ -10,6 +10,8 @@ export type Decision = {
   step: number; // path position of the option that started it
   details: string[]; // describeKey texts: what is compared
   shown: string[]; // the matching describe texts: what is displayed
+  told: string[]; // the same choices in the Reveal's seatless voice; an attack's is its attackers' names alone, without the keywords `shown` carries
+  named?: string; // a play's card in that voice (a land's, a cast's or an activation's)
   outcome?: string; // set for decisions graded by outcome only (damage, trigger order)
   guessed?: string[]; // choices over cards the real game didn't show: displayed, never compared
   ungraded?: "guessed" | "uncompared"; // uncompared: a choice the real game never recorded, whichever side made it
@@ -113,7 +115,7 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
     const option = n.options.find((o) => o.index === index)!;
     const label = option.label;
     const start = (kind: Decision["kind"], name: string) => {
-      const d: Decision = { kind, name, phase, step: i, details: [], shown: [] };
+      const d: Decision = { kind, name, phase, step: i, details: [], shown: [], told: [] };
       out.push(d);
       return d;
     };
@@ -133,6 +135,7 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
       const c = find(v, label.card!)?.card;
       const full = cardName(v, label.card!);
       cur = start(KIND[label.action as keyof typeof KIND], label.face && c?.name ? full.replace(c.name, label.face) : full);
+      cur.named = label.face ?? c?.name ?? cardName(v, label.card!, true);
       if (guess) cur.ungraded = "guessed";
       passed = null;
       if (label.action !== "play_land") [casting, castPhase, castOver] = [label.face ?? c?.name ?? null, phase, top(v)?.name];
@@ -172,17 +175,19 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
     // Every option of an alike group compares as the first one, so equal() holds across the group; `shown` stays its own.
     const group = n.alike?.find((g) => g.includes(index));
     const keyed = group ? n.options.find((o) => o.index === group[0])! : option;
-    let [details, shown] = [[describeKey(keyed, n)], [describe(option, n, p, true)]];
+    let [details, shown, told] = [[describeKey(keyed, n)], [describe(option, n, p, true)], [describe(option, n, p, true, true)]];
     if (group) d.alike = true;
     if (n.kind === "attackers") {
       const ids = [...(label.attackers ?? [])].sort((a, b) => cardKey(v, a).localeCompare(cardKey(v, b)));
-      [details, shown] = ids.length ? [ids.map((id) => cardName(v, id)).sort(), ids.map((id) => cardText(p, v, id))] : [["no attack"], ["no attack"]];
+      [details, shown, told] = ids.length
+        ? [ids.map((id) => cardName(v, id)).sort(), ids.map((id) => cardText(p, v, id)), ids.map((id) => cardName(v, id, true)).sort()]
+        : [["no attack"], ["no attack"], ["no attack"]];
       // A guessed counter target would make every attack after it look like a different board.
       const plusOnes = !p.guessed?.includes("counter_target");
       d.board = [...new Set(n.options.flatMap((o) => o.label.attackers ?? []))].map((id) => cardKey(v, id, plusOnes)).sort();
     }
     if (guess) (d.guessed ??= []).push(...shown);
-    else [d.details.push(...details), d.shown.push(...shown)];
+    else [d.details.push(...details), d.shown.push(...shown), d.told.push(...told)];
   });
   return out;
 }

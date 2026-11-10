@@ -25,6 +25,19 @@ describe("cardName", () => {
   });
 });
 
+describe("seatless names (the Reveal's lines)", () => {
+  it("drop the seat from the player's own cards, keep the opponent's, and name the player yourself", () => {
+    expect(cardName(rv, 4, true)).toBe("Grizzly Bears");
+    expect(cardName(rv, 20, true)).toBe("the opponent's Grizzly Bears");
+    expect(cardName(rv, "expert", true)).toBe("yourself");
+    expect(cardName(rv, "opponent", true)).toBe("the opponent");
+    expect(cardName(view({ expert: { battlefield: [card(1, "Your Hoard")] } }), 1, true)).toBe("Your Hoard");
+    expect(cardText(fixture, rv, 4, true)).toBe("Grizzly Bears");
+    expect(firingText({ player: "expert", card: "Stony-Voiced Goblins" }, true)).toBe("Stony-Voiced Goblins' trigger");
+    expect(firingText({ player: "opponent", card: "Wolf" }, true)).toBe("The opponent's Wolf's trigger");
+  });
+});
+
 describe("stackKind", () => {
   const item = (more: object) => ({ name: "Wolf", controller: "opponent" as const, targets: [], ...more });
   it("gives the long and short words for each kind, and null for a spell", () => {

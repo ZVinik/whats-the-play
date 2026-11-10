@@ -170,9 +170,9 @@ const onTargets = (names: string[]) => (names.length ? ` on ${joinAnd(names)}` :
 
 // A target the cast's cost removed (a sacrificed token, legal: targets are chosen before costs) is gone from the cast
 // step's own view, so the names come from the earliest view that still has the card, never as an ID.
-const nameIn = (id: number | string, ...views: View[]) => cardName(views.find((v) => find(v, id)) ?? views[0], id);
+const nameIn = (seatless: boolean, id: number | string, ...views: View[]) => cardName(views.find((v) => find(v, id)) ?? views[0], id, seatless);
 
-const targetsOf = (v: View, ...before: View[]) => onTargets((top(v)?.targets ?? []).map((id) => nameIn(id, v, ...before)));
+const targetsOf = (seatless: boolean, v: View, ...before: View[]) => onTargets((top(v)?.targets ?? []).map((id) => nameIn(seatless, id, v, ...before)));
 
 // The stack item a resolve took off: the top-most one of `prev` (the board the step was applied to) that `view` lacks.
 // Matched by name and controller, so a duplicate of the same card on the stack removes only one.
@@ -188,16 +188,16 @@ function removed(prev: View, view: View): StackItem | undefined {
 // `keepEnd`: whether an end-of-combat step has a line (see logLines). A resolve is named by the stack item that left,
 // not by its host card: an Adventure's host is already in exile, and a trigger's host may be gone, so the host card is
 // only the fallback, and the generic noun the last: the line never shows an ID.
-function stepLine(s: RunStep, prev: View, view: View, o: Option | undefined, keepEnd: boolean): Line | undefined {
+function stepLine(s: RunStep, prev: View, view: View, o: Option | undefined, keepEnd: boolean, seatless: boolean): Line | undefined {
   // A cast's object is the stack's top: the card has left every zone, and a targets edge's own view may not hold it.
   const name = () => (s.player !== "opponent" && o?.label.action === "cast" && o.label.card === s.card && o.label.face) || top(view)?.name || host(s.card!, prev, view);
   switch (s.kind) {
     case "cast": {
       const opp = s.player === "opponent";
       const what = s.ability ? `${opp ? "activates" : "activate"} ${possessive(name())} ability` : `${opp ? "casts" : "cast"} ${name()}`;
-      return { text: `${opp ? "The opponent" : "You"} ${what}${targetsOf(view, prev)}` };
+      return { text: `${opp ? "The opponent" : "You"} ${what}${targetsOf(seatless, view, prev)}` };
     }
-    case "trigger": return { text: firingText(s.fired!) };
+    case "trigger": return { text: firingText(s.fired!, seatless) };
     case "resolve": {
       const item = removed(prev, view);
       const n = item?.name ?? hostName(s.card!, prev, view);
@@ -220,7 +220,7 @@ const asking = (n: PuzzleNode) => ["targets", "cost", "payment"].includes(n.kind
 // asked. It is left to the cast step when an edge of the cast holds one, which also keeps it before the triggers it caused.
 // Targets are the option's own, else those chosen at the targets nodes on the path. They are read from the option on
 // the path: an instant's repeat on every priority node that offers the cast.
-function castLine(nodes: PuzzleNode[], path: number[], i: number): string[] {
+function castLine(nodes: PuzzleNode[], path: number[], i: number, seatless: boolean): string[] {
   if (i + 1 < path.length && asking(nodes[i + 1])) return [];
   let from = i;
   while (from > 0 && asking(nodes[from])) from--;
@@ -228,18 +228,18 @@ function castLine(nodes: PuzzleNode[], path: number[], i: number): string[] {
   const chain = path.slice(from, i + 1).map((x, j) => optionAt(nodes[from + j], x));
   if (o?.label.action !== "cast" || chain.some((c) => c?.steps?.[0]?.kind === "cast")) return [];
   const [ids, v] = o.targets ? [o.targets, nodes[from].state] : [chain.slice(1).flatMap((c) => (c?.label.targets as (number | string)[] | undefined) ?? []), nodes[i].state];
-  return [`You cast ${o.label.face ?? find(nodes[from].state, o.label.card!)?.card.name}${onTargets(ids.map((id) => nameIn(id, v, nodes[from].state, nodes[i].state)))}`];
+  return [`You cast ${o.label.face ?? find(nodes[from].state, o.label.card!)?.card.name}${onTargets(ids.map((id) => nameIn(seatless, id, v, nodes[from].state, nodes[i].state)))}`];
 }
 
 // An edge with no steps (a choice, a payment) keeps the log 4a built from its two nodes. An attack's triggers go on the
 // stack once attackers are declared, before blocks; any other step's fire after it. Forge asks for a cast's targets
 // before the spell is on the stack, so the cast step can sit on a targets edge after: then that step says "cast".
-function plainEdge(nodes: PuzzleNode[], path: number[], i: number, simulated: number, creatures: Set<string>, early: string[]): string[] {
+function plainEdge(nodes: PuzzleNode[], path: number[], i: number, simulated: number, creatures: Set<string>, early: string[], seatless: boolean): string[] {
   const o = optionAt(nodes[i], path[i]);
-  const { attacks, combat, rest } = notes(nodes[i].state, nodes[i + 1].state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, ending: nodes[i + 1].kind === "end", creatures });
-  const fired = (o?.fired ?? []).map(firingText);
+  const { attacks, combat, rest } = notes(nodes[i].state, nodes[i + 1].state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, ending: nodes[i + 1].kind === "end", creatures, seatless });
+  const fired = (o?.fired ?? []).map((f) => firingText(f, seatless));
   const attack = !!o?.label.attackers?.length;
-  return [...castLine(nodes, path, i), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...early, ...rest, ...(attack ? [] : fired)];
+  return [...castLine(nodes, path, i, seatless), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...early, ...rest, ...(attack ? [] : fired)];
 }
 
 const lines = (texts: string[]): Line[] => texts.map((text) => ({ text }));
@@ -251,7 +251,7 @@ const lines = (texts: string[]): Line[] => texts.map((text) => ({ text }));
 // step and its child node follow that step.
 // An end-of-combat line is kept only when something follows it there: a step that is not a phase, or the run stopping
 // at a node in that step.
-export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: number }): Line[] {
+export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: number }, seatless = false): Line[] {
   const nodes = nodesOf(p, path);
   const { fs: all, list, owner, lands } = build(p, path);
   const attack = decisions(p, path).find((d) => d.kind === "attack");
@@ -272,7 +272,7 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
   for (let e = -1; e < path.length - 1; e++) {
     const i = list.findIndex((x) => x.edge === e + 1);
     if (i < 0 || list[i].step.kind !== "resolve" || nodes[e + 1].kind === "priority") continue;
-    const line = stepLine(list[i].step, list[i].prev, list[i].view, optionOf(e + 1), false);
+    const line = stepLine(list[i].step, list[i].prev, list[i].view, optionOf(e + 1), false, seatless);
     if (line) early.set(e, [line.text]);
     moved.add(i);
   }
@@ -284,11 +284,12 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
     const n = notes(prev, view, {
       ending: s.kind === "phase" && phaseStep(s.phase ?? view.phase) >= END_STEP,
       creatures,
+      seatless,
       attackers: s.kind === "attackers" ? view.combat.map((c) => c.attacker) : [],
       blocks: s.kind === "blockers" ? o?.blocks ?? Object.fromEntries(view.combat.map((c) => [c.attacker, c.blockers])) : {},
       cast: (s.kind === "cast" || s.kind === "resolve") && o?.label.action === "cast" ? o.label.card : undefined,
     });
-    const line = stepLine(s, prev, view, o, next ? next.kind !== "phase" : phaseStep(nodes[edge + 1].state.phase) === END_COMBAT);
+    const line = stepLine(s, prev, view, o, next ? next.kind !== "phase" : phaseStep(nodes[edge + 1].state.phase) === END_COMBAT, seatless);
     const head = s.kind === "attackers" ? lines(n.attacks) : s.kind === "blockers" ? lines(n.combat) : line && !quiet ? [line] : [];
     if (s.ai_chose && head.length && offLine(edge)) head[0] = { ...head[0], text: head[0].text + AI_CHOSE };
     const at = land ? n.rest.indexOf(land) : -1;
@@ -303,7 +304,7 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
     const mine = list.flatMap((x, i) => (x.edge === e ? [i] : []));
     if (mine.length) {
       const o = optionOf(e);
-      const land = o?.label.action === "play_land" ? `${cap(cardName(list[mine[0]].view, o.label.card!))} entered the battlefield` : undefined;
+      const land = o?.label.action === "play_land" ? `${cap(cardName(list[mine[0]].view, o.label.card!, seatless))} entered the battlefield` : undefined;
       mine.forEach((i, j) => {
         const ls = stepLines(list[i], moved.has(i), j ? undefined : land);
         const at = lands.get(i);
@@ -312,11 +313,11 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
       });
       const last = mine[mine.length - 1];
       const ending = nodes[e + 1].kind === "end" || phaseStep(list[last].view.phase) >= END_STEP;
-      const rest = notes(list[last].view, nodes[e + 1].state, { ending, creatures }).rest;
+      const rest = notes(list[last].view, nodes[e + 1].state, { ending, creatures, seatless }).rest;
       segments.push({ k: e === path.length - 1 ? all.length - 1 : owner[last], lines: lines([...(early.get(e) ?? []), ...rest]) });
     } else if (e >= 0) {
       const k = all.findIndex((f) => f.edge > e);
-      segments.push({ k: k < 0 ? all.length - 1 : k, lines: lines(plainEdge(nodes, path, e, simulated, creatures, early.get(e) ?? [])), edge: e });
+      segments.push({ k: k < 0 ? all.length - 1 : k, lines: lines(plainEdge(nodes, path, e, simulated, creatures, early.get(e) ?? [], seatless)), edge: e });
     }
   }
 

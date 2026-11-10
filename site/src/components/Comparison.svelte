@@ -1,11 +1,12 @@
 <script lang="ts">
   import { compare, endSummary, type Decision, type EndSide } from "../lib/compare";
-  import type { Side } from "../lib/reveal";
+  import { rowSaid, saidText, type Side, type Timeline } from "../lib/reveal";
   import { phaseStep, STEPS } from "../lib/text";
   import type { Walk } from "../lib/walk";
 
-  // `onjump` is the Reveal's: a chip names its side and decision. `current` is the column the Reveal is at.
-  let { walk, onjump, current }: { walk: Walk; onjump?: (side: Side, d: Decision | undefined) => void; current?: number } = $props();
+  // `t` is the Reveal's timeline: its rows and the chips' words (rowSaid) are the ones the graph's hover reads, so the two
+  // can't disagree. `current` is the column the Reveal is at. The chips are plain text: moving through the Reveal is the graph's.
+  let { walk, t, current }: { walk: Walk; t: Timeline; current?: number } = $props();
 
   const puzzle = $derived(walk.puzzle);
   const result = $derived(compare(puzzle, walk.path));
@@ -19,11 +20,7 @@
     noted: "Noted",
     ungraded: "Not graded",
   };
-  const VERB: Record<string, string> = { land: "Play ", cast: "Cast ", activate: "Activate " };
-  const said = (d: Decision) => {
-    const what = d.outcome !== undefined ? d.outcome || "nothing happened" : [...d.shown, ...(d.guessed ?? [])].join(", ");
-    return `${VERB[d.kind] ?? ""}${d.name}${what ? `: ${what}` : ""}`;
-  };
+  const SIDES: [Side, string][] = [["you", "You"], ["expert", "Expert"]];
   // The held-up row has no decision: it is about the end of the turn.
   const stepOf = (d?: Decision) => (d ? (STEPS[phaseStep(d.phase)]?.arena ?? d.phase) : "End of turn");
   const list = (xs: string[]) => (xs.length ? xs.join(", ") : "none");
@@ -50,14 +47,20 @@
 
   <!-- One column per row on a subgrid, so the step, both chips, the result and the grading note line up across columns whatever a chip's text. -->
   <div class="decisions" role="group" aria-label="Decisions">
-    <div class="labels"><span></span><span>You</span><span>Expert</span><span></span><span></span></div>
-    {#each result.rows as row, i}
+    {#each t.rows as row, i}
+      {@const said = SIDES.map(([side]) => (row[side] ? rowSaid(t, side, row[side]) : undefined))}
       <div class="col" class:current={i === current}>
         <span class="step">{stepOf(row.you ?? row.expert)}</span>
-        {#each ["you", "expert"] as const as side}
-          {@const d = row[side]}
-          <button type="button" class="chip {side} {row.status}" title={row.note} disabled={!d} onclick={() => onjump?.(side, d)}>{d ? said(d) : "—"}</button>
-        {/each}
+        <!-- A Same row whose sides read alike is one chip across both chip rows; an alike pick or a different draw keeps two. -->
+        {#if row.status === "same" && said[0] && said[1] && saidText(said[0]) === saidText(said[1])}
+          <div class="chip both {row.status}"><span class="who">Both</span><span class="src">{said[0].cause}</span>{said[0].lines.length ? `: ${said[0].lines.join(". ")}` : ""}</div>
+        {:else}
+          {#each SIDES as [side, label], k}
+            <div class="chip {side} {row.status}" class:none={!said[k]}>
+              <span class="who">{label}</span>{#if said[k]}<span class="src">{said[k].cause}</span>{said[k].lines.length ? `: ${said[k].lines.join(". ")}` : ""}{:else}—{/if}
+            </div>
+          {/each}
+        {/if}
         <span class="result {row.status}">{LABEL[row.status]}</span>
         <p class="why" class:held={!row.you && !row.expert} title={row.why}>{row.why}</p>
       </div>
@@ -147,22 +150,15 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(11rem, 1fr);
-    grid-template-columns: 3.5rem;
     grid-template-rows: auto auto auto auto auto;
     gap: 6px 8px;
     padding-bottom: 6px;
     overflow-x: auto;
   }
-  .labels,
   .col {
     display: grid;
     grid-row: span 5;
     grid-template-rows: subgrid;
-  }
-  .labels {
-    color: var(--muted);
-    font-size: 12px;
-    align-items: center;
   }
   .col {
     padding: 6px;
@@ -186,15 +182,29 @@
     background: var(--raised);
     color: var(--ink);
     font-size: 13px;
-    text-align: left;
-    cursor: pointer;
+    line-height: 1.4;
   }
-  .col .chip:disabled {
+  .col .chip.none {
     color: var(--muted);
     border-style: dashed;
-    cursor: default;
   }
-  .chip.same {
+  /* The Both chip spans the You and Expert chip rows of the column's subgrid, so the pill and the reason still line up across columns. */
+  .chip.both {
+    grid-row: span 2;
+  }
+  .who {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .src {
+    color: #c9d1db;
+  }
+  .chip.same,
+  .chip.both {
     border-left-color: #3fa36b;
   }
   .chip.different {

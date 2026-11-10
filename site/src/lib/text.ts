@@ -47,19 +47,23 @@ export function find(view: View, id: Id): Found | undefined {
 // everywhere (cardKey builds on this, so both sides of a comparison strip alike).
 const NO_TOKEN = / Token$/;
 
-// An unknown ID stays visible as #id, so a bad label is noticed rather than hidden.
-export function cardName(view: View, id: Id): string {
-  if (id === "expert") return "you";
+// An unknown ID stays visible as #id, so a bad label is noticed rather than hidden. `seatless` is the Reveal's voice, which
+// names the player's own cards plainly and the player "yourself" (the table says who by its You and Expert columns); it is a
+// flag, not a rewrite of finished text, so a card named "Your Hoard" keeps its name.
+export function cardName(view: View, id: Id, seatless = false): string {
+  if (id === "expert") return seatless ? "yourself" : "you";
   if (id === "opponent") return "the opponent";
   const f = find(view, id);
   if (!f) return `#${id}`;
-  return f.card.hidden || !f.card.name ? "a hidden card" : `${f.seat === "expert" ? "your" : "the opponent's"} ${f.card.token ? f.card.name.replace(NO_TOKEN, "") : f.card.name}`;
+  if (f.card.hidden || !f.card.name) return "a hidden card";
+  const name = f.card.token ? f.card.name.replace(NO_TOKEN, "") : f.card.name;
+  return f.seat === "expert" ? (seatless ? name : `your ${name}`) : `the opponent's ${name}`;
 }
 
 // A name ending in s takes a bare apostrophe ("Sentries' trigger"). Every log and prompt possessive of a card name goes through here.
 export const possessive = (name: string) => (name.endsWith("s") ? `${name}'` : `${name}'s`);
 
-export const firingText = (f: Firing) => `${f.player === "expert" ? "Your" : "The opponent's"} ${possessive(f.card.replace(NO_TOKEN, ""))} trigger`;
+export const firingText = (f: Firing, seatless = false) => `${f.player === "expert" ? (seatless ? "" : "Your ") : "The opponent's "}${possessive(f.card.replace(NO_TOKEN, ""))} trigger`;
 
 const plain = (view: View, id: Id) => find(view, id)?.card.name ?? cardName(view, id);
 
@@ -137,8 +141,8 @@ function lasting(view: View, c: ViewCard, plusOnes = true): string[] {
 // Also lists keywords the card doesn't print: the view can't tell them from printed ones, and attack matching
 // (Task 6a) relies on seeing a granted Flying. Only a permanent has a state worth naming: a card in hand, a graveyard
 // or exile is its bare name, so the shared callers (interact.ts, mana.ts, Board's stack key) match it by name there.
-export function cardText(p: Puzzle, view: View, id: Id): string {
-  const base = cardName(view, id);
+export function cardText(p: Puzzle, view: View, id: Id, seatless = false): string {
+  const base = cardName(view, id, seatless);
   const found = find(view, id);
   const c = found?.card;
   if (!c || c.hidden || found.zone !== "battlefield") return base;
@@ -276,7 +280,7 @@ function render(label: Label, v: View, ref: Ref, n?: PuzzleNode, asked = false):
 }
 
 // describe takes the puzzle only because cardText needs it for the printed P/T.
-export const describe = (o: Option, n: PuzzleNode, p: Puzzle, asked = false) => render(o.label, n.state, (v, id) => cardText(p, v, id), n, asked);
+export const describe = (o: Option, n: PuzzleNode, p: Puzzle, asked = false, seatless = false) => render(o.label, n.state, (v, id) => cardText(p, v, id, seatless), n, asked);
 
 export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state, cardKey, n);
 

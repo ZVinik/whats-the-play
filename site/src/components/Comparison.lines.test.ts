@@ -1,5 +1,6 @@
 import { flushSync, mount, unmount } from "svelte";
 import { expect, it, vi } from "vitest";
+import { timeline } from "../lib/reveal";
 import { start } from "../lib/walk";
 import { fixture } from "../test/fixture";
 import Comparison from "./Comparison.svelte";
@@ -16,7 +17,7 @@ vi.mock("../lib/compare", async (orig) => {
 
 it("a two-line why renders as text with its line break, never as markup", () => {
   const target = document.body.appendChild(document.createElement("div"));
-  const app = mount(Comparison, { target, props: { walk: { ...start(fixture), path: [1, 1, 0] } } });
+  const app = mount(Comparison, { target, props: { walk: { ...start(fixture), path: [1, 1, 0] }, t: timeline(fixture, [1, 1, 0]) } });
   flushSync();
   const why = target.querySelector(".why")!;
   expect(why.textContent).toBe("Involves a card the real game didn't show\nNot Counted: it came after different blocks from the expert's");
