@@ -1518,6 +1518,27 @@ The controller checks every row against 1–4, then shows the tables to the user
 - [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors. No screenshots or stability runs (a small change; docs/workflow.md).
 - [ ] **Step 3: commit** `feat(site): one hover per graph row with a soft pill; the current-row marker matches it`.
 
+### Amendment 19 (2026-11-09, joint review): the graph lines up with the boards; no current-column outline in the table
+
+**The user's rulings (2026-11-09):**
+1. **The graph lines up with the boards and scrolls with them.**
+   - **Not sticky.** The side column (Reveal.svelte `.side-col`, ~274) loses `position: sticky` and its `min(100vh − 1rem, 42rem)` height. It scrolls with the page: "it looks a bit strange that it moves as I scroll". This supersedes Amendment 1's "sticky, so it stays in view".
+   - **Top.** The graph panel (the scroller) starts at the same y as the board's table, below the board head and the captions, not at the head's top. The legend sits in the band the head and captions take: `--chrome`, as `.reveal-board` defines it.
+   - **Bottom.** The panel ends where the boards end. `.side-col` stretches in the `.stage` grid row (`align-self: stretch`), so the graph is as tall as the boards column: one board when joined or side by side, both when stacked.
+   - **Height changes.** The graph's height then changes only when the boards column does, at a stacked split or merge. That is the same moment the boards themselves change.
+   - **The preview.** The hover preview is still drawn over the graph box.
+   - **Narrow windows.** The narrow-window rules (≤1200px, Amendment 9) keep their column width.
+2. **No current-column outline in the decision table.** Comparison's `current` prop, the `.col.current` outline (~66, ~184–187) and Reveal's `at` (~96–105), which only feeds it, all go. Delete them, don't hide them.
+
+### Task 5o (site only; after Task 5n)
+- [ ] **Step 1:** failing tests:
+  - Reveal.test.ts: the side column's CSS has no `position: sticky` and stretches; the legend's band equals `--chrome`.
+  - Comparison.test.ts: no column ever has the `current` class, and the prop is gone.
+  - Update any test that pins the current column (Task 5i's "the Main 2 half is current at your main 2 beat").
+- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [ ] **Step 3: light check** (a layout change): screenshot HOB-009 at 1600×1000 joined, at a split beat, and scrolled down to the table, plus 1100×800 at a split. The graph panel's top must equal the board table's top within 2px, and its bottom the boards' bottom. Run gateA/reveal.mjs on HOB-003, HOB-009 and HOB-020 at 1600×1000, and report what it says about the side column (its box should move only at split or merge beats).
+- [ ] **Step 4: commit** `fix(site): the Reveal's graph lines up with the boards and scrolls with them; no current-column outline`.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:

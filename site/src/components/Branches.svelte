@@ -117,40 +117,43 @@
         {#if k}<line class="rule" x1="6" x2={W - 6} y1={y(k) - ROW / 2} y2={y(k) - ROW / 2} />{/if}
         <text class="phase" x="8" y={y(k) + 4} data-row={k}>{r.mark}</text>
       {/if}
-      {#if r.cast}<rect class="band" x={TRACK_X} y={y(k) - 11} width={TRACK_W} height="22" rx="11" data-row={k} />{/if}
+      {#if r.cast}
+        <rect class="band" class:on={tip?.row === k} x={TRACK_X} y={y(k) - 12} width={TRACK_W} height="24" rx="12" data-row={k} />
+      {:else}
+        <rect class="pill" class:on={tip?.row === k} x={TRACK_X} y={y(k) - 12} width={TRACK_W} height="24" rx="12" data-row={k} />
+      {/if}
     {/each}
     {#each curves as c}<path class="lane {c.lane}" d={c.d} data-to={c.to} />{/each}
-    <!-- One outline round both dots of a split row, so neither line owns the marker; round the one dot of a joined row. -->
-    {#if rows[current].split}
-      <rect class="ring both" x={X.you - 12} y={y(current) - 12} width={X.expert - X.you + 24} height="24" rx="12" data-row={current} />
-    {:else}
-      <circle class="ring joined" cx={X.joined} cy={y(current)} r="10" data-row={current} />
-    {/if}
+    <!-- The current row's marker is the hover pill's shape, split or joined, so neither line owns it. -->
+    <rect class="ring both" x={TRACK_X} y={y(current) - 12} width={TRACK_W} height="24" rx="12" data-row={current} />
     {#each rows as r, k (r.beat)}
       {#each lanesOf(r.split) as lane}
         <circle class="dot {lane}" cx={X[lane]} cy={y(k)} r={r.stop ? 6 : 4} data-row={k} />
-        <!-- A keyboard user steps stop to stop, as Next does: one tab stop per stop row, never the expert's dot or a step row's. -->
-        {#if lane === "expert" || !r.stop}
-          <circle class="hit" cx={X[lane]} cy={y(k)} r="12" data-row={k} onpointerenter={(e) => show(k, e)} onpointerleave={() => (tip = undefined)} />
-        {:else}
-          <circle
-            class="hit"
-            cx={X[lane]}
-            cy={y(k)}
-            r="12"
-            data-row={k}
-            role="button"
-            tabindex="0"
-            aria-label={r.label}
-            onclick={() => onjump(r.beat)}
-            onkeydown={(e) => press(e, r.beat)}
-            onpointerenter={(e) => show(k, e)}
-            onpointerleave={() => (tip = undefined)}
-            onfocus={(e) => show(k, e)}
-            onblur={() => (tip = undefined)}
-          />
-        {/if}
       {/each}
+    {/each}
+    <!-- One hover target per row, the whole row, so either dot or the gap opens the same tip. A keyboard user steps stop to stop, as Next does: a tab stop only on a stop row. -->
+    {#each rows as r, k (r.beat)}
+      {#if r.stop}
+        <rect
+          class="hit"
+          x="0"
+          y={y(k) - ROW / 2}
+          width={W}
+          height={ROW}
+          data-row={k}
+          role="button"
+          tabindex="0"
+          aria-label={r.label}
+          onclick={() => onjump(r.beat)}
+          onkeydown={(e) => press(e, r.beat)}
+          onpointerenter={(e) => show(k, e)}
+          onpointerleave={() => (tip = undefined)}
+          onfocus={(e) => show(k, e)}
+          onblur={() => (tip = undefined)}
+        />
+      {:else}
+        <rect class="hit" x="0" y={y(k) - ROW / 2} width={W} height={ROW} data-row={k} onpointerenter={(e) => show(k, e)} onpointerleave={() => (tip = undefined)} />
+      {/if}
     {/each}
   </svg>
 </div>
@@ -249,12 +252,30 @@
   .band {
     fill: var(--diff);
     opacity: 0.16;
+    transition: opacity 140ms ease-out;
   }
   .ring {
     fill: none;
-    stroke: var(--c);
+    stroke: #8a93a3;
     stroke-width: 2;
     pointer-events: none;
+  }
+  /* The hover pill is the cast band's shape; a cast row brightens its band instead of stacking a second shape. */
+  .pill {
+    fill: #fff;
+    fill-opacity: 0.09;
+    stroke: #8a93a3;
+    stroke-opacity: 0.8;
+    stroke-width: 1.2;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 140ms ease-out;
+  }
+  .pill.on {
+    opacity: 1;
+  }
+  .band.on {
+    opacity: 0.3;
   }
   .hit {
     fill: transparent;
@@ -265,11 +286,7 @@
     stroke: var(--gold);
     stroke-width: 2;
   }
-  @media (pointer: coarse) {
-    .hit {
-      r: 22px;
-    }
-  }
+  /* The row is already 34px tall, so a finger needs nothing larger. */
   .tip {
     position: fixed;
     z-index: 200;
@@ -283,6 +300,12 @@
     line-height: 1.35;
     pointer-events: none;
     translate: -100% 0;
+    animation: fade 140ms ease-out;
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
   }
   .head {
     color: #e5cf9c;

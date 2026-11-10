@@ -295,21 +295,45 @@ describe("Branches", () => {
     expect(all(".ring").map((r) => r.getAttribute("data-row"))).toEqual(["2"]);
   });
 
-  it("marks a split row with one outline round both dots, in the neutral colour, and a joined row with a ring", () => {
-    render([1, 1, 0], 2);
-    const ring = target.querySelector(".ring")!;
-    expect(ring.tagName.toLowerCase()).toBe("rect");
-    expect(ring.getAttribute("class")).toContain("both");
-    const [x, w] = [Number(ring.getAttribute("x")), Number(ring.getAttribute("width"))];
-    const [you, expert] = dots(2).map((d) => Number(d.getAttribute("cx")));
-    expect(x).toBeLessThan(Math.min(you, expert) - 6);
-    expect(x + w).toBeGreaterThan(Math.max(you, expert) + 6);
-    expect(Number(ring.getAttribute("rx"))).toBe(Number(ring.getAttribute("height")) / 2);
-    unmount(app);
-    target.remove();
-    render([1, 1, 0], 0);
-    expect(target.querySelector(".ring")!.tagName.toLowerCase()).toBe("circle");
-    expect(target.querySelector(".ring")!.getAttribute("class")).toContain("joined");
+  it("the current marker is the hover pill's rect, on a split row and on a joined row", () => {
+    for (const beat of [2, 0]) {
+      render([1, 1, 0], beat);
+      const ring = target.querySelector(".ring")!;
+      expect(ring.tagName.toLowerCase()).toBe("rect");
+      expect(ring.getAttribute("data-row")).toBe(String(beat));
+      expect(["x", "width", "height", "rx"].map((a) => Number(ring.getAttribute(a)))).toEqual([92, 84, 24, 12]);
+      unmount(app);
+      target.remove();
+    }
+  });
+
+  it("each row has one hit target, the whole row, and hovering it opens that row's tip", () => {
+    const { t, rows } = render([1, 1, 0]);
+    for (const i of rows) {
+      const h = all(`.hit[data-row="${i}"]`);
+      expect(h.length).toBe(1);
+      expect(h[0].tagName.toLowerCase()).toBe("rect");
+      expect([h[0].getAttribute("x"), h[0].getAttribute("width"), h[0].getAttribute("height")]).toEqual(["0", "200", "34"]);
+    }
+    hit(2).dispatchEvent(new PointerEvent("pointerenter"));
+    flushSync();
+    expect(target.querySelector(".tip")!.textContent).toContain(STEPS[rowStep(t, 2)].arena);
+  });
+
+  it("the hovered row gets its pill, or the band's hover class on a cast row", () => {
+    const { t, rows } = render([1, 1, 0], 0, vi.fn(), (x) => (x.expert[2].step = cast()));
+    const k = rowOf(t, rows, "expert", 2);
+    const other = rows.find((i) => i !== k)!;
+    expect(all(".pill.on, .band.on").length).toBe(0);
+    hit(other).dispatchEvent(new PointerEvent("pointerenter"));
+    flushSync();
+    expect(all(".pill.on").map((p) => p.getAttribute("data-row"))).toEqual([String(other)]);
+    expect(all(".band.on").length).toBe(0);
+    hit(other).dispatchEvent(new PointerEvent("pointerleave"));
+    hit(k).dispatchEvent(new PointerEvent("pointerenter"));
+    flushSync();
+    expect(all(".band.on").map((p) => p.getAttribute("data-row"))).toEqual([String(k)]);
+    expect(all(".pill").some((p) => p.getAttribute("data-row") === String(k))).toBe(false);
   });
 });
 
