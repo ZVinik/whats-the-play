@@ -164,11 +164,11 @@
     {#if r.facts.length}<div class="facts">{r.facts.join(" · ")}</div>{/if}
     {#each r.parts as part}
       {#if part.both}
-        <div class="k">Both</div>
+        <div class="k eyebrow">Both</div>
         {#each part.you as line}<div>{line}</div>{/each}
       {:else}
         <div class="cols">
-          <span class="k">You</span><span class="k">Expert</span>
+          <span class="k eyebrow">You</span><span class="k eyebrow">Expert</span>
           {#each { length: Math.max(part.you.length, part.expert.length) } as _, n}
             <span>{part.you[n] ?? ""}</span>
             <span>{part.expert[n] ?? ""}</span>
@@ -305,14 +305,12 @@
   .head {
     color: var(--gold-soft);
   }
-  .facts,
-  .k {
+  .facts {
     color: var(--muted);
   }
+  /* The look is .eyebrow; the tip's rows are spaced by its own layout, not the eyebrow's bottom margin. */
   .k {
-    font-size: 10.5px;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    margin-bottom: 0;
   }
   .note {
     margin-top: 4px;

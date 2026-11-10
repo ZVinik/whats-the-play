@@ -88,6 +88,73 @@ button {
   padding: 3px 10px;
 }
 
+/* The primary action in the display face: Arena's phase button and the end-of-turn Lock in. Size and position stay with
+   each use. attack is the red variant. */
+.btn-go {
+  padding: 10px 14px 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(var(--action-top), var(--action-mid) 55%, var(--action-bottom));
+  box-shadow: 0 0 0 2px var(--action-edge), 0 0 0 3.5px var(--action-ring), 0 8px 22px var(--shadow-solid);
+  color: var(--action-ink);
+  font: 700 1.45rem/1.05 var(--display);
+  text-shadow: 0 1px 0 var(--action-shine);
+  cursor: pointer;
+}
+.btn-go:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn-go:disabled {
+  filter: grayscale(1) brightness(0.6);
+  cursor: default;
+}
+.btn-go.attack {
+  background: linear-gradient(var(--attack-top), var(--attack-mid) 55%, var(--attack-bottom));
+  box-shadow: 0 0 0 2px var(--attack-edge), 0 0 0 3.5px var(--attack-ring), 0 8px 22px var(--shadow-solid);
+  color: var(--attack-ink);
+  text-shadow: 0 1px 2px var(--shade-soft);
+}
+
+/* A button that is only text (No attack). Disabled, it keeps its brightness: it is a sub-action beside a dimmed one. */
+.btn.quiet {
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--quiet-ink);
+  text-decoration: underline var(--quiet-line);
+  text-underline-offset: 3px;
+}
+.btn.quiet:hover:not(:disabled) {
+  background: none;
+  color: var(--quiet-hover);
+}
+.btn.quiet:disabled {
+  opacity: 1;
+}
+
+/* A pile's name over its number, in the split board's lane. diff marks a count unlike the other board's. */
+.btn.count {
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--count-ink);
+  font-size: var(--text-caption);
+  line-height: 13px;
+}
+.btn.count:hover:not(:disabled) {
+  border-color: var(--count-hover-line);
+  background: var(--count-hover);
+}
+.btn.count:focus-visible {
+  outline-offset: 1px;
+}
+.btn.count:disabled {
+  opacity: 1;
+}
+.btn.count.diff {
+  border-color: var(--diff);
+  color: var(--diff);
+}
+
 /* A pill with an outline, for a tag that sits beside a heading. */
 .pill.outline {
   border: 1px solid var(--line);
@@ -95,7 +162,7 @@ button {
 }
 
 /* Dark popovers: card menus, other actions, the confirm dialog, zone lists. A .btn inside keeps its own look; every
-   other button is a row (.popover-item), and the :not rule covers rows until every popover button carries the class. */
+   other button is a row (.popover-item). */
 .popover {
   display: flex;
   flex-direction: column;
@@ -107,8 +174,7 @@ button {
   backdrop-filter: blur(6px);
   box-shadow: 0 10px 30px var(--shadow);
 }
-.popover-item,
-.popover button:not(.btn) {
+.popover-item {
   padding: 6px 10px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -116,9 +182,11 @@ button {
   text-align: left;
   cursor: pointer;
 }
-.popover-item:hover:not(:disabled),
-.popover button:not(.btn):hover:not(:disabled) {
+.popover-item:hover:not(:disabled) {
   background: var(--raised-hover);
+}
+.popover-item.dim {
+  color: var(--muted);
 }
 
 /* Any bordered box that holds content: the results, the graph's scroller. snug is the smaller radius, for a box in a column. */
@@ -155,6 +223,35 @@ button {
 .chip.only_you,
 .chip.only_expert {
   border-left-color: var(--miss);
+}
+
+/* The hint over the board's midline: what the player is being asked. */
+.hint-pill {
+  padding: 4px 14px;
+  border: 1px solid var(--hint-line);
+  border-radius: var(--radius-pill);
+  background: var(--hint-bg);
+  color: var(--hint-ink);
+  font-size: var(--text-control);
+}
+
+/* The turn's steps as diamonds: passed (done), current (now, with its name shown). The diamonds' size and the label's
+   position are the board's. */
+.ladder > li::before {
+  background: var(--step-off);
+  box-shadow: 0 0 0 1px var(--shade-soft);
+}
+.ladder > .done::before {
+  background: var(--step-done);
+}
+.ladder > .now::before {
+  background: var(--step-now);
+}
+.ladder > .now span {
+  border-radius: var(--radius-pill);
+  background: linear-gradient(var(--step-now), var(--step-now-deep));
+  color: var(--step-now-ink);
+  font: 700 1.1em/1.2 var(--display);
 }
 
 /* The small caps label that names a side or a group, as inside a chip. */
@@ -204,6 +301,10 @@ button {
   color: var(--diff);
   font-weight: 700;
 }
+.text-note.alert {
+  color: var(--alert-ink);
+  font-size: 0.95em;
+}
 .text-note.fine {
   font-size: var(--text-meta);
   line-height: 1.35;
@@ -217,7 +318,7 @@ button {
   line-height: 1.5;
 }
 
-/* Headings in the display face: the site title (page), the puzzle list (list) and a board (board). */
+/* Headings in the display face: the site title (page), the puzzle list (list) and a board (board) and the log's (soft). */
 .h-display.page {
   font: 700 var(--text-title)/1 var(--display);
 }
@@ -230,6 +331,10 @@ button {
 }
 .h-display.board {
   color: var(--gold);
+  font: 700 var(--text-subhead)/1.2 var(--display);
+}
+.h-display.soft {
+  color: var(--gold-soft);
   font: 700 var(--text-subhead)/1.2 var(--display);
 }
 

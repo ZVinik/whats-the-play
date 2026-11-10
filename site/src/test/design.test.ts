@@ -49,6 +49,29 @@ describe("design tokens", () => {
     expect(decls.filter((d) => !d.startsWith("--"))).toEqual([]);
   });
 
+  // A button that wears no piece drifts from the others when a piece is restyled. Game objects are the exceptions: they are
+  // drawn as the thing itself (a card, a pile, a life total), not as a control.
+  const GAME_OBJECTS = [
+    "Card.svelte:face", // a card is a button, styled as a card
+    "Board.svelte:pile", // a land pile, styled as a stack of cards
+    "Board.svelte:life", // the life emblem when it is a target
+  ];
+  const PIECES = ["btn", "btn-go", "popover-item"];
+
+  it("every button wears a piece or is a listed game object", () => {
+    const bad: string[] = [];
+    for (const [path, text] of files.filter(([p]) => p.endsWith(".svelte"))) {
+      const markup = text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, "");
+      const file = path.split("/").pop();
+      for (const m of markup.matchAll(/<button\b([^{>]*)/g)) {
+        const classes = m[1].match(/\bclass="([^"]*)"/)?.[1].split(/\s+/) ?? [];
+        const ok = classes.some((c) => PIECES.includes(c) || GAME_OBJECTS.includes(`${file}:${c}`));
+        if (!ok) bad.push(`${file}: <button${m[1].trimEnd()}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   // A token's name says what it is; the comment says what it is for, so a later palette change knows what it touches.
   it("every token in tokens.css says what it is for", () => {
     const css = files.find(([path]) => path.endsWith("tokens.css"))?.[1] ?? "";

@@ -26,7 +26,7 @@
   --ok: #3fa36b; /* edge for Same: the player's play matches the expert's */
   --ok-fill: #1d4a31; /* Same verdict badge background */
   --ok-ink: #8fe3b0; /* Same verdict badge text */
-  --diff: #e0a52c; /* edge for Different; also flags an attempt note or a count that differs */
+  --diff: #e0a52c; /* edge for Different, warning text (.text-note.warn), the graph's cast-spell legend and band, and a pile count that differs from the other board's */
   --diff-fill: #4d3a12; /* Different verdict badge background */
   --diff-ink: #f2cd78; /* Different verdict badge text, and a differing value in the end-position table */
   --miss: #d9534f; /* edge for Only you and Only the expert: one side made a play the other did not */
@@ -61,6 +61,36 @@
   --tgt: #4fa8ff; /* targets and block arrows */
 
   /* Board (filled as Board.svelte converts) */
+  --action-top: #ffcf7a; /* top of the primary action's gold fill */
+  --action-mid: #e8922b; /* middle of the primary action's gold fill */
+  --action-bottom: #c9701c; /* bottom of the primary action's gold fill */
+  --action-edge: #3a2208; /* dark ring round the primary action */
+  --action-ring: #f5c46c99; /* thin gold ring outside the dark one */
+  --action-glow: #f5c46cb3; /* the pulsing glow of the end-of-turn Lock in button */
+  --action-ink: #241503; /* text on the primary action */
+  --action-shine: #ffe2a666; /* highlight under the primary action's text */
+  --attack-top: #ff9a72; /* top of the Attack button's red fill */
+  --attack-mid: #de4a2c; /* middle of the Attack button's red fill */
+  --attack-bottom: #b5321a; /* bottom of the Attack button's red fill */
+  --attack-edge: #3a0e06; /* dark ring round the Attack button */
+  --attack-ring: #ff9a7299; /* thin red ring outside the dark one */
+  --attack-ink: #fff4ec; /* text on the Attack button */
+  --shade-soft: #0008; /* soft dark: text shadow on Attack, the edge of a step diamond */
+  --quiet-ink: #ffffffb0; /* a text-only button (No attack) */
+  --quiet-line: #ffffff40; /* underline of a text-only button */
+  --quiet-hover: #fff; /* a text-only button under the pointer */
+  --count-ink: #e8ecf3; /* text on a lane pile button */
+  --count-hover: #2a313d; /* fill of a lane pile button under the pointer */
+  --count-hover-line: #5a6578; /* border of a lane pile button under the pointer */
+  --hint-bg: #0b0d10e0; /* the hint pill over the board's midline */
+  --hint-line: #ffffff14; /* the hint pill's border */
+  --hint-ink: #d6e4ff; /* the hint pill's text */
+  --alert-ink: #ffb4a8; /* the note that explains why mana came untapped */
+  --step-off: #ffffff38; /* a turn-step diamond not yet reached */
+  --step-done: #c8a45a66; /* a turn-step diamond already passed */
+  --step-now: #e7c57c; /* the current turn-step diamond */
+  --step-now-deep: #b88d3c; /* bottom of the current step's name label */
+  --step-now-ink: #1d1405; /* text of the current step's name label */
 
   /* Type */
   --font-ui: system-ui, sans-serif; /* every UI font stack except headings */
