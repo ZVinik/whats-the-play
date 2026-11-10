@@ -73,10 +73,10 @@
   --attack-mid: #de4a2c; /* middle of the Attack button's red fill */
   --attack-bottom: #b5321a; /* bottom of the Attack button's red fill */
   --attack-edge: #3a0e06; /* dark ring round the Attack button */
-  --attack-ring: #ff9a7299; /* thin red ring outside the dark one */
+  --attack-ring: color-mix(in srgb, var(--attack-top) 60%, transparent); /* thin red ring outside the dark one */
   --attack-ink: #fff4ec; /* text on the Attack button */
   --shade-soft: #0008; /* soft dark: text shadow on Attack, the edge of a step diamond */
-  --quiet-ink: #ffffffb0; /* a text-only button (No attack) */
+  --quiet-ink: color-mix(in srgb, var(--quiet-hover) 69.02%, transparent); /* a text-only button (No attack) */
   --quiet-line: #ffffff40; /* underline of a text-only button */
   --quiet-hover: #fff; /* a text-only button under the pointer */
   --count-ink: #e8ecf3; /* text on a lane pile button */
@@ -87,7 +87,7 @@
   --hint-ink: #d6e4ff; /* the hint pill's text */
   --alert-ink: #ffb4a8; /* the note that explains why mana came untapped */
   --step-off: #ffffff38; /* a turn-step diamond not yet reached */
-  --step-done: #c8a45a66; /* a turn-step diamond already passed */
+  --step-done: color-mix(in srgb, var(--gold) 40%, transparent); /* a turn-step diamond already passed */
   --step-now: #e7c57c; /* the current turn-step diamond */
   --step-now-deep: #b88d3c; /* bottom of the current step's name label */
   --step-now-ink: #1d1405; /* text of the current step's name label */
@@ -159,7 +159,6 @@
   --radius-md: 8px; /* cards and inputs */
   --radius-lg: 10px; /* popovers and panels */
   --radius-xl: 12px; /* large panels and dialogs */
-  --radius-play: 14px; /* play surfaces */
   --radius-pill: 99px; /* pills and fully rounded chips */
 
   /* Sizes */

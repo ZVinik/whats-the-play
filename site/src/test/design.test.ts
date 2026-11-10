@@ -3,18 +3,46 @@ import { describe, expect, it } from "vitest";
 // Every design value lives in tokens.css; components say what a thing is (var(--miss)), never what it looks like (#d9534f).
 // This keeps the source honest as the design grows.
 const sources = import.meta.glob<string>("/src/**/*.{svelte,css}", { query: "?raw", import: "default", eager: true });
-const files = Object.entries(sources).filter(([path]) => !path.endsWith("design.test.ts"));
-// TS is scanned only for var() uses and setProperty declarations.
-const tsSources = import.meta.glob<string>("/src/**/*.ts", { query: "?raw", import: "default", eager: true });
+const files = Object.entries(sources);
+// TS is scanned for var() uses, setProperty declarations and raw colours. This file is left out: its own patterns would match.
+const tsSources = Object.entries(import.meta.glob<string>("/src/**/*.ts", { query: "?raw", import: "default", eager: true })).filter(
+  ([path]) => !path.endsWith("design.test.ts"),
+);
 
-const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|<script[\s\S]*?<\/script>/g, "");
-// Hex and functional notations anywhere; colour keywords only in declarations, so white-space and prose pass.
-const RAW = /(?<![\w&])#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?)\(|:[^;{}]*\b(white|black|red)\b(?!-)/;
-const hasRaw = (text: string) => RAW.test(strip(text));
+const comments = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, "");
+const strip = (text: string) => comments(text).replace(/<script[\s\S]*?<\/script>/g, "");
+// Every CSS named colour except transparent and currentColor, which carry no hue of their own.
+const NAMED = [
+  "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond", "blue",
+  "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue", "cornsilk",
+  "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki", "darkmagenta",
+  "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen", "darkslateblue", "darkslategray",
+  "darkslategrey", "darkturquoise", "darkviolet", "deeppink", "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick",
+  "floralwhite", "forestgreen", "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow",
+  "grey", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender", "lavenderblush", "lawngreen",
+  "lemonchiffon", "lightblue", "lightcoral", "lightcyan", "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey",
+  "lightpink", "lightsalmon", "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue",
+  "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine", "mediumblue", "mediumorchid",
+  "mediumpurple", "mediumseagreen", "mediumslateblue", "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue",
+  "mintcream", "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange", "orangered",
+  "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred", "papayawhip", "peachpuff", "peru", "pink",
+  "plum", "powderblue", "purple", "rebeccapurple", "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown",
+  "seagreen", "seashell", "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen",
+  "steelblue", "tan", "teal", "thistle", "tomato", "turquoise", "violet", "wheat", "white", "whitesmoke", "yellow",
+  "yellowgreen",
+];
+// Hex and functional notations are colours anywhere, in styles and in scripts. Keywords are colours only in declarations, so
+// white-space and prose pass. A keyword must stand alone: not part of a token name (var(--gold)) or a hyphenated word.
+const FUNCTIONAL = /(?<![\w&])#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/;
+const KEYWORD = new RegExp(String.raw`:[^;{}]*(?<![\w-])(${NAMED.join("|")})\b(?!-)`);
+// A .svelte file's markup has directives like class:gold; only its <style> holds declarations.
+const styles = (text: string) => (text.match(/<style[\s\S]*?<\/style>/g) ?? []).join("\n");
+const hasRaw = (path: string, text: string) =>
+  FUNCTIONAL.test(strip(text)) || KEYWORD.test(path.endsWith(".svelte") ? styles(comments(text)) : strip(text));
 
 describe("design tokens", () => {
   it("no raw colours outside tokens.css", () => {
-    const bad = files.filter(([path, text]) => !path.endsWith("tokens.css") && hasRaw(text));
+    const bad = files.filter(([path, text]) => !path.endsWith("tokens.css") && hasRaw(path, text));
     expect(bad.map(([path]) => path)).toEqual([]);
   });
 
@@ -22,17 +50,18 @@ describe("design tokens", () => {
   it("no raw colours in scripts", () => {
     const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "$1");
     const scripts = files.flatMap(([path, t]) => (path.endsWith(".svelte") ? [[path, (t.match(/<script[\s\S]*?<\/script>/g) ?? []).join("\n")]] : []));
-    const ts = Object.entries(tsSources).filter(([path]) => !/\.test\.ts$/.test(path));
-    const bad = [...scripts, ...ts].filter(([, t]) => /(?<![\w&])#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?)\(/.test(code(t)));
+    const ts = tsSources.filter(([path]) => !/\.test\.ts$/.test(path));
+    const bad = [...scripts, ...ts].filter(([, t]) => FUNCTIONAL.test(code(t)));
     expect(bad.map(([path]) => path)).toEqual([]);
   });
 
   it("every var() names a declared property", () => {
-    const all = [...files, ...Object.entries(tsSources)].map(([, t]) => strip(t));
+    // Only comments are stripped: a var() inside a <script> (an Element.animate keyframe) must name a real property too.
+    const all = [...files, ...tsSources].map(([, t]) => comments(t));
     const used = new Set(all.flatMap((t) => [...t.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1])));
     // Declared in CSS, set via style:--x= in markup, or set from TS with setProperty.
     const declared = new Set(
-      [...files, ...Object.entries(tsSources)].flatMap(([, t]) => [
+      [...files, ...tsSources].flatMap(([, t]) => [
         ...t.matchAll(/(?<![\w-])(--[\w-]+)\s*:/g),
         ...t.matchAll(/style:(--[\w-]+)=/g),
         ...t.matchAll(/setProperty\(\s*["'`](--[\w-]+)/g),

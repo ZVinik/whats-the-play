@@ -120,7 +120,7 @@
       {#if r.cast}
         <rect class="band" class:on={tip?.row === k} x={TRACK_X} y={y(k) - 12} width={TRACK_W} height="24" rx="12" data-row={k} />
       {:else}
-        <rect class="pill" class:on={tip?.row === k} x={TRACK_X} y={y(k) - 12} width={TRACK_W} height="24" rx="12" data-row={k} />
+        <rect class="row-pill" class:on={tip?.row === k} x={TRACK_X} y={y(k) - 12} width={TRACK_W} height="24" rx="12" data-row={k} />
       {/if}
     {/each}
     {#each curves as c}<path class="lane {c.lane}" d={c.d} data-to={c.to} />{/each}
@@ -262,7 +262,7 @@
     pointer-events: none;
   }
   /* The hover pill is the cast band's shape; a cast row brightens its band instead of stacking a second shape. */
-  .pill {
+  .row-pill {
     fill: var(--graph-hover-fill);
     fill-opacity: 0.09;
     stroke: var(--graph-both);
@@ -272,7 +272,7 @@
     pointer-events: none;
     transition: opacity 140ms ease-out;
   }
-  .pill.on {
+  .row-pill.on {
     opacity: 1;
   }
   .band.on {

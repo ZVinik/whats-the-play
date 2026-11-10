@@ -1,4 +1,4 @@
-/* Page-wide tokens and the few classes several components share. Bundled as a file, so style-src 'self' holds. */
+/* The pieces: classes several components share (buttons, pills, chips, popovers, panels). Their values are tokens in tokens.css. Bundled as a file, so style-src 'self' holds. */
 
 /* The one display face (SIL OFL, unmodified: see site/README.md). A relative url makes Vite emit it as an asset file,
    which font-src (default-src 'self') allows; assetsInlineLimit: 0 keeps it from becoming a data: URL. */
@@ -58,7 +58,7 @@ button {
 .btn {
   padding: 6px 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--raised);
   font-size: var(--text-control);
   cursor: pointer;

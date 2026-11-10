@@ -42,7 +42,7 @@ Each token's purpose is in its comment in `tokens.css`; the style page shows its
 | Board: the table and its game objects | `--board-felt` `--board-warmth` `--board-vignette` `--board-grain-light` `--board-grain-dark` `--board-rim` `--board-who` `--board-mana` `--board-amber` `--board-label` `--board-seat-you` `--board-seat-opp` `--board-disc-shine` `--board-disc-rays` `--board-disc-edge` `--board-emblem-dark` `--board-emblem-halo` `--board-well` `--board-tgt-dark` `--board-atk-dark` `--board-badge-rim` `--board-badge-fill` `--board-badge-ink` `--board-chevron` `--board-library-back` `--board-library-edge` `--board-count-ink` `--board-shade` `--board-pile-empty` `--board-name-ink` `--board-stack-back` `--board-stack-ring` `--board-arrow` | the table, life emblems, piles, the stack, the attack arrow |
 | Cards | `--card-hover-glow` `--card-playable-ring` `--card-bad` `--card-count-bg` `--card-count-ink` `--card-text-bg` `--card-text-edge` `--card-text-ink` `--card-mark-ink` `--card-pt-fill` `--card-hurt-fill` `--card-hit` | card states, count pill, text-only face, badges, the hit flash |
 | Type | `--font-ui` `--text-badge` `--text-caption` `--text-meta` `--text-legal` `--text-control` `--text-body` `--text-subhead` `--text-score` `--text-title` `--text-heading` | the UI font and the type scale |
-| Shape | `--radius-sm` `--radius-md` `--radius-lg` `--radius-xl` `--radius-play` `--radius-pill` | corner radii, small to full |
+| Shape | `--radius-sm` `--radius-md` `--radius-lg` `--radius-xl` `--radius-pill` | corner radii, small to full |
 | Sizes | `--card-max` | the largest a battlefield card grows to |
 
 Add a token by naming it for its role (not its colour), giving it a same-line purpose comment, and putting it under the right heading. The style page test fails until it has a sample there.
@@ -58,8 +58,8 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn ok
 | `.pill` | a small tag | `.outline` beside a heading |
 | `.popover`, `.popover-item` | card menus, other actions, the confirm dialog, zone lists | item `.dim`; hover, disabled |
 | `.panel` | any bordered box holding content | `.snug` smaller radius |
-| `.chip` | one side's play in a grading column | `.none` `.same` `.different` `.only_expert` (edge colour is the status) |
-| `.verdict` | a grading status as a badge | `.same` `.different` `.only_expert` `.ungraded` |
+| `.chip` | one side's play in a grading column | `.none` `.same` `.different` `.only_you` `.only_expert` (one per status; edge colour is the status) |
+| `.verdict` | a grading status as a badge | `.same` `.different` `.only_you` `.only_expert` `.noted` `.ungraded` (one per status) |
 | `.hint-pill` | what the player is being asked, over the board's midline | |
 | `.ladder` | the turn's steps as diamonds | `.done`, `.now` |
 | `.eyebrow` | the small caps label naming a side or group | |
@@ -120,8 +120,8 @@ Moved here from `docs/workflow.md`; the dates and reasons are the user's.
 
 | Rule | Test |
 |---|---|
-| No raw colours outside `tokens.css`, in styles or in scripts | `design.test.ts`: "no raw colours outside tokens.css", "no raw colours in scripts" |
-| Every `var()` names a declared token | `design.test.ts`: "every var() names a declared property" |
+| No raw colours outside `tokens.css`, in styles or in scripts: hex, functional notations (`rgb`, `hsl`, `oklch`, `color`...) and all CSS named colours in declarations | `design.test.ts`: "no raw colours outside tokens.css", "no raw colours in scripts" |
+| Every `var()` names a declared property, in styles, markup, scripts and TS (a misspelling in a `<script>` fails too) | `design.test.ts`: "every var() names a declared property" |
 | `tokens.css` holds only custom properties | `design.test.ts`: "tokens.css holds only custom properties in :root" |
 | Every token says what it is for | `design.test.ts`: "every token in tokens.css says what it is for" |
 | Every button wears a piece, or is a listed game object | `design.test.ts`: "every button wears a piece or is a listed game object" |
