@@ -2,6 +2,8 @@
 
 How the site looks, and where to change it. Values (colours, sizes) live only in `site/src/tokens.css` and show on the style page, so this guide names things and never copies a value.
 
+This guide states the rules as they are now, each with a short reason where the reason stops someone undoing it. It keeps no dated rulings: how a rule came about lives in git, the plan and spec docs, and the PRs (user, 2026-11-10). Dated rulings still below came from docs/workflow.md and are rewritten into current rules as plan 5 touches them; by the end of plan 5 none are left.
+
 ## How to change a thing
 
 | To change | Edit | See it |
