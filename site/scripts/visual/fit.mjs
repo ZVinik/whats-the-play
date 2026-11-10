@@ -15,7 +15,9 @@ const which = await puzzleIds(process.argv[6], "all");
 
 // Clipped is about your hand only: its visible row is the bottom of `.expert .bottom`, the part of each card above the
 // table's edge. The rest of every card hangs off the table on purpose (as in Arena) and the opponent's hand is meant to be
-// cut off at the top, so neither counts. topbar is the rendered height of the top bar's <header> (`header.topbar`).
+// cut off at the top, so neither counts.
+// `.expert .bottom` is pinned to the table's bottom, so clipped only proves the table ends below the window and hides that
+// row; it does not catch cards cut off inside the table. topbar is the rendered height of the top bar's <header> (`header.topbar`).
 const MEASURE = `() => {
   const r = s => document.querySelector(s)?.getBoundingClientRect();
   const width = s => { const b = r(s); return b ? +b.width.toFixed(2) : null; };
