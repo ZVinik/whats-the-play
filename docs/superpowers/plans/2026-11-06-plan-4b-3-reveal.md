@@ -1511,12 +1511,12 @@ The controller checks every row against 1–4, then shows the tables to the user
 3. **The current-row marker is the pill's shape.** It is the same rect, on split and joined rows alike, replacing the two-dot ring and the joined circle. Its edge is a solid grey (`#8a93a3`), 2px, with no fill.
 
 ### Task 5n (site only; Branches.svelte, ~114–160 markup and the CSS)
-- [ ] **Step 1:** failing tests in Branches.test.ts:
+- [x] **Step 1:** failing tests in Branches.test.ts:
   - each row has exactly one hit target, and hovering it opens that row's tip;
   - the hovered row gets its pill (or the band's hover class on a cast row);
   - the current marker is a rect with the pill's x, width, height and rx on a split row and on a joined row.
-- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors. No screenshots or stability runs (a small change; docs/workflow.md).
-- [ ] **Step 3: commit** `feat(site): one hover per graph row with a soft pill; the current-row marker matches it`.
+- [x] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors. No screenshots or stability runs (a small change; docs/workflow.md).
+- [x] **Step 3: commit** `feat(site): one hover per graph row with a soft pill; the current-row marker matches it`.
 
 ### Amendment 19 (2026-11-09, joint review): the graph lines up with the boards; no current-column outline in the table
 
@@ -1531,13 +1531,13 @@ The controller checks every row against 1–4, then shows the tables to the user
 2. **No current-column outline in the decision table.** Comparison's `current` prop, the `.col.current` outline (~66, ~184–187) and Reveal's `at` (~96–105), which only feeds it, all go. Delete them, don't hide them.
 
 ### Task 5o (site only; after Task 5n)
-- [ ] **Step 1:** failing tests:
+- [x] **Step 1:** failing tests:
   - Reveal.test.ts: the side column's CSS has no `position: sticky` and stretches; the legend's band equals `--chrome`.
   - Comparison.test.ts: no column ever has the `current` class, and the prop is gone.
   - Update any test that pins the current column (Task 5i's "the Main 2 half is current at your main 2 beat").
-- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
-- [ ] **Step 3: light check** (a layout change): screenshot HOB-009 at 1600×1000 joined, at a split beat, and scrolled down to the table, plus 1100×800 at a split. The graph panel's top must equal the board table's top within 2px, and its bottom the boards' bottom. Run gateA/reveal.mjs on HOB-003, HOB-009 and HOB-020 at 1600×1000, and report what it says about the side column (its box should move only at split or merge beats).
-- [ ] **Step 4: commit** `fix(site): the Reveal's graph lines up with the boards and scrolls with them; no current-column outline`.
+- [x] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [x] **Step 3: light check** (a layout change): screenshot HOB-009 at 1600×1000 joined, at a split beat, and scrolled down to the table, plus 1100×800 at a split. The graph panel's top must equal the board table's top within 2px, and its bottom the boards' bottom. Run gateA/reveal.mjs on HOB-003, HOB-009 and HOB-020 at 1600×1000, and report what it says about the side column (its box should move only at split or merge beats).
+- [x] **Step 4: commit** `fix(site): the Reveal's graph lines up with the boards and scrolls with them; no current-column outline`.
 
 ### Gate A: card size (stop point)
 
