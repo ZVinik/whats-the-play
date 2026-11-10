@@ -139,6 +139,7 @@
   --card-mark-ink: #fff; /* text of the badges over a card's art */
   --card-pt-fill: #1f8f4a; /* power/toughness badge */
   --card-hurt-fill: #8e2a1f; /* damage badge */
+  --card-hit: #ff4a3a; /* the red flash when a card takes a hit (Element.animate keyframes) */
 
   /* Type */
   --font-ui: system-ui, sans-serif; /* every UI font stack except headings */

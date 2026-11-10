@@ -18,6 +18,15 @@ describe("design tokens", () => {
     expect(bad.map(([path]) => path)).toEqual([]);
   });
 
+  // Colours set from code (an Element.animate keyframe) never reach a stylesheet, so a palette swap would miss them.
+  it("no raw colours in scripts", () => {
+    const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "$1");
+    const scripts = files.flatMap(([path, t]) => (path.endsWith(".svelte") ? [[path, (t.match(/<script[\s\S]*?<\/script>/g) ?? []).join("\n")]] : []));
+    const ts = Object.entries(tsSources).filter(([path]) => !/\.test\.ts$/.test(path));
+    const bad = [...scripts, ...ts].filter(([, t]) => /(?<![\w&])#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?)\(/.test(code(t)));
+    expect(bad.map(([path]) => path)).toEqual([]);
+  });
+
   it("every var() names a declared property", () => {
     const all = [...files, ...Object.entries(tsSources)].map(([, t]) => strip(t));
     const used = new Set(all.flatMap((t) => [...t.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1])));

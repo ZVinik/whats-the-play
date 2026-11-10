@@ -52,7 +52,7 @@
     const d = card.damage ?? 0;
     const face = d > seen && !still() ? box?.querySelector(".face") : null;
     // Kept like the board's slides, so the next frame finishes it.
-    if (face) keep(face.animate([{ boxShadow: "0 0 0 3px #ff4a3a, 0 0 26px 8px #ff4a3a" }, { boxShadow: "0 0 0 0 #ff4a3a00, 0 0 0 0 #ff4a3a00" }], { duration: 700, easing: "ease-out" }));
+    if (face) keep(face.animate([{ boxShadow: "0 0 0 3px var(--card-hit), 0 0 26px 8px var(--card-hit)" }, { boxShadow: "0 0 0 0 color-mix(in srgb, var(--card-hit) 0%, transparent), 0 0 0 0 color-mix(in srgb, var(--card-hit) 0%, transparent)" }], { duration: 700, easing: "ease-out" }));
     seen = d;
   });
 </script>
