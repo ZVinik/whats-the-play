@@ -20,10 +20,10 @@
   const casts = (f: { step?: RunStep; merged?: RunStep[] }) => [f.step, ...(f.merged ?? [])].some((s) => s?.kind === "cast" && !s.ability && s.player === "expert");
 
   // A row's step is the later of its two lines' frames: on a split row one side can hold an earlier frame. A row is banded
-  // when a spell was cast in the frames this beat newly shows. The hover box is partsOf's, the same rows the table reads:
-  // its heading is the first part's cause, else the step; the beat's facts follow in one grey line.
+  // when a spell was cast in the frames this beat newly shows. The hover box says what happened on that beat: its heading is
+  // the step, the beat's facts follow in one grey line, then partsOf's lines. Grading is the table's, never the hover's.
   const flat = (head: string, facts: string[], parts: Part[]) =>
-    [head, ...facts, ...parts.map((p) => [p.cause !== head && p.cause, p.both ? `Both of you: ${p.you.join(", ")}` : [["You", p.you], ["Expert", p.expert]].filter(([, ls]) => ls.length).map(([who, ls]) => `${who}: ${(ls as string[]).join(", ")}`).join("; "), p.notCounted].filter(Boolean).join(". "))].join(". ");
+    [head, ...facts, ...parts.map((p) => (p.both ? `Both of you: ${p.you.join(", ")}` : [["You", p.you], ["Expert", p.expert]].filter(([, ls]) => ls.length).map(([who, ls]) => `${who}: ${(ls as string[]).join(", ")}`).join("; ")))].join(". ");
   const rows = $derived.by(() => {
     let before: string | null = null;
     let prev: Beat | undefined;
@@ -36,7 +36,7 @@
       const cast = SIDES.some((s) => t[s].slice(prev ? prev[s] + 1 : 0, b[s] + 1).some(casts));
       prev = b;
       const parts = partsOf(t, i);
-      const head = parts[0]?.cause ?? name;
+      const head = name;
       const facts = [...new Set([...b.notes, ...b.tags.you, ...b.tags.expert])].filter((f) => f !== head);
       return [{ beat: i, stop: b.pause === "stop" || !i, split: b.split, mark, cast, head, facts, parts, label: flat(head, facts, parts) }];
     });
@@ -162,7 +162,6 @@
     <b class="head">{r.head}</b>
     {#if r.facts.length}<div class="facts">{r.facts.join(" · ")}</div>{/if}
     {#each r.parts as part}
-      {#if part.cause !== r.head}<div class="cause">{part.cause}</div>{/if}
       {#if part.both}
         <div class="k">Both of you</div>
         {#each part.you as line}<div>{line}</div>{/each}
@@ -170,12 +169,11 @@
         <div class="cols">
           <span class="k">You</span><span class="k">Expert</span>
           {#each { length: Math.max(part.you.length, part.expert.length) } as _, n}
-            <span class:miss={!part.half && part.you[n] !== undefined && !part.expert.includes(part.you[n])}>{part.you[n] ?? ""}</span>
-            <span class:miss={!part.half && part.expert[n] !== undefined && !part.you.includes(part.expert[n])}>{part.expert[n] ?? ""}</span>
+            <span>{part.you[n] ?? ""}</span>
+            <span>{part.expert[n] ?? ""}</span>
           {/each}
         </div>
       {/if}
-      {#if part.notCounted}<div class="nc">{part.notCounted}</div>{/if}
     {/each}
   </div>
 {/if}
@@ -299,21 +297,9 @@
     letter-spacing: 0.05em;
     text-transform: uppercase;
   }
-  .cause {
-    margin-top: 4px;
-    font-weight: 700;
-  }
   .cols {
     display: grid;
     grid-template-columns: auto auto;
     column-gap: 14px;
-  }
-  .miss {
-    color: #f19a96;
-  }
-  .nc {
-    margin-top: 4px;
-    color: var(--muted);
-    font-style: italic;
   }
 </style>

@@ -8,8 +8,9 @@ export type Pause = "step" | "hold" | "stop";
 // `at`: on the board of a node where the line decides, that node's path position. `decision`: the path position of
 // the decision whose run this frame plays (undefined in the opening). `caption`: "What happened" lines new at this frame.
 // `said`: the same lines in the Reveal's seatless voice (built from the source, see cardName), which the table's chips and the
-// graph's hover read; the play page's own wording stays in `caption`.
-export type LineFrame = Frame & { at?: number; decision?: number; pause: Pause; caption: string[]; said: string[] };
+// graph's hover read; the play page's own wording stays in `caption`. `folded`: how many leading `said` lines came from a
+// choice's decision board folded into this resolution frame (see `folds`), which `rowSaid` reads the choice's lines from.
+export type LineFrame = Frame & { at?: number; decision?: number; pause: Pause; caption: string[]; said: string[]; folded?: number };
 
 const texts = (ls: { text: string; heading?: boolean }[]) => ls.filter((l) => !l.heading).map((l) => l.text);
 
@@ -23,6 +24,20 @@ export const seatless = (line: string) => line.replace(/^You (\w+)/, (_, verb: s
 // run; the cast frame answers them. Compared with the node before, not with empty, because a trigger's target can be
 // chosen while another item waits on the stack.
 const casting = (nodes: PuzzleNode[], i: number) => (nodes[i].kind === "targets" || nodes[i].kind === "cost") && nodes[i].state.stack.length <= (nodes[i - 1]?.state.stack.length ?? 0);
+
+// A choice made while an item resolves (a discard, a scry, a "choose" at a node whose stack holds the item) is no moment of its
+// own in the Reveal: what the player saw is the draw, the choice and the rest of the resolution as one step. Its decision
+// board's frame folds into the resolution frame that follows, which keeps the board's `at` (the row note, the stop) and
+// takes its lines first. A spell's or trigger's targets are `casting`, not a resolution, and stay. Play mode is untouched.
+function folds(out: LineFrame[], nodes: PuzzleNode[]): LineFrame[] {
+  return out.flatMap((f, j) => {
+    const next = out[j + 1];
+    const choice = f.at !== undefined && f.folded === undefined && !["priority", "attackers", "damage", "trigger_order", "payment", "cost", "targets", "end"].includes(nodes[f.at].kind);
+    if (!choice || !nodes[f.at!].state.stack.length || casting(nodes, f.at!) || next?.decision !== f.at) return [f];
+    Object.assign(next, { at: f.at, pause: "stop", caption: [...f.caption, ...next.caption], said: [...f.said, ...next.said], folded: f.said.length });
+    return [];
+  });
+}
 
 // A line is the runs play showed the player, one after another: Board's `take` plays the frames from the last decision
 // to the next, so the Reveal draws the boards play drew (bar the one a decision repeats, below), with the same pauses and the same log. A position the site
@@ -74,7 +89,7 @@ export function lineFrames(p: Puzzle, path: number[]): LineFrame[] {
       });
     });
   });
-  return out;
+  return folds(out, nodes);
 }
 
 export type Paired = { you: number; expert: number; pause: Pause; end: boolean; rank: number };
@@ -226,8 +241,10 @@ export function rowSaid(t: Timeline, side: Side, d: Decision): Said {
     const f = fs[j];
     const edge = j !== board && !!boundaryStep(f);
     if (edge && !own) break;
-    // The decision board's caption also holds the items before this one (a cast, a resolution): its lines count from the last of them.
-    const said = j === board ? f.said.slice(f.said.findLastIndex((l) => OPENS.test(l) || l.endsWith(" resolves")) + 1) : f.said;
+    // The decision board's caption also holds the items before this one (a cast, a resolution): its lines count from the last of
+    // them. A board folded into its resolution (`folded`) has only its leading lines to cut that way; the resolution's follow.
+    const [head, tail] = j === board ? [f.said.slice(0, f.folded ?? f.said.length), f.said.slice(f.folded ?? f.said.length)] : [[], f.said];
+    const said = [...head.slice(head.findLastIndex((l) => OPENS.test(l) || l.endsWith(" resolves")) + 1), ...tail];
     for (const l of said) {
       if (!CAUSE.test(l)) counting && lines.push(l);
       else if (d.kind === "choice") {
@@ -237,7 +254,7 @@ export function rowSaid(t: Timeline, side: Side, d: Decision): Said {
       else if (opens && !counting && OPENS.test(l)) [cause, counting] = [l, true];
       else break scan;
     }
-    if (edge || (d.kind === "choice" && j !== board && said.some((l) => l.endsWith(" resolves")))) break;
+    if (edge || (d.kind === "choice" && tail.some((l) => l.endsWith(" resolves")) && (j !== board || f.folded !== undefined))) break;
   }
   // The opponent's trigger or spell keeps its controller, as the grade names it.
   if (d.kind === "choice" && !outcome && cause && d.name.startsWith("the opponent's ") && !cause.startsWith("The opponent's")) cause = `The opponent's ${cause}`;
@@ -251,28 +268,18 @@ export function rowSaid(t: Timeline, side: Side, d: Decision): Said {
 
 export const saidText = ({ cause, lines }: Said) => cause + (lines.length ? `: ${lines.join(". ")}` : "");
 
-// What the graph's hover shows for beat `i`, in parts. A beat with rows has one part per row (the cause once, each side's
-// lines; a row whose sides did different things names the step and lists each side's cause as its first line). A beat with
-// none shows each side's new caption lines under the step's name: one "both" column when the board is joined.
-// `half`: the part shows one side of a moved row. The other side's play isn't on this beat, so no line is missing from it.
-export type Part = { cause: string; you: string[]; expert: string[]; both: boolean; half?: Side; notCounted?: string };
-const NOT_COUNTED = /Not Counted: it came after (different blocks|a different attack)/;
+// What the graph's hover shows for beat `i`: the lines each side newly has on that beat, nothing more (user, 2026-11-09). A row
+// describes a whole play and a beat one moment of it, so the hover reads the frames' own lines and never the table's rows or
+// their grading. A side with nothing new is blank. Until the lines first part, the joined board is one "Both of you" column;
+// from the merge on, a joined beat still shows what each side newly has, since the sides' frames differ there.
+export type Part = { you: string[]; expert: string[]; both: boolean };
 
 export function partsOf(t: Timeline, i: number): Part[] {
   const b = t.beats[i];
-  if (b.rows.length)
-    return b.rows.map(({ row: r, sides }) => {
-      const [u, e] = SIDES.map((side) => (sides.includes(side) ? rowSaid(t, side, r[side]!) : undefined));
-      const d = r[sides[0]]!;
-      const cause = u && e && u.cause !== e.cause ? (STEPS[phaseStep(d.phase)]?.arena ?? d.phase) : (u ?? e)!.cause;
-      const lines = (x?: Said) => (!x ? [] : x.cause === cause ? x.lines : [x.cause, ...x.lines]);
-      const nc = NOT_COUNTED.exec(r.why);
-      return { cause, you: lines(u), expert: lines(e), both: false, ...(moved(r) && { half: sides[0] }), ...(nc && { notCounted: `Not counted: after ${nc[1]}` }) };
-    });
-  const [you, expert] = SIDES.map((side) => (i && b[side] === t.beats[i - 1][side] ? [] : t[side][b[side]].said));
-  if (!you.length && !expert.length) return [];
-  const frames = [t.you[b.you], ...(b.split ? [t.expert[b.expert]] : [])];
-  return [{ cause: stepOf(frames).name || frames[0].view.phase, you, expert: b.split ? expert : you, both: !b.split }];
+  const both = !t.beats.slice(0, i + 1).some((x) => x.split);
+  // The play log's "Blocks simulated by Forge's AI" line is the beat's SIMULATED fact, which the hover already shows as a fact.
+  const [you, expert] = SIDES.map((side) => (i && b[side] === t.beats[i - 1][side] ? [] : t[side][b[side]].said.filter((l) => !l.startsWith(SIMULATED))));
+  return you.length || expert.length ? [{ you, expert: both ? you : expert, both }] : [];
 }
 
 const optionAt = (n: PuzzleNode, index: number) => n.options.find((o) => o.index === index);

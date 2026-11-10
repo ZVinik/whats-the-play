@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunStep } from "../lib/play";
-import { MERGED, partsOf, timeline, type Timeline } from "../lib/reveal";
+import { MERGED, partsOf, stepOf, timeline, type Timeline } from "../lib/reveal";
 import type { Puzzle } from "../lib/puzzle";
 import { card, fixture, movedPlay, node, puzzle, view } from "../test/fixture";
 import { phaseGroup, phaseStep, STEPS } from "../lib/text";
@@ -123,21 +123,33 @@ describe("Branches", () => {
     return { ...made, k };
   };
 
-  it("the hover box: the cause as the heading, You and Expert columns, what the other side lacks in red, Not counted last", () => {
-    const { k } = combatDamage((r) => (r.why = "Not Counted: it came after a different attack from the expert's"));
+  it("the hover box: the step as the heading, a You and an Expert column with the side that did nothing blank, no grading", () => {
+    const made = combatDamage((r) => (r.why = "Not Counted: it came after a different attack from the expert's"));
+    const { k } = made;
     const tip = hover(k);
-    expect(tip.querySelector(".head")!.textContent).toBe("Combat damage");
-    expect(tip.querySelector(".cause")).toBeNull(); // the heading already names it
+    // The fixture's damage lines land on its last frame, so the heading is that beat's step, whatever the row is called.
+    expect(tip.querySelector(".head")!.textContent).toBe(stepOf(["you", "expert"].map((s) => made.t[s as "you" | "expert"][made.t.beats[k][s as "you" | "expert"]])).name);
     expect([...tip.querySelectorAll(".cols .k")].map((e) => e.textContent)).toEqual(["You", "Expert"]);
     const cells = [...tip.querySelectorAll(".cols span:not(.k)")];
     expect(cells.map((e) => e.textContent)).toEqual(["", "The opponent's Grizzly Bears left the battlefield", "", "The opponent: 20 → 18"]);
-    expect([...tip.querySelectorAll(".miss")].map((e) => e.textContent)).toEqual(["The opponent's Grizzly Bears left the battlefield", "The opponent: 20 → 18"]);
-    expect(tip.lastElementChild!.textContent).toBe("Not counted: after a different attack");
-    expect(tip.lastElementChild!.classList.contains("nc")).toBe(true);
+    expect(tip.textContent).not.toMatch(/not counted/i);
+    expect(tip.querySelector(".miss, .nc, .cause")).toBeNull();
     expect(tip.hasAttribute("title")).toBe(false);
-    expect(hit(k).getAttribute("aria-label")).toBe(
-      "Combat damage. Expert: The opponent's Grizzly Bears left the battlefield, The opponent: 20 → 18. Not counted: after a different attack",
-    );
+    expect(hit(k).getAttribute("aria-label")).toMatch(/. Expert: The opponent's Grizzly Bears left the battlefield, The opponent: 20 → 18$/);
+  });
+
+  it("no beat's hover has grading in it, and its heading is always the beat's step", () => {
+    for (const path of [fixture.expert_path, [1, 1, 0], SHOCK_FIRST]) {
+      const { t, rows } = render(path);
+      for (const k of rows) {
+        const tip = hover(k);
+        expect(tip.textContent, `${path} row ${k}`).not.toMatch(/not counted|\b(Same|Different)\b/);
+        expect(tip.querySelector(".head")!.textContent).toBe(stepOf(["you", "expert"].map((s) => t[s as "you" | "expert"][t.beats[k][s as "you" | "expert"]])).name);
+        expect(tip.querySelector(".miss, .nc, .cause")).toBeNull();
+      }
+      unmount(app);
+      target.remove();
+    }
   });
 
   it("a joined beat with no row shows one Both of you column; a split one shows each side's new lines, none blank", () => {
@@ -301,26 +313,25 @@ describe("Branches, the discard-trigger shape", () => {
     return p;
   };
 
-  it("names the cause once, in the heading, and marks only the two different discards red", () => {
+  it("a trigger's draw and discard are one beat, headed by its step and not by the trigger", () => {
     const t = timeline(discarding(), [0, 0]);
     target = document.body.appendChild(document.createElement("div"));
     app = mount(Branches, { target, props: { t, beat: 0, onjump: vi.fn() } });
     flushSync();
-    const k = t.beats.findIndex((b) => b.rows.some((r) => r.row.status === "different"));
-    expect(k).toBeGreaterThan(0);
+    const lines = (k: number) => partsOf(t, k).flatMap((p) => [...p.you, ...p.expert]);
+    const k = t.beats.findIndex((_, i) => lines(i).includes("Drew Swamp"));
+    expect(lines(k)).toEqual(expect.arrayContaining(["Drew Swamp", "Discarded Wolf"]));
     hit(k).dispatchEvent(new PointerEvent("pointerenter"));
     flushSync();
     const tip = target.querySelector(".tip")!;
-    expect(tip.querySelector(".head")!.textContent).toBe("Instructor trigger");
-    expect(tip.querySelector(".cause")).toBeNull();
-    expect(tip.textContent!.split("Instructor trigger").length - 1).toBe(1);
-    expect([...tip.querySelectorAll(".miss")].map((e) => e.textContent)).toEqual(["Discarded Wolf", "Discarded Swamp"]);
+    expect(tip.querySelector(".head")!.textContent).not.toMatch(/Instructor/);
     expect(tip.textContent).toContain("Drew Swamp");
+    expect(tip.textContent).toContain("Discarded Wolf");
   });
 });
 
 describe("Branches, a half of a moved play", () => {
-  it("shows its side's lines with nothing red: the other side's play isn't on this beat", () => {
+  it("shows its side's lines and nothing marked: the other side's play isn't on this beat", () => {
     const t = timeline(movedPlay(), [1, 0, 0]);
     target = document.body.appendChild(document.createElement("div"));
     app = mount(Branches, { target, props: { t, beat: 0, onjump: vi.fn() } });
