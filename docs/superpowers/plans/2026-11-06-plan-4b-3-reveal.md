@@ -1503,6 +1503,21 @@ The controller checks every row against 1–4, then shows the tables to the user
 - **Step 3:** re-print the four acceptance tables in full (same lines and columns as Task 5l), plus each line's table chips (header, You chip, Expert chip, pill, why), and the 3773-path measure re-run for item 5 (how many paths changed between real and simulated).
 - **Step 4:** commit `fix(site): the hover drops the repeated step line, footnotes only on a differing side, no empty last beat; chips read <card>'s trigger; real blocks read from the steps`.
 
+### Amendment 18 (2026-11-09, joint review): one hover per graph row, a soft pill, the current-row marker the same shape
+
+**The user's design (2026-11-09), from the mockup docs/mockups/reveal-graph-hover.html ("Soft pill, grey edge"):**
+1. **One hover target per row.** A transparent rect, the full row (x 0, width W, height ROW, centred on the row), replaces the per-dot hit circles. Hovering either dot or the gap opens the same tooltip. Keyboard focus and the touch size (`pointer: coarse`) keep working on that one target per row.
+2. **The hover pill.** It has the cast band's geometry, over the track only (x `TRACK_X`, width `TRACK_W`, height 24, rx 12). Its fill is white at 0.09 and its edge `#8a93a3` at 0.8 opacity, 1.2px. It fades in over 140ms ease-out and has no pointer events. On a cast row the band itself brightens (opacity 0.16 → 0.3) instead of a pill being drawn. The tooltip fades with it.
+3. **The current-row marker is the pill's shape.** It is the same rect, on split and joined rows alike, replacing the two-dot ring and the joined circle. Its edge is a solid grey (`#8a93a3`), 2px, with no fill.
+
+### Task 5n (site only; Branches.svelte, ~114–160 markup and the CSS)
+- [ ] **Step 1:** failing tests in Branches.test.ts:
+  - each row has exactly one hit target, and hovering it opens that row's tip;
+  - the hovered row gets its pill (or the band's hover class on a cast row);
+  - the current marker is a rect with the pill's x, width, height and rx on a split row and on a joined row.
+- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors. No screenshots or stability runs (a small change; docs/workflow.md).
+- [ ] **Step 3: commit** `feat(site): one hover per graph row with a soft pill; the current-row marker matches it`.
+
 ### Gate A: card size (stop point)
 
 - **Measure:** on HOB-003 (the widest board) and HOB-009, at the four window sizes, the median battlefield `[data-card]` width on:

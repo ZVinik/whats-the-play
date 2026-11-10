@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reveal graph: one hover per row (mockup)</title>
+<!-- Mockup only (Amendment 18). Built with createElementNS and textContent; real code follows Branches.svelte. -->
+<style>
+  :root { --gold: #c8a45a; --panel: #151920; --raised: #1d222b; --line: #2a303b; --muted: #9aa3b2; --diff: #e0a52c; --tgt: #4fa8ff; }
+  body { margin: 0; padding: 24px; background: #0b0e13; color: #e6e9ef; font: 13px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  p.lead { color: var(--muted); margin: 0 0 18px; max-width: 760px; }
+  .variants { display: flex; gap: 28px; align-items: flex-start; }
+  .variant h2 { font-size: 13px; margin: 0 0 2px; color: #e5cf9c; }
+  .variant p { margin: 0 0 8px; color: var(--muted); max-width: 210px; font-size: 12px; }
+  .box { width: 200px; padding: 8px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  svg { display: block; margin: 0 auto; }
+  .track { fill: var(--raised); }
+  .rule { stroke: var(--line); }
+  .phase { fill: var(--muted); font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; }
+  .lane { fill: none; stroke-width: 3; stroke-linecap: round; }
+  .dot { stroke: var(--panel); stroke-width: 2; }
+  .band { fill: var(--diff); opacity: .16; }
+  .ring { fill: none; stroke-width: 2; }
+  .hit { fill: transparent; cursor: pointer; }
+  /* The hover pill: the band's shape, faded in. */
+  .pill { pointer-events: none; opacity: 0; transition: opacity 140ms ease-out; }
+  .row:hover .pill, .row.on .pill { opacity: 1; }
+  .A .pill { fill: #ffffff; fill-opacity: .09; stroke: #8a93a3; stroke-opacity: .8; stroke-width: 1.2; }
+  .B .pill { fill: var(--gold); fill-opacity: .10; stroke: var(--gold); stroke-opacity: .65; stroke-width: 1.2; }
+  .C .pill { fill: #ffffff; fill-opacity: .07; }
+  /* A cast row already has a band: hovering brightens it rather than stacking a second colour. */
+  .row:hover .band, .row.on .band { opacity: .3; transition: opacity 140ms ease-out; }
+  .tip { position: fixed; z-index: 10; max-width: 340px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: #0d1117; font-size: 12px; line-height: 1.35; pointer-events: none; opacity: 0; transition: opacity 140ms ease-out; translate: -100% -50%; }
+  .tip.show { opacity: 1; }
+  .tip .head { color: #e5cf9c; font-weight: 600; }
+  .tip .grid { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin-top: 4px; }
+  .tip .k { color: var(--muted); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; }
+  .tip .foot { margin-top: 4px; color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+<h1>The Reveal's graph: one hover target per row</h1>
+<p class="lead">HOB-009, your line. Hover anywhere along a row, either dot or the space between them, to see one tooltip for the whole row. A pill in the cast band's shape fades in behind the row. On a cast row the gold band brightens instead. Row 5 (the expert's Patient Instructor trigger) is shown hovered; row 10 (Bilbo's trigger) is the current row.</p>
+<div class="variants" id="variants"></div>
+<div class="tip" id="tip"></div>
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const ROW = 34, TOP = 18, W = 200, GUTTER = 78, TRACK_X = GUTTER + 14, TRACK_W = 84;
+const X = { joined: GUTTER + 56, you: GUTTER + 30, expert: GUTTER + 82 };
+const C = { you: "#4fa8ff", expert: "#c8a45a", joined: "#8a93a3" };
+// [mark, split, stop, cast, heading, you lines, expert lines, both?, footnote]
+const rows = [
+  ["Beginning", 0, 1, 0, "Untap", [], [], 0],
+  [null, 0, 0, 0, "Draw", ["Drew Belladonna Took"], [], 1],
+  ["Main 1", 1, 1, 0, "Main 1", [], ["Played Island"]],
+  [null, 1, 1, 1, "Main 1", [], ["Cast Patient Instructor"]],
+  [null, 1, 0, 0, "Main 1", [], ["Patient Instructor resolves: Patient Instructor entered the battlefield; Patient Instructor's trigger"]],
+  [null, 1, 1, 0, "Main 1", [], ["Patient Instructor's trigger resolves: Drew Lakeshore Apothecary; Discarded Lake-town Toymaker; Human Soldier was created"]],
+  ["Combat", 1, 1, 0, "Beginning of combat", [], []],
+  [null, 1, 1, 0, "Declare attackers", ["Bilbo, Luckwearer attacks"], [], 1],
+  [null, 1, 0, 0, "Declare blockers", ["Bilbo, Luckwearer unblocked"], [], 1],
+  [null, 1, 0, 0, "Combat damage", ["The opponent: 20 → 19; Bilbo, Luckwearer's trigger"], [], 1],
+  [null, 1, 1, 0, "Combat damage", ["Bilbo, Luckwearer's trigger resolves: Drew Lakeshore Apothecary; Discarded Lake-town Toymaker"], ["Bilbo, Luckwearer's trigger resolves: Drew Bard's Company; Discarded Belladonna Took"]],
+  ["Main 2", 1, 1, 0, "Main 2", ["Played Island"], []],
+  [null, 1, 1, 1, "Main 2", ["Cast Patient Instructor"], []],
+  [null, 1, 0, 0, "Main 2", ["Patient Instructor resolves: Patient Instructor entered the battlefield; Patient Instructor's trigger"], []],
+  [null, 0, 1, 0, "Main 2", ["Patient Instructor's trigger resolves: Drew Bard's Company; Discarded Belladonna Took; Human Soldier was created"], [], 0, "Your line and the expert's meet again here"],
+  ["End", 0, 1, 0, "Cleanup", [], []],
+];
+const y = (k) => TOP + k * ROW;
+const H = TOP * 2 + (rows.length - 1) * ROW;
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); parent && parent.appendChild(e); return e; };
+const lanes = (split) => (split ? ["you", "expert"] : ["joined"]);
+const tip = document.getElementById("tip");
+const div = (cls, text, parent) => { const d = document.createElement("div"); if (cls) d.className = cls; if (text) d.textContent = text; parent.appendChild(d); return d; };
+
+function showTip(k, svgEl) {
+  const [, , , , head, you, expert, both, fact] = rows[k];
+  tip.replaceChildren();
+  div("head", head, tip);
+  if (fact) div("k", fact, tip);
+  if (you.length || expert.length) {
+    const g = div("grid", "", tip);
+    if (both) { div("k", "Both", g); div("", "", g); div("", you.join("; "), g); }
+    else { div("k", "You", g); div("k", "Expert", g); div("", you.join("; "), g); div("", expert.join("; "), g); }
+  }
+  const r = svgEl.getBoundingClientRect();
+  tip.style.left = r.left - 8 + "px";
+  tip.style.top = r.top + y(k) + "px";
+  tip.classList.add("show");
+}
+
+function graph(variant, hovered) {
+  const box = document.createElement("div"); box.className = "box " + variant;
+  const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` });
+  box.appendChild(svg);
+  el("rect", { class: "track", x: TRACK_X, y: 4, width: TRACK_W, height: H - 8, rx: 42 }, svg);
+  rows.forEach((r, k) => {
+    if (r[0]) { if (k) el("line", { class: "rule", x1: 6, x2: W - 6, y1: y(k) - ROW / 2, y2: y(k) - ROW / 2 }, svg); el("text", { class: "phase", x: 8, y: y(k) + 4 }, svg).textContent = r[0]; }
+  });
+  for (let k = 1; k < rows.length; k++) {
+    const [a, b] = [lanes(rows[k - 1][1]), lanes(rows[k][1])];
+    const pairs = a.length === b.length ? a.map((l, i) => [l, b[i]]) : a.length < b.length ? b.map((l) => [a[0], l]) : a.map((l) => [l, b[0]]);
+    for (const [f, t] of pairs) {
+      const lane = f === "joined" ? t : f, y1 = y(k - 1), y2 = y(k);
+      el("path", { class: "lane", stroke: C[lane], d: `M${X[f]},${y1} C${X[f]},${(y1 + y2) / 2} ${X[t]},${(y1 + y2) / 2} ${X[t]},${y2}` }, svg);
+    }
+  }
+  rows.forEach((r, k) => {
+    const g = el("g", { class: "row" + (k === hovered ? " on" : "") }, svg);
+    // Variant C's pill spans the whole row, label included; A and B match the cast band.
+    const [px, pw] = variant === "C" ? [4, W - 8] : [TRACK_X, TRACK_W];
+    if (r[3]) el("rect", { class: "band", x: TRACK_X, y: y(k) - 11, width: TRACK_W, height: 22, rx: 11 }, g);
+    else el("rect", { class: "pill", x: px, y: y(k) - 12, width: pw, height: 24, rx: 12 }, g);
+    for (const lane of lanes(r[1])) el("circle", { class: "dot", fill: C[lane], cx: X[lane], cy: y(k), r: r[2] ? 6 : 4 }, g);
+    // One hit area per row: the full row width, so either dot or the gap between opens the same tooltip.
+    const hit = el("rect", { class: "hit", x: 0, y: y(k) - ROW / 2, width: W, height: ROW }, g);
+    hit.addEventListener("pointerenter", () => { box.querySelectorAll(".row.on").forEach((n) => n.classList.remove("on")); showTip(k, svg); });
+    hit.addEventListener("pointerleave", () => tip.classList.remove("show"));
+  });
+  // The current row's marker has the pill's size and shape, on split and joined rows alike; a solid grey edge, no fill.
+  el("rect", { class: "ring", stroke: "#8a93a3", x: TRACK_X, y: y(10) - 12, width: TRACK_W, height: 24, rx: 12 }, svg);
+  return box;
+}
+
+const V = [
+  ["A", "Soft pill, grey edge", "Hovered (row 5): a faint white pill with a thin grey edge, fading in. Current row (row 10): the same pill shape, a solid grey edge and no fill."],
+];
+const host = document.getElementById("variants");
+for (const [v, title, text] of V) {
+  const w = document.createElement("div"); w.className = "variant";
+  div("", "", w).remove();
+  const h = document.createElement("h2"); h.textContent = title; w.appendChild(h);
+  const p = document.createElement("p"); p.textContent = text; w.appendChild(p);
+  w.appendChild(graph(v, 5));
+  host.appendChild(w);
+}
+</script>
+</body>
+</html>
