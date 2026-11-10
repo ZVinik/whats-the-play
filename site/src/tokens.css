@@ -92,6 +92,40 @@
   --step-now-deep: #b88d3c; /* bottom of the current step's name label */
   --step-now-ink: #1d1405; /* text of the current step's name label */
 
+  /* Board: the table and its game objects */
+  --board-felt: linear-gradient(165deg, #2d3238, #1f2328 55%, #25282d); /* the slate base of the table, under the lighting layers */
+  --board-warmth: #d9a55c26; /* warm light at the table's centre */
+  --board-vignette: #000000b0; /* dark falloff toward the table's edge */
+  --board-grain-light: #ffffff04; /* faint light diagonal grain on the table */
+  --board-grain-dark: #00000012; /* faint dark diagonal grain on the table */
+  --board-rim: #ffffff0f; /* hairline inside the table's edge */
+  --board-who: #ffffffa8; /* the seat's name beside its emblem */
+  --board-mana: #9fe39f; /* the mana-available count */
+  --board-amber: #ffd27a; /* your mana pool text, and the ring on a hovered pile */
+  --board-label: #ffffff80; /* the small zone label above a pile */
+  --board-seat-you: #2f6a5c; /* your life emblem's teal disc */
+  --board-seat-opp: #6a2f3c; /* the opponent's life emblem's maroon disc */
+  --board-disc-shine: #ffffff30; /* highlight at the top of an emblem disc */
+  --board-disc-rays: #ffffff0a; /* sunburst rays on an emblem disc */
+  --board-disc-edge: #181b21; /* dark outer edge of an emblem disc */
+  --board-emblem-dark: #2a2112; /* dark ring between an emblem disc and its gold rim */
+  --board-emblem-halo: #00000099; /* soft ring outside an emblem's gold rim */
+  --board-well: #0d0f13; /* inset ring inside an emblem disc, shared by every emblem state */
+  --board-tgt-dark: #0d2134; /* dark ring inside an emblem's target glow */
+  --board-atk-dark: #2b0d08; /* dark ring inside an emblem's attacker glow */
+  --board-badge-rim: #8c7442; /* border of the life total badge */
+  --board-badge-fill: linear-gradient(#24272e, #0e1013); /* the life total badge's dark fill */
+  --board-badge-ink: #f6ecd6; /* the life total's text */
+  --board-chevron: linear-gradient(#ff8a5c, #d23a1e); /* the red chevron over an attacker */
+  --board-library-back: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px); /* a library pile's stand-in for the card back until the image loads */
+  --board-library-edge: 2px 2px 0 #161b25, 4px 4px 0 #10141b; /* the library's stacked-card edge */
+  --board-count-ink: #fff; /* the count on a pile */
+  --board-shade: #000a; /* translucent black behind stack text and under a pile */
+  --board-pile-empty: #ffffff40; /* dashed outline of an empty pile */
+  --board-name-ink: #ddd; /* a card name in a pile list */
+  --board-stack-back: #222; /* a stack card's backing until its image loads */
+  --board-stack-ring: #9fd4ff; /* the pale-blue ring round a spell on the stack */
+
   /* Type */
   --font-ui: system-ui, sans-serif; /* every UI font stack except headings */
   --text-badge: 10.5px; /* counters and tiny card badges */

@@ -978,17 +978,17 @@
     padding: 6px 14px 8px;
     border-radius: 14px;
     background:
-      radial-gradient(ellipse 50% 34% at 46% 50%, #d9a55c26, transparent 72%),
-      radial-gradient(ellipse 125% 95% at 50% 50%, transparent 52%, #000000b0 100%),
-      repeating-linear-gradient(118deg, #ffffff04 0 1px, transparent 1px 7px),
-      repeating-linear-gradient(28deg, #00000012 0 2px, transparent 2px 11px),
-      linear-gradient(165deg, #2d3238, #1f2328 55%, #25282d);
-    box-shadow: inset 0 0 0 1px #ffffff0f, inset 0 0 90px #000c, 0 18px 50px #000;
+      radial-gradient(ellipse 50% 34% at 46% 50%, var(--board-warmth), transparent 72%),
+      radial-gradient(ellipse 125% 95% at 50% 50%, transparent 52%, var(--board-vignette) 100%),
+      repeating-linear-gradient(118deg, var(--board-grain-light) 0 1px, transparent 1px 7px),
+      repeating-linear-gradient(28deg, var(--board-grain-dark) 0 2px, transparent 2px 11px),
+      var(--board-felt);
+    box-shadow: inset 0 0 0 1px var(--board-rim), inset 0 0 90px var(--shadow), 0 18px 50px var(--shadow-solid);
     user-select: none;
   }
   /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest row
      (--cols) and the table above your hand against both sides' rows (--rows-you, --rows-opp), all in card widths from
-     `fit`. 3.9rem is the table's padding, the centre line and both back rows' padding. 14rem only stops a huge
+     `fit`. 3.9rem is the table's padding, the centre line and both back rows' padding. --card-max only stops a huge
      window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so 244px at 2x). Your hand's card width (--hand) comes
      from the window alone, as in Arena, and its row (--hand-row) is the 62% of the card that shows above the table's
      edge (name, art and type line; the hover preview shows the rest), with .bottom's and .hand's padding. */
@@ -1000,7 +1000,7 @@
     min-width: 0;
   }
   .side {
-    --w: max(2.5rem, min(14rem, calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - 3.5rem - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(2.5rem, min(var(--card-max), calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - 3.5rem - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1080,12 +1080,12 @@
     width: 8em;
   }
   .who {
-    color: #ffffffa8;
+    color: var(--board-who);
     font-size: 0.95em;
     white-space: nowrap;
   }
   .mana {
-    color: #9fe39f;
+    color: var(--board-mana);
   }
   .edge .pill {
     display: -webkit-box;
@@ -1113,7 +1113,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0 0.5em;
-    color: #ffd27a;
+    color: var(--board-amber);
     font-weight: 700;
   }
   /* The opponent's hand: a fan of backs 0.7 card widths wide hanging from the table's top edge, only their lower
@@ -1140,7 +1140,7 @@
   /* A round emblem in a gold rim, CSS only, with the life total on a dark badge across its lower edge. Its font is
      1.5 of the column's, so it is 8.4em of the column (about 1 card width) across. */
   .life {
-    --seat: #2f6a5c;
+    --seat: var(--board-seat-you);
     position: relative;
     flex: none;
     width: 5.6em;
@@ -1153,7 +1153,7 @@
   }
   /* Pulled up over the backs (OPP_EDGE in `fit` counts the overlap) and painted above them. */
   .opponent .life {
-    --seat: #6a2f3c;
+    --seat: var(--board-seat-opp);
     z-index: 1;
     margin-top: -2em;
   }
@@ -1169,16 +1169,16 @@
     translate: -50% 0;
     border-radius: 50%;
     background:
-      radial-gradient(circle at 50% 36%, #ffffff30 0, transparent 34%),
-      repeating-conic-gradient(#ffffff0a 0 6deg, transparent 6deg 12deg),
-      radial-gradient(circle at 50% 50%, var(--seat) 0%, #181b21 74%);
+      radial-gradient(circle at 50% 36%, var(--board-disc-shine) 0, transparent 34%),
+      repeating-conic-gradient(var(--board-disc-rays) 0 6deg, transparent 6deg 12deg),
+      radial-gradient(circle at 50% 50%, var(--seat) 0%, var(--board-disc-edge) 74%);
     box-shadow:
-      0 0 0 2px #2a2112,
+      0 0 0 2px var(--board-emblem-dark),
       0 0 0 4px var(--gold),
-      0 0 0 5px #00000099,
-      inset 0 0 0 5px #0d0f13,
-      inset 0 0 0 6px #c8a45a55,
-      0 8px 20px #000c;
+      0 0 0 5px var(--board-emblem-halo),
+      inset 0 0 0 5px var(--board-well),
+      inset 0 0 0 6px color-mix(in srgb, var(--gold) 33.33%, transparent),
+      0 8px 20px var(--shadow);
     transition: box-shadow 0.2s, filter 0.2s;
   }
   .num {
@@ -1188,19 +1188,19 @@
     min-width: 1.85em;
     padding: 0.03em 0.4em 0;
     translate: -50% 0;
-    border: 0.06em solid #8c7442;
+    border: 0.06em solid var(--board-badge-rim);
     border-radius: 99px;
-    background: linear-gradient(#24272e, #0e1013);
-    box-shadow: 0 3px 10px #000c;
-    color: #f6ecd6;
+    background: var(--board-badge-fill);
+    box-shadow: 0 3px 10px var(--shadow);
+    color: var(--board-badge-ink);
     font: 700 2em/1.15 var(--display);
     text-align: center;
   }
   .life.tgt .disc {
-    box-shadow: 0 0 0 2px #0d2134, 0 0 0 4px var(--tgt), 0 0 26px 4px var(--tgt), inset 0 0 0 5px #0d0f13;
+    box-shadow: 0 0 0 2px var(--board-tgt-dark), 0 0 0 4px var(--tgt), 0 0 26px 4px var(--tgt), inset 0 0 0 5px var(--board-well);
   }
   .life.selected .disc {
-    box-shadow: 0 0 0 2px #2b0d08, 0 0 0 4px var(--atk), 0 0 26px 4px var(--atk), inset 0 0 0 5px #0d0f13;
+    box-shadow: 0 0 0 2px var(--board-atk-dark), 0 0 0 4px var(--atk), 0 0 26px 4px var(--atk), inset 0 0 0 5px var(--board-well);
   }
   .life.dim {
     filter: brightness(0.5);
@@ -1328,9 +1328,9 @@
     width: 1.7rem;
     height: 0.65rem;
     translate: -50% 0;
-    background: linear-gradient(#ff8a5c, #d23a1e);
+    background: var(--board-chevron);
     clip-path: polygon(50% 0, 100% 70%, 100% 100%, 50% 30%, 0 100%, 0 70%);
-    filter: drop-shadow(0 0 4px #ff5a3c);
+    filter: drop-shadow(0 0 4px var(--atk));
   }
   .expert .attacking::before {
     top: -0.85rem;
@@ -1394,7 +1394,7 @@
     right: 0;
     top: 50%;
     height: 1px;
-    background: linear-gradient(90deg, transparent, #c8a45a59 20%, #c8a45a59 80%, transparent);
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--gold) 35%, transparent) 20%, color-mix(in srgb, var(--gold) 35%, transparent) 80%, transparent);
   }
   /* In combat the fights fill the strip's middle, so the hint moves to its right end, clear of a stepping attacker. */
   .centre.combat {
@@ -1443,7 +1443,7 @@
     gap: 2px;
   }
   .label {
-    color: #ffffff80;
+    color: var(--board-label);
     font-size: 10.5px;
   }
   .library,
@@ -1456,8 +1456,8 @@
   /* The gradient shows until the back loads. */
   .library {
     overflow: hidden;
-    background: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px);
-    box-shadow: 2px 2px 0 #161b25, 4px 4px 0 #10141b;
+    background: var(--board-library-back);
+    box-shadow: var(--board-library-edge);
   }
   .library span,
   .pile .n {
@@ -1467,16 +1467,16 @@
     translate: -50% 0;
     padding: 0 6px;
     border-radius: 99px;
-    background: #000c;
-    color: #fff;
+    background: var(--shadow);
+    color: var(--board-count-ink);
     font-size: 11px;
   }
   .pile {
     display: block;
     padding: 0;
     border: 0;
-    background: #000;
-    box-shadow: 0 0 0 1px #000, 0 4px 10px #000a;
+    background: var(--shadow-solid);
+    box-shadow: 0 0 0 1px var(--shadow-solid), 0 4px 10px var(--board-shade);
     cursor: pointer;
     overflow: hidden;
   }
@@ -1486,10 +1486,10 @@
   .pile.empty {
     background: transparent;
     box-shadow: none;
-    border: 1px dashed #ffffff40;
+    border: 1px dashed var(--board-pile-empty);
   }
   .pile:hover:not(:disabled) {
-    box-shadow: 0 0 0 2px #ffd27a;
+    box-shadow: 0 0 0 2px var(--board-amber);
   }
   /* The count sits on the art; the card's bottom strip stays clear. */
   .pile .n {
@@ -1505,7 +1505,7 @@
   .name {
     display: block;
     padding: 4px;
-    color: #ddd;
+    color: var(--board-name-ink);
     font-size: 10px;
     text-align: left;
   }
@@ -1569,8 +1569,8 @@
     width: 100%;
     height: var(--h);
     border-radius: 4.5% / 3.2%;
-    background: #222;
-    box-shadow: 0 0 0 2px #9fd4ff, 0 0 30px #4fa8ff88;
+    background: var(--board-stack-back);
+    box-shadow: 0 0 0 2px var(--board-stack-ring), 0 0 30px color-mix(in srgb, var(--tgt) 53.33%, transparent);
     overflow: hidden;
   }
   .stack-card img {
@@ -1582,7 +1582,7 @@
     margin: 0;
     padding: 6px 10px;
     border-radius: 8px;
-    background: #000a;
+    background: var(--board-shade);
     font-size: 12px;
     list-style: none;
   }
@@ -1693,7 +1693,7 @@
     max-height: 100%;
     translate: -50% -50%;
     border-radius: 4.5% / 3.2%;
-    box-shadow: 0 10px 40px #000;
+    box-shadow: 0 10px 40px var(--shadow-solid);
     pointer-events: none;
   }
 </style>

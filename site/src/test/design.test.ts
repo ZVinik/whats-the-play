@@ -8,7 +8,7 @@ const files = Object.entries(sources).filter(([path]) => !path.endsWith("design.
 const tsSources = import.meta.glob<string>("/src/**/*.ts", { query: "?raw", import: "default", eager: true });
 
 // Files not yet converted to tokens. A converted file must leave this list (the second test enforces it).
-const PENDING = ["Arrows.svelte", "Board.svelte", "Card.svelte"];
+const PENDING = ["Arrows.svelte", "Card.svelte"];
 
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|<script[\s\S]*?<\/script>/g, "");
 // Hex and functional notations anywhere; colour keywords only in declarations, so white-space and prose pass.
