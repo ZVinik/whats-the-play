@@ -755,10 +755,16 @@ describe("Board mana", () => {
   });
 });
 
+// A damage node like the expert's whose Giant is unblocked: the blocks differ from the real ones, which is what makes them simulated.
+const unblocked = (p: Puzzle) => {
+  const real = p.nodes.find((n) => n.id === 14)!;
+  p.nodes.push({ ...structuredClone(real), id: 90, state: { ...structuredClone(real.state), combat: real.state.combat.map((c) => ({ ...c, blockers: [] })) } });
+  return 90;
+};
 describe("Board log, simulated blocks", () => {
   const SIM = "Blocks simulated by Forge's AI: the real opponent never faced this board";
   const noShock = structuredClone(fixture);
-  noShock.nodes.find((n) => n.id === 45)!.options.push({ index: 2, label: { attackers: [4, 8] }, child: 14, blocks: { 4: [], 8: [20] } });
+  noShock.nodes.find((n) => n.id === 45)!.options.push({ index: 2, label: { attackers: [4, 8] }, child: unblocked(noShock), blocks: { 4: [], 8: [20] } });
   const lines = () => [...target.querySelectorAll(".log li")].map((li) => li.textContent);
 
   it("says so once, right after the attack step, when the user's board at blocks was never the real one", () => {
@@ -791,6 +797,7 @@ describe("Board log, fired triggers", () => {
   it("lists an attack's triggers right after the attackers, before the blocks and the damage", () => {
     const p = structuredClone(fixture);
     const attack = { index: 2, label: { attackers: [4, 8] }, child: 14, blocks: { 4: [], 8: [20] }, fired: [{ player: "expert" as const, card: "Nighthowl Pursuer" }] };
+    attack.child = unblocked(p);
     p.nodes.find((n) => n.id === 45)!.options.push(attack);
     render([1, 1, 2, 0, 0], p);
     const lines = [...target.querySelectorAll(".log li")].map((li) => li.textContent!);

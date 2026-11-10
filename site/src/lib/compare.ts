@@ -278,23 +278,27 @@ export function blocksStep(nodes: PuzzleNode[], attack: Decision): number {
   return next < 0 ? nodes.length - 1 : next - 1;
 }
 
-const untapped = (p: Puzzle, v: View, s: Seat) => v[s].battlefield.filter((c) => !c.tapped && !isCreature(c) && c.name && p.cards[c.name]?.land).length;
+const [END_COMBAT] = [phaseStep("COMBAT_END")];
 
-// Whether the opponent's blocks on this path are the recorded ones: the real opponent only faced the expert's board
-// at blocks. Open mana counts (a blocker's decision reads it) though which land paid does not. Null while there is
-// no attack to judge, or none on the expert's line to compare with.
+// How combat ended: who died and both life totals, read at the first node past the end of combat (main 2 or later,
+// before any main 2 play). The end of the turn would let a main 2 drain or recast change what the combat did.
+function combatEnd(nodes: PuzzleNode[], attack: Decision): string {
+  const end = nodes.find((n, i) => i > attack.step && phaseOf(n) > END_COMBAT) ?? nodes[nodes.length - 1];
+  const died = events(nodes[attack.step].state, end.state).filter((l) => / died$/.test(l)).sort();
+  return JSON.stringify([died, SEATS.map((s) => end.state[s].life)]);
+}
+
+// Whether the opponent's blocks on this path count as the recorded ones (user, 2026-11-09): the same attack, each
+// attacker blocked by the same cards, and the same creatures dead and the same life totals when combat ends. The rest of
+// the board at blocks (hand, summoning-sick creatures, open mana) does not matter: when the blocks and their result
+// match, it is the real game's combat whatever else differed. Null while there is no attack to judge, or none on the
+// expert's line to compare with.
 export function realBlocks(p: Puzzle, path: number[]): boolean | null {
   const attack = decisions(p, path).find((d) => d.kind === "attack");
   const expert = decisions(p, p.expert_path).find((d) => d.kind === "attack");
   if (!attack || !expert) return null;
   const [mine, theirs] = [path, p.expert_path].map((x) => nodesOf(p, x));
-  const [a, b] = [mine[blocksStep(mine, attack)].state, theirs[blocksStep(theirs, expert)].state];
-  return (
-    equal(attack, expert) &&
-    endKey(p, a) === endKey(p, b) &&
-    SEATS.every((s) => untapped(p, a, s) === untapped(p, b, s)) &&
-    blocksOf(mine, attack) === blocksOf(theirs, expert)
-  );
+  return equal(attack, expert) && blocksOf(mine, attack) === blocksOf(theirs, expert) && combatEnd(mine, attack) === combatEnd(theirs, expert);
 }
 
 const unrecorded = (...ds: Decision[]) => (ds.some((d) => d.ungraded === "uncompared") ? "The real game didn't record this choice" : "Involves a card the real game didn't show");
@@ -343,7 +347,9 @@ export function compare(p: Puzzle, userPath: number[]) {
       note = d.ungraded ? unrecorded(d) : onlyNote(you ? "Only you" : "Only the expert", d);
       if (d.ungraded) why = note;
     }
-    const after = late(you, uAttack) || late(expert, eAttack);
+    // Only a row both lines played after the attack is beyond comparison: a play on one side, or before combat on either,
+    // is graded (a proven timing difference counts against the line that played later).
+    const after = late(you, uAttack) && late(expert, eAttack);
     // Its own line: it says why the row isn't counted, not something about either side's play.
     const notCounted = (x: string) => [x, `Not Counted: it came after ${sameAttack ? "different blocks" : "a different attack"} from the expert's`].filter(Boolean).join("\n");
     if (after) [note, why] = [notCounted(note), notCounted(why)];

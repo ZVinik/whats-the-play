@@ -54,7 +54,7 @@
     {#if walk.explored.has("blocks")}<p class="flag">You went back after seeing the blocks</p>{/if}
     {#if walk.explored.has("library")}<p class="flag">You went back after seeing cards from your library</p>{/if}
     {#if !result.blocksReal}
-      <p class="sim">The opponent's blocks were simulated: your attack or board at blocks differed from the real game's</p>
+      <p class="sim">The opponent's blocks were simulated: your attack, the blocks or how combat ended differed from the real game's</p>
     {/if}
   </header>
 

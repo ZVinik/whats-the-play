@@ -580,10 +580,13 @@ describe("logLines", () => {
   it("puts the simulated label right after the blockers step", () => {
     const p = structuredClone(fixture);
     const bare = [{ attacker: 4, blockers: [] }, { attacker: 8, blockers: [] }];
+    // Giant unblocked in the damage node's view: the blocks differ from the real ones.
+    const real = p.nodes.find((n) => n.id === 14)!;
+    p.nodes.push({ ...structuredClone(real), id: 90, state: { ...structuredClone(real.state), combat: bare } });
     p.nodes.find((n) => n.id === 45)!.options.push({
       index: 2,
       label: { attackers: [4, 8] },
-      child: 14,
+      child: 90,
       blocks: { 4: [], 8: [20] },
       steps: [step("attackers", { combat: bare }), step("blockers", { combat: [bare[0], { attacker: 8, blockers: [20] }] })],
     });
