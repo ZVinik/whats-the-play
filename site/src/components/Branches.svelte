@@ -96,7 +96,7 @@
 </script>
 
 <div class="legend"><span class="you">You</span><span class="expert">Expert</span><span class="joined">Both</span><span class="diff">Spell cast</span></div>
-<div class="scroller" bind:this={scroller}>
+<div class="scroller panel snug" bind:this={scroller}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <svg
     bind:this={svg}
@@ -120,7 +120,7 @@
       {#if r.cast}
         <rect class="band" class:on={tip?.row === k} x={TRACK_X} y={y(k) - 12} width={TRACK_W} height="24" rx="12" data-row={k} />
       {:else}
-        <rect class="pill" class:on={tip?.row === k} x={TRACK_X} y={y(k) - 12} width={TRACK_W} height="24" rx="12" data-row={k} />
+        <rect class="row-pill" class:on={tip?.row === k} x={TRACK_X} y={y(k) - 12} width={TRACK_W} height="24" rx="12" data-row={k} />
       {/if}
     {/each}
     {#each curves as c}<path class="lane {c.lane}" d={c.d} data-to={c.to} />{/each}
@@ -159,16 +159,16 @@
 </div>
 {#if tip}
   {@const r = rows[tip.row]}
-  <div class="tip" style:left="{tip.left}px" style:top="{tip.top}px">
+  <div class="tip tooltip" style:left="{tip.left}px" style:top="{tip.top}px">
     <b class="head">{r.head}</b>
     {#if r.facts.length}<div class="facts">{r.facts.join(" · ")}</div>{/if}
     {#each r.parts as part}
       {#if part.both}
-        <div class="k">Both</div>
+        <div class="k eyebrow">Both</div>
         {#each part.you as line}<div>{line}</div>{/each}
       {:else}
         <div class="cols">
-          <span class="k">You</span><span class="k">Expert</span>
+          <span class="k eyebrow">You</span><span class="k eyebrow">Expert</span>
           {#each { length: Math.max(part.you.length, part.expert.length) } as _, n}
             <span>{part.you[n] ?? ""}</span>
             <span>{part.expert[n] ?? ""}</span>
@@ -207,7 +207,7 @@
   }
   .you { --c: var(--tgt); }
   .expert { --c: var(--gold); }
-  .joined, .both { --c: #8a93a3; }
+  .joined, .both { --c: var(--graph-both); }
   .diff { --c: var(--diff); }
   /* An inner scroller, so the hover preview (the graph box's other child) stays put while this scrolls. */
   .scroller {
@@ -215,9 +215,6 @@
     min-height: 0;
     padding: 8px 0;
     overflow-y: auto;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--panel);
   }
   svg {
     display: block;
@@ -260,22 +257,22 @@
   }
   .ring {
     fill: none;
-    stroke: #8a93a3;
+    stroke: var(--graph-both);
     stroke-width: 2;
     pointer-events: none;
   }
   /* The hover pill is the cast band's shape; a cast row brightens its band instead of stacking a second shape. */
-  .pill {
-    fill: #fff;
+  .row-pill {
+    fill: var(--graph-hover-fill);
     fill-opacity: 0.09;
-    stroke: #8a93a3;
+    stroke: var(--graph-both);
     stroke-opacity: 0.8;
     stroke-width: 1.2;
     opacity: 0;
     pointer-events: none;
     transition: opacity 140ms ease-out;
   }
-  .pill.on {
+  .row-pill.on {
     opacity: 1;
   }
   .band.on {
@@ -294,11 +291,7 @@
     z-index: 200;
     width: max-content;
     max-width: 340px;
-    padding: 6px 9px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: #0d1117;
-    font-size: 12px;
+    font-size: var(--text-meta);
     line-height: 1.35;
     pointer-events: none;
     translate: -100% 0;
@@ -310,16 +303,14 @@
     }
   }
   .head {
-    color: #e5cf9c;
+    color: var(--gold-soft);
   }
-  .facts,
-  .k {
+  .facts {
     color: var(--muted);
   }
+  /* The look is .eyebrow; the tip's rows are spaced by its own layout, not the eyebrow's bottom margin. */
   .k {
-    font-size: 10.5px;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    margin-bottom: 0;
   }
   .note {
     margin-top: 4px;

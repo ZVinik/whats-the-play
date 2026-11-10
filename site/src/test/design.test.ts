@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+
+// Every design value lives in tokens.css; components say what a thing is (var(--miss)), never what it looks like (#d9534f).
+// This keeps the source honest as the design grows.
+const sources = import.meta.glob<string>("/src/**/*.{svelte,css}", { query: "?raw", import: "default", eager: true });
+const files = Object.entries(sources);
+// TS is scanned for var() uses, setProperty declarations and raw colours. This file is left out: its own patterns would match.
+const tsSources = Object.entries(import.meta.glob<string>("/src/**/*.ts", { query: "?raw", import: "default", eager: true })).filter(
+  ([path]) => !path.endsWith("design.test.ts"),
+);
+
+const comments = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, "");
+const strip = (text: string) => comments(text).replace(/<script[\s\S]*?<\/script>/g, "");
+// Every CSS named colour except transparent and currentColor, which carry no hue of their own.
+const NAMED = [
+  "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond", "blue",
+  "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue", "cornsilk",
+  "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki", "darkmagenta",
+  "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen", "darkslateblue", "darkslategray",
+  "darkslategrey", "darkturquoise", "darkviolet", "deeppink", "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick",
+  "floralwhite", "forestgreen", "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow",
+  "grey", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender", "lavenderblush", "lawngreen",
+  "lemonchiffon", "lightblue", "lightcoral", "lightcyan", "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey",
+  "lightpink", "lightsalmon", "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue",
+  "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine", "mediumblue", "mediumorchid",
+  "mediumpurple", "mediumseagreen", "mediumslateblue", "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue",
+  "mintcream", "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange", "orangered",
+  "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred", "papayawhip", "peachpuff", "peru", "pink",
+  "plum", "powderblue", "purple", "rebeccapurple", "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown",
+  "seagreen", "seashell", "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen",
+  "steelblue", "tan", "teal", "thistle", "tomato", "turquoise", "violet", "wheat", "white", "whitesmoke", "yellow",
+  "yellowgreen",
+];
+// Hex and functional notations are colours anywhere, in styles and in scripts. Keywords are colours only in declarations, so
+// white-space and prose pass. A keyword must stand alone: not part of a token name (var(--gold)) or a hyphenated word.
+const FUNCTIONAL = /(?<![\w&])#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/;
+const KEYWORD = new RegExp(String.raw`:[^;{}]*(?<![\w-])(${NAMED.join("|")})\b(?!-)`);
+// A .svelte file's markup has directives like class:gold; only its <style> holds declarations.
+const styles = (text: string) => (text.match(/<style[\s\S]*?<\/style>/g) ?? []).join("\n");
+const hasRaw = (path: string, text: string) =>
+  FUNCTIONAL.test(strip(text)) || KEYWORD.test(path.endsWith(".svelte") ? styles(comments(text)) : strip(text));
+// style:prop="value" and style:prop={expr} in markup set declarations the <style> scan never sees. The value is a CSS value or a JS
+// expression producing one, so its keywords are matched like a declaration's: standing alone, not inside var(--gold) or a hyphenated word.
+const NAMED_WORD = new RegExp(String.raw`(?<![\w-])(${NAMED.join("|")})\b(?!-)`);
+// Balanced braces, not [^}]*: a template literal's ${…} closes a brace early and would hide the rest of the expression.
+const braced = (text: string, open: number) => {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    depth += text[i] === "{" ? 1 : text[i] === "}" ? -1 : 0;
+    if (!depth) return text.slice(open, i + 1);
+  }
+  return text.slice(open);
+};
+const directiveValues = (text: string) =>
+  [...strip(text).replace(/<style[\s\S]*?<\/style>/g, "").matchAll(/\bstyle:[\w-]+=("[^"]*"|\{)/g)].map((m) => (m[1] === "{" ? braced(m.input, m.index + m[0].length - 1) : m[1]));
+const hasRawDirective = (text: string) => directiveValues(text).some((v) => FUNCTIONAL.test(v) || NAMED_WORD.test(v));
+
+describe("design tokens", () => {
+  it("scans a style: expression past an inner template literal", () => {
+    expect(hasRawDirective('<p style:color={`${x}` + "gold"}></p>')).toBe(true);
+    expect(hasRawDirective("<p style:width={`${box}px`}></p>")).toBe(false);
+  });
+
+  it("no raw colours outside tokens.css", () => {
+    const bad = files.filter(([path, text]) => !path.endsWith("tokens.css") && (hasRaw(path, text) || (path.endsWith(".svelte") && hasRawDirective(text))));
+    expect(bad.map(([path]) => path)).toEqual([]);
+  });
+
+  // Colours set from code (an Element.animate keyframe) never reach a stylesheet, so a palette swap would miss them.
+  it("no raw colours in scripts", () => {
+    const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "$1");
+    const scripts = files.flatMap(([path, t]) => (path.endsWith(".svelte") ? [[path, (t.match(/<script[\s\S]*?<\/script>/g) ?? []).join("\n")]] : []));
+    const ts = tsSources.filter(([path]) => !/\.test\.ts$/.test(path));
+    const bad = [...scripts, ...ts].filter(([, t]) => FUNCTIONAL.test(code(t)));
+    expect(bad.map(([path]) => path)).toEqual([]);
+  });
+
+  it("every var() names a declared property", () => {
+    // Only comments are stripped: a var() inside a <script> (an Element.animate keyframe) must name a real property too.
+    const all = [...files, ...tsSources].map(([, t]) => comments(t));
+    const used = new Set(all.flatMap((t) => [...t.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1])));
+    // Declared in CSS, set via style:--x= in markup, or set from TS with setProperty.
+    const declared = new Set(
+      [...files, ...tsSources].flatMap(([, t]) => [
+        ...t.matchAll(/(?<![\w-])(--[\w-]+)\s*:/g),
+        ...t.matchAll(/style:(--[\w-]+)=/g),
+        ...t.matchAll(/setProperty\(\s*["'`](--[\w-]+)/g),
+      ].map((m) => m[1])),
+    );
+    expect([...used].filter((n) => !declared.has(n))).toEqual([]);
+  });
+
+  it("tokens.css holds only custom properties in :root", () => {
+    const css = strip(files.find(([path]) => path.endsWith("tokens.css"))?.[1] ?? "");
+    expect(css.trim()).not.toBe("");
+    const blocks = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)];
+    expect(blocks.map((b) => b[1].trim())).toEqual([":root"]);
+    const decls = blocks[0][2].split(";").map((d) => d.trim()).filter(Boolean);
+    expect(decls.filter((d) => !d.startsWith("--"))).toEqual([]);
+  });
+
+  // A button that wears no piece drifts from the others when a piece is restyled. Game objects are the exceptions: they are
+  // drawn as the thing itself (a card, a pile, a life total), not as a control.
+  const GAME_OBJECTS = [
+    "Card.svelte:face", // a card is a button, styled as a card
+    "Board.svelte:pile", // a land pile, styled as a stack of cards
+    "Board.svelte:life", // the life emblem when it is a target
+  ];
+  const PIECES = ["btn", "btn-go", "popover-item"];
+
+  it("every button wears a piece or is a listed game object", () => {
+    const bad: string[] = [];
+    for (const [path, text] of files.filter(([p]) => p.endsWith(".svelte"))) {
+      const markup = text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, "");
+      const file = path.split("/").pop();
+      for (const m of markup.matchAll(/<button\b([^{>]*)/g)) {
+        const classes = m[1].match(/\bclass="([^"]*)"/)?.[1].split(/\s+/) ?? [];
+        const ok = classes.some((c) => PIECES.includes(c) || GAME_OBJECTS.includes(`${file}:${c}`));
+        if (!ok) bad.push(`${file}: <button${m[1].trimEnd()}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  // A token's name says what it is; the comment says what it is for, so a later palette change knows what it touches.
+  it("every token in tokens.css says what it is for", () => {
+    const css = files.find(([path]) => path.endsWith("tokens.css"))?.[1] ?? "";
+    const bare = css.split("\n").filter((l) => /^\s*--[\w-]+:/.test(l) && !/\/\*.+\*\/\s*$/.test(l));
+    expect(bare).toEqual([]);
+  });
+});

@@ -6,7 +6,7 @@
 
 <div class="choices popover">
   {#each items as item}
-    <button type="button" disabled={item.disabled} onclick={item.run}>{item.text}</button>
+    <button type="button" class="popover-item" disabled={item.disabled} onclick={item.run}>{item.text}</button>
   {/each}
 </div>
 

@@ -1,0 +1,177 @@
+<script lang="ts">
+  import Card from "../components/Card.svelte";
+  import tokenSource from "../tokens.css?raw";
+  import { card, info, node, puzzle, view } from "../test/fixture";
+
+  // The reference for the design system, served only by the dev server (style.html is not a build input). Tokens are read
+  // from tokens.css itself and the pieces are real elements with app.css's classes, so the page cannot drift from the CSS;
+  // StylePage.test.ts fails when a token or a selector has no sample here.
+  type Token = { name: string; value: string; note: string };
+  const groups: { title: string; tokens: Token[] }[] = [];
+  for (const line of tokenSource.split("\n")) {
+    const head = line.match(/^\s*\/\* ([^*]+?) \*\/\s*$/);
+    if (head) groups.push({ title: head[1], tokens: [] });
+    const t = line.match(/^\s*(--[\w-]+):\s*(.+?);\s*\/\*\s*(.+?)\s*\*\/\s*$/);
+    if (t && groups.length) groups.at(-1)!.tokens.push({ name: t[1], value: t[2], note: t[3] });
+  }
+
+  // Which CSS property a token's sample shows it through; colours and gradients are the default.
+  const kindOf = (t: Token) =>
+    t.name.startsWith("--text-") ? "text"
+    : t.name.startsWith("--radius-") ? "radius"
+    : t.name === "--font-ui" || t.name === "--display" ? "font"
+    : t.name === "--card-max" ? "width"
+    : /^\d+px \d+px/.test(t.value) ? "shadow"
+    : "fill";
+
+  // A real Scryfall image (the fixture's URL is fake and would show a broken frame), set on this sample only.
+  const BEAR = "https://cards.scryfall.io/%s/front/5/0/50202288-f433-4b56-8f60-349bda7b4f6b.jpg?1785323294";
+  const p = puzzle([node(0, "end", view())], {
+    cards: { Bear: { ...info("Bear"), faces: [BEAR.replace("%s", "normal")], large: [BEAR.replace("%s", "large")] } },
+  });
+  const states: [string, Record<string, unknown>][] = [
+    ["rest", {}],
+    ["playable", { playable: true }],
+    ["selected", { selected: true }],
+    ["tgt", { tgt: true }],
+    ["dim", { dim: true }],
+    ["bad", { bad: "Not enough mana" }],
+    ["gold", { gold: 1, count: 3 }],
+    ["chosen, count", { chosen: 2, count: 3 }],
+    ["compact", { compact: true, inPlay: true }],
+  ];
+  const statuses = ["same", "different", "only_you", "only_expert"];
+</script>
+
+<main>
+  <h1 class="h-display page">Style page</h1>
+  <p class="text-note">Dev only. Every token and piece below is read from tokens.css and app.css. Back to <a href="/">the puzzle list</a>.</p>
+
+  <section>
+    <h2 class="h-display list">Tokens</h2>
+    {#each groups as g}
+      <h3 class="h-section">{g.title}</h3>
+      <ul class="tokens">
+        {#each g.tokens as t}
+          {@const kind = kindOf(t)}
+          <li>
+            <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
+              style:background={kind === "fill" ? `var(${t.name})` : kind === "width" ? "var(--line-strong)" : null}
+              style:border-radius={kind === "radius" ? `var(${t.name})` : null}
+              style:box-shadow={kind === "shadow" ? `var(${t.name})` : null}
+              style:font-size={kind === "text" ? `var(${t.name})` : null}
+              style:font-family={kind === "font" ? `var(${t.name})` : null}
+              style:width={kind === "width" ? `var(${t.name})` : null}>{kind === "text" || kind === "font" ? "Aa" : ""}</span>
+            <code class="token-name">{t.name}</code>
+            <span class="text-note fine">{t.note}</span>
+          </li>
+        {/each}
+      </ul>
+    {/each}
+  </section>
+
+  <section>
+    <h2 class="h-display list">Pieces</h2>
+    <p class="text-note fine">Tab or hover to see the focus ring and hover fills: they are live, not copied.</p>
+
+    <h3 class="h-section">Buttons (.btn)</h3>
+    <div class="row">
+      <button class="btn">Rest</button><button class="btn" disabled>Disabled</button>
+      <button class="btn ok">ok</button><button class="btn ok" disabled>ok disabled</button>
+      <button class="btn small">small</button><button class="btn small" disabled>small disabled</button>
+      <button class="btn quiet">quiet</button><button class="btn quiet" disabled>quiet disabled</button>
+      <button class="btn count">Library<br />30</button><button class="btn count diff">Library<br />29</button><button class="btn count" disabled>Disabled<br />0</button>
+    </div>
+
+    <h3 class="h-section">Primary action (.btn-go)</h3>
+    <div class="row">
+      <button class="btn-go">Go</button><button class="btn-go" disabled>Disabled</button>
+      <button class="btn-go attack">Attack</button><button class="btn-go attack" disabled>Disabled</button>
+    </div>
+
+    <h3 class="h-section">Pills and verdicts (.pill, .verdict)</h3>
+    <div class="row">
+      <span class="pill">pill</span><span class="pill outline">outline</span>
+      {#each statuses as s}<span class="verdict {s}">{s}</span>{/each}
+      <span class="verdict noted">noted</span><span class="verdict ungraded">ungraded</span>
+      <span class="hint-pill">hint-pill</span>
+    </div>
+
+    <h3 class="h-section">Chips (.chip)</h3>
+    <div class="row">
+      <div class="chip none"><span class="eyebrow">none</span>No play</div>
+      {#each statuses as s}<div class="chip {s}"><span class="eyebrow">{s}</span>Cast a spell</div>{/each}
+    </div>
+
+    <h3 class="h-section">Popover (.popover, .popover-item)</h3>
+    <div class="popover narrow">
+      <button class="btn small">header</button>
+      <button class="popover-item">Item</button><button class="popover-item" disabled>Disabled item</button>
+      <button class="popover-item dim">dim item</button>
+    </div>
+
+    <h3 class="h-section">Panel (.panel)</h3>
+    <div class="row">
+      <div class="panel pad">panel</div><div class="panel snug pad">panel snug</div>
+      <div class="tooltip">tooltip</div>
+    </div>
+
+    <h3 class="h-section">Tile (.tile)</h3>
+    <a class="tile narrow" href="/">tile</a>
+
+    <h3 class="h-section">Text and headings</h3>
+    <p class="text-note">text-note</p>
+    <p class="text-note warn">warn</p><p class="text-note alert">alert</p><p class="text-note fine">fine</p>
+    <p class="text-note caption">caption</p><p class="text-note legal">legal</p>
+    <p class="h-display page"><a href="/">h-display page</a></p>
+    <p class="h-display list">h-display list</p><p class="h-display board">h-display board</p><p class="h-display board soft">h-display soft</p>
+    <p class="h-section">h-section</p><p class="h-section small">h-section small</p><p class="h-section score">h-section score</p>
+    <span class="eyebrow">eyebrow</span>
+
+    <h3 class="h-section">Table (.data-table)</h3>
+    <table class="data-table">
+      <thead><tr><th></th><th>You</th><th>Expert</th></tr></thead>
+      <tbody>
+        <tr><th>Life</th><td>20</td><td>20</td></tr>
+        <tr class="differs"><th>Cards in hand</th><td>3</td><td>2</td></tr>
+      </tbody>
+    </table>
+
+    <h3 class="h-section">Turn steps (.ladder)</h3>
+    <ol class="ladder row">
+      <li class="done"><span>Main</span></li><li class="now"><span>Combat</span></li><li><span>End</span></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2 class="h-display list">Card</h2>
+    <p class="text-note fine">Each state of Card.svelte. The sample is a real card image from Scryfall, so it needs a network connection.</p>
+    <div class="row">
+      {#each states as [label, props]}
+        <figure class="card-sample">
+          <div class="frame"><Card puzzle={p} card={card(1, "Bear")} {...props} /></div>
+          <figcaption class="text-note fine">{label}</figcaption>
+        </figure>
+      {/each}
+    </div>
+  </section>
+
+  <section>
+    <h2 class="h-display list">Board</h2>
+    <p class="text-note">The board needs a puzzle: open one from <a href="/">the puzzle list</a> on this dev server.</p>
+  </section>
+</main>
+
+<style>
+  main { max-width: 64rem; margin: 0 auto; padding: 1rem; }
+  section { margin-bottom: 2.5rem; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; padding: 0; list-style: none; }
+  .tokens { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 12px; align-items: center; padding: 0; list-style: none; }
+  .tokens li { display: contents; }
+  .sample { min-width: 2.5rem; }
+  .swatch { display: inline-block; width: 2.5rem; height: 1.5rem; border: 1px solid var(--line-strong); }
+  .narrow { width: 12rem; }
+  .pad { padding: 1rem; }
+  .card-sample { width: 9rem; margin: 0; }
+  .frame { position: relative; height: 12.5rem; }
+</style>

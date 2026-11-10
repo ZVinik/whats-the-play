@@ -1,0 +1,167 @@
+/* Every design value, named by role. Components use var(--role), never a raw colour (design.test.ts enforces it), so a
+   restyle is an edit here. Only custom properties in :root: color-scheme and everything else live in app.css. */
+:root {
+  /* Page and panels */
+  --bg: #08090b; /* page background */
+  --panel: #151920; /* cards, dialogs and the side panels */
+  --raised: #1d222b; /* buttons and controls sitting on a panel */
+  --raised-hover: #262c37; /* hover fill for buttons and popover rows */
+  --line: #2a303b; /* hairline borders and dividers */
+  --line-strong: #39404d; /* borders that must read on --raised and over the page */
+  --glass: #12161ccc; /* popover background, translucent over the board */
+  --shadow: #000c; /* popover drop shadow */
+
+  /* Text */
+  --ink: #e8e8e8; /* body text */
+  --muted: #9aa3b2; /* secondary text and captions */
+
+  /* Brand and action */
+  --display: "Grenze", Georgia, serif; /* headings and the wordmark (Grenze) */
+  --gold: #c8a45a; /* brand accent: focus rings, highlights, the primary action */
+  --gold-soft: #e5cf9c; /* links */
+  --pill-bg: #222731; /* pill background */
+  --pill-ink: #bcc3cf; /* pill text */
+
+  /* Verdicts: one set per grading status. The edge colours a chip's left border, the fill and ink colour its verdict badge. */
+  --ok: #3fa36b; /* edge for Same: the player's play matches the expert's */
+  --ok-fill: #1d4a31; /* Same verdict badge background */
+  --ok-ink: #8fe3b0; /* Same verdict badge text */
+  --diff: #e0a52c; /* edge for Different, warning text (.text-note.warn), the graph's cast-spell legend and band, and a pile count that differs from the other board's */
+  --diff-fill: #4d3a12; /* Different verdict badge background */
+  --diff-ink: #f2cd78; /* Different verdict badge text, and a differing value in the end-position table */
+  --miss: #d9534f; /* edge for Only you and Only the expert: one side made a play the other did not */
+  --miss-fill: #4f1f1e; /* Only you and Only the expert verdict badge background */
+  --miss-ink: #f3a3a0; /* Only you and Only the expert verdict badge text */
+  --neutral-fill: #2a2f38; /* Noted and Not graded verdict badge background (their text is --pill-ink) */
+
+  /* Actions */
+  --go: #2a7a4c; /* the affirmative button (Lock in my play) */
+  --go-hover: #319159; /* hover fill of the affirmative button */
+
+  /* Tables, tooltips and captions */
+  --table-head: #11151b; /* header row of a data table */
+  --line-faint: #242a33; /* dividers between data-table rows */
+  --tip-bg: #0d1117; /* tooltip background */
+  --ink-soft: #c9d1db; /* the words that matter inside a muted box: a chip's cause */
+  --caption: #aeb6c4; /* caption lines above a board */
+
+  /* Branch graph */
+  --graph-both: #8a93a3; /* the joined lane, the current-row ring and the hover pill outline */
+  --graph-hover-fill: #fff; /* hover pill fill, shown at low opacity */
+  --shadow-solid: #000; /* shadow under the hover card preview */
+
+  /* Puzzle tiles: green felt, not the board's grey */
+  --tile-fill-top: #2d5446; /* centre of the tile's radial fill */
+  --tile-fill-bottom: #14231f; /* edge of the tile's radial fill */
+  --tile-line: #2a4a3e; /* tile border */
+  --tile-shade: #0008; /* inner shade at the tile's edge */
+
+  /* Combat states */
+  --atk: #ff5a3c; /* attacking creatures and attack arrows */
+  --tgt: #4fa8ff; /* targets and block arrows */
+
+  /* Primary actions on the board: the phase, Lock in and Attack buttons, and the small board controls and steps around them */
+  --action-top: #ffcf7a; /* top of the primary action's gold fill */
+  --action-mid: #e8922b; /* middle of the primary action's gold fill */
+  --action-bottom: #c9701c; /* bottom of the primary action's gold fill */
+  --action-edge: #3a2208; /* dark ring round the primary action */
+  --action-ring: #f5c46c99; /* thin gold ring outside the dark one */
+  --action-glow: #f5c46cb3; /* the pulsing glow of the end-of-turn Lock in button */
+  --action-ink: #241503; /* text on the primary action */
+  --action-shine: #ffe2a666; /* highlight under the primary action's text */
+  --attack-top: #ff9a72; /* top of the Attack button's red fill */
+  --attack-mid: #de4a2c; /* middle of the Attack button's red fill */
+  --attack-bottom: #b5321a; /* bottom of the Attack button's red fill */
+  --attack-edge: #3a0e06; /* dark ring round the Attack button */
+  --attack-ring: color-mix(in srgb, var(--attack-top) 60%, transparent); /* thin red ring outside the dark one */
+  --attack-ink: #fff4ec; /* text on the Attack button */
+  --shade-soft: #0008; /* soft dark: text shadow on Attack, the edge of a step diamond */
+  --quiet-ink: color-mix(in srgb, var(--quiet-hover) 69.02%, transparent); /* a text-only button (No attack) */
+  --quiet-line: #ffffff40; /* underline of a text-only button */
+  --quiet-hover: #fff; /* a text-only button under the pointer */
+  --count-ink: #e8ecf3; /* text on a lane pile button */
+  --count-hover: #2a313d; /* fill of a lane pile button under the pointer */
+  --count-hover-line: #5a6578; /* border of a lane pile button under the pointer */
+  --hint-bg: #0b0d10e0; /* the hint pill over the board's midline */
+  --hint-line: #ffffff14; /* the hint pill's border */
+  --hint-ink: #d6e4ff; /* the hint pill's text */
+  --alert-ink: #ffb4a8; /* the note that explains why mana came untapped */
+  --step-off: #ffffff38; /* a turn-step diamond not yet reached */
+  --step-done: color-mix(in srgb, var(--gold) 40%, transparent); /* a turn-step diamond already passed */
+  --step-now: #e7c57c; /* the current turn-step diamond */
+  --step-now-deep: #b88d3c; /* bottom of the current step's name label */
+  --step-now-ink: #1d1405; /* text of the current step's name label */
+
+  /* Board: the table and its game objects */
+  --board-felt: linear-gradient(165deg, #2d3238, #1f2328 55%, #25282d); /* the slate base of the table, under the lighting layers */
+  --board-warmth: #d9a55c26; /* warm light at the table's centre */
+  --board-vignette: #000000b0; /* dark falloff toward the table's edge */
+  --board-grain-light: #ffffff04; /* faint light diagonal grain on the table */
+  --board-grain-dark: #00000012; /* faint dark diagonal grain on the table */
+  --board-rim: #ffffff0f; /* hairline inside the table's edge */
+  --board-who: #ffffffa8; /* the seat's name beside its emblem */
+  --board-mana: #9fe39f; /* the mana-available count */
+  --board-amber: #ffd27a; /* your mana pool text, and the ring on a hovered pile */
+  --board-label: #ffffff80; /* the small zone label above a pile */
+  --board-seat-you: #2f6a5c; /* your life emblem's teal disc */
+  --board-seat-opp: #6a2f3c; /* the opponent's life emblem's maroon disc */
+  --board-disc-shine: #ffffff30; /* highlight at the top of an emblem disc */
+  --board-disc-rays: #ffffff0a; /* sunburst rays on an emblem disc */
+  --board-disc-edge: #181b21; /* dark outer edge of an emblem disc */
+  --board-emblem-dark: #2a2112; /* dark ring between an emblem disc and its gold rim */
+  --board-emblem-halo: #00000099; /* soft ring outside an emblem's gold rim */
+  --board-well: #0d0f13; /* inset ring inside an emblem disc, shared by every emblem state */
+  --board-tgt-dark: #0d2134; /* dark ring inside an emblem's target glow */
+  --board-atk-dark: #2b0d08; /* dark ring inside an emblem's attacker glow */
+  --board-badge-rim: #8c7442; /* border of the life total badge */
+  --board-badge-fill: linear-gradient(#24272e, #0e1013); /* the life total badge's dark fill */
+  --board-badge-ink: #f6ecd6; /* the life total's text */
+  --board-chevron: linear-gradient(#ff8a5c, #d23a1e); /* the red chevron over an attacker */
+  --board-library-back: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px); /* a library pile's stand-in for the card back until the image loads */
+  --board-library-edge: 2px 2px 0 #161b25, 4px 4px 0 #10141b; /* the library's stacked-card edge */
+  --board-count-ink: #fff; /* the count on a pile */
+  --board-shade: #000a; /* translucent black behind stack text and under a pile */
+  --board-pile-empty: #ffffff40; /* dashed outline of an empty pile */
+  --board-name-ink: #ddd; /* a card name in a pile list */
+  --board-stack-back: #222; /* a stack card's backing until its image loads */
+  --board-stack-ring: #9fd4ff; /* the pale-blue ring round a spell on the stack */
+  --board-arrow: #ff7a52; /* the attack arrow and its head (not --atk: 32 apart in green) */
+
+  /* Cards: a card face is a game object, drawn as a card rather than a control */
+  --card-hover-glow: #ffbf4799; /* soft amber glow round a clickable card under the pointer */
+  --card-playable-ring: #bfe0ff; /* pale ring marking a playable card (its glow is --tgt) */
+  --card-bad: #e5484d; /* ring and glow on a card that cannot be chosen */
+  --card-count-bg: #15171c; /* the stack-count pill's fill, and its text when lit gold */
+  --card-count-ink: #f3e3bd; /* the stack-count pill's text */
+  --card-text-bg: #e9e4d4; /* parchment of a text-only card face */
+  --card-text-edge: #3a4150; /* border of a text-only card face */
+  --card-text-ink: #111; /* text on a text-only card face */
+  --card-mark-ink: #fff; /* text of the badges over a card's art */
+  --card-pt-fill: #1f8f4a; /* power/toughness badge */
+  --card-hurt-fill: #8e2a1f; /* damage badge */
+  --card-hit: #ff4a3a; /* the red flash when a card takes a hit (Element.animate keyframes) */
+
+  /* Type */
+  --font-ui: system-ui, sans-serif; /* every UI font stack except headings */
+  --text-badge: 10.5px; /* counters and tiny card badges */
+  --text-caption: 11px; /* fine print, labels under cards */
+  --text-meta: 12px; /* pills, secondary lines */
+  --text-legal: 12.5px; /* the footer credits */
+  --text-log: 12.5px; /* the "What happened" log */
+  --text-control: 13px; /* buttons, chips and captions */
+  --text-body: 14px; /* default page text */
+  --text-subhead: 18px; /* board headings in the Reveal */
+  --text-score: 20px; /* the Matched n of m heading */
+  --text-title: 24px; /* the site title */
+  --text-heading: 30px; /* the puzzle list heading */
+
+  /* Shape */
+  --radius-sm: 6px; /* the 5-7px radii merge here */
+  --radius-md: 8px; /* cards and inputs */
+  --radius-lg: 10px; /* popovers and panels */
+  --radius-xl: 12px; /* large panels and dialogs */
+  --radius-pill: 99px; /* pills and fully rounded chips */
+
+  /* Sizes */
+  --card-max: 14rem; /* the largest a battlefield card grows to */
+}

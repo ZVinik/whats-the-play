@@ -581,14 +581,14 @@
       {@render emblem(seat)}
       <div class="status">
         <div class="facts">{#each facts as f}<span class="who">{f}</span>{/each}</div>
-        <ol class="phases" aria-label="Steps of the turn">
+        <ol class="phases ladder" aria-label="Steps of the turn">
           {#each STEPS as s, i}<li class:now={i === step} class:done={i < step} title={s.bar}><span>{s.bar}</span></li>{/each}
         </ol>
       </div>
       <!-- One slot for both: the notice explains lands that came untapped, so tapping one again retires it. -->
       <div class="slot">
         <div class="pool" aria-label="Mana pool">{#each pool as id}<span>{poolSymbol(puzzle, find(view, id)!.card)}</span>{/each}</div>
-        <span class="note">{pool.length ? "" : note}</span>
+        <span class="note text-note alert">{pool.length ? "" : note}</span>
       </div>
     {/if}
   </div>
@@ -647,10 +647,10 @@
     <div class="zone-list popover">
       <div class="zone-head">
         <strong>{who} {zone}</strong>
-        <button type="button" class="btn" onclick={() => toggle(key)}>Close</button>
+        <button type="button" class="btn small" onclick={() => toggle(key)}>Close</button>
       </div>
       <div class="zone-cards">
-        {#each p[zone] as c (c.id)}{@render card(seat, c, { tag: zone === "exile" ? exileTag(c) : undefined })}{:else}<span class="none">Empty</span>{/each}
+        {#each p[zone] as c (c.id)}{@render card(seat, c, { tag: zone === "exile" ? exileTag(c) : undefined })}{:else}<span class="none text-note">Empty</span>{/each}
       </div>
     </div>
 {/snippet}
@@ -662,7 +662,7 @@
   <div class="counts" data-seat={seat}>
     {#each ["library", "graveyard", "exile"] as const as zone}
       {@const key = `${seat}-${zone}`}
-      <button type="button" class="count" class:diff={differs.includes(key)} data-zone={key} data-count disabled={zone === "library"} aria-label="{seat === "expert" ? "Your" : "The opponent's"} {zone}: {zone === "library" ? p.library_count : p[zone].length}" aria-expanded={zone === "library" ? undefined : open.includes(key)} onclick={() => toggle(key)}>
+      <button type="button" class="count btn" class:diff={differs.includes(key)} data-zone={key} data-count disabled={zone === "library"} aria-label="{seat === "expert" ? "Your" : "The opponent's"} {zone}: {zone === "library" ? p.library_count : p[zone].length}" aria-expanded={zone === "library" ? undefined : open.includes(key)} onclick={() => toggle(key)}>
         <span>{zone === "library" ? "Library" : zone === "exile" ? "Exile" : "Graveyard"}</span> <span class="n">{zone === "library" ? p.library_count : p[zone].length}</span>
       </button>
     {/each}
@@ -711,7 +711,7 @@
 <header class="topbar">
   {@render children?.()}
   <span class="pill">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
-  <p class="notice">
+  <p class="notice text-note">
     The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.
   </p>
   <Controls bind:walk bind:speed running={!!run} shown={run ? { from: run.from, frames: run.fs.slice(0, run.i + 1) } : undefined} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
@@ -723,8 +723,8 @@
     <div class="main" inert={!!run} bind:clientWidth={width} style:--width="{width}px" style:--box={box === undefined ? undefined : `${box}px`} style:--cols={fit.cols} style:--rows-you={fit.rows.expert} style:--rows-opp={fit.rows.opponent}>
       {@render side("opponent")}
       <div class="centre" class:combat={fights.length > 0}>
-        {#if hint}<span class="hint">{hint}</span>{/if}
-        {#if !busy && node.kind === "end"}<button type="button" class="lock-centre" onclick={() => { stopRun(); onlock(); }}>Lock in my play</button>{/if}
+        {#if hint}<span class="hint hint-pill">{hint}</span>{/if}
+        {#if !busy && node.kind === "end"}<button type="button" class="lock-centre btn-go" onclick={() => { stopRun(); onlock(); }}>Lock in my play</button>{/if}
         {#if items.length}<div class="choice"><ChoicePanel {items} /></div>{/if}
       </div>
       {@render side("expert")}
@@ -783,18 +783,18 @@
             <details class="others">
               <summary class="btn">Other actions</summary>
               <div class="popover">
-                {#each others as o (o.index)}<button type="button" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>{/each}
+                {#each others as o (o.index)}<button type="button" class="popover-item" onclick={() => take(o)}>{describe(o, node, puzzle)}</button>{/each}
               </div>
             </details>
           {/if}
           {#if run}
             <!-- Outside the inert parts: the one thing a click can do mid-run. -->
-            <button type="button" class="go-btn" disabled={!run.paused} onclick={() => advance()}>{run.paused ? `Continue${upNext ? ` to ${upNext}` : ""}` : "Playing…"}</button>
+            <button type="button" class="go-btn btn-go" disabled={!run.paused} onclick={() => advance()}>{run.paused ? `Continue${upNext ? ` to ${upNext}` : ""}` : "Playing…"}</button>
           {:else if node.kind === "attackers"}
-            <button type="button" class="go-btn attack" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
-            <button type="button" class="sub" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
+            <button type="button" class="go-btn btn-go attack" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
+            <button type="button" class="sub btn quiet" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
           {:else if pass}
-            <button type="button" class="go-btn" onclick={() => take(pass)}>{describe(pass, node, puzzle)}</button>
+            <button type="button" class="go-btn btn-go" onclick={() => take(pass)}>{describe(pass, node, puzzle)}</button>
           {/if}
         {/if}
       </div>
@@ -805,23 +805,23 @@
 
     {#if menu}
       <div class="menu popover" class:above={menu.above} style:left="{menu.x}px" style:top="{menu.y}px">
-        {#each menu.options as o (o.index)}<button type="button" onclick={() => take(o, menu.from)}>{describe(o, node, puzzle)}</button>{/each}
-        {#if menu.tap !== undefined}<button type="button" onclick={() => tapLand(menu.tap!)}>Tap for mana</button>{/if}
-        <button type="button" class="close" onclick={() => (picked = { at: here, ids: selected, menu: null })}>Close</button>
+        {#each menu.options as o (o.index)}<button type="button" class="popover-item" onclick={() => take(o, menu.from)}>{describe(o, node, puzzle)}</button>{/each}
+        {#if menu.tap !== undefined}<button type="button" class="popover-item" onclick={() => tapLand(menu.tap!)}>Tap for mana</button>{/if}
+        <button type="button" class="close popover-item dim" onclick={() => (picked = { at: here, ids: selected, menu: null })}>Close</button>
       </div>
     {/if}
   </div>
 
   {#if !show}
-  <section class="log" aria-label="What happened">
-    <h2>What happened</h2>
+  <section class="log panel" aria-label="What happened">
+    <h2 class="h-display board soft">What happened</h2>
     {#if log.length}
       <ol>{#each log as line, i}
           <!-- An explicit number: the headings are list items too, and would otherwise take one. -->
           <li class:heading={line.heading} value={log.slice(0, i + 1).filter((l) => !l.heading).length}>{line.text}</li>
         {/each}</ol>
     {:else}
-      <p class="none">Nothing yet. Your plays show up here.</p>
+      <p class="none text-note">Nothing yet. Your plays show up here.</p>
     {/if}
   </section>
   {/if}
@@ -839,8 +839,7 @@
   .notice {
     flex: 1;
     margin: 0;
-    color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-meta);
     line-height: 1.3;
   }
   .arena {
@@ -876,38 +875,14 @@
     flex-direction: column;
     gap: 4px;
   }
-  /* Buttons as the site's .btn: a border, a raised fill, a hand, a hover and a focus ring. Two lines, label over number. */
+  /* The look is .btn.count; two lines, label over number, is the layout. */
   .count {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 2px 4px;
-    border: 1px solid #39404d;
-    border-radius: 6px;
-    background: var(--raised);
-    color: #e8ecf3;
-    font-size: 11px;
-    line-height: 13px;
-    cursor: pointer;
   }
   .count .n {
     font-weight: 700;
-  }
-  .count:hover:not(:disabled) {
-    background: #2a313d;
-    border-color: #5a6578;
-  }
-  .count:focus-visible {
-    outline: 2px solid var(--gold);
-    outline-offset: 1px;
-  }
-  .count:disabled {
-    cursor: default;
-  }
-  /* A count that differs from the other board's. */
-  .count.diff {
-    border-color: var(--diff);
-    color: var(--diff);
   }
   /* The list opens leftward over the board, from its seat's end of the lane. */
   .counts .zone-list {
@@ -1003,17 +978,17 @@
     padding: 6px 14px 8px;
     border-radius: 14px;
     background:
-      radial-gradient(ellipse 50% 34% at 46% 50%, #d9a55c26, transparent 72%),
-      radial-gradient(ellipse 125% 95% at 50% 50%, transparent 52%, #000000b0 100%),
-      repeating-linear-gradient(118deg, #ffffff04 0 1px, transparent 1px 7px),
-      repeating-linear-gradient(28deg, #00000012 0 2px, transparent 2px 11px),
-      linear-gradient(165deg, #2d3238, #1f2328 55%, #25282d);
-    box-shadow: inset 0 0 0 1px #ffffff0f, inset 0 0 90px #000c, 0 18px 50px #000;
+      radial-gradient(ellipse 50% 34% at 46% 50%, var(--board-warmth), transparent 72%),
+      radial-gradient(ellipse 125% 95% at 50% 50%, transparent 52%, var(--board-vignette) 100%),
+      repeating-linear-gradient(118deg, var(--board-grain-light) 0 1px, transparent 1px 7px),
+      repeating-linear-gradient(28deg, var(--board-grain-dark) 0 2px, transparent 2px 11px),
+      var(--board-felt);
+    box-shadow: inset 0 0 0 1px var(--board-rim), inset 0 0 90px var(--shadow), 0 18px 50px var(--shadow-solid);
     user-select: none;
   }
   /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest row
      (--cols) and the table above your hand against both sides' rows (--rows-you, --rows-opp), all in card widths from
-     `fit`. 3.9rem is the table's padding, the centre line and both back rows' padding. 14rem only stops a huge
+     `fit`. 3.9rem is the table's padding, the centre line and both back rows' padding. --card-max only stops a huge
      window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so 244px at 2x). Your hand's card width (--hand) comes
      from the window alone, as in Arena, and its row (--hand-row) is the 62% of the card that shows above the table's
      edge (name, art and type line; the hover preview shows the rest), with .bottom's and .hand's padding. */
@@ -1025,7 +1000,7 @@
     min-width: 0;
   }
   .side {
-    --w: max(2.5rem, min(14rem, calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - 3.5rem - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(2.5rem, min(var(--card-max), calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - 3.5rem - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1105,12 +1080,12 @@
     width: 8em;
   }
   .who {
-    color: #ffffffa8;
+    color: var(--board-who);
     font-size: 0.95em;
     white-space: nowrap;
   }
   .mana {
-    color: #9fe39f;
+    color: var(--board-mana);
   }
   .edge .pill {
     display: -webkit-box;
@@ -1138,12 +1113,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0 0.5em;
-    color: #ffd27a;
+    color: var(--board-amber);
     font-weight: 700;
-  }
-  .note {
-    color: #ffb4a8;
-    font-size: 0.95em;
   }
   /* The opponent's hand: a fan of backs 0.7 card widths wide hanging from the table's top edge, only their lower
      BACKS showing. Within the column's width, overlapping as they must, so the fan never covers a land's name. It
@@ -1169,7 +1140,7 @@
   /* A round emblem in a gold rim, CSS only, with the life total on a dark badge across its lower edge. Its font is
      1.5 of the column's, so it is 8.4em of the column (about 1 card width) across. */
   .life {
-    --seat: #2f6a5c;
+    --seat: var(--board-seat-you);
     position: relative;
     flex: none;
     width: 5.6em;
@@ -1182,7 +1153,7 @@
   }
   /* Pulled up over the backs (OPP_EDGE in `fit` counts the overlap) and painted above them. */
   .opponent .life {
-    --seat: #6a2f3c;
+    --seat: var(--board-seat-opp);
     z-index: 1;
     margin-top: -2em;
   }
@@ -1198,16 +1169,16 @@
     translate: -50% 0;
     border-radius: 50%;
     background:
-      radial-gradient(circle at 50% 36%, #ffffff30 0, transparent 34%),
-      repeating-conic-gradient(#ffffff0a 0 6deg, transparent 6deg 12deg),
-      radial-gradient(circle at 50% 50%, var(--seat) 0%, #181b21 74%);
+      radial-gradient(circle at 50% 36%, var(--board-disc-shine) 0, transparent 34%),
+      repeating-conic-gradient(var(--board-disc-rays) 0 6deg, transparent 6deg 12deg),
+      radial-gradient(circle at 50% 50%, var(--seat) 0%, var(--board-disc-edge) 74%);
     box-shadow:
-      0 0 0 2px #2a2112,
+      0 0 0 2px var(--board-emblem-dark),
       0 0 0 4px var(--gold),
-      0 0 0 5px #00000099,
-      inset 0 0 0 5px #0d0f13,
-      inset 0 0 0 6px #c8a45a55,
-      0 8px 20px #000c;
+      0 0 0 5px var(--board-emblem-halo),
+      inset 0 0 0 5px var(--board-well),
+      inset 0 0 0 6px color-mix(in srgb, var(--gold) 33.33%, transparent),
+      0 8px 20px var(--shadow);
     transition: box-shadow 0.2s, filter 0.2s;
   }
   .num {
@@ -1217,19 +1188,19 @@
     min-width: 1.85em;
     padding: 0.03em 0.4em 0;
     translate: -50% 0;
-    border: 0.06em solid #8c7442;
+    border: 0.06em solid var(--board-badge-rim);
     border-radius: 99px;
-    background: linear-gradient(#24272e, #0e1013);
-    box-shadow: 0 3px 10px #000c;
-    color: #f6ecd6;
+    background: var(--board-badge-fill);
+    box-shadow: 0 3px 10px var(--shadow);
+    color: var(--board-badge-ink);
     font: 700 2em/1.15 var(--display);
     text-align: center;
   }
   .life.tgt .disc {
-    box-shadow: 0 0 0 2px #0d2134, 0 0 0 4px var(--tgt), 0 0 26px 4px var(--tgt), inset 0 0 0 5px #0d0f13;
+    box-shadow: 0 0 0 2px var(--board-tgt-dark), 0 0 0 4px var(--tgt), 0 0 26px 4px var(--tgt), inset 0 0 0 5px var(--board-well);
   }
   .life.selected .disc {
-    box-shadow: 0 0 0 2px #2b0d08, 0 0 0 4px var(--atk), 0 0 26px 4px var(--atk), inset 0 0 0 5px #0d0f13;
+    box-shadow: 0 0 0 2px var(--board-atk-dark), 0 0 0 4px var(--atk), 0 0 26px 4px var(--atk), inset 0 0 0 5px var(--board-well);
   }
   .life.dim {
     filter: brightness(0.5);
@@ -1253,14 +1224,6 @@
     width: 0.5em;
     height: 0.5em;
     rotate: 45deg;
-    background: #ffffff38;
-    box-shadow: 0 0 0 1px #0008;
-  }
-  .phases .done::before {
-    background: #c8a45a66;
-  }
-  .phases .now::before {
-    background: #e7c57c;
   }
   .phases li span {
     position: absolute;
@@ -1277,10 +1240,6 @@
     translate: -50% 0;
     clip-path: none;
     padding: 0.05em 0.7em 0;
-    border-radius: 99px;
-    background: linear-gradient(#e7c57c, #b88d3c);
-    color: #1d1405;
-    font: 700 1.1em/1.2 var(--display);
     white-space: nowrap;
   }
 
@@ -1369,9 +1328,9 @@
     width: 1.7rem;
     height: 0.65rem;
     translate: -50% 0;
-    background: linear-gradient(#ff8a5c, #d23a1e);
+    background: var(--board-chevron);
     clip-path: polygon(50% 0, 100% 70%, 100% 100%, 50% 30%, 0 100%, 0 70%);
-    filter: drop-shadow(0 0 4px #ff5a3c);
+    filter: drop-shadow(0 0 4px var(--atk));
   }
   .expert .attacking::before {
     top: -0.85rem;
@@ -1435,7 +1394,7 @@
     right: 0;
     top: 50%;
     height: 1px;
-    background: linear-gradient(90deg, transparent, #c8a45a59 20%, #c8a45a59 80%, transparent);
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--gold) 35%, transparent) 20%, color-mix(in srgb, var(--gold) 35%, transparent) 80%, transparent);
   }
   /* In combat the fights fill the strip's middle, so the hint moves to its right end, clear of a stepping attacker. */
   .centre.combat {
@@ -1444,12 +1403,6 @@
   }
   .hint {
     position: relative;
-    padding: 4px 14px;
-    border: 1px solid #ffffff14;
-    border-radius: 99px;
-    background: #0b0d10e0;
-    color: #d6e4ff;
-    font-size: 13px;
     white-space: nowrap; /* one line, so the strip never grows (see .centre) */
   }
   .choice {
@@ -1490,7 +1443,7 @@
     gap: 2px;
   }
   .label {
-    color: #ffffff80;
+    color: var(--board-label);
     font-size: 10.5px;
   }
   .library,
@@ -1503,8 +1456,8 @@
   /* The gradient shows until the back loads. */
   .library {
     overflow: hidden;
-    background: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px);
-    box-shadow: 2px 2px 0 #161b25, 4px 4px 0 #10141b;
+    background: var(--board-library-back);
+    box-shadow: var(--board-library-edge);
   }
   .library span,
   .pile .n {
@@ -1514,16 +1467,16 @@
     translate: -50% 0;
     padding: 0 6px;
     border-radius: 99px;
-    background: #000c;
-    color: #fff;
+    background: var(--shadow);
+    color: var(--board-count-ink);
     font-size: 11px;
   }
   .pile {
     display: block;
     padding: 0;
     border: 0;
-    background: #000;
-    box-shadow: 0 0 0 1px #000, 0 4px 10px #000a;
+    background: var(--shadow-solid);
+    box-shadow: 0 0 0 1px var(--shadow-solid), 0 4px 10px var(--board-shade);
     cursor: pointer;
     overflow: hidden;
   }
@@ -1533,10 +1486,10 @@
   .pile.empty {
     background: transparent;
     box-shadow: none;
-    border: 1px dashed #ffffff40;
+    border: 1px dashed var(--board-pile-empty);
   }
   .pile:hover:not(:disabled) {
-    box-shadow: 0 0 0 2px #ffd27a;
+    box-shadow: 0 0 0 2px var(--board-amber);
   }
   /* The count sits on the art; the card's bottom strip stays clear. */
   .pile .n {
@@ -1552,7 +1505,7 @@
   .name {
     display: block;
     padding: 4px;
-    color: #ddd;
+    color: var(--board-name-ink);
     font-size: 10px;
     text-align: left;
   }
@@ -1580,12 +1533,6 @@
   .zone-head strong {
     font: 700 17px/1.2 var(--display);
   }
-  .zone-head .btn {
-    padding: 3px 10px;
-    border: 1px solid #39404d;
-    background: var(--raised);
-    text-align: center;
-  }
   .zone-cards {
     display: flex;
     flex-wrap: wrap;
@@ -1593,9 +1540,6 @@
     max-height: 70vh;
     padding: 4px;
     overflow-y: auto;
-  }
-  .none {
-    color: var(--muted);
   }
 
   .stack {
@@ -1625,8 +1569,8 @@
     width: 100%;
     height: var(--h);
     border-radius: 4.5% / 3.2%;
-    background: #222;
-    box-shadow: 0 0 0 2px #9fd4ff, 0 0 30px #4fa8ff88;
+    background: var(--board-stack-back);
+    box-shadow: 0 0 0 2px var(--board-stack-ring), 0 0 30px color-mix(in srgb, var(--tgt) 53.33%, transparent);
     overflow: hidden;
   }
   .stack-card img {
@@ -1638,7 +1582,7 @@
     margin: 0;
     padding: 6px 10px;
     border-radius: 8px;
-    background: #000a;
+    background: var(--board-shade);
     font-size: 12px;
     list-style: none;
   }
@@ -1665,22 +1609,6 @@
        above it never move between frames. Its content hangs from the bottom, where the button always sat. */
     height: 8.5rem;
   }
-  .go-btn,
-  .lock-centre {
-    padding: 10px 14px 8px;
-    border: 0;
-    border-radius: 99px;
-    background: linear-gradient(#ffcf7a, #e8922b 55%, #c9701c);
-    box-shadow: 0 0 0 2px #3a2208, 0 0 0 3.5px #f5c46c99, 0 8px 22px #000;
-    color: #241503;
-    font: 700 1.45rem/1.05 var(--display);
-    text-shadow: 0 1px 0 #ffe2a666;
-    cursor: pointer;
-  }
-  .go-btn:hover:not(:disabled),
-  .lock-centre:hover {
-    filter: brightness(1.08);
-  }
   /* On the midline where the hint sits, out of flow so appearing never moves a card. At the end of the turn it is all
      there is to do, so it is the phase button's gold, larger, and pulses. */
   .lock-centre {
@@ -1695,36 +1623,13 @@
   }
   @keyframes pulse {
     50% {
-      box-shadow: 0 0 0 2px #3a2208, 0 0 0 3.5px #f5c46c99, 0 0 30px 8px #f5c46cb3;
+      box-shadow: 0 0 0 2px var(--action-edge), 0 0 0 3.5px var(--action-ring), 0 0 30px 8px var(--action-glow);
     }
   }
   @media (prefers-reduced-motion: reduce) {
     .lock-centre {
       animation: none;
     }
-  }
-  .go-btn.attack {
-    background: linear-gradient(#ff9a72, #de4a2c 55%, #b5321a);
-    box-shadow: 0 0 0 2px #3a0e06, 0 0 0 3.5px #ff9a7299, 0 8px 22px #000;
-    color: #fff4ec;
-    text-shadow: 0 1px 2px #0008;
-  }
-  .go-btn:disabled {
-    filter: grayscale(1) brightness(0.6);
-    cursor: default;
-  }
-  .sub {
-    padding: 2px;
-    border: 0;
-    background: none;
-    color: #ffffffb0;
-    font-size: 13px;
-    text-decoration: underline #ffffff40;
-    text-underline-offset: 3px;
-    cursor: pointer;
-  }
-  .sub:hover:not(:disabled) {
-    color: #fff;
   }
   .others summary {
     list-style: none;
@@ -1751,23 +1656,15 @@
   .menu.above {
     translate: -50% calc(-100% - 6px);
   }
-  .menu .close {
-    color: var(--muted);
-  }
 
   .log {
     max-height: 80vh;
     padding: 10px 12px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--panel);
-    font-size: 12.5px;
+    font-size: var(--text-log);
     overflow-y: auto;
   }
   .log h2 {
     margin: 0 0 6px;
-    color: #e5cf9c;
-    font: 700 18px/1.2 var(--display);
   }
   .log ol {
     display: flex;
@@ -1779,7 +1676,7 @@
   /* A phase line starts a turn step's run of events, so it reads as a heading, not an event. */
   .log li.heading {
     margin-top: 4px;
-    color: #e5cf9c;
+    color: var(--gold-soft);
     font-weight: 700;
     list-style: none;
     margin-left: -1.2rem;
@@ -1796,7 +1693,7 @@
     max-height: 100%;
     translate: -50% -50%;
     border-radius: 4.5% / 3.2%;
-    box-shadow: 0 10px 40px #000;
+    box-shadow: 0 10px 40px var(--shadow-solid);
     pointer-events: none;
   }
 </style>

@@ -52,7 +52,7 @@
     const d = card.damage ?? 0;
     const face = d > seen && !still() ? box?.querySelector(".face") : null;
     // Kept like the board's slides, so the next frame finishes it.
-    if (face) keep(face.animate([{ boxShadow: "0 0 0 3px #ff4a3a, 0 0 26px 8px #ff4a3a" }, { boxShadow: "0 0 0 0 #ff4a3a00, 0 0 0 0 #ff4a3a00" }], { duration: 700, easing: "ease-out" }));
+    if (face) keep(face.animate([{ boxShadow: "0 0 0 3px var(--card-hit), 0 0 26px 8px var(--card-hit)" }, { boxShadow: "0 0 0 0 color-mix(in srgb, var(--card-hit) 0%, transparent), 0 0 0 0 color-mix(in srgb, var(--card-hit) 0%, transparent)" }], { duration: 700, easing: "ease-out" }));
     seen = d;
   });
 </script>
@@ -166,8 +166,8 @@
     padding: 0;
     border: 0;
     border-radius: 4.5% / 3.2%;
-    background: #000;
-    box-shadow: 0 0 0 1px #000, 0 4px 10px #000a;
+    background: var(--shadow-solid);
+    box-shadow: 0 0 0 1px var(--shadow-solid), 0 4px 10px var(--board-shade);
     overflow: hidden;
   }
   .face {
@@ -195,19 +195,19 @@
     cursor: pointer;
   }
   .clickable:hover button.face:not(:disabled) {
-    box-shadow: 0 0 0 2px #ffd27a, 0 0 16px #ffbf4799;
+    box-shadow: 0 0 0 2px var(--board-amber), 0 0 16px var(--card-hover-glow);
   }
   /* Arena's playable edge. A shadow only, so no box moves; it must beat the hover rule above, and the gold pay preview
      (Board never sets playable while gold applies) wins by that. */
   .playable.clickable:hover button.face:not(:disabled),
   .playable .face {
-    box-shadow: 0 0 0 1px #bfe0ff, 0 0 9px 1px #4fa8ff66;
+    box-shadow: 0 0 0 1px var(--card-playable-ring), 0 0 9px 1px color-mix(in srgb, var(--tgt) 40%, transparent);
   }
   .tgt .face {
     box-shadow: 0 0 0 2px var(--tgt), 0 0 18px var(--tgt);
   }
   .gold .face {
-    box-shadow: 0 0 0 2px var(--gold), 0 0 12px #c8a45a88;
+    box-shadow: 0 0 0 2px var(--gold), 0 0 12px color-mix(in srgb, var(--gold) 53.33%, transparent);
   }
   /* Only a thin ring, no blur: a blur would haze the deeper copies' artist lines. */
   .copy.lit {
@@ -215,11 +215,11 @@
   }
   .count.glowing {
     background: var(--gold);
-    color: #15171c;
+    color: var(--card-count-bg);
   }
   .bad .face,
   .bad:hover button.face {
-    box-shadow: 0 0 0 3px #e5484d, 0 0 14px #e5484d99;
+    box-shadow: 0 0 0 3px var(--card-bad), 0 0 14px color-mix(in srgb, var(--card-bad) 60%, transparent);
   }
   .dim .face > * {
     filter: brightness(0.45) saturate(0.6);
@@ -235,7 +235,7 @@
   }
   /* Shown until the back loads. */
   .back {
-    background: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px);
+    background: var(--board-library-back);
   }
   .text {
     display: flex;
@@ -243,10 +243,10 @@
     gap: 0.15rem;
     height: 100%;
     padding: 0.35rem;
-    border: 2px solid #3a4150;
+    border: 2px solid var(--card-text-edge);
     border-radius: inherit;
-    background: #e9e4d4;
-    color: #111;
+    background: var(--card-text-bg);
+    color: var(--card-text-ink);
     font-size: 0.68rem;
     line-height: 1.25;
   }
@@ -272,8 +272,8 @@
     max-width: 100%;
     padding: 0 4px;
     border-radius: 8px;
-    background: #000c;
-    color: #fff;
+    background: var(--shadow);
+    color: var(--card-mark-ink);
     font-size: 9.5px;
     line-height: 14px;
   }
@@ -287,11 +287,11 @@
     line-height: 16px;
   }
   .mark.pt {
-    background: #1f8f4a;
+    background: var(--card-pt-fill);
     font-weight: 700;
   }
   .mark.hurt {
-    background: #8e2a1f;
+    background: var(--card-hurt-fill);
   }
   /* On the pile's top left corner, over the frame and name, never the art's marks or the bottom strip. */
   .count {
@@ -302,9 +302,9 @@
     padding: 1px 6px 0;
     border: 1px solid var(--gold);
     border-radius: 99px;
-    background: #15171c;
-    box-shadow: 0 2px 6px #000c;
-    color: #f3e3bd;
+    background: var(--card-count-bg);
+    box-shadow: 0 2px 6px var(--shadow);
+    color: var(--card-count-ink);
     font: 700 13px/1.1 var(--display);
   }
   .picked {

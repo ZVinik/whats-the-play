@@ -1,4 +1,4 @@
-/* Page-wide tokens and the few classes several components share. Bundled as a file, so style-src 'self' holds. */
+/* The pieces: classes several components share (buttons, pills, chips, popovers, panels). Their values are tokens in tokens.css. Bundled as a file, so style-src 'self' holds. */
 
 /* The one display face (SIL OFL, unmodified: see site/README.md). A relative url makes Vite emit it as an asset file,
    which font-src (default-src 'self') allows; assetsInlineLimit: 0 keeps it from becoming a data: URL. */
@@ -11,19 +11,6 @@
 }
 
 :root {
-  --display: "Grenze", Georgia, serif;
-  --gold: #c8a45a;
-  --bg: #08090b;
-  --panel: #151920;
-  --raised: #1d222b;
-  --line: #2a303b;
-  --ink: #e8e8e8;
-  --muted: #9aa3b2;
-  --ok: #38b26a;
-  --diff: #e0a52c;
-  --miss: #d9534f;
-  --atk: #ff5a3c;
-  --tgt: #4fa8ff;
   color-scheme: dark;
 }
 
@@ -41,11 +28,11 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 14px/1.4 system-ui, sans-serif;
+  font: var(--text-body)/1.4 var(--font-ui);
 }
 
 a {
-  color: #e5cf9c;
+  color: var(--gold-soft);
 }
 
 button {
@@ -61,51 +48,361 @@ button {
 .pill {
   display: inline-block;
   padding: 3px 10px;
-  border-radius: 99px;
-  background: #222731;
-  color: #bcc3cf;
-  font-size: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--pill-bg);
+  color: var(--pill-ink);
+  font-size: var(--text-meta);
   white-space: nowrap;
 }
 
 .btn {
   padding: 6px 12px;
-  border: 1px solid #39404d;
-  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
   background: var(--raised);
-  font-size: 13px;
+  font-size: var(--text-control);
   cursor: pointer;
 }
 .btn:hover:not(:disabled) {
-  background: #262c37;
+  background: var(--raised-hover);
 }
 .btn:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-/* Dark popovers: card menus, other actions, the confirm dialog, zone lists. */
+/* A button that sits on a panel and affirms (Lock in my play). */
+.btn.ok {
+  padding: 8px 16px;
+  border-color: var(--go);
+  background: var(--go);
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+.btn.ok:hover:not(:disabled) {
+  background: var(--go-hover);
+}
+
+/* A smaller button, for a popover's header. */
+.btn.small {
+  padding: 3px 10px;
+}
+
+/* The primary action in the display face: Arena's phase button and the end-of-turn Lock in. Size and position stay with
+   each use. attack is the red variant. */
+.btn-go {
+  padding: 10px 14px 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(var(--action-top), var(--action-mid) 55%, var(--action-bottom));
+  box-shadow: 0 0 0 2px var(--action-edge), 0 0 0 3.5px var(--action-ring), 0 8px 22px var(--shadow-solid);
+  color: var(--action-ink);
+  font: 700 1.45rem/1.05 var(--display);
+  text-shadow: 0 1px 0 var(--action-shine);
+  cursor: pointer;
+}
+.btn-go:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn-go:disabled {
+  filter: grayscale(1) brightness(0.6);
+  cursor: default;
+}
+.btn-go.attack {
+  background: linear-gradient(var(--attack-top), var(--attack-mid) 55%, var(--attack-bottom));
+  box-shadow: 0 0 0 2px var(--attack-edge), 0 0 0 3.5px var(--attack-ring), 0 8px 22px var(--shadow-solid);
+  color: var(--attack-ink);
+  text-shadow: 0 1px 2px var(--shade-soft);
+}
+
+/* A button that is only text (No attack). Disabled, it keeps its brightness: it is a sub-action beside a dimmed one. */
+.btn.quiet {
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--quiet-ink);
+  text-decoration: underline var(--quiet-line);
+  text-underline-offset: 3px;
+}
+.btn.quiet:hover:not(:disabled) {
+  background: none;
+  color: var(--quiet-hover);
+}
+.btn.quiet:disabled {
+  opacity: 1;
+}
+
+/* A pile's name over its number, in the split board's lane. diff marks a count unlike the other board's. */
+.btn.count {
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--count-ink);
+  font-size: var(--text-caption);
+  line-height: 13px;
+}
+.btn.count:hover:not(:disabled) {
+  border-color: var(--count-hover-line);
+  background: var(--count-hover);
+}
+.btn.count:focus-visible {
+  outline-offset: 1px;
+}
+.btn.count:disabled {
+  opacity: 1;
+}
+.btn.count.diff {
+  border-color: var(--diff);
+  color: var(--diff);
+}
+
+/* A pill with an outline, for a tag that sits beside a heading. */
+.pill.outline {
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+/* Dark popovers: card menus, other actions, the confirm dialog, zone lists. A .btn inside keeps its own look; every
+   other button is a row (.popover-item). */
 .popover {
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding: 8px;
-  border: 1px solid #39404d;
-  border-radius: 10px;
-  background: #12161ccc;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--glass);
   backdrop-filter: blur(6px);
-  box-shadow: 0 10px 30px #000c;
+  box-shadow: 0 10px 30px var(--shadow);
 }
-.popover button {
+.popover-item {
   padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
   cursor: pointer;
 }
-.popover button:hover:not(:disabled) {
-  background: #2a313d;
+.popover-item:hover:not(:disabled) {
+  background: var(--raised-hover);
+}
+.popover-item.dim {
+  color: var(--muted);
+}
+
+/* Any bordered box that holds content: the results, the graph's scroller. snug is the smaller radius, for a box in a column. */
+.panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--panel);
+}
+.panel.snug {
+  border-radius: var(--radius-md);
+}
+
+/* One side's play in a grading column. The edge colour is the status, from the verdict tokens. */
+.chip {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: var(--text-control);
+  line-height: 1.4;
+}
+.chip.none {
+  color: var(--muted);
+  border-style: dashed;
+}
+.chip.same {
+  border-left-color: var(--ok);
+}
+.chip.different {
+  border-left-color: var(--diff);
+}
+.chip.only_you,
+.chip.only_expert {
+  border-left-color: var(--miss);
+}
+
+/* The hint over the board's midline: what the player is being asked. */
+.hint-pill {
+  padding: 4px 14px;
+  border: 1px solid var(--hint-line);
+  border-radius: var(--radius-pill);
+  background: var(--hint-bg);
+  color: var(--hint-ink);
+  font-size: var(--text-control);
+}
+
+/* The turn's steps as diamonds: passed (done), current (now, with its name shown). The diamonds' size and the label's
+   position are the board's. */
+.ladder > li::before {
+  background: var(--step-off);
+  box-shadow: 0 0 0 1px var(--shade-soft);
+}
+.ladder > .done::before {
+  background: var(--step-done);
+}
+.ladder > .now::before {
+  background: var(--step-now);
+}
+.ladder > .now span {
+  border-radius: var(--radius-pill);
+  background: linear-gradient(var(--step-now), var(--step-now-deep));
+  color: var(--step-now-ink);
+  font: 700 1.1em/1.2 var(--display);
+}
+
+/* The small caps label that names a side or a group, as inside a chip. */
+.eyebrow {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: var(--text-badge);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* A grading status as a badge. After .pill, so it wins where a pill carries a status. */
+.verdict {
+  display: inline-block;
+  padding: 1px 9px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.verdict.same {
+  background: var(--ok-fill);
+  color: var(--ok-ink);
+}
+.verdict.different {
+  background: var(--diff-fill);
+  color: var(--diff-ink);
+}
+.verdict.only_you,
+.verdict.only_expert {
+  background: var(--miss-fill);
+  color: var(--miss-ink);
+}
+.verdict.noted,
+.verdict.ungraded {
+  background: var(--neutral-fill);
+  color: var(--pill-ink);
+}
+
+/* Secondary text: notes, loading lines, explanations. warn is a flag the player should see, fine a short reason, caption
+   a line above a board, legal the footer. */
+.text-note {
+  color: var(--muted);
+}
+.text-note.warn {
+  color: var(--diff);
+  font-weight: 700;
+}
+.text-note.alert {
+  color: var(--alert-ink);
+  font-size: 0.95em;
+}
+.text-note.fine {
+  font-size: var(--text-meta);
+  line-height: 1.35;
+}
+.text-note.caption {
+  color: var(--caption);
+  font-size: var(--text-control);
+}
+.text-note.legal {
+  font-size: var(--text-legal);
+  line-height: 1.5;
+}
+
+/* Headings in the display face: the site title (page), the puzzle list (list) and a board (board). soft only recolours a board heading, for the log's. */
+.h-display.page {
+  font: 700 var(--text-title)/1 var(--display);
+}
+.h-display.page a {
+  color: var(--ink);
+  text-decoration: none;
+}
+.h-display.list {
+  font: 700 var(--text-heading)/1.1 var(--display);
+}
+.h-display.board {
+  color: var(--gold);
+  font: 700 var(--text-subhead)/1.2 var(--display);
+}
+.h-display.soft {
+  color: var(--gold-soft);
+}
+
+/* A heading in the UI face. small labels a column; score is the result headline. */
+.h-section {
+  color: var(--gold-soft);
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+.h-section.small {
+  font-size: var(--text-meta);
+}
+.h-section.score {
+  color: var(--ink);
+  font-size: var(--text-score);
+}
+
+/* A table of labelled values. A row marked differs highlights its values. */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-control);
+}
+.data-table th {
+  padding: 6px 10px;
+  background: var(--table-head);
+  color: var(--muted);
+  font-size: var(--text-meta);
+  font-weight: 600;
+  text-align: left;
+}
+.data-table td,
+.data-table tbody th {
+  padding: 8px 10px;
+  border-top: 1px solid var(--line-faint);
+  vertical-align: top;
+}
+.data-table tbody th {
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-control);
+}
+.data-table tr.differs td {
+  color: var(--diff-ink);
+}
+
+/* The hover box over the graph. */
+.tooltip {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--tip-bg);
+}
+
+/* A link to a puzzle on the list: green felt. */
+.tile {
+  display: block;
+  padding: 18px 12px;
+  border: 1px solid var(--tile-line);
+  border-radius: var(--radius-xl);
+  background: radial-gradient(ellipse at 50% 40%, var(--tile-fill-top), var(--tile-fill-bottom));
+  color: var(--ink);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  box-shadow: inset 0 0 30px var(--tile-shade);
+}
+.tile:hover {
+  border-color: var(--gold);
 }
 
 @media (prefers-reduced-motion: reduce) {

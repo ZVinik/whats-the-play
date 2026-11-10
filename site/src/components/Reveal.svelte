@@ -156,10 +156,10 @@
         {@const shown = clip(lines)}
         <div class="reveal-board" data-side={side}>
           <div class="board-head" title={[heading(side), ...tags].join(" · ")}>
-            <h2>{heading(side)}</h2>
-            {#each tags as tag}<span class="pill tag">{tag}</span>{/each}
+            <h2 class="h-display board">{heading(side)}</h2>
+            {#each tags as tag}<span class="pill outline tag">{tag}</span>{/each}
           </div>
-          <ul class="captions">
+          <ul class="captions text-note caption">
             {#each shown as line, i}
               {#if shown.length < lines.length && i === shown.length - 1}
                 <!-- Focusable, so a keyboard reaches the folded lines; the title is hover-only. -->
@@ -238,16 +238,12 @@
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    color: var(--gold);
-    font: 700 18px/1.2 var(--display);
     text-overflow: ellipsis;
   }
   .tag {
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
-    border: 1px solid var(--line);
-    color: var(--muted);
     text-overflow: ellipsis;
   }
   /* Two lines, empty or not. */
@@ -256,8 +252,6 @@
     margin: 0 0 4px;
     padding: 0;
     overflow: hidden;
-    color: #aeb6c4;
-    font-size: 13px;
     line-height: 17px;
     list-style: none;
   }
@@ -292,7 +286,7 @@
     max-height: 100%;
     translate: -50% -50%;
     border-radius: 4.5% / 3.2%;
-    box-shadow: 0 10px 40px #000;
+    box-shadow: 0 10px 40px var(--shadow-solid);
     pointer-events: none;
   }
 

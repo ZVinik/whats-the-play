@@ -1,0 +1,132 @@
+# Design system
+
+How the site looks, and where to change it. Values (colours, sizes) live only in `site/src/tokens.css` and show on the style page, so this guide names things and never copies a value.
+
+This guide states the rules as they are now, each with a short reason where the reason stops someone undoing it. It keeps no dated rulings: how a rule came about lives in git, the plan and spec docs, and the PRs (user, 2026-11-10). Dated rulings still below came from docs/workflow.md and are rewritten into current rules as plan 5 touches them; by the end of plan 5 none are left.
+
+## How to change a thing
+
+| To change | Edit | See it |
+|---|---|---|
+| a colour, a size, a font, a radius | its token in `site/src/tokens.css` | the style page |
+| how a button, pill, chip, popover or other piece looks | its class in `site/src/app.css` | the style page |
+| a board, card or arrow's look | its component, using tokens only | the board in a puzzle |
+
+The style page is dev-only: `npm run dev` in `site/`, then `localhost:5173/style.html`. It shows every token and every piece in each state. The build never contains it.
+
+## Files
+
+| File | Holds |
+|---|---|
+| `site/src/tokens.css` | Every design value as a custom property in `:root`, grouped under headings, each with a same-line comment saying what it is for. Nothing else. |
+| `site/src/app.css` | Page-wide base styles (`color-scheme`, fonts, focus ring) and the pieces: global classes shared by several components, each with a one-line "when to use" comment. |
+| `site/src/components/*.svelte` | Layout and the game objects. Colour and size roles come from `var(--token)`. |
+| `site/style.html`, `site/src/style/StylePage.svelte` | The style page. |
+
+## Tokens
+
+Each token's purpose is in its comment in `tokens.css`; the style page shows its value. Groups:
+
+| Group | Tokens | For |
+|---|---|---|
+| Page and panels | `--bg` `--panel` `--raised` `--raised-hover` `--line` `--line-strong` `--glass` `--shadow` | page, surfaces, borders, popover glass |
+| Text | `--ink` `--muted` | body and secondary text |
+| Brand and action | `--display` `--gold` `--gold-soft` `--pill-bg` `--pill-ink` | heading face, brand accent, links, pills |
+| Verdicts | `--ok` `--ok-fill` `--ok-ink` `--diff` `--diff-fill` `--diff-ink` `--miss` `--miss-fill` `--miss-ink` `--neutral-fill` | one set per grading status: edge, badge fill, badge ink |
+| Actions | `--go` `--go-hover` | the affirmative button |
+| Tables, tooltips, captions | `--table-head` `--line-faint` `--tip-bg` `--ink-soft` `--caption` | data tables, the tooltip, chip causes, captions |
+| Branch graph | `--graph-both` `--graph-hover-fill` `--shadow-solid` | the joined lane, hover pill, hover preview shadow |
+| Puzzle tiles | `--tile-fill-top` `--tile-fill-bottom` `--tile-line` `--tile-shade` | the green felt of a list tile |
+| Combat states | `--atk` `--tgt` | attackers and attack arrows; targets and block arrows |
+| Primary actions on the board | `--action-top` `--action-mid` `--action-bottom` `--action-edge` `--action-ring` `--action-glow` `--action-ink` `--action-shine` `--attack-top` `--attack-mid` `--attack-bottom` `--attack-edge` `--attack-ring` `--attack-ink` `--shade-soft` `--quiet-ink` `--quiet-line` `--quiet-hover` `--count-ink` `--count-hover` `--count-hover-line` `--hint-bg` `--hint-line` `--hint-ink` `--alert-ink` `--step-off` `--step-done` `--step-now` `--step-now-deep` `--step-now-ink` | the phase, Lock in and Attack buttons, text-only buttons, lane pile buttons, the hint pill, the turn-step diamonds |
+| Board: the table and its game objects | `--board-felt` `--board-warmth` `--board-vignette` `--board-grain-light` `--board-grain-dark` `--board-rim` `--board-who` `--board-mana` `--board-amber` `--board-label` `--board-seat-you` `--board-seat-opp` `--board-disc-shine` `--board-disc-rays` `--board-disc-edge` `--board-emblem-dark` `--board-emblem-halo` `--board-well` `--board-tgt-dark` `--board-atk-dark` `--board-badge-rim` `--board-badge-fill` `--board-badge-ink` `--board-chevron` `--board-library-back` `--board-library-edge` `--board-count-ink` `--board-shade` `--board-pile-empty` `--board-name-ink` `--board-stack-back` `--board-stack-ring` `--board-arrow` | the table, life emblems, piles, the stack, the attack arrow |
+| Cards | `--card-hover-glow` `--card-playable-ring` `--card-bad` `--card-count-bg` `--card-count-ink` `--card-text-bg` `--card-text-edge` `--card-text-ink` `--card-mark-ink` `--card-pt-fill` `--card-hurt-fill` `--card-hit` | card states, count pill, text-only face, badges, the hit flash |
+| Type | `--font-ui` `--text-badge` `--text-caption` `--text-meta` `--text-legal` `--text-log` `--text-control` `--text-body` `--text-subhead` `--text-score` `--text-title` `--text-heading` | the UI font and the type scale |
+| Shape | `--radius-sm` `--radius-md` `--radius-lg` `--radius-xl` `--radius-pill` | corner radii, small to full |
+| Sizes | `--card-max` | the largest a battlefield card grows to |
+
+Add a token by naming it for its role (not its colour), giving it a same-line purpose comment, and putting it under the right heading. The style page test fails until it has a sample there.
+
+## Pieces
+
+Global classes in `app.css`. A modifier goes on the same element (`class="btn ok"`).
+
+| Piece | Use it for | Modifiers and states |
+|---|---|---|
+| `.btn` | any ordinary button | `.ok` affirms, `.small` for a popover header, `.quiet` text-only, `.count` a lane pile (`.diff` when its count differs); hover, disabled, focus |
+| `.btn-go` | the one primary action: the phase button, end-of-turn Lock in | `.attack` red variant; hover, disabled |
+| `.pill` | a small tag | `.outline` beside a heading |
+| `.popover`, `.popover-item` | card menus, other actions, the confirm dialog, zone lists | item `.dim`; hover, disabled |
+| `.panel` | any bordered box holding content | `.snug` smaller radius |
+| `.chip` | one side's play in a grading column | `.none` `.same` `.different` `.only_you` `.only_expert` (one per status; edge colour is the status) |
+| `.verdict` | a grading status as a badge | `.same` `.different` `.only_you` `.only_expert` `.noted` `.ungraded` (one per status) |
+| `.hint-pill` | what the player is being asked, over the board's midline | |
+| `.ladder` | the turn's steps as diamonds | `.done`, `.now` |
+| `.eyebrow` | the small caps label naming a side or group | |
+| `.text-note` | secondary text | `.warn` `.alert` `.fine` `.caption` `.legal` |
+| `.h-display` | headings in the display face | `.page` `.list` `.board` `.board.soft` (colour only) |
+| `.h-section` | headings in the UI face | `.small` `.score` |
+| `.data-table` | a table of labelled values | row `.differs` |
+| `.tooltip` | the hover box over the graph | |
+| `.tile` | a link to a puzzle on the list | hover |
+
+## Rules
+
+Design rules, for anyone changing the site's look.
+
+- Every UI element is a piece in the system, or is replaced by one. A new view adds or reuses pieces and never styles its own (user, 2026-11-10). Game objects (cards, emblems, piles, lane, arrows, graph) are drawn rather than styled as controls, but take every colour and size role from tokens.
+- One primary action per state.
+- In the graph, You is `--tgt` (blue) and Expert is `--gold`; no other view has a You or Expert colour token yet. Different must read apart from gold. Today's Different amber (`--diff`) is still close to `--gold`; plan 5d moves it away (user, 2026-11-10). Until then never use `--gold` for a Different state, and never rely on hue alone: the verdict label tells them apart.
+- A verdict colour always comes with a text label.
+- Red means an error or a card that cannot be chosen (`--card-bad`), an attack or damage (`--atk`, `--board-arrow`, `--card-hurt-fill`, `--card-hit`), or a one-sided play, Only you or Only the expert (`--miss` set). Nothing else is red.
+- Every interactive piece has a visible focus ring.
+- No raw colours, inline styles or HTML sinks in components.
+
+Plan 5 (2026-11-10) is design only: no logic changes, nothing in `site/src/lib/`. That is a rule for that plan, not for the system.
+
+### Layout rules
+
+Moved here from `docs/workflow.md`; the dates and reasons are the user's.
+
+**Battlefield cards as big as possible, without surprise resizes (user, 2026-11-06).**
+- Cards in play are as large as the window allows, and don't change size on every play. The table, your hand and the piles keep one size whatever is in play. Battlefield cards resize only when they truly must, never because of a small change (an Equipment attaching, a land tapping), on any screen size.
+- "Sudden" means a play changing the cards' size. Resizing the window may make them bigger or smaller, and should, to use the room.
+- A full land row squeezes (its piles overlap, as in Arena) instead of shrinking the cards. Creatures, Equipment and other permanents are never overlapped, so they and the window set the size, from the widest board anywhere in the puzzle.
+- Room the cards don't need is waste: judge a layout change by whether it makes cards bigger without bringing resizes back.
+- Check new board UI at several window sizes (e.g. 2000x1064, 1600x1000, 1280x720, 1000x900), not one.
+- Why: in HOB-040 casting Goblin Plate Mail shrank every card and casting Ravening Warg grew them back; later, a board that held still had cards far smaller than the window allowed.
+
+**The board has a maximum size (user, 2026-11-10; amends "as big as the window allows").**
+- Past a certain window size the cards get too large because the board does, so the board stops growing at a cap and the extra window becomes margin. Card size follows the board up to that cap (`--card-max`), which sets the largest card.
+- The board's height budget includes the hand and the action controls, so the hand is never clipped (a UI audit at 1348x936 found HOB-001's hand cut off at the board's edge).
+- The cap's value comes from screenshots at the usual window sizes, shown to the user.
+
+**The board as it stood at the end of plan 4b-2 is the baseline (user, 2026-11-06).** The user is happy with its look and card sizing. New views (the Reveal, anything later) keep cards that big where they can, and any view that must shrink them is measured and shown to the user before it lands.
+
+**Layout holds still too (user, 2026-11-06, on the Reveal).**
+- A board's size and layout never change while it is on screen, only when the window does, and card size stays as stable as possible.
+- The one exception the user chose: the Reveal's board splits into two side by side where the lines differ and merges back where they meet, with play-size cards when joined and smaller ones when split ("big when joined").
+- Two lines are compared side by side (as in the Reveal's mockup). Room no card uses (a rail of piles, empty table) is what goes first to make that fit.
+- The hover preview and the note sit in a side column that never moves.
+
+**The Reveal's joined board takes the split boards' size (user, 2026-11-09; replaces "big when joined").**
+- The joined "Both of you" board fills exactly the box the two split boards take side by side: their combined width and their height (the user's red outline on HOB-009 at the combat damage stop). So the page doesn't change size when the lines split or merge, and the decision table under the boards stays where it is instead of scrolling in and out of view.
+- With the same rows at the same height, the joined board's cards come out the same size as a split board's, with empty space at its sides. The user chose that (2026-11-09) over a taller joined board or a reflowed one, to keep the table in view.
+- In narrow windows, where split boards stack, the joined board is unchanged.
+
+**The Reveal's graph stays in that column, right of the boards, at every window size (user, 2026-11-09).** The user chose this over a band above the boards, though at about 1000px wide it shrinks the Reveal's cards about a third below play's (lock-in resizes them there).
+
+## Enforced by tests
+
+| Rule | Test |
+|---|---|
+| No raw colours outside `tokens.css`, in styles, in markup `style:` directives or in scripts: hex, functional notations (`rgb`, `hsl`, `oklch`, `color`...) and all CSS named colours in declarations | `design.test.ts`: "no raw colours outside tokens.css", "no raw colours in scripts", "scans a style: expression past an inner template literal" |
+| Every `var()` names a declared property, in styles, markup, scripts and TS (a misspelling in a `<script>` fails too) | `design.test.ts`: "every var() names a declared property" |
+| `tokens.css` holds only custom properties | `design.test.ts`: "tokens.css holds only custom properties in :root" |
+| Every token says what it is for | `design.test.ts`: "every token in tokens.css says what it is for" |
+| Every button wears a piece, or is a listed game object | `design.test.ts`: "every button wears a piece or is a listed game object" |
+| Every token and every piece has a sample on the style page | `StylePage.test.ts`: "lists every token declared in tokens.css", "shows an element for every piece selector in app.css" |
+| The style page never ships | `check-release.test.mjs`: "refuses the dev-only style page" |
+| No inline styles or transitions, no HTML sinks | `safety.test.ts`: "no inline styles or transitions in components", "no HTML sinks in source" |
+
+Only partly tested: "every UI element is a piece" is checked for buttons, not for other elements. Not tested, so a reviewer checks them: one primary action per state, the colour meanings, verdict labels, focus rings, and the layout rules (screenshots at several window sizes).

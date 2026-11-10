@@ -189,10 +189,10 @@ describe("Branches", () => {
     expect(hover(k).querySelector(".facts")!.textContent).toContain(MERGED);
   });
 
-  it("is a styled box of text: at most 340px, 12px, never a native title", () => {
+  it("is a styled box of text: at most 340px, the meta text size, never a native title", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
     expect(style).toMatch(/\.tip\s*\{[^}]*max-width:\s*340px/);
-    expect(style).toMatch(/\.tip\s*\{[^}]*font-size:\s*12px/);
+    expect(style).toMatch(/\.tip\s*\{[^}]*font-size:\s*var\(--text-meta\)/);
     expect(source).not.toMatch(/\btitle=/);
   });
 
@@ -204,7 +204,7 @@ describe("Branches", () => {
     const k = rows.find((i) => i && isStop(t, i))!;
     hit(k).dispatchEvent(new FocusEvent("focus"));
     flushSync();
-    expect(target.querySelector(`.pill.on, .band.on`)!.getAttribute("data-row")).toBe(String(k));
+    expect(target.querySelector(`.row-pill.on, .band.on`)!.getAttribute("data-row")).toBe(String(k));
   });
 
   it("a dot's tooltip and aria-label hold its step name and notes as text; shown on focus, hidden on blur", () => {
@@ -335,16 +335,16 @@ describe("Branches", () => {
     const { t, rows } = render([1, 1, 0], 0, vi.fn(), (x) => (x.expert[2].step = cast()));
     const k = rowOf(t, rows, "expert", 2);
     const other = rows.find((i) => i !== k)!;
-    expect(all(".pill.on, .band.on").length).toBe(0);
+    expect(all(".row-pill.on, .band.on").length).toBe(0);
     hit(other).dispatchEvent(new PointerEvent("pointerenter"));
     flushSync();
-    expect(all(".pill.on").map((p) => p.getAttribute("data-row"))).toEqual([String(other)]);
+    expect(all(".row-pill.on").map((p) => p.getAttribute("data-row"))).toEqual([String(other)]);
     expect(all(".band.on").length).toBe(0);
     hit(other).dispatchEvent(new PointerEvent("pointerleave"));
     hit(k).dispatchEvent(new PointerEvent("pointerenter"));
     flushSync();
     expect(all(".band.on").map((p) => p.getAttribute("data-row"))).toEqual([String(k)]);
-    expect(all(".pill").some((p) => p.getAttribute("data-row") === String(k))).toBe(false);
+    expect(all(".row-pill").some((p) => p.getAttribute("data-row") === String(k))).toBe(false);
   });
 });
 

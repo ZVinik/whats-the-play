@@ -35,7 +35,9 @@ export default defineConfig(({ mode }) => ({
   // Inlined data: assets would be blocked by img-src.
   build: { assetsInlineLimit: 0 },
   preview: { headers: HEADERS },
-  test: { environment: "jsdom" },
+  // css: only plain .css files are processed, so ?raw imports of them return real text (by default Vitest blanks them, which hid
+  // app.css from the source scans); the CSS of .svelte components (a ?svelte&type=style virtual module) is not injected into jsdom.
+  test: { environment: "jsdom", css: { include: [/^[^?]*\.css(\?raw)?$/] } },
   // Svelte 5's mount() needs the browser build under Vitest; on Vite 6+ setting conditions replaces the defaults,
   // so it is set for tests only.
   ...(mode === "test" ? { resolve: { conditions: ["browser"] } } : {}),
