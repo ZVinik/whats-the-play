@@ -6,8 +6,6 @@ import { applyStep, nodesOf } from "./walk";
 
 export type { Diff, RunStep } from "./puzzle";
 
-export { applyStep };
-
 // `edge` is the path position of the option the frame belongs to (-1: the root's own run). `final` is a node's own
 // state: a merged node's view may come from another run with other IDs, so it is never derived from the steps. `merged`
 // are the steps absorbed into this frame (see `absorbed`), in order: pausesAfter and Board's upNext read them so a

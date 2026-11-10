@@ -1,7 +1,7 @@
 import { blockKey, compare, decisions, endKey, type Decision, type Row } from "./compare";
 import { AI_CHOSE, boundaryStep, frames, logLines, pausesAfter, type Frame } from "./play";
 import type { Puzzle, PuzzleNode } from "./puzzle";
-import { cap, cardKey, describeKey, phaseStep, slotOf, SLOT_ORDER, STEPS } from "./text";
+import { cap, cardKey, describeKey, phaseStep, possessive, slotOf, SLOT_ORDER, STEPS } from "./text";
 import { forced, nodesOf } from "./walk";
 
 export type Pause = "step" | "hold" | "stop";
@@ -28,12 +28,14 @@ const casting = (nodes: PuzzleNode[], i: number) => (nodes[i].kind === "targets"
 // A choice made while an item resolves (a discard, a scry, a "choose" at a node whose stack holds the item) is no moment of its
 // own in the Reveal: what the player saw is the draw, the choice and the rest of the resolution as one step. Its decision
 // board's frame folds into the resolution frame that follows, which keeps the board's `at` (the row note, the stop) and
-// takes its lines first. A spell's or trigger's targets are `casting`, not a resolution, and stay. Play mode is untouched.
+// takes its lines first. Only the item on top of the stack resolves next, so the next frame's stack must be the choice's minus its top: a choice made under another item, or as a spell goes on the stack, stays its own beat. A spell's or trigger's targets are `casting`, not a resolution, and stay. Play mode is untouched.
 function folds(out: LineFrame[], nodes: PuzzleNode[]): LineFrame[] {
   return out.flatMap((f, j) => {
     const next = out[j + 1];
     const choice = f.at !== undefined && f.folded === undefined && !["priority", "attackers", "damage", "trigger_order", "payment", "cost", "targets", "end"].includes(nodes[f.at].kind);
-    if (!choice || !nodes[f.at!].state.stack.length || casting(nodes, f.at!) || next?.decision !== f.at) return [f];
+    const stack = nodes[f.at ?? 0].state.stack;
+    const resolves = next?.view.stack.length === stack.length - 1 && next.view.stack.every((it, k) => it.name === stack[k].name);
+    if (!choice || !stack.length || casting(nodes, f.at!) || next?.decision !== f.at || !resolves) return [f];
     Object.assign(next, { at: f.at, pause: "stop", caption: [...f.caption, ...next.caption], said: [...f.said, ...next.said], folded: f.said.length });
     return [];
   });
@@ -237,6 +239,9 @@ export function rowSaid(t: Timeline, side: Side, d: Decision): Said {
     d.kind === "attack" ? (d.told[0] === "no attack" ? "No attack" : `Attacked with ${d.told.join(", ")}`) : d.kind === "land" ? `Played ${d.named}` : d.kind === "damage" ? "Combat damage" : d.outcome !== undefined ? d.name : undefined;
   let lines: string[] = [];
   let counting = !opens;
+  // A cast's own trigger that asked for a choice (told is non-empty): the row reads the cast, then that trigger's lines.
+  const trigger = opens && d.told.length ? `${possessive(d.named ?? "")} trigger` : undefined;
+  let held: string[] | undefined;
   scan: for (const j of board >= 0 && !run.includes(board) ? [board, ...run] : run) {
     const f = fs[j];
     const edge = j !== board && !!boundaryStep(f);
@@ -246,16 +251,21 @@ export function rowSaid(t: Timeline, side: Side, d: Decision): Said {
     const [head, tail] = j === board ? [f.said.slice(0, f.folded ?? f.said.length), f.said.slice(f.folded ?? f.said.length)] : [[], f.said];
     const said = [...head.slice(head.findLastIndex((l) => OPENS.test(l) || l.endsWith(" resolves")) + 1), ...tail];
     for (const l of said) {
-      if (!CAUSE.test(l)) counting && lines.push(l);
+      if (!CAUSE.test(l)) (counting ? lines : held)?.push(l);
       else if (d.kind === "choice") {
         if (OPENS.test(l)) break scan;
         cause ??= causeOf(l);
       }
-      else if (opens && !counting && OPENS.test(l)) [cause, counting] = [l, true];
+      else if (trigger && counting && l === `${d.named} resolves`) counting = false;
+      else if (trigger && !counting && held === undefined && l === trigger) held = [];
+      else if (trigger && held && l === `${trigger} resolves`) [cause, lines, counting] = [`${cause}. ${causeOf(l)}`, held, true];
+      else if (opens && !counting && !held && OPENS.test(l)) [cause, counting] = [l, true];
       else break scan;
     }
     if (edge || (d.kind === "choice" && tail.some((l) => l.endsWith(" resolves")) && (j !== board || f.folded !== undefined))) break;
   }
+  // The cast's row ends with its trigger's choice; what the trigger does after it is not that choice's.
+  if (held && lines === held) lines = lines.slice(0, lines.findLastIndex((l) => d.told.some((s) => shows([l], s))) + 1 || lines.length);
   // The opponent's trigger or spell keeps its controller, as the grade names it.
   if (d.kind === "choice" && !outcome && cause && d.name.startsWith("the opponent's ") && !cause.startsWith("The opponent's")) cause = `The opponent's ${cause}`;
   cause ??= d.kind === "choice" ? cap(d.name.replace(/^your /, "")) : (d.told[0] ?? d.name);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, land, movedPlay, node, puzzle, view } from "../test/fixture";
 import { endKey, type Decision, type Row } from "./compare";
-import { applyStep, logLines, type Diff, type RunStep } from "./play";
+import { logLines, type Diff, type RunStep } from "./play";
+import { applyStep } from "./walk";
 import type { Option, Puzzle, View } from "./puzzle";
 import { AI_BLOCKS, AI_CHOICE, beatOf, columns, dropEmpty, frameOf, hoverOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, partsOf, rowSaid, saidText, seatless, SIMULATED, stepOf, timeline, UNTIMED, type Beat, type LineFrame, type Side, type Timeline } from "./reveal";
 import { phaseStep, STEPS } from "./text";
@@ -787,6 +788,58 @@ describe("a choice made while an item resolves", () => {
     expect(last.at).toBe(2); // the folded frame keeps the board's `at`
     expect(last.pause).toBe("stop");
     expect(named.slice(0, 2).flatMap((f) => f.said).some((l) => /Discarded|Drew/.test(l))).toBe(false);
+  });
+
+  // A choice made with another item under it on the stack folds only into the resolution of the stack's top.
+  const underneath = (kind: string) => {
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { hand: [pup], library_count: 31 } }), [[0, { action: "pass" }, 1]]),
+        node(1, kind, view({ stack: [item("Under")], expert: { hand: [pup], library_count: 31 } }), [[0, { cards: [6] }, 2]]),
+        node(2, "end", view({ stack: [item("Under"), item("Over")], expert: { hand: [], library_count: 31 } })),
+      ],
+      { expert_path: [0, 0] },
+    );
+    p.nodes[0].options[0].steps = [step("trigger", { stack: [item("Under")] }, { card: 9, fired: { player: "expert", card: "Under" } })];
+    p.nodes[1].options[0].steps = [step("cast", { stack: [item("Under"), item("Over")], expert: { hand: [] } }, { player: "expert", card: 6 })];
+    return p;
+  };
+
+  it("a choice with an unrelated item on the stack, not resolving next, stays its own beat", () => {
+    const fs = lineFrames(underneath("discard"), [0, 0]);
+    expect(fs.some((f) => f.at === 1 && f.folded === undefined)).toBe(true);
+  });
+
+  it("targets chosen as a spell goes on the stack stay unfolded", () => {
+    const fs = lineFrames(underneath("targets"), [0, 0]);
+    expect(fs.some((f) => f.folded !== undefined)).toBe(false);
+  });
+
+  it("a cast's chip names its own trigger when the row holds the trigger's choice", () => {
+    // No pass between the cast and the discard: Forge's trigger asks while the cast is still the open decision, so the discard joins its row.
+    const elkCard = card(7, "Elk", { sick: true });
+    const trig = [item("Elk")];
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { hand: [elk, pup], library_count: 31 } }), [[0, { action: "cast", card: 7, face: "Elk" }, 1]]),
+        node(1, "discard", view({ stack: trig, expert: { hand: [swamp, pup], battlefield: [elkCard], library_count: 30 } }), [[0, { cards: [6] }, 2], [1, { cards: [5] }, 3]]),
+        node(2, "end", view({ expert: { hand: [swamp], graveyard: [pup], battlefield: [elkCard], library_count: 30 } })),
+        node(3, "end", view({ expert: { hand: [pup], graveyard: [swamp], battlefield: [elkCard], library_count: 30 } })),
+      ],
+      { expert_path: [0, 0] },
+    );
+    p.nodes[0].options[0].steps = [
+      step("cast", { stack: [item("Elk")], expert: { hand: [pup] } }, { player: "expert", card: 7 }),
+      step("resolve", { stack: [], expert: { battlefield: [elkCard] } }, { card: 7 }),
+      step("trigger", { stack: trig }, { card: 7, fired: { player: "expert", card: "Elk" } }),
+    ];
+    p.nodes[1].options[0].steps = [step("resolve", { stack: [], expert: { hand: [swamp], graveyard: [pup] } }, { card: 7, trigger: true })];
+    p.nodes[1].options[1].steps = [step("resolve", { stack: [], expert: { hand: [pup], graveyard: [swamp], life: 22 } }, { card: 7, trigger: true })];
+    // The trigger's life gain comes after the discard: the chip ends at the choice, as the choice's own row does.
+    const x = timeline(p, [0, 1]);
+    const cast = x.rows.find((r) => r.you?.kind === "cast")!;
+    expect(cast.you!.told).toEqual(["Discard Swamp"]);
+    expect(saidText(rowSaid(x, "you", cast.you!))).toBe("Cast Elk. Elk's trigger: Drew Swamp; Discarded Swamp");
   });
 
   it("lands the discard's row note on the folded beat", () => {

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { card, fixture, node, puzzle, view } from "../test/fixture";
 import type { Option, Puzzle, View } from "./puzzle";
 import { loadPuzzle } from "./puzzle";
-import { applyStep, boards, frames, logLines, pausesAfter, SPEEDS, type Diff, type RunStep } from "./play";
+import { boards, frames, logLines, pausesAfter, SPEEDS, type Diff, type RunStep } from "./play";
+import { applyStep } from "./walk";
 
 const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
 const item = (name: string, targets: (number | string)[] = [], controller: "expert" | "opponent" = "expert") => ({ name, controller, targets });
