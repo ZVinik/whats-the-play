@@ -60,7 +60,7 @@
   --atk: #ff5a3c; /* attacking creatures and attack arrows */
   --tgt: #4fa8ff; /* targets and block arrows */
 
-  /* Board: the board's own colours (felt, frames, piles, glows, emblems) */
+  /* Primary actions on the board: the phase, Lock in and Attack buttons, and the small board controls and steps around them */
   --action-top: #ffcf7a; /* top of the primary action's gold fill */
   --action-mid: #e8922b; /* middle of the primary action's gold fill */
   --action-bottom: #c9701c; /* bottom of the primary action's gold fill */
