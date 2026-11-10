@@ -609,16 +609,26 @@ def _write_index(folder: Path, ids: list[str]) -> None:
 def _publish(args: argparse.Namespace) -> int:
     hidden = json.loads(args.hidden.read_text("utf-8"))
     files = {p.stem: p for p in args.puzzles.glob("*.json") if p.name != "index.json"}
-    if unknown := sorted(set(hidden) - set(files)):
-        print(f"publish: hidden ids with no puzzle file: {', '.join(unknown)}", file=sys.stderr)
-        return 1
     if not files:
         print(f"publish: no puzzle files in {args.puzzles}", file=sys.stderr)
+        return 1
+    if unknown := sorted(set(hidden) - set(files)):
+        print(f"publish: hidden ids with no puzzle file: {', '.join(unknown)}", file=sys.stderr)
         return 1
     # rmtree below must never reach the source: --out may not be --puzzles or any parent of it.
     src = args.puzzles.resolve()
     if args.out.resolve() in (src, *src.parents):
         print(f"publish: --out {args.out} would delete --puzzles {args.puzzles}", file=sys.stderr)
+        return 1
+    # A mistyped --out (site/src, docs) must not be wiped: only a folder of top-level puzzle JSON,
+    # which is all a previous publish leaves, is replaced.
+    if args.out.exists() and not all(
+        p.is_file() and p.suffix == ".json" for p in args.out.iterdir()
+    ):
+        print(
+            f"publish: --out {args.out} holds more than puzzle json; not replacing it",
+            file=sys.stderr,
+        )
         return 1
     kept = {i: files[i].read_bytes() for i in sorted(set(files) - set(hidden))}
     # A draft ID is 32 hex digits. Scryfall UUIDs are hyphenated, so their runs stay under 13.

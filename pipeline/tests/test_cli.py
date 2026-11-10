@@ -1196,13 +1196,25 @@ def test_publish_never_deletes_its_source(tmp_path, capsys, where):
 
 
 def test_publish_refuses_an_empty_puzzles_folder(tmp_path, capsys):
-    _, out, hidden = publish_fixture(tmp_path, hide={})
+    _, out, hidden = publish_fixture(tmp_path, hide={"TST-001": "x"})
     out.mkdir()
     (out / "keep.txt").write_text("x")
     empty = tmp_path / "empty"
     empty.mkdir()
     assert publish(empty, out, hidden) == 1
-    assert capsys.readouterr().err.strip() and (out / "keep.txt").exists()
+    assert "no puzzle files" in capsys.readouterr().err and (out / "keep.txt").exists()
+
+
+@pytest.mark.parametrize("stray", ["notes.txt", "sub"])
+def test_publish_only_replaces_a_folder_of_puzzle_json(tmp_path, capsys, stray):
+    src, out, hidden = publish_fixture(tmp_path, hide={})
+    out.mkdir()
+    (out / "TST-009.json").write_text("{}")
+    (out / stray).mkdir() if stray == "sub" else (out / stray).write_text("x")
+    before = sorted(p.name for p in out.iterdir())
+    assert publish(src, out, hidden) == 1
+    assert capsys.readouterr().err.strip()
+    assert sorted(p.name for p in out.iterdir()) == before
 
 
 def test_expert_lines_turns_runs_only_those(tmp_path, monkeypatch):

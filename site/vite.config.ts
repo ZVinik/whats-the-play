@@ -25,10 +25,8 @@ const csp: Plugin = {
     { tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: CSP }, injectTo: "head-prepend" },
   ],
   generateBundle() {
-    const lines = Object.entries(HEADERS).map(([k, v]) => `  ${k}: ${v}
-`);
-    this.emitFile({ type: "asset", fileName: "_headers", source: `/*
-${lines.join("")}` });
+    const lines = Object.entries(HEADERS).map(([k, v]) => `  ${k}: ${v}\n`);
+    this.emitFile({ type: "asset", fileName: "_headers", source: "/*\n" + lines.join("") });
   },
 };
 
