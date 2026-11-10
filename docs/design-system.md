@@ -101,7 +101,7 @@ Moved here from `docs/workflow.md`; the dates and reasons are the user's.
 - The board's height budget includes the hand and the action controls, so the hand is never clipped (a UI audit at 1348x936 found HOB-001's hand cut off at the board's edge). "Clipped" means your hand's visible row (the 62% above the table's edge) runs past the bottom of the window. Your cards hanging off the table's edge, and the opponent's hand cut off at the table's top edge, stay as they are.
 - The cap's value comes from screenshots at the usual window sizes, shown to the user.
 
-**The play screen's top bar has one fixed height (user, 2026-11-10).**
+**The play screen's top bar has one fixed height.**
 - The band above the table is `--topbar` (3.5rem): main's top padding, the bar (`--topbar` less 12px) and its margin. Every height budget subtracts that token, so the table, and your hand with it, ends inside the window.
 - The notice is one line, `The opponent can't cast spells or activate abilities this turn.`, cut with an ellipsis (`.text-note.one-line`) when narrow; the full sentence, with blocks and triggers, is its hover text. All 43 puzzles are on your own turn; if one on the opponent's turn is published, revisit the notice and the step name above the phase button ("Their turn · Attackers").
 - Why: at 1000x900 the notice wrapped, the bar grew to 94px against the 56px budgeted, and all 43 puzzles' hands ran about 50px past the window.

@@ -827,8 +827,7 @@
 
 
 <style>
-  /* Layout rules: "The play screen's top bar has one fixed height." The height budgets below subtract --topbar, so a
-     wrapped notice can't push the table, and your hand, past the window's bottom. */
+  /* Layout rules: "The play screen's top bar has one fixed height." */
   .topbar {
     display: flex;
     align-items: center;

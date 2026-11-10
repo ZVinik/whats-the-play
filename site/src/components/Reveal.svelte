@@ -187,6 +187,7 @@
 </section>
 
 <style>
+  /* Layout rules: "The play screen's top bar has one fixed height." */
   .topbar {
     display: flex;
     align-items: center;
