@@ -59,6 +59,10 @@ describe("releaseProblems", () => {
     put("notes.txt", "x");
     expect(releaseProblems(dist, hidden).join()).toContain("notes.txt");
   });
+  it("refuses the dev-only style page", () => {
+    put("style.html", "x");
+    expect(releaseProblems(dist, hidden).join()).toContain("style.html");
+  });
   it("refuses a source map", () => {
     put("assets/index.js.map", "x");
     expect(releaseProblems(dist, hidden).join()).toContain("index.js.map");
