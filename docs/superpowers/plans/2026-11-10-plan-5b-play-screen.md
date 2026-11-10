@@ -19,6 +19,8 @@
 ## Global Constraints
 
 - **Every board and card size is a token, adjusted in `tokens.css` alone (user, 2026-11-10).** This covers the page cap, the card max and min, the hand card, the pile sizes, the side column, the top bar and the action box. They form one Board sizing group, which the style page shows with the sizing panel beside it. Changing the board's or a card's size is an edit to that group and nothing else, and the panel shows the result live. A value that has to stay a literal is listed in Task 3b with its reason.
+- **Placement is part of the system as rules (user, 2026-11-10).** Every placement that is a design decision is written as a current rule in `docs/design-system.md`'s Layout rules: where a piece sits, such as the primary action at the bottom of the rail or Lock in on the centre line. The CSS that implements a rule carries a one-line comment naming it (`/* Layout rules: "…" */`). Where a test can check the rule, a test does. Placement CSS stays in its component, because it only means something there.
+- **Spacing is tokens from 5b on (user, 2026-11-10).** New and touched elements use the Spacing group (Task 4b). Raw `px` spacing is tracked by a `PENDING` list that 5d must empty.
 - **The one exception to design-only (user, 2026-11-10):** the Reveal's TS copies of three sizes (`rail`'s pile clamp, `lane`'s pile clamp, `SIDE`) are read from `tokens.css`'s source (`?raw`, as the style page already does), not hardcoded. The formulas themselves don't change. Task 3b only.
 - **Design only:** apart from that exception, no file in `site/src/lib/` changes. Board's `fit`, `EDGE`, `BAND` and the other TS sizing constants, and the Reveal's `lane`, `splitWidth`, `stacks` and `FLOOR`, are unchanged. A `.svelte` script block may change only to import a piece or pass a prop. **If a fix turns out to need a change to `fit` or Reveal's TS, stop and bring it to the user** (spec).
 - **Everything in the system:** new values are tokens in `site/src/tokens.css`, each with a same-line purpose comment. New looks are pieces in `site/src/app.css`. The style page shows each new token and piece, and `design.test.ts` and `StylePage.test.ts` enforce this.
@@ -34,11 +36,13 @@
 
 0. **Something new that isn't in the system.** Each change lands in `tokens.css` or `app.css` and has a sample on the style page. The checked list:
    - tokens: Board sizing (3b), `--topbar` (3), `--play-max` and `--card-max` (4);
+   - tokens: Spacing (4b);
    - pieces: `.text-note.one-line` (3), `.btn-group` and the reused `.eyebrow` (6);
+   - placement: guide rules with linked CSS comments (3, 4, 6; checked in 8);
    - game objects: the loading frame (7) is a Card state drawn from tokens, shown as a `loading` card;
    - the style page: the sizing panel (2).
 
-   Outside the style page on purpose: `fit.mjs` (a check tool), the mockup (a one-time reference), the shortened notice (copy), `tokens.ts` (it reads the tokens, holds none) and placement CSS. Reviewers check each diff for a new look styled locally.
+   Outside the style page on purpose: `fit.mjs` (a check tool), the mockup (a one-time reference), the shortened notice (copy), `tokens.ts` (it reads the tokens, holds none), and placement CSS (its rules are in the guide). Reviewers check each diff for a new look styled locally.
    **A size that lives somewhere other than the Board sizing group.** A literal left in a component, or a TS copy, means a later size change silently misses a place, and the Reveal's stack decision drifts from what the CSS draws. Task 3b's tests fail on any such literal. They also check that the TS reads the same values the CSS uses. Reviewers check each task's diff for new size literals.
 1. **The top bar wrapping to two or three lines.** The notice is a long sentence, so on narrower windows the top bar grows past the `3.5rem` the height budget assumes, and the table runs off the bottom of the window. Task 3's check is `fit.mjs` at every size, plus 1348×936 and 1366×768, at scale 1 and 1.5, with zero clipped hands.
 2. **The Reveal under the cap.** A capped `main` narrows `.stage`, which moves the split/stack threshold (`stacks`, FLOOR 0.55). At 2000 and 1600 wide, side by side must still hold. Task 4 runs `reveal.mjs` at the four sizes.
@@ -200,6 +204,31 @@ Why `main`: `.main` (Board's `bind:clientWidth`) and the Reveal's `.stage` both 
 - Then run `reveal.mjs` at the four sizes on all puzzles, with 0 failures. At 2000 and 1600 wide, the split boards still go side by side (Review Focus 2). If a candidate stacks them at 1600, report it with that candidate's sheet.
 - Check the style panel shows the chosen values.
 
+## Task 4b: Spacing tokens and the spacing guard
+
+**Files:**
+- Modify: `site/src/tokens.css`: a `/* Spacing */` group, `--space-1: 4px`, `--space-2: 6px`, `--space-3: 8px`, `--space-4: 12px` and `--space-5: 16px`, each with a purpose comment. 5d sets the real scale; these values match today's common gaps, so nothing moves.
+- Modify: `site/src/test/design.test.ts`
+- Modify: `site/src/style/StylePage.svelte`: `kindOf` gives `--space-*` a `"size"` sample (Task 3b's bar).
+- Modify: `docs/design-system.md`: the tokens table gains Spacing. The "Enforced by tests" table gains the spacing guard, with "5d empties `SPACING_PENDING`".
+- Read: `docs/roadmap.md`, 5d's bullet. It already holds the done-check (`SPACING_PENDING` empty), added when this plan was written. If the test's name differs from what the roadmap says, update the roadmap to match.
+
+**Interfaces:**
+- Produces: the `--space-*` tokens, which Tasks 6 and 7 use for any new or touched `gap`, `margin` and `padding`. Also `SPACING_PENDING` in `design.test.ts`, the files that still hold raw spacing. Later tasks remove a file from it when they clear the file. They never add one.
+
+- [ ] **Step 1: Write the failing tests** in `design.test.ts`:
+  - `"no raw px spacing outside SPACING_PENDING"`:
+    - Scan the styles of every `.css` and `.svelte` file except `tokens.css`, skipping files in `SPACING_PENDING`.
+    - Flag a declaration of `gap`, `row-gap`, `column-gap`, `margin*` or `padding*` whose value has a number followed by `px`, `rem` or `em`.
+    - Allowed: `0`, `auto`, and `calc(...)` expressions that multiply `var(--w)`, `var(--hand)` or `var(--pile)`. Those are card geometry, which is a shape, not spacing.
+    - Assert the offending files equal `[]`.
+  - `"SPACING_PENDING only lists files that still have raw spacing"`, as 5a's colour twin.
+  - `SPACING_PENDING` starts as every file the scan flags today; Step 2 prints the list.
+- [ ] **Step 2: Run** `npx vitest run src/test/design.test.ts` with `SPACING_PENDING = []`. Expected: FAIL, listing today's files. Paste that list into `SPACING_PENDING`. Expected: PASS once the tokens exist.
+- [ ] **Step 3: Implement** the tokens, the style-page samples and the guide rows.
+- [ ] **Step 4: Run** `npm run check`. Expected: PASS.
+- [ ] **Step 5: Commit:** `feat(site): spacing tokens and a guard that 5d must empty`
+
 ## Task 5: Mockup of the action cluster
 
 **Files:**
@@ -239,7 +268,12 @@ Copy changes (fixed copy, allowed): `Lock in my play` stays on the end-step butt
   - the step's name above the phase button reuses `.eyebrow`, unless the mockup approves a different look; a different look is a new piece;
   - `.btn-group` (new): a row of related secondary buttons, set apart from the buttons before it by a divider. Its gap and divider colour come from tokens.
 
-  The only local CSS Board and Controls keep is placement (where the group sits in the top bar, the step line's place in `.go`).
+  The only local CSS Board and Controls keep is placement (where the group sits in the top bar, the step line's place in `.go`). Its spacing uses `--space-*`. Each placement rule carries its Layout-rules comment.
+- Modify: `docs/design-system.md`, Layout rules, with these current rules:
+  - the primary action sits at the bottom of the rail, with the current step's name above it;
+  - the instruction and its answers (Choose nothing, Confirm) stay on the centre line;
+  - the end-step Lock in sits on the centre line, and it is the only Lock in at the end step; before the end step, Lock in early sits in the top bar's controls;
+  - Undo first, then the secondary group (Reset, Skip, Speed), at the right of the top bar.
 - Modify: `site/src/style/StylePage.svelte` (samples: `.btn-group` holding three `.btn`s, and `.eyebrow` above a `.btn-go`, as in the rail)
 - Test: `site/src/components/Board.test.ts`, `site/src/components/Controls.test.ts` (create it if missing)
 - Modify: `docs/design-system.md` (Rules: "One primary action per state" gets its play-screen meaning; the pieces table, if a piece was added)
@@ -290,7 +324,9 @@ A loaded image is opaque and covers the name. A card whose image fails shows its
 - Modify: `docs/design-system.md`: no dated ruling that 5b touched is left (the board's maximum, battlefield card size, the hand, one primary action). The pieces and tokens tables list `--topbar`, `--play-max` and any new piece.
 - Modify: `docs/roadmap.md` (row 5: 5b's status)
 
-- [ ] **Step 1:** Rewrite the guide's touched rulings into current rules. Check with `grep -n "user, 2026" docs/design-system.md`: only rulings 5c and 5d own may remain.
+- [ ] **Step 1:** Rewrite the guide's touched rulings into current rules. Check with `grep -n "user, 2026" docs/design-system.md`: only rulings 5c and 5d own may remain. Then check the placement links both ways:
+  - every 5b Layout rule has at least one CSS comment naming it (`grep -rn "Layout rules:" site/src`);
+  - every such comment names a rule that exists in the guide.
 - [ ] **Step 2: Run** `npm run check`, then `npm run build` and `node scripts/check-release.mjs`. Expected: all pass, and `dist/` has no style page.
 - [ ] **Step 3: Commit:** `docs(design-system): 5b's layout rules as current rules`
 
