@@ -1,0 +1,57 @@
+/* Every design value, named by role. Components use var(--role), never a raw colour (design.test.ts enforces it), so a
+   restyle is an edit here. Only custom properties in :root: color-scheme and everything else live in app.css. */
+:root {
+  /* Page and panels */
+  --bg: #08090b;
+  --panel: #151920;
+  --raised: #1d222b;
+  --raised-hover: #262c37; /* hover fill for buttons and popover rows */
+  --line: #2a303b;
+  --line-strong: #39404d; /* borders that must read on --raised and over the page */
+  --glass: #12161ccc; /* popover background, translucent over the board */
+  --shadow: #000c; /* popover drop shadow */
+
+  /* Text */
+  --ink: #e8e8e8;
+  --muted: #9aa3b2;
+
+  /* Brand and action */
+  --display: "Grenze", Georgia, serif;
+  --gold: #c8a45a;
+  --gold-soft: #e5cf9c; /* links */
+  --pill-bg: #222731;
+  --pill-ink: #bcc3cf;
+
+  /* Verdicts */
+  --ok: #38b26a;
+  --diff: #e0a52c;
+  --miss: #d9534f;
+
+  /* Combat states */
+  --atk: #ff5a3c;
+  --tgt: #4fa8ff;
+
+  /* Board (filled as Board.svelte converts) */
+
+  /* Type */
+  --font-ui: system-ui, sans-serif;
+  --text-badge: 10.5px; /* counters and tiny card badges */
+  --text-caption: 11px;
+  --text-meta: 12px; /* pills, secondary lines */
+  --text-control: 13px; /* buttons */
+  --text-body: 14px;
+  --text-score: 20px;
+  --text-title: 24px;
+  --text-heading: 30px;
+
+  /* Shape */
+  --radius-sm: 6px; /* the 5-7px radii merge here */
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-play: 14px; /* play surfaces */
+  --radius-pill: 99px;
+
+  /* Sizes */
+  --card-max: 14rem; /* the largest a battlefield card grows to */
+}
