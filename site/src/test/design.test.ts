@@ -48,4 +48,11 @@ describe("design tokens", () => {
     const decls = blocks[0][2].split(";").map((d) => d.trim()).filter(Boolean);
     expect(decls.filter((d) => !d.startsWith("--"))).toEqual([]);
   });
+
+  // A token's name says what it is; the comment says what it is for, so a later palette change knows what it touches.
+  it("every token in tokens.css says what it is for", () => {
+    const css = files.find(([path]) => path.endsWith("tokens.css"))?.[1] ?? "";
+    const bare = css.split("\n").filter((l) => /^\s*--[\w-]+:/.test(l) && !/\/\*.+\*\/\s*$/.test(l));
+    expect(bare).toEqual([]);
+  });
 });
