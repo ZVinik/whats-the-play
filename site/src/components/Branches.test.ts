@@ -2,7 +2,8 @@ import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunStep } from "../lib/play";
 import { MERGED, partsOf, timeline, type Timeline } from "../lib/reveal";
-import { fixture } from "../test/fixture";
+import type { Puzzle } from "../lib/puzzle";
+import { card, fixture, node, puzzle, view } from "../test/fixture";
 import { phaseGroup, phaseStep, STEPS } from "../lib/text";
 import Branches from "./Branches.svelte";
 import source from "./Branches.svelte?raw";
@@ -276,5 +277,44 @@ describe("Branches", () => {
     render([1, 1, 0], 0);
     expect(target.querySelector(".ring")!.tagName.toLowerCase()).toBe("circle");
     expect(target.querySelector(".ring")!.getAttribute("class")).toContain("joined");
+  });
+});
+
+// A trigger that draws, then stops for a discard; the two lines discard different cards.
+describe("Branches, the discard-trigger shape", () => {
+  const swamp = card(5, "Swamp", { power: 0, toughness: 0 });
+  const pup = card(6, "Wolf");
+  const stack = [{ name: "Instructor", controller: "expert" as const, targets: [] }];
+  const discarding = (): Puzzle => {
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { library_count: 31, hand: [pup] } }), [[0, { action: "pass" }, 1]]),
+        node(1, "discard", view({ stack, expert: { hand: [swamp, pup] } }), [[0, { cards: [6] }, 2], [1, { cards: [5] }, 3]]),
+        node(2, "end", view({ expert: { hand: [swamp], graveyard: [pup] } })),
+        node(3, "end", view({ expert: { hand: [pup], graveyard: [swamp] } })),
+      ],
+      { expert_path: [0, 1] },
+    );
+    p.nodes[0].options[0].steps = [{ kind: "trigger", diff: { stack }, card: 9, fired: { player: "expert", card: "Instructor" } }];
+    p.nodes[1].options[0].steps = [{ kind: "resolve", diff: { stack: [], expert: { hand: [swamp], graveyard: [pup] } }, card: 9, trigger: true }];
+    p.nodes[1].options[1].steps = [{ kind: "resolve", diff: { stack: [], expert: { hand: [pup], graveyard: [swamp] } }, card: 9, trigger: true }];
+    return p;
+  };
+
+  it("names the cause once, in the heading, and marks only the two different discards red", () => {
+    const t = timeline(discarding(), [0, 0]);
+    target = document.body.appendChild(document.createElement("div"));
+    app = mount(Branches, { target, props: { t, beat: 0, onjump: vi.fn() } });
+    flushSync();
+    const k = t.beats.findIndex((b) => b.rows.some((r) => r.status === "different"));
+    expect(k).toBeGreaterThan(0);
+    hit(k).dispatchEvent(new PointerEvent("pointerenter"));
+    flushSync();
+    const tip = target.querySelector(".tip")!;
+    expect(tip.querySelector(".head")!.textContent).toBe("Instructor trigger");
+    expect(tip.querySelector(".cause")).toBeNull();
+    expect(tip.textContent!.split("Instructor trigger").length - 1).toBe(1);
+    expect([...tip.querySelectorAll(".miss")].map((e) => e.textContent)).toEqual(["Discarded Wolf", "Discarded Swamp"]);
+    expect(tip.textContent).toContain("Drew Swamp");
   });
 });

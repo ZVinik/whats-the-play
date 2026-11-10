@@ -617,7 +617,7 @@ describe("a frame's seatless lines", () => {
 describe("rowSaid", () => {
   const row = (x: Timeline) => x.rows.find((r) => r.you)!;
 
-  it("HOB-009's shape: the trigger is the cause once, the combat draw comes first, then the discard", () => {
+  it("the discard-trigger shape: the trigger is the cause once, the combat draw comes first, then the discard", () => {
     const x = timeline(discarding(), [0, 0]);
     const d = row(x).you!;
     expect(rowSaid(x, "you", d)).toEqual({ cause: "Instructor trigger", lines: ["Drew Swamp", "Discarded Wolf"] });

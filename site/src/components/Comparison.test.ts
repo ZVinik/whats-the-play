@@ -26,7 +26,7 @@ function mountChips(p: Puzzle, path: number[], tweak?: (t: ReturnType<typeof tim
 // A chip's words, without its small side label ("You", "Expert", "Both").
 const chipText = (el: Element) => el.textContent!.slice(el.querySelector(".who")!.textContent!.length).trim();
 
-// A trigger that draws, then stops for a discard (HOB-009's shape): the lines part at the discard.
+// A trigger that draws, then stops for a discard (the discard-trigger shape): the lines part at the discard.
 const swamp = card(5, "Swamp", { power: 0, toughness: 0 });
 const pup = card(6, "Wolf");
 const stack = [{ name: "Instructor", controller: "expert" as const, targets: [] }];
@@ -70,7 +70,7 @@ describe("Comparison decision rows", () => {
     });
   });
 
-  it("HOB-009's shape: one column, two chips with the cause then each side's lines, Different, one Not counted", () => {
+  it("the discard-trigger shape: one column, two chips with the cause then each side's lines, Different, one Not counted", () => {
     const why = "Not Counted: it came after different blocks from the expert's";
     const cols = mountChips(discarding(1), [0, 0], (t) => (t.rows[0].why = why));
     expect(cols.length).toBe(2); // the discard, and the held-up row
