@@ -1227,16 +1227,16 @@ The dump also showed the fallback reading "You: You cast Ravening Warg. The expe
 5. **A stop with no row:** the box shows each side's new caption lines and no blank part. A joined stop shows one "Both of you" column.
 
 **Steps:**
-- [ ] **Step 1:** failing tests:
+- [x] **Step 1:** failing tests:
   - `reveal.test.ts`: `seatless`, `rowSaid`, `partsOf`, and `Beat.rows` placement (same beats as the old notes);
   - `Comparison.test.ts`: chips are not buttons, the Both chip, chip text, no `title`;
   - `Branches.test.ts`: the tip's parts, columns, red lines, Both of you, facts line, aria-label;
   - `Reveal.test.ts`: the chip-jump tests are removed, and the graph's jumps still work.
 
   Run, expect FAIL.
-- [ ] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
-- [ ] **Step 3: light check** (layout changed; docs/workflow.md): screenshot HOB-009 at 1600×1000, the table, and the graph tip open on the combat-damage dot, beside `docs/mockups/reveal-rows.html`. Run `gateA/reveal.mjs` on HOB-003, HOB-009 and HOB-020 at 1600×1000: 0 failures (the table's height never changes while the Reveal plays).
-- [ ] **Step 4: commit** `feat(site): the Reveal's table says what each side did; the graph hover compares them side by side`.
+- [x] **Step 2:** implement. Site checks: vitest, svelte-check, 0 errors.
+- [x] **Step 3: light check** (layout changed; docs/workflow.md): screenshot HOB-009 at 1600×1000, the table, and the graph tip open on the combat-damage dot, beside `docs/mockups/reveal-rows.html`. Run `gateA/reveal.mjs` on HOB-003, HOB-009 and HOB-020 at 1600×1000: 0 failures (the table's height never changes while the Reveal plays).
+- [x] **Step 4: commit** `feat(site): the Reveal's table says what each side did; the graph hover compares them side by side`.
 
 ### Gate A: card size (stop point)
 
