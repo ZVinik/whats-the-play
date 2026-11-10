@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunStep } from "../lib/play";
-import { MERGED, partsOf, stepOf, timeline, type Timeline } from "../lib/reveal";
+import { AI_BLOCKS, AI_CHOICE, MERGED, partsOf, stepOf, timeline, type Timeline } from "../lib/reveal";
 import type { Puzzle } from "../lib/puzzle";
 import { card, fixture, movedPlay, node, puzzle, view } from "../test/fixture";
 import { phaseGroup, phaseStep, STEPS } from "../lib/text";
@@ -109,7 +109,7 @@ describe("Branches", () => {
     const k = rows.findIndex((i) => t.beats[i].split);
     expect(hit(k).getAttribute("aria-label")).toMatch(/Cast .*Shock/);
     expect(hit(k - 1).getAttribute("aria-label")).not.toMatch(/You: |Expert: /);
-    expect(hit(k - 1).getAttribute("aria-label")).toMatch(/Both of you: /);
+    expect(hit(k - 1).getAttribute("aria-label")).toMatch(/Both: /);
   });
 
   const hover = (k: number) => {
@@ -152,13 +152,27 @@ describe("Branches", () => {
     }
   });
 
-  it("a joined beat with no row shows one Both of you column; a split one shows each side's new lines, none blank", () => {
+  it("a joined beat with no row shows one Both column; a split one shows each side's new lines, none blank", () => {
     const { t, rows } = render([1, 1, 0]);
     const tip = hover(1);
     expect(tip.querySelector(".cols")).toBeNull();
-    expect(tip.querySelector(".k")!.textContent).toBe("Both of you");
-    expect(tip.textContent).toContain("Mountain entered the battlefield");
+    expect(tip.querySelector(".k")!.textContent).toBe("Both");
+    expect(tip.textContent).toContain("Played Mountain");
     for (const k of rows) for (const p of partsOf(t, k)) expect(p.you.length + p.expert.length, `row ${k}`).toBeGreaterThan(0);
+  });
+
+  it("a split beat whose sides' lines are identical is one Both column; a footnote sits small below the lines", () => {
+    const { rows } = render([1, 1, 0], 0, vi.fn(), (x) => {
+      x.you[x.beats[3].you].said = x.expert[x.beats[3].expert].said = ["Cast Shock (simulated by Forge's AI)"];
+      x.beats[3].tags.you.push(AI_BLOCKS);
+    });
+    const tip = hover(rows[3]);
+    expect(tip.querySelector(".cols")).toBeNull();
+    expect(tip.querySelector(".k")!.textContent).toBe("Both");
+    expect(tip.textContent).toContain("Cast Shock");
+    expect(tip.textContent).not.toContain("simulated by Forge's AI");
+    expect([...tip.querySelectorAll(".note")].map((e) => e.textContent)).toEqual([AI_BLOCKS, AI_CHOICE]);
+    expect(tip.querySelector(".facts")?.textContent ?? "").not.toContain(AI_BLOCKS);
   });
 
   it("a beat's facts follow the heading as one grey line", () => {
@@ -318,9 +332,9 @@ describe("Branches, the discard-trigger shape", () => {
     target = document.body.appendChild(document.createElement("div"));
     app = mount(Branches, { target, props: { t, beat: 0, onjump: vi.fn() } });
     flushSync();
-    const lines = (k: number) => partsOf(t, k).flatMap((p) => [...p.you, ...p.expert]);
-    const k = t.beats.findIndex((_, i) => lines(i).includes("Drew Swamp"));
-    expect(lines(k)).toEqual(expect.arrayContaining(["Drew Swamp", "Discarded Wolf"]));
+    const lines = (k: number) => partsOf(t, k).flatMap((p) => (p.both ? p.you : [...p.you, ...p.expert]));
+    const k = t.beats.findIndex((_, i) => lines(i).some((l) => l.includes("Drew Swamp")));
+    expect(lines(k)).toEqual(["Instructor's trigger resolves: Drew Swamp; Discarded Wolf", "Instructor's trigger resolves: Drew Swamp; Discarded Swamp"]);
     hit(k).dispatchEvent(new PointerEvent("pointerenter"));
     flushSync();
     const tip = target.querySelector(".tip")!;

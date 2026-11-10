@@ -1,7 +1,7 @@
 import { compare, decisions, endKey, type Decision, type Row } from "./compare";
-import { boundaryStep, frames, logLines, pausesAfter, type Frame } from "./play";
+import { AI_CHOSE, boundaryStep, frames, logLines, pausesAfter, type Frame } from "./play";
 import type { Puzzle, PuzzleNode } from "./puzzle";
-import { cap, describeKey, phaseStep, slotOf, SLOT_ORDER, STEPS } from "./text";
+import { cap, cardKey, describeKey, phaseStep, slotOf, SLOT_ORDER, STEPS } from "./text";
 import { forced, nodesOf } from "./walk";
 
 export type Pause = "step" | "hold" | "stop";
@@ -270,17 +270,77 @@ export const saidText = ({ cause, lines }: Said) => cause + (lines.length ? `: $
 
 // What the graph's hover shows for beat `i`: the lines each side newly has on that beat, nothing more (user, 2026-11-09). A row
 // describes a whole play and a beat one moment of it, so the hover reads the frames' own lines and never the table's rows or
-// their grading. A side with nothing new is blank. Until the lines first part, the joined board is one "Both of you" column;
-// from the merge on, a joined beat still shows what each side newly has, since the sides' frames differ there.
+// their grading. A side with nothing new is blank. Until the lines first part, the joined board is one "Both" column; from
+// the merge on, a joined beat still shows what each side newly has, since the sides' frames differ there. Identical lines on
+// a split beat are one Both column too; the board stays split.
 export type Part = { you: string[]; expert: string[]; both: boolean };
+
+export const AI_BLOCKS = "Forge's AI chose these blocks: the real opponent never faced this board";
+export const AI_CHOICE = "Forge's AI made the opponent's choice here";
+
+// The play log's "Blocks simulated by Forge's AI" line is the beat's SIMULATED tag, which grading reads; the hover says it as a footnote.
+const fresh = (t: Timeline, i: number, side: Side) => (i && t.beats[i][side] === t.beats[i - 1][side] ? [] : t[side][t.beats[i][side]].said.filter((l) => !l.startsWith(SIMULATED)));
+
+// A resolution leads with its cause, then its effects in order: the draw a folded choice shows before the resolve line comes
+// after it. A cast stays its own line. Every resolve line in the frame starts its own group.
+const RESOLVES = / resolves$/;
+function led(lines: string[]): string[] {
+  const first = lines.findIndex((l) => RESOLVES.test(l));
+  if (first < 0) return lines;
+  const [before, after] = [lines.slice(0, first), lines.slice(first + 1)];
+  const groups = [{ cause: lines[first], effects: before.filter((l) => !OPENS.test(l)) }];
+  for (const l of after) RESOLVES.test(l) ? groups.push({ cause: l, effects: [] }) : groups.at(-1)!.effects.push(l);
+  return [...before.filter((l) => OPENS.test(l)), ...groups.map((g) => (g.effects.length ? `${g.cause}: ${g.effects.join("; ")}` : g.cause))];
+}
 
 export function partsOf(t: Timeline, i: number): Part[] {
   const b = t.beats[i];
-  const both = !t.beats.slice(0, i + 1).some((x) => x.split);
-  // The play log's "Blocks simulated by Forge's AI" line is the beat's SIMULATED fact, which the hover already shows as a fact.
-  const [you, expert] = SIDES.map((side) => (i && b[side] === t.beats[i - 1][side] ? [] : t[side][b[side]].said.filter((l) => !l.startsWith(SIMULATED))));
-  return you.length || expert.length ? [{ you, expert: both ? you : expert, both }] : [];
+  const before = !t.beats.slice(0, i + 1).some((x) => x.split);
+  const [you, expert] = SIDES.map((side) => [...led(fresh(t, i, side).map((l) => (l.endsWith(AI_CHOSE) ? l.slice(0, -AI_CHOSE.length) : l))), ...b.captions[side].filter((c) => c === NO_ATTACKERS)]);
+  if (!you.length && !expert.length) return [];
+  return [{ you, expert: before ? you : expert, both: before || JSON.stringify(you) === JSON.stringify(expert) }];
 }
+
+const [ATTACKERS, BEGIN] = [phaseStep("DECLARE_ATTACKERS"), phaseStep("BEGIN_COMBAT")];
+const HIDDEN = new Set([SIMULATED, UNTIMED, AI_BLOCKS]);
+const stepName = (t: Timeline, i: number) => stepOf([t.you[t.beats[i].you], t.expert[t.beats[i].expert]]);
+
+// The hover box: the heading (the beat's step; the board before attackers are declared is the beginning of combat), the beat's
+// facts in one grey line, each side's lines, and the footnotes. Grading and timing are the table's, never the hover's.
+export function hoverOf(t: Timeline, i: number) {
+  const parts = partsOf(t, i);
+  const { name } = stepName(t, i);
+  const head = name === STEPS[ATTACKERS].arena && !parts.length && (!i || stepName(t, i - 1).name !== name) ? STEPS[BEGIN].arena : name;
+  const b = t.beats[i];
+  const facts = [...new Set([...b.notes, ...b.tags.you, ...b.tags.expert])].filter((f) => f !== name && f !== head && !HIDDEN.has(f));
+  const footnotes = [...(b.tags.you.includes(AI_BLOCKS) ? [AI_BLOCKS] : []), ...(SIDES.some((s) => fresh(t, i, s).some((l) => l.endsWith(AI_CHOSE))) ? [AI_CHOICE] : [])];
+  return { head, facts, parts, footnotes };
+}
+
+// A beat where neither side has a new line and the board is a main phase's entry says nothing the beat before didn't, so it
+// goes, with its graph dot (user, 2026-11-09). Kept: the first and last beats, the beat the lines part on, any beat with a
+// note or a lock-in, and every other empty step (the board before attackers). Rows that landed on a dropped beat move to the
+// next kept one, a stop.
+const MAINS = [phaseStep("MAIN1"), phaseStep("MAIN2")];
+export function dropEmpty(t: Timeline): Timeline {
+  const split = t.beats.findIndex((b) => b.split);
+  const kept: Beat[] = [];
+  let carried: Column[] = [];
+  t.beats.forEach((b, i) => {
+    const entry = i > 0 && i < t.beats.length - 1 && i !== split && !b.notes.length && !b.tags.you.includes(LOCKED) && MAINS.includes(stepName(t, i).step) && stepName(t, i - 1).step !== stepName(t, i).step && !partsOf(t, i).length;
+    if (entry) return void carried.push(...b.rows);
+    if (carried.length) [b.rows, b.pause, carried] = [[...carried, ...b.rows], "stop", []];
+    kept.push(b);
+  });
+  t.beats = kept;
+  return t;
+}
+
+// Who blocked what, by card, as the first blockers step shows it; none when the line has no such step.
+const blocksIn = (fs: LineFrame[]) => {
+  const v = fs.find((f) => [f.step, ...(f.merged ?? [])].some((s) => s?.kind === "blockers"))?.view;
+  return JSON.stringify(v?.combat.flatMap((c) => c.blockers.map((b) => `${cardKey(v, c.attacker)} < ${cardKey(v, b)}`)).sort() ?? []);
+};
 
 const optionAt = (n: PuzzleNode, index: number) => n.options.find((o) => o.index === index);
 const add = (b: Beat, ...notes: string[]) => notes.forEach((n) => b.notes.includes(n) || b.notes.push(n));
@@ -387,6 +447,9 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
   const combatEnd = STEPS.findIndex((st) => st.arena === "End of combat");
   const inCombat = (j: number) => phaseStep(you[j].view.phase) >= 0 && phaseStep(you[j].view.phase) <= combatEnd;
   if (!blocksReal && firstBlocks >= 0) beats.filter((b) => b.you >= firstBlocks && inCombat(b.you)).forEach((b) => tag(b, "you", SIMULATED));
+  // Only blocks that differ from the real ones were Forge's AI's choice; the same blocks with a different outcome are graded as simulated, not footnoted.
+  // Read from the frames: a line that ends at its attack has no node past the blocks, only the step that shows them.
+  if (!blocksReal && firstBlocks >= 0 && blocksIn(you) !== blocksIn(expert)) tag(beats.find((b) => b.you >= firstBlocks)!, "you", AI_BLOCKS);
 
   // A play whose timing the real game left open: the expert's beats from the play until the last slot it fits has passed.
   const slots: readonly string[] = SLOT_ORDER;
@@ -428,8 +491,9 @@ export function timeline(p: Puzzle, userPath: number[]): Timeline {
     }
   }
   beats.at(-1)!.pause = "stop";
+  dropEmpty(t);
   // A stop no rule above spoke for names its step; what each side did there is partsOf's.
-  for (const b of beats) {
+  for (const b of t.beats) {
     if (b.pause !== "stop" || b.notes.length || b.rows.length) continue;
     const [u, e] = [you[b.you], expert[b.expert]];
     add(b, stepOf(b.split ? [u, e] : [u]).name || u.view.phase);

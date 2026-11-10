@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { RunStep } from "../lib/play";
-  import { partsOf, stepOf, type Beat, type Part, type Timeline } from "../lib/reveal";
+  import { hoverOf, stepOf, type Beat, type Timeline } from "../lib/reveal";
   import { phaseGroup } from "../lib/text";
 
   // The Reveal's beats as a scroll bar: one row per beat, a dot per line, what each side did only as the dot's hover box. Geometry is
@@ -21,9 +21,9 @@
 
   // A row's step is the later of its two lines' frames: on a split row one side can hold an earlier frame. A row is banded
   // when a spell was cast in the frames this beat newly shows. The hover box says what happened on that beat: its heading is
-  // the step, the beat's facts follow in one grey line, then partsOf's lines. Grading is the table's, never the hover's.
-  const flat = (head: string, facts: string[], parts: Part[]) =>
-    [head, ...facts, ...parts.map((p) => (p.both ? `Both of you: ${p.you.join(", ")}` : [["You", p.you], ["Expert", p.expert]].filter(([, ls]) => ls.length).map(([who, ls]) => `${who}: ${(ls as string[]).join(", ")}`).join("; ")))].join(". ");
+  // the step, the beat's facts follow in one grey line, then each side's lines and the footnotes (hoverOf). Grading is the table's, never the hover's.
+  const flat = ({ head, facts, parts, footnotes }: ReturnType<typeof hoverOf>) =>
+    [head, ...facts, ...parts.map((p) => (p.both ? `Both: ${p.you.join(", ")}` : [["You", p.you], ["Expert", p.expert]].filter(([, ls]) => ls.length).map(([who, ls]) => `${who}: ${(ls as string[]).join(", ")}`).join("; "))), ...footnotes].join(". ");
   const rows = $derived.by(() => {
     let before: string | null = null;
     let prev: Beat | undefined;
@@ -35,10 +35,8 @@
       if (group) before = group;
       const cast = SIDES.some((s) => t[s].slice(prev ? prev[s] + 1 : 0, b[s] + 1).some(casts));
       prev = b;
-      const parts = partsOf(t, i);
-      const head = name;
-      const facts = [...new Set([...b.notes, ...b.tags.you, ...b.tags.expert])].filter((f) => f !== head);
-      return [{ beat: i, stop: b.pause === "stop" || !i, split: b.split, mark, cast, head, facts, parts, label: flat(head, facts, parts) }];
+      const hover = hoverOf(t, i);
+      return [{ beat: i, stop: b.pause === "stop" || !i, split: b.split, mark, cast, ...hover, label: flat(hover) }];
     });
   });
   const height = $derived(2 * TOP + ROW * (rows.length - 1));
@@ -163,7 +161,7 @@
     {#if r.facts.length}<div class="facts">{r.facts.join(" · ")}</div>{/if}
     {#each r.parts as part}
       {#if part.both}
-        <div class="k">Both of you</div>
+        <div class="k">Both</div>
         {#each part.you as line}<div>{line}</div>{/each}
       {:else}
         <div class="cols">
@@ -175,6 +173,7 @@
         </div>
       {/if}
     {/each}
+    {#each r.footnotes as note}<div class="note">{note}</div>{/each}
   </div>
 {/if}
 
@@ -296,6 +295,11 @@
     font-size: 10.5px;
     letter-spacing: 0.05em;
     text-transform: uppercase;
+  }
+  .note {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 10.5px;
   }
   .cols {
     display: grid;

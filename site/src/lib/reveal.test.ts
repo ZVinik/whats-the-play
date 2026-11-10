@@ -3,7 +3,7 @@ import { card, fixture, hidden, info, land, movedPlay, node, puzzle, view } from
 import { endKey, type Decision, type Row } from "./compare";
 import { applyStep, logLines, type Diff, type RunStep } from "./play";
 import type { Option, Puzzle, View } from "./puzzle";
-import { beatOf, columns, frameOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, partsOf, rowSaid, saidText, seatless, SIMULATED, stepOf, timeline, UNTIMED, type Beat, type LineFrame, type Side, type Timeline } from "./reveal";
+import { AI_BLOCKS, AI_CHOICE, beatOf, columns, dropEmpty, frameOf, hoverOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, partsOf, rowSaid, saidText, seatless, SIMULATED, stepOf, timeline, UNTIMED, type Beat, type LineFrame, type Side, type Timeline } from "./reveal";
 import { phaseStep, STEPS } from "./text";
 
 // The graded rows a beat carries (its columns' rows).
@@ -219,7 +219,7 @@ describe("timeline", () => {
   it("opens joined on a puzzle with an opening run", () => {
     // stepsPuzzle (Task 1) with the expert's line through node 0's second option: they split at node 0, after the opening.
     const x = timeline({ ...stepsPuzzle, expert_path: [1] }, [0]);
-    expect(x.beats.findIndex((b) => b.split)).toBe(3); // the opening and node 0's decision board are joined; the first differing frame splits
+    expect(x.beats.findIndex((b) => b.split)).toBe(2); // the opening is joined (main 1's empty entry board is dropped); the first differing frame splits
     expect(beatOf(x, "expert", 0)).toBe(2);
   });
 
@@ -228,7 +228,7 @@ describe("timeline", () => {
     expect(sides(x)).toEqual([[0, 0, false], [1, 1, true], [2, 2, false], [3, 3, false], [4, 4, false], [5, 5, false]]);
     // Swapped plays are Same rows, which land on no beat: the split beat says what each side did from its captions.
     expect(x.beats[1].rows).toEqual([]);
-    expect(partsOf(x, 1)).toEqual([{ you: [expect.stringMatching(/^Cast .*Shock/), expect.any(String)], expert: ["Mountain entered the battlefield"], both: false }]);
+    expect(partsOf(x, 1)).toEqual([{ you: [expect.stringMatching(/^Cast .*Shock/), expect.any(String)], expert: ["Played Mountain"], both: false }]);
     expect(x.beats[2].notes).toEqual([MERGED]);
   });
 
@@ -280,7 +280,7 @@ describe("stops", () => {
   it("states a stop no rule spoke for as what the side that moved did, or the step it is in", () => {
     const x = lines();
     expect(x.beats[2].notes).toEqual(["Main 1"]);
-    expect(partsOf(x, 2)).toEqual([{ you: [], expert: ["Grizzly Bears resolves", "Grizzly Bears entered the battlefield"], both: false }]); // your board holds, so it says nothing new
+    expect(partsOf(x, 2)).toEqual([{ you: [], expert: ["Grizzly Bears resolves: Grizzly Bears entered the battlefield"], both: false }]); // your board holds, so it says nothing new
     expect(x.beats[5].notes).toEqual(["End step"]); // neither side's frame says anything
     expect(partsOf(x, 5)).toEqual([]);
     const joined = t(fixture.expert_path).beats.slice(0, -1).filter((b) => b.pause === "stop");
@@ -582,7 +582,7 @@ describe("final fixes: notes", () => {
     const x = timeline(noAttack(), [1]);
     expect(x.beats[1].notes).toEqual([]);
     expect(x.beats[1].rows).toHaveLength(1);
-    expect(partsOf(x, 1)[0]).toMatchObject({ you: [], expert: ["Grizzly Bears attacks"] }); // the frames' lines, not the row's chips
+    expect(partsOf(x, 1)[0]).toMatchObject({ you: ["No attackers"], expert: ["Grizzly Bears attacks"] }); // the frames' lines, not the row's chips
   });
 
   it("captions the expert's own lines on a merge beat, which the joined board shows once", () => {
@@ -724,7 +724,7 @@ describe("partsOf", () => {
     }) as Timeline;
 
   it("a merge beat whose lines only you had shows them under You, with Expert blank, never as Both of you", () => {
-    expect(partsOf(merged(["Elk's trigger resolves", "Drew Swamp"], []), 1)).toEqual([{ you: ["Elk's trigger resolves", "Drew Swamp"], expert: [], both: false }]);
+    expect(partsOf(merged(["Elk's trigger resolves", "Drew Swamp"], []), 1)).toEqual([{ you: ["Elk's trigger resolves: Drew Swamp"], expert: [], both: false }]);
     expect(partsOf(merged([], ["Wolf's trigger resolves"]), 1)).toEqual([{ you: [], expert: ["Wolf's trigger resolves"], both: false }]);
   });
 
@@ -745,8 +745,8 @@ describe("partsOf", () => {
   it("a trigger's draw and discard are one beat", () => {
     const x = timeline(discarding(), [0, 1]);
     const beatsWith = (re: RegExp) => x.beats.flatMap((_, i) => (partsOf(x, i).some((p) => [...p.you, ...p.expert].some((l) => re.test(l))) ? [i] : []));
-    expect(beatsWith(/^Drew/)).toHaveLength(1);
-    expect(beatsWith(/^Discarded/)).toEqual(beatsWith(/^Drew/));
+    expect(beatsWith(/Drew Swamp/)).toHaveLength(1);
+    expect(beatsWith(/Discarded Wolf/)).toEqual(beatsWith(/Drew Swamp/));
   });
 
   it("a Same row lands on no beat", () => {
@@ -870,5 +870,170 @@ describe("blocks simulated, merged frames", () => {
     expect(tagged).toContain(f);
     expect(tagged.every((j) => phaseStep(x.you[j].view.phase) <= STEPS.findIndex((s) => s.arena === "End of combat"))).toBe(true);
     expect(x.beats.at(-1)!.tags.you).not.toContain(SIMULATED);
+  });
+});
+
+// Amendment 16 (user, 2026-11-09): the hover reads as play. One test per ruling.
+describe("Amendment 16: the hover reads as play", () => {
+  const one = (you: string[], expert: string[], split: boolean, captions: Record<Side, string[]> = { you: [], expert: [] }, tags: Record<Side, string[]> = { you: [], expert: [] }) =>
+    ({
+      you: [lf("MAIN1", undefined, { said: you })],
+      expert: [lf("MAIN1", undefined, { said: expert })],
+      beats: [{ you: 0, expert: 0, split, pause: "stop", rows: [], notes: [], tags, captions }],
+      rows: [],
+      starts: { you: [], expert: [] },
+    }) as Timeline;
+
+  it("1: a land reads Played X in the Reveal's lines; the play page keeps its own wording", () => {
+    const x = t([1, 1, 0]);
+    expect(x.you.flatMap((f) => f.said)).toContain("Played Mountain");
+    expect(x.you.flatMap((f) => f.said)).not.toContain("Your Mountain entered the battlefield");
+    expect(x.you.flatMap((f) => f.caption)).toContain("Your Mountain entered the battlefield");
+  });
+
+  it("2: identical new lines on a split beat are one Both column; different lines stay two, and the board stays split", () => {
+    const same = one(["Goblin Army attacks"], ["Goblin Army attacks"], true);
+    expect(partsOf(same, 0)).toEqual([{ you: ["Goblin Army attacks"], expert: ["Goblin Army attacks"], both: true }]);
+    expect(same.beats[0].split).toBe(true);
+    expect(partsOf(one(["A"], ["B"], true), 0)[0].both).toBe(false);
+    expect(partsOf(one(["A"], [], true), 0)[0].both).toBe(false);
+  });
+
+  it("3: a resolution leads with its cause: a plain spell, a cast kept apart, and a folded trigger's draw and discard", () => {
+    expect(partsOf(one(["Bears resolves", "Bears entered the battlefield"], [], false), 0)[0].you).toEqual(["Bears resolves: Bears entered the battlefield"]);
+    expect(partsOf(one(["Cast Bears", "Bears resolves", "Bears entered the battlefield", "Bears' trigger"], [], false), 0)[0].you).toEqual(["Cast Bears", "Bears resolves: Bears entered the battlefield; Bears' trigger"]);
+    expect(partsOf(one(["Drew Swamp", "Elk's trigger resolves", "Discarded Wolf"], ["Shock resolves"], true), 0)).toEqual([
+      { you: ["Elk's trigger resolves: Drew Swamp; Discarded Wolf"], expert: ["Shock resolves"], both: false },
+    ]);
+    const x = timeline(discarding(), [0, 0]);
+    const lines = x.beats.flatMap((_, i) => partsOf(x, i).flatMap((p) => p.you));
+    expect(lines).toContain("Instructor's trigger resolves: Drew Swamp; Discarded Wolf");
+    expect(lines.filter((l) => /^Drew|^Discarded/.test(l))).toEqual([]);
+  });
+
+  it("4: the hover's facts leave out the timing and simulated tags; they stay on the beats", () => {
+    const x = one(["A"], ["B"], true, undefined, { you: [LOCKED, SIMULATED], expert: [UNTIMED] });
+    x.beats[0].notes = ["Lines split here"];
+    expect(hoverOf(x, 0).facts).toEqual(["Lines split here", LOCKED]);
+    expect(x.beats[0].tags.you).toContain(SIMULATED);
+  });
+
+  it("4: the AI's choice loses its suffix in the lines and gives the beat a footnote", () => {
+    const x = one(["Crude's trigger resolves (simulated by Forge's AI)", "Goblin died"], ["Crude's trigger resolves", "Goblin died"], true);
+    expect(hoverOf(x, 0).parts[0].you).toEqual(["Crude's trigger resolves: Goblin died"]);
+    expect(hoverOf(x, 0).parts[0].both).toBe(true); // the suffix was the only difference
+    expect(hoverOf(x, 0).footnotes).toEqual([AI_CHOICE]);
+    expect(hoverOf(one(["Crude's trigger resolves"], [], true), 0).footnotes).toEqual([]);
+  });
+
+  describe("4: the blocks footnote", () => {
+    // Root: pass is the expert's line (option 0), the activation is yours (option 1). Each then attacks with the Bears; the
+    // opponent's Wolf blocks on `blockers` and the combat ends with `life` for the opponent.
+    const [bears4, wolf30] = [card(4, "Bears"), card(30, "Wolf")];
+    const board = (phase: string, blockers: number[] | null, life = 20) =>
+      view({ phase, combat: blockers ? [{ attacker: 4, blockers }] : [], expert: { battlefield: [bears4] }, opponent: { life, battlefield: [wolf30] } });
+    const chain = (base: number, blockers: number[], life: number) => {
+      const ns = [
+        node(base, "attackers", board("BEGIN_COMBAT", null), [[0, { attackers: [4] }, base + 1]]),
+        node(base + 1, "priority", board("DECLARE_BLOCKERS", blockers), [[0, { action: "pass" }, base + 2]]),
+        node(base + 2, "end", board("MAIN2", null, life)),
+      ];
+      Object.assign(ns[0].options[0], { steps: [step("attackers", { phase: "DECLARE_ATTACKERS", combat: [{ attacker: 4, blockers: [] }] }), step("blockers", { phase: "DECLARE_BLOCKERS", combat: [{ attacker: 4, blockers }] })] });
+      return ns;
+    };
+    const build = (blockers: number[], life: number) =>
+      puzzle(
+        [node(0, "priority", board("MAIN1", null), [[0, { action: "pass" }, 100], [1, { action: "activate", card: 4, ability: "x" }, 200]]), ...chain(100, [], 20), ...chain(200, blockers, life)],
+        { expert_path: [0, 0, 0], cards: { Bears: info("Bears"), Wolf: info("Wolf") } },
+      );
+    const noted = (x: Timeline) => x.beats.flatMap((b, i) => (hoverOf(x, i).footnotes.includes(AI_BLOCKS) ? [i] : []));
+
+    it("shows on the Declare blockers beat only, when the blocks differ from the real ones", () => {
+      const x = timeline(build([30], 20), [1, 0, 0]);
+      const [i, ...rest] = noted(x);
+      expect(rest).toEqual([]);
+      expect(x.you[x.beats[i].you].step?.kind).toBe("blockers");
+    });
+
+    it("does not show when the blocks match and only the outcome differs", () => {
+      const x = timeline(build([], 16), [1, 0, 0]);
+      expect(x.beats.some((b) => b.tags.you.includes(SIMULATED))).toBe(true);
+      expect(noted(x)).toEqual([]);
+    });
+  });
+
+  it("5: a line that didn't attack says No attackers on the Declare attackers beat", () => {
+    const x = timeline(noAttack(), [1]);
+    expect(hoverOf(x, 1).parts[0].you).toEqual(["No attackers"]);
+    expect(hoverOf(x, 1).parts[0].expert).toEqual(["Grizzly Bears attacks"]);
+  });
+
+  describe("6: no empty phase beats", () => {
+    const names = ["UNTAP", "DRAW", "MAIN1", "MAIN1", "DECLARE_ATTACKERS", "DECLARE_ATTACKERS", "COMBAT_DAMAGE", "MAIN2", "MAIN2", "CLEANUP"];
+    const lines: Record<number, string[]> = { 1: ["Drew Elk"], 3: ["Played Island"], 5: ["Bears attacks"], 6: ["Combat damage"], 8: ["Cast Shock"] };
+    const made = () => {
+      const fs = names.map((p, k) => lf(p, undefined, { said: lines[k] ?? [] }));
+      const beats = names.map((_, k) => ({ you: k, expert: k, split: k >= 3 && k < 8, pause: "step", rows: [], notes: k === 8 ? [MERGED] : [], tags: { you: [], expert: [] }, captions: { you: [], expert: [] } }) as Beat);
+      beats[7].rows = [{ row: { status: "different", note: "", why: "", counted: true }, sides: ["you"] }];
+      beats[7].pause = "hold";
+      return { you: fs, expert: fs.map((f) => ({ ...f })), beats, rows: [], starts: { you: [], expert: [] } } as Timeline;
+    };
+
+    it("drops the entry board of a main phase with nothing new, keeps the first, the last and the split and merge beats", () => {
+      const x = made();
+      const [split, merge] = [x.beats[3], x.beats[8]];
+      dropEmpty(x);
+      expect(x.beats.map((b) => b.you)).toEqual([0, 1, 3, 4, 5, 6, 8, 9]);
+      expect(x.beats.find((b) => b.split)).toBe(split);
+      expect(x.beats.find((b) => b.notes.includes(MERGED))).toBe(merge);
+    });
+
+    it("moves a dropped beat's rows to the next kept beat, which is a stop", () => {
+      const x = made();
+      dropEmpty(x);
+      const at = x.beats.find((b) => b.you === 8)!;
+      expect(at.rows).toHaveLength(1);
+      expect(at.pause).toBe("stop");
+    });
+
+    it("heads the board just before attackers are declared Beginning of combat, and the beat that declares them Declare attackers", () => {
+      const x = made();
+      dropEmpty(x);
+      const heads = x.beats.map((_, i) => hoverOf(x, i).head);
+      expect(heads).toEqual(["Untap", "Draw", "Main 1", "Beginning of combat", "Declare attackers", "Combat damage", "Main 2", "Cleanup"]);
+    });
+
+    it("timeline drops a main 1 entry beat that nothing happens on", () => {
+      const p = puzzle(
+        [
+          node(0, "priority", view({ phase: "MAIN1", expert: { hand: [elk] } }), [[0, { action: "pass" }, 1], [1, { action: "pass" }, 2]]),
+          node(1, "end", view({ phase: "MAIN2", opponent: { life: 19 } })),
+          node(2, "end", view({ phase: "MAIN2", opponent: { life: 18 } })),
+        ],
+        { root_start: view({ phase: "UNTAP" }), root_steps: [step("phase", { phase: "DRAW", expert: { hand: [elk] } }, { phase: "DRAW" }), step("phase", { phase: "MAIN1" }, { phase: "MAIN1" })], expert_path: [0] },
+      );
+      const x = timeline(p, [1]);
+      expect(x.beats.map((_, i) => hoverOf(x, i).head)).not.toContain("Main 1");
+      expect(x.beats[0].you).toBe(0);
+      expect(x.beats.at(-1)!.pause).toBe("stop");
+    });
+  });
+});
+
+describe("Amendment 16: a land played on an edge with steps", () => {
+  it("reads Played X in the Reveal's lines and keeps the play page's wording in the caption", () => {
+    const island = card(11, "Island", { power: 0, toughness: 0 });
+    const p = puzzle(
+      [
+        node(0, "priority", view({ phase: "MAIN1", expert: { hand: [island] } }), [[0, { action: "play_land", card: 11 }, 1]]),
+        node(1, "end", view({ phase: "MAIN2", expert: { battlefield: [island] } })),
+      ],
+      { expert_path: [0] },
+    );
+    p.nodes[0].options[0].steps = [step("phase", { phase: "MAIN2", expert: { hand: [], battlefield: [island] } }, { phase: "MAIN2" })];
+    const fs = lineFrames(p, [0]);
+    expect(fs.flatMap((f) => f.said)).toContain("Played Island");
+    expect(fs.flatMap((f) => f.said).join()).not.toMatch(/entered the battlefield/);
+    expect(fs.flatMap((f) => f.caption)).toContain("Your Island entered the battlefield");
   });
 });

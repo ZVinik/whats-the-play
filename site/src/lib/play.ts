@@ -147,7 +147,7 @@ export function pausesAfter(fs: Frame[], k: number, start?: View): boolean {
 export type Line = { text: string; heading?: boolean };
 
 const SIMULATED = "Blocks simulated by Forge's AI: the real opponent never faced this board";
-const AI_CHOSE = " (simulated by Forge's AI)";
+export const AI_CHOSE = " (simulated by Forge's AI)";
 
 // The host card is on the stack or gone by the step's end, so it is looked up in the view before too.
 const hostName = (id: number, ...views: View[]) => views.map((v) => find(v, id)?.card.name).find(Boolean);
@@ -236,7 +236,7 @@ function castLine(nodes: PuzzleNode[], path: number[], i: number, seatless: bool
 // before the spell is on the stack, so the cast step can sit on a targets edge after: then that step says "cast".
 function plainEdge(nodes: PuzzleNode[], path: number[], i: number, simulated: number, creatures: Set<string>, early: string[], seatless: boolean): string[] {
   const o = optionAt(nodes[i], path[i]);
-  const { attacks, combat, rest } = notes(nodes[i].state, nodes[i + 1].state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, ending: nodes[i + 1].kind === "end", creatures, seatless });
+  const { attacks, combat, rest } = notes(nodes[i].state, nodes[i + 1].state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, land: o?.label.action === "play_land" ? o.label.card : undefined, ending: nodes[i + 1].kind === "end", creatures, seatless });
   const fired = (o?.fired ?? []).map((f) => firingText(f, seatless));
   const attack = !!o?.label.attackers?.length;
   return [...castLine(nodes, path, i, seatless), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...early, ...rest, ...(attack ? [] : fired)];
@@ -288,6 +288,7 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
       attackers: s.kind === "attackers" ? view.combat.map((c) => c.attacker) : [],
       blocks: s.kind === "blockers" ? o?.blocks ?? Object.fromEntries(view.combat.map((c) => [c.attacker, c.blockers])) : {},
       cast: (s.kind === "cast" || s.kind === "resolve") && o?.label.action === "cast" ? o.label.card : undefined,
+      land: o?.label.action === "play_land" ? o.label.card : undefined,
     });
     const line = stepLine(s, prev, view, o, next ? next.kind !== "phase" : phaseStep(nodes[edge + 1].state.phase) === END_COMBAT, seatless);
     const head = s.kind === "attackers" ? lines(n.attacks) : s.kind === "blockers" ? lines(n.combat) : line && !quiet ? [line] : [];
@@ -304,7 +305,8 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
     const mine = list.flatMap((x, i) => (x.edge === e ? [i] : []));
     if (mine.length) {
       const o = optionOf(e);
-      const land = o?.label.action === "play_land" ? `${cap(cardName(list[mine[0]].view, o.label.card!, seatless))} entered the battlefield` : undefined;
+      const name = o?.label.action === "play_land" ? cap(cardName(list[mine[0]].view, o.label.card!, seatless)) : undefined;
+      const land = name && (seatless ? `Played ${name}` : `${name} entered the battlefield`);
       mine.forEach((i, j) => {
         const ls = stepLines(list[i], moved.has(i), j ? undefined : land);
         const at = lands.get(i);

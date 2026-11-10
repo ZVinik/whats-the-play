@@ -278,7 +278,7 @@ export function blocksStep(nodes: PuzzleNode[], attack: Decision): number {
   return next < 0 ? nodes.length - 1 : next - 1;
 }
 
-const [END_COMBAT] = [phaseStep("COMBAT_END")];
+const [END_COMBAT, MAIN2] = [phaseStep("COMBAT_END"), phaseStep("MAIN2")];
 
 // How combat ended: who died and both life totals, read at the first node past the end of combat (main 2 or later,
 // before any main 2 play). The end of the turn would let a main 2 drain or recast change what the combat did.
@@ -347,9 +347,12 @@ export function compare(p: Puzzle, userPath: number[]) {
       note = d.ungraded ? unrecorded(d) : onlyNote(you ? "Only you" : "Only the expert", d);
       if (d.ungraded) why = note;
     }
-    // Only a row both lines played after the attack is beyond comparison: a play on one side, or before combat on either,
-    // is graded (a proven timing difference counts against the line that played later).
-    const after = late(you, uAttack) && late(expert, eAttack);
+    // A row both lines played after the attack is beyond comparison. A play on one side only is dropped too when it came during
+    // combat (user, 2026-11-09): it exists because that line attacked or blocked differently (a combat-damage trigger's choice).
+    // One before combat on either side is graded (a proven timing difference counts against the line that played later), and
+    // so is a one-sided play from main 2 on.
+    const during = (d: Decision | undefined, attack: Decision | undefined) => late(d, attack) && phaseStep(d!.phase) < MAIN2;
+    const after = you && expert ? late(you, uAttack) && late(expert, eAttack) : during(you, uAttack) || during(expert, eAttack);
     // Its own line: it says why the row isn't counted, not something about either side's play.
     const notCounted = (x: string) => [x, `Not Counted: it came after ${sameAttack ? "different blocks" : "a different attack"} from the expert's`].filter(Boolean).join("\n");
     if (after) [note, why] = [notCounted(note), notCounted(why)];

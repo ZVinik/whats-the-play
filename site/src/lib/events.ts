@@ -63,14 +63,14 @@ export const events = (before: View, after: View): string[] => Object.values(ste
 // What the step's option adds to what the views show, with IDs in `before`. `attackers` is the attack the step declared:
 // one step can hold a whole combat, and the end view no longer shows who attacked, so they read "attacks", never
 // "taps". `blocks` is the option's block declaration; the views' `combat` is empty on most attack edges, so it is
-// never read. `cast` is the card the option casts: whatever it did in its own edge, it was not discarded. `ending`: the step runs into the end of the turn, where a pump wearing off shows as a P/T drop.
+// never read. `land` is the card the option plays: the Reveal (seatless) says it was played, not that it entered. `cast` is the card the option casts: whatever it did in its own edge, it was not discarded. `ending`: the step runs into the end of the turn, where a pump wearing off shows as a P/T drop.
 // `creatures`: names seen with a power or toughness anywhere in the walk. A creature shrunk to 0/0 reads as a land in its
 // own view (isCreature), so its death is told by name; the views carry no types.
-export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; ending?: boolean; creatures?: Set<string>; seatless?: boolean };
+export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; land?: number; ending?: boolean; creatures?: Set<string>; seatless?: boolean };
 
 // A step's notes in Magic's order, in parts so the log can put an attack's triggers and the simulated-blocks label
 // between them.
-export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, ending = false, creatures, seatless = false }: Step = {}) {
+export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, land, ending = false, creatures, seatless = false }: Step = {}) {
   const nameOf = (v: View, id: number) => cardName(v, id, seatless);
   const [bs, as] = [entries(before), entries(after)];
   let left: Entry[] = [];
@@ -139,7 +139,7 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
   }
 
   const arrived = [...moves.map(([, t]) => t), ...entered].filter((e) => e.zone === "battlefield");
-  for (const e of arrived) out.push(`${cap(nameOf(after, e.card.id))} ${e.card.token ? "was created" : "entered the battlefield"}`);
+  for (const e of arrived) out.push(seatless && e.card.id === land ? `Played ${cap(nameOf(after, e.card.id))}` : `${cap(nameOf(after, e.card.id))} ${e.card.token ? "was created" : "entered the battlefield"}`);
 
   for (const [b, a] of stayed.filter(([b]) => b.zone === "battlefield")) {
     const { parts, ended } = changes(before, after, b.card, a.card, attackers.includes(b.card.id), ending, nameOf);

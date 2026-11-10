@@ -250,10 +250,10 @@ describe("compare", () => {
     expect(r.rows.filter((x) => /Not Counted/.test(x.note)).every((x) => !x.counted)).toBe(true);
   });
 
-  it("a different attack leaves the expert's later row, which you never played, graded", () => {
+  it("a different attack drops the expert's combat damage row, which you never played: it exists only because the expert attacked", () => {
     const r = compare(fixture, [1, 0, 2, 0, 0, 0, 0, 0, 0, 1]); // attack with Bears A alone, ending at node 38
     expect(r.blocksReal).toBe(false);
-    expect(rowFor(r.rows, (x) => x.expert?.kind === "damage")).toMatchObject({ status: "only_expert", counted: true });
+    expect(rowFor(r.rows, (x) => x.expert?.kind === "damage")).toMatchObject({ status: "only_expert", counted: false });
   });
 
   it("matched never exceeds total", () => {
@@ -1032,6 +1032,30 @@ describe("simulated blocks that match the real ones count as real", () => {
     it("a play on one side only: counted", () => {
       const { r } = build({}, { cast: "main2", ...diff });
       expect(castRow(r.rows)).toMatchObject({ status: "only_you", counted: true });
+    });
+
+    // A cast at the blockers step (node base + 3) is a play during combat: after the attack, before main 2.
+    const duringCombat = (side: "you" | "expert", line: Line) => {
+      const { p, path, r } = build({}, { ...line, ...diff });
+      const n = p.nodes.find((x) => x.id === (side === "you" ? 203 : 103))!;
+      n.options[0] = { ...n.options[0], label: { action: "cast", card: ELK } };
+      return compare(p, side === "you" ? path : [1, 0, 0, 0, 0]);
+    };
+
+    it("a play on one side only, made during combat: Not Counted", () => {
+      const mine = duringCombat("you", {});
+      const row = mine.rows.find((x) => x.status === "only_you")!;
+      expect(row).toMatchObject({ counted: false });
+      expect(row.note).toMatch(/(^|\n)Not Counted: it came after different blocks from the expert's$/);
+      const theirs = duringCombat("expert", {});
+      expect(theirs.rows.find((x) => x.status === "only_expert" && x.expert?.phase === BLK)).toMatchObject({ counted: false });
+    });
+
+    it("a play on one side only, made during combat, counts when the blocks were real", () => {
+      const { p, path } = build({}, {});
+      const n = p.nodes.find((x) => x.id === 203)!;
+      n.options[0] = { ...n.options[0], label: { action: "cast", card: ELK } };
+      expect(compare(p, path).rows.find((x) => x.status === "only_you")).toMatchObject({ counted: true });
     });
   });
 });
