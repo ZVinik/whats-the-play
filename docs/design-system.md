@@ -74,13 +74,13 @@ Design rules, for anyone changing the site's look.
 
 - Every UI element is a piece in the system, or is replaced by one. A new view adds or reuses pieces and never styles its own (user, 2026-11-10). Game objects (cards, emblems, piles, lane, arrows, graph) are drawn rather than styled as controls, but take every colour and size role from tokens.
 - One primary action per state.
-- You is blue, Expert is gold, and Different is never gold.
+- In the graph, You is `--tgt` (blue) and Expert is `--gold`; no other view has a You or Expert colour token yet. Different must read apart from gold. Today's Different amber (`--diff`) is still close to `--gold`; plan 5d moves it away (user, 2026-11-10). Until then never use `--gold` for a Different state, and never rely on hue alone: the verdict label tells them apart.
 - A verdict colour always comes with a text label.
-- Red is for errors and attacks only.
+- Red means an error or a card that cannot be chosen (`--card-bad`), an attack or damage (`--atk`, `--board-arrow`, `--card-hurt-fill`, `--card-hit`), or a one-sided play, Only you or Only the expert (`--miss` set). Nothing else is red.
 - Every interactive piece has a visible focus ring.
 - No raw colours, inline styles or HTML sinks in components.
 
-Plan 5 (2026-11-10) was design only: no logic changes, nothing in `site/src/lib/`. That is a rule for that plan, not for the system.
+Plan 5 (2026-11-10) is design only: no logic changes, nothing in `site/src/lib/`. That is a rule for that plan, not for the system.
 
 ### Layout rules
 
@@ -127,4 +127,4 @@ Moved here from `docs/workflow.md`; the dates and reasons are the user's.
 | The style page never ships | `check-release.test.mjs`: "refuses the dev-only style page" |
 | No inline styles or transitions, no HTML sinks | `safety.test.ts`: "no inline styles or transitions in components", "no HTML sinks in source" |
 
-Not tested, so a reviewer checks them: one primary action per state, the colour meanings, verdict labels, focus rings, and the layout rules (screenshots at several window sizes).
+Only partly tested: "every UI element is a piece" is checked for buttons, not for other elements. Not tested, so a reviewer checks them: one primary action per state, the colour meanings, verdict labels, focus rings, and the layout rules (screenshots at several window sizes).
