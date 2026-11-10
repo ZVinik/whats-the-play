@@ -24,7 +24,11 @@
     : /^\d+px \d+px/.test(t.value) ? "shadow"
     : "fill";
 
-  const p = puzzle([node(0, "end", view())], { cards: { Bear: info("Bear") } });
+  // A real Scryfall image (the fixture's URL is fake and would show a broken frame), set on this sample only.
+  const BEAR = "https://cards.scryfall.io/%s/front/5/0/50202288-f433-4b56-8f60-349bda7b4f6b.jpg?1785323294";
+  const p = puzzle([node(0, "end", view())], {
+    cards: { Bear: { ...info("Bear"), faces: [BEAR.replace("%s", "normal")], large: [BEAR.replace("%s", "large")] } },
+  });
   const states: [string, Record<string, unknown>][] = [
     ["rest", {}],
     ["playable", { playable: true }],
@@ -51,14 +55,14 @@
         {#each g.tokens as t}
           {@const kind = kindOf(t)}
           <li>
-            <span class="sample" class:swatch={kind === "fill" || kind === "shadow" || kind === "radius"}
-              style:background={kind === "fill" ? `var(${t.name})` : null}
+            <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
+              style:background={kind === "fill" ? `var(${t.name})` : kind === "width" ? "var(--line-strong)" : null}
               style:border-radius={kind === "radius" ? `var(${t.name})` : null}
               style:box-shadow={kind === "shadow" ? `var(${t.name})` : null}
               style:font-size={kind === "text" ? `var(${t.name})` : null}
               style:font-family={kind === "font" ? `var(${t.name})` : null}
               style:width={kind === "width" ? `var(${t.name})` : null}>{kind === "text" || kind === "font" ? "Aa" : ""}</span>
-            <code>{t.name}</code>
+            <code class="token-name">{t.name}</code>
             <span class="text-note fine">{t.note}</span>
           </li>
         {/each}
@@ -141,7 +145,7 @@
 
   <section>
     <h2 class="h-display list">Card</h2>
-    <p class="text-note fine">Each state of Card.svelte. The sample image does not load here, so the frame and badges show.</p>
+    <p class="text-note fine">Each state of Card.svelte. The sample is a real card image from Scryfall, so it needs a network connection.</p>
     <div class="row">
       {#each states as [label, props]}
         <figure class="card-sample">

@@ -20,16 +20,16 @@ const render = () => {
 // The page is the reference for the design system, so a token or piece added without a sample on it fails here.
 describe("StylePage", () => {
   it("lists every token declared in tokens.css", () => {
-    const text = render().textContent!;
+    const shown = new Set([...render().querySelectorAll(".token-name")].map((e) => e.textContent));
     const names = [...tokens.matchAll(/^\s*(--[\w-]+):/gm)].map((m) => m[1]);
     expect(names.length).toBeGreaterThan(50);
-    expect(names.filter((n) => !text.includes(n))).toEqual([]);
+    expect(names.filter((n) => !shown.has(n))).toEqual([]);
   });
 
   it("shows an element for every piece selector in app.css", () => {
     const root = render();
     // Only selector text: drop comments, then each rule's body, and skip @-rules (the font's url(...woff2)).
-    const css = app.replace(/\/\*[\s\S]*?\*\//g, "").replace(/@font-face\s*\{[^}]*\}/, "").replace(/@media[^{]*\{/, "");
+    const css = app.replace(/\/\*[\s\S]*?\*\//g, "").replace(/@font-face\s*\{[^}]*\}/g, "").replace(/@[^{;]*\{/g, "");
     const selectors = [...css.matchAll(/([^{}]+)\{[^}]*\}/g)].flatMap((m) => m[1].split(","));
     const missing = selectors
       .map((s) => s.trim().replace(/:(hover|focus-visible|active|disabled)|:not\([^)]*\)|::(before|after)/g, ""))
