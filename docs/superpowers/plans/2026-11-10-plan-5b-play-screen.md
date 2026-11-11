@@ -291,6 +291,30 @@ Reviewed by both plan reviewers (technical and Limited); their fixes are folded 
 - **Split card size:** `reveal.mjs` (a check tool, outside `site/src`) reports each puzzle's smallest split-board battlefield card width; if it doesn't yet, add that to its result JSON. Each candidate's sheet shows the play card width beside the smallest split card. The user sets a floor (suggested about 80px; Arena at 1080p shows 100–130px) and any candidate below it is flagged. If split cards fall under the floor, the user may choose a shorter split height instead of the full box.
 - The rest of Task 4's Gate B stands: sheets with `crop.mjs`, badges, land-pile counts and arrow targets pointed out at each candidate's smallest card; the user picks and the values are committed; `reveal.mjs` at the four sizes plus 2560×1440 with 0 failures, side by side still holding at 2000 and 1600 wide; the style panel shows the chosen values.
 
+## Amendment 2 (user, 2026-11-10): the Reveal holds still
+
+**Why.** Gate B's full `reveal.mjs` run failed at every size, identically on `main`. The diagnosis (ledger, `diag-reveal-report.md`) found three causes, all from plan 4b-3's last commits, after its stability gate:
+- **(a) side by side, 1px at a split** (from f893943): the joined board's `--box` is Reveal's exact `splitWidth` (e.g. 522.9px); each split board's `--width` comes from `bind:clientWidth`, which rounds (523). Split cards are ~0.1/cols px wider, every box ~0.09px taller, and the side column, stretched to the row, reads 768 → 769.
+- **(a) stacked, the side column grows to both boards** (from 291ab1c): intended. 4b-3's Amendment 19 (user, 2026-11-09) stretches the graph to the boards column, both boards when stacked. The check was never updated.
+- **(b) a stacked board grows** (from 4a768ad, HOB-007, HOB-040): two stack items with 2-line text (~79px) overflow the ~3.2rem `.stack-cards --w` budgets; `.middle`'s `min-height: 0` doesn't take its content out of the rail's auto-height grid row, so the board grows. The comment above `.middle` promises the opposite.
+
+### Task 4d: The Reveal holds still
+
+**Files:**
+- Modify: `site/src/components/Board.svelte`:
+  - `.side --w` (~line 1012): `min(var(--width), var(--box, var(--width)))` → `min(var(--width), round(var(--box, var(--width)), 1px))`, so the joined board's box rounds as `clientWidth` rounds a split board's width. Play has no `--box` and its `--width` is whole px: unchanged. A why-comment.
+  - `.middle` (~line 1433): add `contain: size;`, so a deep stack overhangs the piles instead of growing the board. The existing comment then holds.
+- Modify: `site/scripts/visual/reveal.mjs` (~line 71): the side column's x, y and width never change; its height may change only between two stops whose board count differs on a stacked layout (`stacked` in the snapshot), and then it equals the `.boards` height. Everything else as today.
+- Modify: `docs/design-system.md` (~line 109–113, "Layout holds still too"): rewrite as a current rule without the date, naming the exception: stacked, the side column grows with the boards column at a split or merge (the graph runs beside both boards); its position and width never change.
+- Test: `site/src/components/Board.test.ts` (source-reading, like its other style tests): `.side`'s `--w` rounds `--box` to 1px; `.middle` has `contain: size`.
+
+- [ ] **Step 1:** the two tests, failing first.
+- [ ] **Step 2:** the two CSS lines, the reveal.mjs rule, the guide. `npm run check` passes.
+- [ ] **Step 3: Targeted checks (docs/workflow.md: site checks are targeted between gates):** `reveal.mjs` on HOB-013 and HOB-043 at 1600×1000; HOB-007, HOB-040 and HOB-043 at 1280×720 and 1000×900; HOB-013 at 2000×1064 and 2560×1440: 0 failures. `stability.mjs` (play; the `.middle` change touches play's rail) on HOB-007 and HOB-001 at 1600×1000 and 1280×720: 0 failures. `fit.mjs` at 1600×1000 on all puzzles: identical to Gate B's (`gateB/fit-box1600x1080-win1600x1000.json`, battlefield capped at 112).
+- [ ] **Step 4: Commit:** `fix(site): the Reveal holds still at a split (the joined box rounds like a split board; a deep stack overhangs)`
+
+The full 43-puzzle runs wait for Gate D.
+
 ## Task 4b: Spacing tokens and the spacing guard
 
 **Files:**
