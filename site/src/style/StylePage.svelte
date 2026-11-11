@@ -54,6 +54,13 @@
     <h2 class="h-display list">Tokens</h2>
     {#each groups as g}
       <h3 class="h-section">{g.title}</h3>
+      {#if g.title === "Base palette"}
+        <ul class="palette-row">
+          {#each g.tokens as t}
+            <li><span class="sample swatch" style:background={`var(${t.name})`}></span><code class="token-name">{t.name}</code><span class="text-note fine">{t.note}</span></li>
+          {/each}
+        </ul>
+      {:else}
       <ul class="tokens">
         {#each g.tokens as t}
           {@const kind = kindOf(t)}
@@ -75,6 +82,7 @@
           </li>
         {/each}
       </ul>
+      {/if}
       {#if g.title === "Board sizing"}
         <p class="text-note fine">The first puzzle on the list at the five check sizes, with the card widths fit.mjs would measure. Change a token above and the frames follow. Works under npm run dev only.</p>
         <Sizing />
@@ -184,6 +192,8 @@
   .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; padding: 0; list-style: none; }
   .tokens { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 12px; align-items: center; padding: 0; list-style: none; }
   .tokens li { display: contents; }
+  .palette-row { display: flex; flex-wrap: wrap; gap: var(--space-4); padding: 0; list-style: none; }
+  .palette-row li { display: flex; flex-direction: column; gap: var(--space-1); width: 9rem; }
   .sample { min-width: 2.5rem; }
   .swatch { display: inline-block; width: 2.5rem; height: 1.5rem; border: 1px solid var(--line-strong); }
   .narrow { width: 12rem; }

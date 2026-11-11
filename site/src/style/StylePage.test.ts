@@ -35,6 +35,14 @@ describe("StylePage", () => {
     expect(names.filter((n) => !shown.has(n))).toEqual([]);
   });
 
+  it("shows the base palette as one row of swatches", async () => {
+    const row = (await render()).querySelectorAll(".palette-row");
+    const base = tokenLines(tokens).filter((t) => t.group === "Base palette").map((t) => t.name);
+    expect(base.length).toBeGreaterThan(20);
+    expect(row.length).toBe(1);
+    expect([...row[0].querySelectorAll(".swatch + .token-name")].map((e) => e.textContent)).toEqual(base);
+  });
+
   it("shows an element for every piece selector in app.css", async () => {
     const root = await render();
     // Only selector text: drop comments, then each rule's body, and skip @-rules (the font's url(...woff2)).

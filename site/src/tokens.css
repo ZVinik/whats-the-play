@@ -1,6 +1,35 @@
 /* Every design value, named by role. Components use var(--role), never a raw colour (design.test.ts enforces it), so a
    restyle is an edit here. Only custom properties in :root: color-scheme and everything else live in app.css. */
 :root {
+  /* Base tokens are named for their colour, not their job. Roles below point at them (var(--base-forest)), and only this
+     group may hold a raw colour, so a palette change is an edit here. A role never reads as a colour name. */
+  /* Base palette */
+  --base-ivory: #f5f1e7; /* the page's ivory */
+  --base-ivory-2: #efeadd; /* first step down from ivory */
+  --base-ivory-3: #e7e0d0; /* second step down from ivory */
+  --base-ivory-4: #ddd5c3; /* third step down from ivory */
+  --base-warm-gray: #d8d0bf; /* warm gray for hairlines and quiet fills */
+  --base-gray-green: #595f54; /* muted text and secondary marks */
+  --base-ink: #232722; /* ink: text, headings and the Expert line */
+  --base-forest: #193b32; /* the board's deep forest green */
+  --base-burgundy: #843d4b; /* burgundy: the main action only */
+  --base-slate: #365a86; /* slate blue: You and the focus ring */
+  --base-green: #3e7a57; /* the Same verdict's green */
+  --base-green-fill: #dce8da; /* pale green behind Same */
+  --base-green-ink: #24523a; /* dark green text for Same */
+  --base-ochre: #a8792c; /* ochre: a difference */
+  --base-ochre-fill: #efe3c8; /* pale ochre behind a difference */
+  --base-ochre-ink: #6b4e17; /* dark ochre text for a difference */
+  --base-ochre-light: #e3b66a; /* light ochre readable on forest: a differing count on the board */
+  --base-glow: #6fb6ff; /* glow blue: you can act on this */
+  --base-amber: #ffd27a; /* mana amber: lands a spell will tap and the mana pool */
+  --base-red: #b5452f; /* red for the Attack button with ivory text */
+  --base-red-bright: #ff5a3c; /* bright attacker red: glow, chevron and hit flash */
+  --base-coral: #ff7a52; /* coral for attack arrows, apart from the attacker red */
+  --base-crimson: #d9467e; /* crimson magenta: a card that cannot be chosen */
+  --base-black: #000; /* black, the shadows' only colour */
+  --base-white: #fff; /* white, for text on dark fills */
+
   /* Page and panels */
   --bg: #08090b; /* page background */
   --panel: #151920; /* cards, dialogs and the side panels */
