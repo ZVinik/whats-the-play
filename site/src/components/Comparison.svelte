@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { compare, endSummary, type Decision, type EndSide, type Row } from "../lib/compare";
+  import { endSummary, type compare, type Decision, type EndSide, type Row } from "../lib/compare";
   import { columns, rowSaid, saidText, type Side, type Timeline } from "../lib/reveal";
   import { phaseStep, slotOf, SLOT_TEXT, STEPS } from "../lib/text";
   import type { Walk } from "../lib/walk";

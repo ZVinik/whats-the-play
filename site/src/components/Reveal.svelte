@@ -148,7 +148,13 @@
 <section class="reveal" data-beat={beat}>
   <header class="topbar">
     {@render children?.()}
-    <span class="pill">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
+    <span class="pill puzzle">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
+    {#if result.total}
+      <h2 class="h-section score">Matched {result.matched} of {result.total}</h2>
+    {:else}
+      <p class="text-note none">{NONE}</p>
+    {/if}
+    {#if result.sameEnd}<span class="pill verdict same">Same final position{result.blocksReal ? "" : " (blocks simulated)"}</span>{/if}
     <div class="controls">
       <button type="button" class="btn" onclick={restart}>Restart</button>
       <button type="button" class="btn" disabled={beat === 0} onclick={back}>Back</button>
@@ -159,15 +165,6 @@
       </select>
     </div>
   </header>
-
-  <div class="score-band">
-    {#if result.total}
-      <h2 class="h-section score">Matched {result.matched} of {result.total}</h2>
-    {:else}
-      <p class="text-note">{NONE}</p>
-    {/if}
-    {#if result.sameEnd}<span class="pill verdict same">Same final position{result.blocksReal ? "" : " (blocks simulated)"}</span>{/if}
-  </div>
 
   <div class="stage" bind:clientWidth={measured}>
     <div class="boards" class:stacked class:split>
@@ -217,32 +214,23 @@
     height: calc(var(--topbar) - 12px);
     margin-bottom: 4px;
   }
-  /* The puzzle's pill gives way before the controls do, so the bar never wraps and its height budget holds. */
-  .topbar .pill {
+  /* Layout rules: "The Reveal's score sits in its top bar." The puzzle's pill is the one item that gives way, so the bar never wraps and its height budget holds. */
+  .topbar .puzzle {
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* Layout rules: "The Reveal's score sits in a band above the boards." */
-  .score-band {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-4);
-    height: var(--score-band);
-    overflow: hidden;
-  }
-  .score-band h2,
-  .score-band p {
-    margin: 0;
-  }
-  .score-band .score,
-  .score-band .pill {
+  .topbar .score,
+  .topbar .none,
+  .topbar .verdict {
     flex: none;
+    margin: 0;
   }
   .controls {
     display: flex;
+    flex: none;
     gap: 8px;
     margin-left: auto;
   }
@@ -253,11 +241,10 @@
     grid-template-columns: minmax(0, 1fr) var(--side-col);
     gap: 12px;
     align-items: start;
-    /* A board's head and captions: the graph's legend takes this band, so its panel starts level with the table. */
-    --heads: calc(1.75rem + 4px + 34px + 4px);
-    /* The score band sits above the boards as well, so Board takes both off the window's height (the table's min-height and the
-       card width's height cap) and the hand row shows whole. */
-    --chrome: calc(var(--heads) + var(--score-band));
+    /* The head and the captions sit above a board, so its table fits the window under them: Board takes --chrome off the
+       window's height (the table's min-height and the card width's height cap), so the hand row shows whole. The graph's
+       legend takes the same band, so its panel starts level with the table. */
+    --chrome: calc(1.75rem + 4px + 34px + 4px);
   }
   .boards {
     display: grid;

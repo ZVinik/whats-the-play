@@ -187,7 +187,6 @@
   --count-w: 4.6rem; /* a split board's pile-count buttons, which set its lane's floor */
   --side-col: 18rem; /* the log and graph column beside the boards */
   --side-col-narrow: 14rem; /* the same column up to 1200px: the graph's 200px plus its scroller's border and scrollbar */
-  --score-band: 2rem; /* the Reveal's score band above the boards: the score and Same final position; boards take it off their height */
   --topbar: 3.5rem; /* the whole band above the table: main's 8px top padding, the top bar (this less 12px) and its 4px margin */
   --action-box: 8.5rem; /* the phase button's box in the rail */
 }

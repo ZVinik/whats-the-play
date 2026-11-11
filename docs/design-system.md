@@ -98,7 +98,7 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - Cards in play are as large as the window allows, and don't change size on every play. The table, your hand and the piles keep one size whatever is in play. Battlefield cards resize only when they truly must, never because of a small change (an Equipment attaching, a land tapping), on any screen size. "Sudden" means a play changing the cards' size; resizing the window may make them bigger or smaller, and should, to use the room.
 - A full land row squeezes (its piles overlap, as in Arena) instead of shrinking the cards. Creatures, Equipment and other permanents are never overlapped, so they and the window set the size, from the widest board anywhere in the puzzle.
 - Room the cards don't need is waste: judge a layout change by whether it makes cards bigger without bringing resizes back.
-- The board has a maximum size, a box: `--board-max-w` by `--board-max-h`. Past it the cards would get too large, so the puzzle page stops growing at the width (the board, rail and log, or the Reveal's boards and side column) and the play area below the top bar at the height (in play the table; in the Reveal a board's head, captions and table, below the score band). On a taller or wider window the board sits at the top, centred, and the extra window is margin. Side by side, a Reveal's two split boards are bounded by that box halved. `--card-max` sets the largest a single card gets (set near a mid-board's card size, so a sparse board doesn't blow its card up to the box). The sizing panel on the style page shows both.
+- The board has a maximum size, a box: `--board-max-w` by `--board-max-h`. Past it the cards would get too large, so the puzzle page stops growing at the width (the board, rail and log, or the Reveal's boards and side column) and the play area below the top bar at the height (in play the table; in the Reveal a board's head, captions and table). On a taller or wider window the board sits at the top, centred, and the extra window is margin. Side by side, a Reveal's two split boards are bounded by that box halved. `--card-max` sets the largest a single card gets (set near a mid-board's card size, so a sparse board doesn't blow its card up to the box). The sizing panel on the style page shows both.
 - The board's height budget includes the hand and the action controls, so the hand is never clipped (a UI audit at 1348x936 found HOB-001's hand cut off at the board's edge). "Clipped" means your hand's visible row (the 62% above the table's edge) runs past the bottom of the window. Your cards hanging off the table's edge, and the opponent's hand cut off at the table's top edge, stay as they are.
 - The caps' values come from screenshots at the usual window sizes, shown to the user.
 - Check new board UI at several window sizes (e.g. 2000x1064, 1600x1000, 1280x720, 1000x900), not one.
@@ -109,11 +109,11 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - The notice is one line, `The opponent can't cast spells or activate abilities this turn.`, cut with an ellipsis (`.text-note.one-line`) when narrow; the full sentence, with blocks and triggers, is its hover text. All 43 puzzles are on your own turn; if one on the opponent's turn is published, revisit the notice.
 - Why: at 1000x900 the notice wrapped, the bar grew to 94px against the 56px budgeted, and all 43 puzzles' hands ran about 50px past the window.
 
-**The Reveal's score sits in a band above the boards.**
-- One line of a fixed height (`--score-band`), shown once: the score, with Same final position beside it.
+**The Reveal's score sits in its top bar.**
+- Shown once, after the puzzle pill, with Same final position beside it; the controls stay at the right.
 - Its content depends on the line, never on the beat, so it never moves while the Reveal plays.
-- The Reveal's boards take it off their height, like the head and captions.
-- Why: the audit found the score under the replay, at y of about 600, where it was seen last.
+- The bar keeps its one fixed height and never wraps: the score, its pill and the controls never shrink, and the puzzle pill is the one item that gives way (an ellipsis).
+- Why: the audit found the score under the replay, at y of about 600; a band above the boards fixed that but cost the cards 7% of their width at 1280x720.
 
 **The play screen's actions have fixed places.**
 - The primary action sits at the bottom of the rail.

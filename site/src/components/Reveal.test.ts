@@ -10,6 +10,7 @@ import { card, fixture, info, movedPlay, node, puzzle, view } from "../test/fixt
 import Reveal, { clip, FLOOR, lane, NARROW, rail, SIDE, splitWidth, stacks } from "./Reveal.svelte";
 import source from "./Reveal.svelte?raw";
 import branches from "./Branches.svelte?raw";
+import tokenCss from "../tokens.css?raw";
 
 // Only `snap` is watched: Board calls it for a slide and for nothing else, so a call means a beat animated.
 vi.mock("../lib/motion", async (orig) => {
@@ -427,23 +428,21 @@ describe("Reveal chrome", () => {
     expect(side).not.toMatch(/(?<![-\w])height:/);
     expect(side).toMatch(/align-self:\s*stretch/);
     expect(style).toMatch(/\.stage\s*\{[^}]*--chrome:/);
-    expect(branches).toMatch(/\.legend\s*\{[^}]*height:\s*var\(--heads\)/);
+    expect(branches).toMatch(/\.legend\s*\{[^}]*height:\s*var\(--chrome\)/);
   });
 });
 
-describe("Reveal, the score band", () => {
+describe("Reveal, the score in the top bar", () => {
   const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
   // The body of the rule whose selector list names `selector`, comments stripped.
   const rule = (selector: string) =>
     [...style.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].find(([, list]) => list.split(",").some((x) => x.trim() === selector))![2];
 
-  it("shows the score once, above the boards", () => {
+  it("shows the score once, in the top bar", () => {
     render([1, 1, 0]);
     const hits = [...target.querySelectorAll("*")].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && /Matched \d+ of \d+/.test(n.textContent!)));
     expect(hits.length).toBe(1);
-    const band = target.querySelector(".score-band")!;
-    expect(band.contains(hits[0])).toBe(true);
-    expect(band.compareDocumentPosition(target.querySelector(".stage")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(target.querySelector(".topbar")!.contains(hits[0])).toBe(true);
   });
 
   it("a turn with nothing graded says so instead of 0 of 0", () => {
@@ -457,24 +456,25 @@ describe("Reveal, the score band", () => {
     );
     expect(compare(p, [0]).total).toBe(0);
     render([0], p);
-    expect(target.querySelector(".score-band p")!.textContent).toBe("Nothing this turn could be scored against the expert's line.");
+    expect(target.querySelector(".topbar .none")!.textContent).toBe("Nothing this turn could be scored against the expert's line.");
     expect(target.textContent).not.toMatch(/Matched 0 of 0/);
   });
 
-  it("the band is counted in the boards' height budget", () => {
-    expect(style).toMatch(/--chrome:\s*calc\(var\(--heads\) \+ var\(--score-band\)\)/);
-    expect(branches).toMatch(/\.legend\s*\{[^}]*height: var\(--heads\)/);
+  it("the top bar keeps its fixed height, and no band is left in the height budget", () => {
+    expect(rule(".topbar")).toMatch(/height:\s*calc\(var\(--topbar\) - 12px\)/);
+    expect(style).toMatch(/--chrome:\s*calc\(1\.75rem \+ 4px \+ 34px \+ 4px\)/);
+    expect(style + branches + tokenCss).not.toMatch(/score-band|--heads/);
   });
 
-  it("the score is never cut", () => {
-    expect(rule(".score-band .score")).toMatch(/flex:\s*none/);
-    expect(rule(".score-band .pill")).toMatch(/flex:\s*none/);
+  it("the score, its pill and the controls are never cut; only the puzzle pill shrinks", () => {
+    for (const sel of [".topbar .score", ".topbar .verdict", ".controls"]) expect(rule(sel), sel).toMatch(/flex:\s*none/);
+    expect(rule(".topbar .puzzle")).toMatch(/flex:\s*0 1 auto/);
   });
 
   it("the Reveal's top bar never wraps", () => {
     expect(rule(".topbar")).toMatch(/flex-wrap:\s*nowrap/);
     expect(rule(".topbar")).not.toMatch(/flex-wrap:\s*wrap/);
-    expect(rule(".topbar .pill")).toMatch(/min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis/);
+    expect(rule(".topbar .puzzle")).toMatch(/min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis/);
   });
 });
 
