@@ -135,6 +135,9 @@ describe("Board", () => {
     expect(styles).toMatch(/\.topbar\s*\{[^}]*height: calc\(var\(--topbar\) - 12px\);/);
     expect([...target.querySelector(".notice")!.classList]).toEqual(expect.arrayContaining(["text-note", "one-line"]));
     expect(appCss).toMatch(/\.text-note\.one-line\s*\{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
+    // What keeps the bar to one line: the notice shrinks (min-width: 0 lets its ellipsis engage) and everything else holds its size.
+    expect(styles).toMatch(/\.notice\s*\{[^}]*min-width: 0;/);
+    expect(styles).toMatch(/\.topbar > :global\(:not\(\.notice\)\)\s*\{[^}]*flex: none;/);
     expect(styles).not.toContain("3.5rem");
     expect(styles).not.toContain("20.25rem");
   });

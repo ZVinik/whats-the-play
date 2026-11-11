@@ -37,7 +37,8 @@ describe("Controls", () => {
   it("keeps Lock in now's slot, hidden, at the end step", () => {
     render(false);
     expect(locks()).toEqual([]);
-    const slot = [...target.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent === "Lock in now")!;
+    const slot = target.querySelector(".lock-slot")!;
+    expect(slot.textContent).toBe("Lock in now");
     expect(slot.getAttribute("aria-hidden")).toBe("true");
     expect(slot.tagName).not.toBe("BUTTON");
     expect(controlsSource).toMatch(/\.lock-slot\s*\{[^}]*visibility:\s*hidden/);

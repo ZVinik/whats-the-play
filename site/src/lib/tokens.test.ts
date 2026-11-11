@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { size, tokenLines } from "./tokens";
 
 describe("tokens", () => {
@@ -11,9 +11,16 @@ describe("tokens", () => {
     expect(() => size("--no-such-token")).toThrow();
   });
 
-  it("size throws on a unit it does not read", () => {
-    expect(() => size("--text-body")).not.toThrow(); // px is read
-    expect(() => size("--font-ui")).toThrow();
+  // size() parses tokens.css at import, so the synthetic cases swap that file for a fixture and load a fresh copy.
+  it("size throws on a unit it does not read", async () => {
+    vi.resetModules();
+    vi.doMock("../tokens.css?raw", () => ({
+      default: "  /* G */\n  --tst-px: 16px; /* read */\n  --tst-em: 1em; /* not read */\n  --tst-pct: 50%; /* not read */\n  --tst-stack: a, b; /* not a size */\n",
+    }));
+    const { size: fixtureSize } = await import("./tokens");
+    expect(() => fixtureSize("--tst-px")).not.toThrow(); // px is read
+    for (const name of ["--tst-em", "--tst-pct", "--tst-stack"]) expect(() => fixtureSize(name), name).toThrow();
+    vi.doUnmock("../tokens.css?raw");
   });
 
   it("tokenLines gives each token its note and the heading above it", () => {

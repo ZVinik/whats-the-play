@@ -16,6 +16,7 @@ afterEach(() => {
   unmount(handle);
   page.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 const render = async () => {
   page = document.body.appendChild(document.createElement("div"));
@@ -77,7 +78,11 @@ describe("StylePage", () => {
   });
 
   it("a sizing frame reads loading until it loads", async () => {
+    // Drop the frames' load listeners so "never loaded" is set here, not left to jsdom's habit of not loading iframes.
+    vi.spyOn(HTMLIFrameElement.prototype, "addEventListener").mockImplementation(() => {});
     const root = await render();
+    frames(root).forEach((f) => f.dispatchEvent(new Event("load")));
+    flushSync();
     const caps = [...root.querySelectorAll(".sizing figcaption")].map((c) => c.textContent);
     SIZES.forEach(([w, h], i) => expect(caps[i]).toContain(`${w}×${h} · loading`));
   });
@@ -124,12 +129,21 @@ describe("StylePage", () => {
     const sample = [...(await render()).querySelectorAll("li")].find((li) => li.querySelector(".token-name")?.textContent === "--card-max")!;
     expect(sample.querySelector(".card")).not.toBeNull();
     expect(sample.textContent).toMatch(/--card-max: \S/);
+    // The card's width comes from --w, so the sample only shows --card-max if it is passed in.
+    expect(sample.querySelector<HTMLElement>(".frame")!.style.getPropertyValue("--w")).toBe("var(--card-max)");
   });
 
   it("--topbar is drawn as a bar of its size, not a colour swatch", async () => {
     const sample = [...(await render()).querySelectorAll("li")].find((li) => li.querySelector(".token-name")?.textContent === "--topbar")!;
     expect(sample.querySelector(".size")).not.toBeNull();
     expect(sample.querySelector(".swatch")).toBeNull();
+  });
+
+  it("a percent token shows its number as text, not a bar", async () => {
+    const sample = [...(await render()).querySelectorAll("li")].find((li) => li.querySelector(".token-name")?.textContent === "--pile-fill")!;
+    expect(sample.querySelector(".size")).toBeNull();
+    expect(sample.querySelector(".swatch")).toBeNull();
+    expect(sample.textContent).toContain(tokenLines(tokens).find((t) => t.name === "--pile-fill")!.value);
   });
 
   it("board sizing tokens show as sizes, not colours", async () => {
