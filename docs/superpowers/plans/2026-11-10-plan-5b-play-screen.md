@@ -382,7 +382,7 @@ Copy changes (fixed copy, allowed):
 - **No step name in the rail.** The phase stays only on the step ladder by your life emblem ("it's pretty clearly above the hand"); the phase button's own label already says where it goes. So: no `.eyebrow` in `.go`, no dashed empty slot or its copy ("Answer on the board", "Lock in on the board"); `.go` is as today. Drop the test `"the step's name sits with the phase button"` and the Layout rule's "with the current step's name above it".
 - **One Lock in** as described: `Lock in now` (`.btn quiet`) in the top bar before the end step; at the end step only the gold centre `Lock in my play`.
 - **Secondary controls** as in the mockup: Undo, a divider, then Reset, Skip and Speed. Their weight is fine as drawn.
-- **The opponent's hand count and untapped lands** as pills beside the notice (the mockup's state 1). The notice truncating to an ellipsis at 1280 wide is fine (full text on hover).
+- **No opponent pills in the top bar.** Counting the opponent's untapped lands is new logic, outside the design-only rule; it waits for a later plan (roadmap To do). The opponent's hand count stays where it is today, under their life emblem. The notice keeps the top bar's room.
 
 **Files:**
 - Modify: `site/src/components/Board.svelte`:

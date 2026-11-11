@@ -131,6 +131,7 @@ Plan 3 is split four ways. Each detailed plan is written just before it starts, 
 - [ ] **"Timing difference":** link the two decision rows of one play made in different phases, as one difference, keeping both rows and their grading.
 - [ ] **Neutral wording in the expert's replay:** "Large Bear attacks", not "Your Large Bear attacks" (the wording comes from `site/src/lib/`).
 - [ ] **"View in replay" per decision:** jump from a decision row to its beat, through the graph's jump handler; needs a decision-to-beat mapping.
+- [ ] **The opponent's untapped lands at a glance** (plan 5b's Gate C, user 2026-11-10): a count of the opponent's untapped lands, perhaps with their hand count, beside the top bar's notice, as drawn in `docs/mockups/play-actions.html` (state 1). Cut from plan 5b by the design-only rule: the count is new logic in Board.
 - [ ] **Keyboard inspection of cards** (UI audit, DESIGN.md "Board and hand"; plan 5b's Limited review): a way to bring up a card's large preview from the keyboard, separate from casting or activating it. Today the preview opens on hover alone. Cut from plan 5 by the design-only rule, since it is new behaviour.
 - [ ] **A homepage with "today's puzzle":** a product decision (cadence, running out, which set) before any UI.
 
