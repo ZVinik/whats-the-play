@@ -175,6 +175,8 @@
     top: 0;
     left: calc(var(--n) * var(--dx));
     display: grid;
+    /* Fixed to the face's box: an auto row could outgrow --h, and overflow: hidden would clip the artist line. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     color: inherit;
     font: inherit;
     text-align: left;
@@ -239,13 +241,6 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: var(--space-3);
-    border: 2px solid var(--card-text-edge);
-    border-radius: inherit;
-    background: var(--card-text-bg);
-    color: var(--card-text-ink);
-    font-size: 0.68rem;
-    line-height: 1.25;
     text-align: center;
   }
   .loading > :last-child:not(:first-child) {
@@ -260,7 +255,9 @@
   .back {
     background: var(--board-library-back);
   }
-  .text {
+  /* The loading frame is the text face's look, so the two share one rule and can't drift. */
+  .text,
+  .loading {
     display: flex;
     flex-direction: column;
     gap: 0.15rem;

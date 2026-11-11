@@ -139,6 +139,10 @@ describe("Card loading frame", () => {
     expect(rule(".face img")).toMatch(/grid-area:\s*1\s*\/\s*1/);
   });
 
+  it("the face's grid is fixed to its box, so an image can't push the artist line out", () => {
+    expect(rule(".face")).toMatch(/grid-template:\s*minmax\(0,\s*1fr\)\s*\/\s*minmax\(0,\s*1fr\)/);
+  });
+
   it("a creature's loading frame shows its P/T", () => {
     const creature = render(card(1, "Bear"));
     expect(creature.frame!.textContent).toContain("2/2");
