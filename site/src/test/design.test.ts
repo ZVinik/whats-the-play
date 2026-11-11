@@ -125,7 +125,6 @@ describe("design tokens", () => {
     expect(bad).toEqual([]);
   });
 
-  // A token's name says what it is; the comment says what it is for, so a later palette change knows what it touches.
   it("board sizes come only from the Board sizing group", () => {
     const styles = (name: string) => {
       const text = files.find(([path]) => path.endsWith(name))![1];
@@ -189,6 +188,7 @@ describe("design tokens", () => {
     expect(Object.values(SPACING_PENDING)).not.toContain(0);
   });
 
+  // A token's name says what it is; the comment says what it is for, so a later palette change knows what it touches.
   it("every token in tokens.css says what it is for", () => {
     const css = files.find(([path]) => path.endsWith("tokens.css"))?.[1] ?? "";
     const bare = css.split("\n").filter((l) => /^\s*--[\w-]+:/.test(l) && !/\/\*.+\*\/\s*$/.test(l));

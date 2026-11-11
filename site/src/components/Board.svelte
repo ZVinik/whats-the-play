@@ -995,13 +995,15 @@
     box-shadow: inset 0 0 0 1px var(--board-rim), inset 0 0 90px var(--shadow), 0 18px 50px var(--shadow-solid);
     user-select: none;
   }
-  /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest row
-     (--cols) and the table above your hand against both sides' rows (--rows-you, --rows-opp), all in card widths from
-     `fit`. The fixed term is the table's padding (top and bottom), the centre line's padding and its 28.4px (the hint's line plus 0.2px of
-     slack) and both back rows' padding (2px top and bottom on each of four rows, a literal: the scale has no 2px step). The table's and the centre's paddings are the same tokens as these terms. --card-max only stops a huge
-     window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so 244px at 2x). Your hand's card width (--hand) comes
-     from the window alone, as in Arena, and its row (--hand-row) is the 62% of the card that shows above the table's
-     edge (name, art and type line; the hover preview shows the rest), with .bottom's and .hand's padding. */
+  /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest
+     row (--cols) and the table above your hand against both sides' rows (--rows-you, --rows-opp), all in card widths
+     from `fit`. The fixed term is the table's padding (top and bottom), the centre line's padding and its 28.4px (the
+     hint's line plus 0.2px of slack) and both back rows' padding (2px top and bottom on each of four rows, a literal:
+     the scale has no 2px step). The table's and the centre's paddings are the same tokens as these terms. --card-max
+     only stops a huge window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so
+     244px at 2x). Your hand's card width (--hand) comes from the window alone, as in Arena, and its row (--hand-row)
+     is the 62% of the card that shows above the table's edge (name, art and type line; the hover preview shows the
+     rest), with .bottom's and .hand's padding. */
   .main {
     --hand: clamp(var(--hand-min), calc(var(--hand-fill) * (var(--room) + var(--topbar)) / 100), var(--hand-max));
     --hand-row: calc(var(--hand) * 680 / 488 * 0.62 + 0.4rem + 4px);
@@ -1613,8 +1615,8 @@
     overflow: hidden;
   }
 
-  /* Layout rules: "The play screen's actions have fixed places." */
-  /* The phase button: Arena's place at the bottom right, in the display face. */
+  /* Layout rules: "The play screen's actions have fixed places." The phase button: Arena's place at the bottom right, in the
+     display face. */
   .go {
     position: relative;
     display: flex;
@@ -1627,9 +1629,8 @@
        above it never move between frames. Its content hangs from the bottom, where the button always sat. */
     height: var(--action-box);
   }
-  /* Layout rules: "The play screen's actions have fixed places." */
-  /* On the midline where the hint sits, out of flow so appearing never moves a card. At the end of the turn it is all
-     there is to do, so it is the phase button's gold, larger, and pulses. */
+  /* Layout rules: "The play screen's actions have fixed places." On the midline where the hint sits, out of flow so appearing
+     never moves a card. At the end of the turn it is all there is to do, so it is the phase button's gold, larger, and pulses. */
   .lock-centre {
     position: absolute;
     top: 50%;

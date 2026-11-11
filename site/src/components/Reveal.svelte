@@ -210,7 +210,8 @@
     gap: 8px;
     margin-left: auto;
   }
-  /* The same two columns as Board's .arena: the boards, then the side column where play has its log. */
+  /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" The same two columns as Board's .arena:
+     the boards, then the side column where play has its log. */
   .stage {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--side-col);
@@ -256,7 +257,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* Two lines, empty or not. */
+  /* Layout rules: "Layout holds still." Two lines, empty or not. */
   .captions {
     height: 34px;
     margin: 0 0 4px;
@@ -270,6 +271,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Layout rules: "Layout holds still." contain: size keeps the preview and the graph from sizing the column, so its height
+     never changes as they change. */
   .side-col {
     align-self: stretch;
     contain: size;
@@ -300,7 +303,7 @@
     pointer-events: none;
   }
 
-  /* Up to 1200px the side column keeps its place right of the boards but narrows to NARROW (the graph's own width; the
+  /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" Up to 1200px the side column keeps its place right of the boards but narrows to NARROW (the graph's own width; the
      boards give up that much, which is why the floor above reserves it). Too thin to hold the hover preview, so that hangs
      left of the graph over the boards' right edge, drawn from the column so no board moves; .side-col keeps its z-index
      (a grid item with a z-index is a stacking context) so Board's z-indexed piles and stack never paint over the preview, and the
