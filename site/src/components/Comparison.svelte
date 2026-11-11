@@ -6,10 +6,9 @@
 
   // `t` is the Reveal's timeline: its rows and the chips' words (rowSaid) are the ones the graph's hover reads, so the two
   // can't disagree. The chips are plain text: moving through the Reveal is the graph's.
-  let { walk, t }: { walk: Walk; t: Timeline } = $props();
+  let { walk, t, result }: { walk: Walk; t: Timeline; result: ReturnType<typeof compare> } = $props();
 
   const puzzle = $derived(walk.puzzle);
-  const result = $derived(compare(puzzle, walk.path));
   const cols = $derived(columns(t));
   const ends = $derived(result.sameEnd ? null : { you: endSummary(puzzle, walk.path), expert: endSummary(puzzle, puzzle.expert_path) });
 
@@ -48,16 +47,17 @@
 </script>
 
 <section class="comparison panel">
+  {#if walk.explored.has("blocks") || walk.explored.has("library") || !result.blocksReal}
   <header>
-    <h2 class="h-section score">Matched {result.matched} of {result.total}</h2>
-    {#if result.sameEnd}<span class="pill verdict same">Same final position{result.blocksReal ? "" : " (blocks simulated)"}</span>{/if}
     {#if walk.explored.has("blocks")}<p class="flag text-note warn">You went back after seeing the blocks</p>{/if}
     {#if walk.explored.has("library")}<p class="flag text-note warn">You went back after seeing cards from your library</p>{/if}
     {#if !result.blocksReal}
       <p class="sim text-note">The opponent's blocks were simulated: your attack, the blocks or how combat ended differed from the real game's</p>
     {/if}
   </header>
+  {/if}
 
+  <h3 class="h-section">Decisions</h3>
   <!-- One column per row on a subgrid, so the step, both chips, the result and the grading note line up across columns whatever a chip's text. -->
   <div class="decisions" role="group" aria-label="Decisions">
     {#each cols as { row, sides }, i}
@@ -111,21 +111,18 @@
     padding: 14px 16px;
   }
   header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
-    margin-bottom: 12px;
-  }
-  h2 {
-    margin: 0;
+    display: grid;
+    gap: var(--space-2);
+    margin-bottom: var(--space-4);
   }
   header p {
-    flex-basis: 100%;
     margin: 0;
   }
   h3 {
     margin: 18px 0 6px;
+  }
+  .comparison > :first-child {
+    margin-top: 0;
   }
   .decisions {
     display: grid;

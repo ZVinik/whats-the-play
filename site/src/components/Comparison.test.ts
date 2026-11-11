@@ -19,7 +19,7 @@ function mountChips(p: Puzzle, path: number[], tweak?: (t: ReturnType<typeof tim
   const t = timeline(p, path);
   tweak?.(t);
   target = document.body.appendChild(document.createElement("div"));
-  app = mount(Comparison, { target, props: { walk: { ...start(p), path }, t } });
+  app = mount(Comparison, { target, props: { walk: { ...start(p), path }, t, result: compare(p, path) } });
   flushSync();
   return [...target.querySelectorAll(".decisions .col")];
 }
@@ -192,4 +192,10 @@ describe("Comparison, a play made in different phases", () => {
     expect(stepsOf()).toEqual(["Main 1", "End of turn"]);
     expect(cols[0].querySelector(".chip.both")).not.toBeNull();
   });
+});
+
+it("has no score of its own", () => {
+  mountChips(fixture, [1, 1, 0]);
+  expect(target.querySelector(".score")).toBeNull();
+  expect(target.textContent).not.toMatch(/Matched/);
 });

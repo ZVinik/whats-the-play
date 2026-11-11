@@ -181,13 +181,13 @@
 {/if}
 
 <style>
-  /* --chrome is the band a board's head and captions take, so the panel below starts level with the board's table. */
+  /* --heads is the band a board's head and captions take, so the panel below starts level with the board's table. */
   .legend {
     display: flex;
     flex: none;
     align-items: flex-start;
     box-sizing: border-box;
-    height: var(--chrome);
+    height: var(--heads);
     justify-content: center;
     gap: 8px;
     padding: 0 0 6px;

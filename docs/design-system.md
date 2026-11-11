@@ -98,7 +98,7 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - Cards in play are as large as the window allows, and don't change size on every play. The table, your hand and the piles keep one size whatever is in play. Battlefield cards resize only when they truly must, never because of a small change (an Equipment attaching, a land tapping), on any screen size. "Sudden" means a play changing the cards' size; resizing the window may make them bigger or smaller, and should, to use the room.
 - A full land row squeezes (its piles overlap, as in Arena) instead of shrinking the cards. Creatures, Equipment and other permanents are never overlapped, so they and the window set the size, from the widest board anywhere in the puzzle.
 - Room the cards don't need is waste: judge a layout change by whether it makes cards bigger without bringing resizes back.
-- The board has a maximum size, a box: `--board-max-w` by `--board-max-h`. Past it the cards would get too large, so the puzzle page stops growing at the width (the board, rail and log, or the Reveal's boards and side column) and the play area below the top bar at the height (in play the table; in the Reveal a board's head, captions and table). On a taller or wider window the board sits at the top, centred, and the extra window is margin. Side by side, a Reveal's two split boards are bounded by that box halved. `--card-max` sets the largest a single card gets (set near a mid-board's card size, so a sparse board doesn't blow its card up to the box). The sizing panel on the style page shows both.
+- The board has a maximum size, a box: `--board-max-w` by `--board-max-h`. Past it the cards would get too large, so the puzzle page stops growing at the width (the board, rail and log, or the Reveal's boards and side column) and the play area below the top bar at the height (in play the table; in the Reveal a board's head, captions and table, below the score band). On a taller or wider window the board sits at the top, centred, and the extra window is margin. Side by side, a Reveal's two split boards are bounded by that box halved. `--card-max` sets the largest a single card gets (set near a mid-board's card size, so a sparse board doesn't blow its card up to the box). The sizing panel on the style page shows both.
 - The board's height budget includes the hand and the action controls, so the hand is never clipped (a UI audit at 1348x936 found HOB-001's hand cut off at the board's edge). "Clipped" means your hand's visible row (the 62% above the table's edge) runs past the bottom of the window. Your cards hanging off the table's edge, and the opponent's hand cut off at the table's top edge, stay as they are.
 - The caps' values come from screenshots at the usual window sizes, shown to the user.
 - Check new board UI at several window sizes (e.g. 2000x1064, 1600x1000, 1280x720, 1000x900), not one.
@@ -108,6 +108,12 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - The band above the table is `--topbar` (3.5rem): main's top padding, the bar (`--topbar` less 12px) and its margin. Every height budget subtracts that token, so the table, and your hand with it, ends inside the window.
 - The notice is one line, `The opponent can't cast spells or activate abilities this turn.`, cut with an ellipsis (`.text-note.one-line`) when narrow; the full sentence, with blocks and triggers, is its hover text. All 43 puzzles are on your own turn; if one on the opponent's turn is published, revisit the notice.
 - Why: at 1000x900 the notice wrapped, the bar grew to 94px against the 56px budgeted, and all 43 puzzles' hands ran about 50px past the window.
+
+**The Reveal's score sits in a band above the boards.**
+- One line of a fixed height (`--score-band`), shown once: the score, with Same final position beside it.
+- Its content depends on the line, never on the beat, so it never moves while the Reveal plays.
+- The Reveal's boards take it off their height, like the head and captions.
+- Why: the audit found the score under the replay, at y of about 600, where it was seen last.
 
 **The play screen's actions have fixed places.**
 - The primary action sits at the bottom of the rail.
@@ -124,12 +130,12 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - Two lines are compared side by side (as in the Reveal's mockup). Room no card uses (a rail of piles, empty table) is what goes first to make that fit.
 - The hover preview and the note sit in a side column whose position and width never change. Side by side, its height never changes either. Stacked, it grows and shrinks with the boards column at a split or merge, because the graph runs beside both boards.
 
-**The Reveal's joined board takes the split boards' size (user, 2026-11-09; replaces "big when joined").**
+**The Reveal's joined board takes the split boards' size.**
 - The joined "Both of you" board fills exactly the box the two split boards take side by side: their combined width and their height (the user's red outline on HOB-009 at the combat damage stop). So the page doesn't change size when the lines split or merge, and the decision table under the boards stays where it is instead of scrolling in and out of view.
-- With the same rows at the same height, the joined board's cards come out the same size as a split board's, with empty space at its sides. The user chose that (2026-11-09) over a taller joined board or a reflowed one, to keep the table in view.
+- With the same rows at the same height, the joined board's cards come out the same size as a split board's, with empty space at its sides. The user chose that over a taller joined board or a reflowed one, to keep the table in view.
 - In narrow windows, where split boards stack, the joined board is unchanged.
 
-**The Reveal's graph stays in that column, right of the boards, at every window size (user, 2026-11-09).** The user chose this over a band above the boards, though at about 1000px wide it shrinks the Reveal's cards about a third below play's (lock-in resizes them there).
+**The Reveal's graph stays in that column, right of the boards, at every window size.** The user chose this over a band above the boards, though at about 1000px wide it shrinks the Reveal's cards about a third below play's (lock-in resizes them there).
 
 ## Enforced by tests
 
