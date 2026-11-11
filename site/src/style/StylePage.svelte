@@ -29,6 +29,8 @@
   const p = puzzle([node(0, "end", view())], {
     cards: { Bear: { ...info("Bear"), faces: [BEAR.replace("%s", "normal")], large: [BEAR.replace("%s", "large")] } },
   });
+  // The fixture's URL never loads, so this card stays on its loading frame.
+  const waiting = puzzle([node(0, "end", view())], { cards: { Bear: info("Bear") } });
   const states: [string, Record<string, unknown>][] = [
     ["rest", {}],
     ["playable", { playable: true }],
@@ -39,6 +41,7 @@
     ["gold", { gold: 1, count: 3 }],
     ["chosen, count", { chosen: 2, count: 3 }],
     ["compact", { compact: true, inPlay: true }],
+    ["loading", { puzzle: waiting }],
   ];
   const statuses = ["same", "different", "only_you", "only_expert"];
 </script>

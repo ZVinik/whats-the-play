@@ -73,6 +73,7 @@
   {#if card.hidden}
     <img class="back" src={CARD_BACK} alt="" />
   {:else if image}
+    <span class="loading" aria-hidden="true"><span>{card.name}</span>{#if creature}<span>{card.power}/{card.toughness}</span>{/if}</span>
     <img decoding="sync" src={image.src} alt={card.name} />
     {@render marks()}
   {:else}
@@ -173,7 +174,7 @@
   .face {
     top: 0;
     left: calc(var(--n) * var(--dx));
-    display: block;
+    display: grid;
     color: inherit;
     font: inherit;
     text-align: left;
@@ -227,6 +228,28 @@
   .selected .face,
   .selected:hover .face {
     box-shadow: 0 0 0 3px var(--atk), 0 0 22px var(--atk);
+  }
+  /* The frame and the image share one grid cell and neither is positioned, so DOM order paints the image over the frame.
+     A positioned frame would paint above the image for good and cover the art and its artist line. */
+  .face img,
+  .loading {
+    grid-area: 1 / 1;
+  }
+  .loading {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: var(--space-3);
+    border: 2px solid var(--card-text-edge);
+    border-radius: inherit;
+    background: var(--card-text-bg);
+    color: var(--card-text-ink);
+    font-size: 0.68rem;
+    line-height: 1.25;
+    text-align: center;
+  }
+  .loading > :last-child:not(:first-child) {
+    align-self: flex-end;
   }
   img {
     display: block;
