@@ -56,6 +56,7 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn ok
 | Piece | Use it for | Modifiers and states |
 |---|---|---|
 | `.btn` | any ordinary button | `.ok` affirms, `.small` for a popover header, `.quiet` text-only, `.count` a lane pile (`.diff` when its count differs); hover, disabled, focus |
+| `.btn-group` | a row of related secondary buttons, after the buttons they follow (the top bar's Reset, Skip, Speed) | its `.btn`s draw quieter; the divider and gap are tokens; hover, disabled |
 | `.btn-go` | the one primary action: the phase button, end-of-turn Lock in | `.attack` red variant; hover, disabled |
 | `.pill` | a small tag | `.outline` beside a heading |
 | `.popover`, `.popover-item` | card menus, other actions, the confirm dialog, zone lists | item `.dim`; hover, disabled |
@@ -77,7 +78,7 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn ok
 Design rules, for anyone changing the site's look.
 
 - Every UI element is a piece in the system, or is replaced by one. A new view adds or reuses pieces and never styles its own (user, 2026-11-10). Game objects (cards, emblems, piles, lane, arrows, graph) are drawn rather than styled as controls, but take every colour and size role from tokens.
-- One primary action per state.
+- One primary action per state. On the play screen that is the phase button (pass, Attack) while there is a move, and the gold Lock in my play at the end step. Lock in now, before the end step, is a quiet `.btn`, never a second primary.
 - In the graph, You is `--tgt` (blue) and Expert is `--gold`; no other view has a You or Expert colour token yet. Different must read apart from gold. Today's Different amber (`--diff`) is still close to `--gold`; plan 5d moves it away (user, 2026-11-10). Until then never use `--gold` for a Different state, and never rely on hue alone: the verdict label tells them apart.
 - A verdict colour always comes with a text label.
 - Red means an error or a card that cannot be chosen (`--card-bad`), an attack or damage (`--atk`, `--board-arrow`, `--card-hurt-fill`, `--card-hit`), or a one-sided play, Only you or Only the expert (`--miss` set). Nothing else is red.
@@ -104,6 +105,12 @@ Moved here from `docs/workflow.md`; the dates and reasons are the user's.
 - The band above the table is `--topbar` (3.5rem): main's top padding, the bar (`--topbar` less 12px) and its margin. Every height budget subtracts that token, so the table, and your hand with it, ends inside the window.
 - The notice is one line, `The opponent can't cast spells or activate abilities this turn.`, cut with an ellipsis (`.text-note.one-line`) when narrow; the full sentence, with blocks and triggers, is its hover text. All 43 puzzles are on your own turn; if one on the opponent's turn is published, revisit the notice and the step name above the phase button ("Their turn · Attackers").
 - Why: at 1000x900 the notice wrapped, the bar grew to 94px against the 56px budgeted, and all 43 puzzles' hands ran about 50px past the window.
+
+**The play screen's actions have fixed places.**
+- The primary action sits at the bottom of the rail.
+- The instruction and its answers (Choose nothing, Confirm) stay on the centre line.
+- The end-step Lock in sits on the centre line, and it is the only Lock in at the end step; before the end step, Lock in now sits in the top bar's controls.
+- Undo first, then the secondary group (Reset, Skip, Speed), at the right of the top bar.
 
 **The board as it stood at the end of plan 4b-2 is the baseline (user, 2026-11-06).** The user is happy with its look and card sizing. New views (the Reveal, anything later) keep cards that big where they can, and any view that must shrink them is measured and shown to the user before it lands.
 

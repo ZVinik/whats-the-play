@@ -88,7 +88,7 @@ describe("App", () => {
     click(button("Attack"));
     click(button("Undo"));
     click(button("Go back"));
-    click(button("Lock in my play"));
+    click(button("Lock in now"));
     expect(target.textContent).toContain("You went back after seeing the blocks");
   });
 
@@ -234,7 +234,7 @@ describe("App, locked in", () => {
     click(button("Attack"));
     click(target.querySelector(".choices button"));
     click(target.querySelector(".lock-centre"));
-    for (const name of ["Undo", "Reset", "Lock in my play"]) expect(button(name), name).toBeNull();
+    for (const name of ["Undo", "Reset", "Lock in my play", "Lock in now"]) expect(button(name), name).toBeNull();
     expect(target.querySelector(".lock-centre")).toBeNull();
     expect(target.querySelector(".reveal")).not.toBeNull();
     const { total } = compare(puzzle, puzzle.expert_path);

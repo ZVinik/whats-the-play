@@ -157,7 +157,6 @@ describe("design tokens", () => {
     "/components/Branches.svelte": 6,
     "/components/Card.svelte": 5,
     "/components/Comparison.svelte": 8,
-    "/components/Controls.svelte": 3,
     "/components/Credits.svelte": 3,
     "/components/Reveal.svelte": 9,
     "/style/StylePage.svelte": 5,

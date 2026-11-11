@@ -5,7 +5,7 @@
 // Writes <out dir>/result-<label>.json, and with shots=1 <out dir>/shots/*.png.
 import { writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { SITE, launch, sleep, ready, click, puzzleIds } from "./cdp.mjs";
+import { SITE, launch, sleep, ready, click, lockIn, puzzleIds } from "./cdp.mjs";
 
 const [outArg, label, W, H, DSF, which, shots] = process.argv.slice(2);
 const dir = resolve(outArg), vw = +W, vh = +H;
@@ -45,7 +45,7 @@ try {
     const P = result.puzzles[id] = { stops: [], fails: [] };
     await send("Page.navigate", { url: "about:blank" }); await sleep(100);
     await send("Page.navigate", { url: `${SITE}/#/p/${id}` });
-    for (let i = 0; i < 100 && !(await hasButton("Lock in my play")); i++) await sleep(100);
+    for (let i = 0; i < 100 && !(await ev(`() => !!document.querySelector(".arena .table")`)); i++) await sleep(100);
     // Wait for the opening run to end: Skip disabled or gone, no "Playing…" button.
     for (let i = 0; i < 200; i++) {
       const busy = await ev(`() => { const s = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Skip'); return (s && !s.disabled) || [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Playing…'); }`);
@@ -54,7 +54,7 @@ try {
     await ready(ev); await sleep(200);
     const play = await settled(); P.play = play.bf[0];
     if (shots === "1") await shot(`${id}-${label}-play`);
-    if (!(await click(ev, "Lock in my play"))) { P.fails.push("no Lock in button"); continue; }
+    if (!(await lockIn(ev))) { P.fails.push("no Lock in button"); continue; }
     await sleep(500); await ev(`() => { const s = document.querySelector('select[aria-label=Speed]'); s.value = 'Fast'; s.dispatchEvent(new Event('change', { bubbles: true })); }`); await click(ev, "Pause"); await sleep(300);
     for (let k = 0; k < 400; k++) {
       const s = await settled(); s.k = k; P.stops.push(s);

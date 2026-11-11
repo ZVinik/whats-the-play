@@ -92,6 +92,11 @@
       <button class="btn count">Library<br />30</button><button class="btn count diff">Library<br />29</button><button class="btn count" disabled>Disabled<br />0</button>
     </div>
 
+    <h3 class="h-section">Secondary group (.btn-group)</h3>
+    <div class="row">
+      <div class="btn-group"><button class="btn">Reset</button><button class="btn" disabled>Skip</button><select class="btn" aria-label="Speed"><option>Normal</option></select></div>
+    </div>
+
     <h3 class="h-section">Primary action (.btn-go)</h3>
     <div class="row">
       <button class="btn-go">Go</button><button class="btn-go" disabled>Disabled</button>

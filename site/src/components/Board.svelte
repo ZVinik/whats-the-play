@@ -712,7 +712,7 @@
   {@render children?.()}
   <span class="pill">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
   <p class="notice text-note one-line" title="The opponent can't cast spells or activate abilities this turn. They still block, their triggered abilities still happen, and they make the choices your cards or theirs ask of them.">The opponent can't cast spells or activate abilities this turn.</p>
-  <Controls bind:walk bind:speed running={!!run} shown={run ? { from: run.from, frames: run.fs.slice(0, run.i + 1) } : undefined} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
+  <Controls bind:walk bind:speed running={!!run} shown={run ? { from: run.from, frames: run.fs.slice(0, run.i + 1) } : undefined} early={busy || node.kind !== "end"} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
 </header>
 {/if}
 

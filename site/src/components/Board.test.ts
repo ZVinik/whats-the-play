@@ -1473,7 +1473,7 @@ describe("Board playback", () => {
     const onlock = vi.fn();
     render([], run(resolves), onlock);
     pass();
-    click(button("Lock in my play"));
+    click(button("Lock in now"));
     expect(onlock).toHaveBeenCalledOnce();
     expect(life()).toBe("16");
   });
@@ -1786,6 +1786,22 @@ describe("Board autoplay", () => {
     expect(centre.closest("[inert]")).toBeNull();
     expect(target.querySelector(".controls .pulse")).toBeNull();
     click(centre);
+    expect(onlock).toHaveBeenCalledOnce();
+  });
+
+  const lockIns = () => [...target.querySelectorAll("button")].filter((b) => b.textContent!.includes("Lock in"));
+
+  it("one Lock in at the end step", () => {
+    render([0, 0], attackTo(forcedNext()));
+    expect(lockIns().map((b) => b.textContent!.trim())).toEqual(["Lock in my play"]);
+    expect([...target.querySelectorAll(".btn-go")]).toEqual(lockIns());
+  });
+
+  it("early lock in before the end", () => {
+    const onlock = vi.fn();
+    render([], fixture, onlock);
+    expect(lockIns().map((b) => b.textContent!.trim())).toEqual(["Lock in now"]);
+    click(lockIns()[0]);
     expect(onlock).toHaveBeenCalledOnce();
   });
 });

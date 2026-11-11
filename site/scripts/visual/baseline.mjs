@@ -6,7 +6,7 @@
 //   (site served by `vite preview` on PORT, default 4180; see README.md)
 import { writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { SITE, launch, sleep, ready, btn, click, puzzleIds } from "./cdp.mjs";
+import { SITE, launch, sleep, ready, btn, click, lockIn, puzzleIds } from "./cdp.mjs";
 
 const out = resolve(process.argv[2]);
 const which = await puzzleIds(process.argv[3], "4");
@@ -27,7 +27,7 @@ const shot = async (name, full = false) => {
 const open = async id => {
   await send("Page.navigate", { url: "about:blank" }); await sleep(100);
   await send("Page.navigate", { url: `${SITE}/#/p/${id}` });
-  await waitFor(`() => !!${btn("Lock in my play")}`);
+  await waitFor(`() => !!document.querySelector(".arena .table")`);
 };
 try {
   await send("Runtime.enable"); await send("Page.enable");
@@ -64,7 +64,7 @@ try {
         await shot(`${id}-end`);
         await open(id);
       }
-      if (!(await click(ev, "Lock in my play"))) { console.log(id, w, "no Lock in"); continue; }
+      if (!(await lockIn(ev))) { console.log(id, w, "no Lock in"); continue; }
       await sleep(500);
       await ev(`() => { const s = document.querySelector('select[aria-label=Speed]'); if (s) { s.value = 'Fast'; s.dispatchEvent(new Event('change', { bubbles: true })); } }`);
       await click(ev, "Pause"); await sleep(400);
