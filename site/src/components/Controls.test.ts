@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { start } from "../lib/walk";
 import { fixture } from "../test/fixture";
 import Controls from "./Controls.svelte";
+import controlsSource from "./Controls.svelte?raw";
 
 let target: HTMLElement;
 let app: object;
@@ -30,6 +31,16 @@ describe("Controls", () => {
     target.remove();
     render(false);
     expect(locks()).toEqual([]);
+  });
+
+  // Hiding Lock in now must not slide Undo, Reset, Skip and Speed right, so its slot stays as an invisible non-button.
+  it("keeps Lock in now's slot, hidden, at the end step", () => {
+    render(false);
+    expect(locks()).toEqual([]);
+    const slot = [...target.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent === "Lock in now")!;
+    expect(slot.getAttribute("aria-hidden")).toBe("true");
+    expect(slot.tagName).not.toBe("BUTTON");
+    expect(controlsSource).toMatch(/\.lock-slot\s*\{[^}]*visibility:\s*hidden/);
   });
 
   it("groups Reset, Skip and Speed after Undo", () => {

@@ -39,7 +39,8 @@
       {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
     </select>
   </div>
-  {#if early}<button type="button" class="btn quiet lock" title="Lock in your play so far. The rest of the turn isn't played." onclick={onlock}>Lock in now</button>{/if}
+  {#if early}<button type="button" class="btn quiet lock" title="Lock in your play so far. The rest of the turn isn't played." onclick={onlock}>Lock in now</button>
+  {:else}<span class="btn quiet lock lock-slot" aria-hidden="true">Lock in now</span>{/if}
   {#if pending}
     <div class="confirm popover" role="alertdialog" aria-label="Going back">
       {#each pending.lines as line}<p>{line}</p>{/each}
@@ -58,6 +59,11 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
+  }
+  /* Layout rules: "The play screen's actions have fixed places." The hidden twin of Lock in now: same pieces and text, so same
+     width, and the bar's controls do not slide when the button leaves at the end step. A span, so it is no second Lock in. */
+  .lock-slot {
+    visibility: hidden;
   }
   .confirm {
     position: absolute;

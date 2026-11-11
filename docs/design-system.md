@@ -111,6 +111,7 @@ Moved here from `docs/workflow.md`; the dates and reasons are the user's.
 - The instruction and its answers (Choose nothing, Confirm) stay on the centre line.
 - The end-step Lock in sits on the centre line, and it is the only Lock in at the end step; before the end step, Lock in now sits in the top bar's controls.
 - Undo first, then the secondary group (Reset, Skip, Speed), at the right of the top bar.
+- The top bar's controls hold still between steps: when Lock in now hides at the end step, its slot stays (invisible, not focusable), so Undo, Reset, Skip and Speed do not move.
 
 **The board as it stood at the end of plan 4b-2 is the baseline (user, 2026-11-06).** The user is happy with its look and card sizing. New views (the Reveal, anything later) keep cards that big where they can, and any view that must shrink them is measured and shown to the user before it lands.
 
