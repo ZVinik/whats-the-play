@@ -2,7 +2,7 @@
 // Usage: node fit.mjs <out.json> <w> <h> [scale, default 1] [puzzles, default all]
 //   (site served by `vite preview` on PORT, default 4180; see README.md)
 // Later plans' sizing work reads these rows as before/after numbers, so the field names are a contract.
-// Exits non-zero if any puzzle is clipped or scrolls sideways.
+// Exits non-zero if any puzzle is clipped, scrolls sideways, or errored (a row with `error`, e.g. no board).
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { SITE, launch, sleep, ready, puzzleIds } from "./cdp.mjs";
@@ -39,20 +39,23 @@ const { send, ev } = cdp;
 const rows = [];
 try {
   await send("Runtime.enable"); await send("Page.enable");
+  // The launch flag sets the window's scale; the override pins the page's metrics to the same numbers so the rows don't depend on the window chrome.
   await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: scale, mobile: false }); await sleep(1000);
   for (const id of which) {
-    await send("Page.navigate", { url: "about:blank" }); await sleep(100);
-    await send("Page.navigate", { url: `${SITE}/#/p/${id}` });
-    let found = false;
-    for (let i = 0; i < 200 && !found; i++) { found = await ev(`() => !!document.querySelector(".arena .table")`); if (!found) await sleep(100); }
-    if (!found) { console.log(id, "no board"); process.exitCode = 1; continue; }
-    await ready(ev); await sleep(300);
-    rows.push({ id, w, h, ...(await ev(MEASURE)) });
+    try {
+      await send("Page.navigate", { url: "about:blank" }); await sleep(100);
+      await send("Page.navigate", { url: `${SITE}/#/p/${id}` });
+      let found = false;
+      for (let i = 0; i < 200 && !found; i++) { found = await ev(`() => !!document.querySelector(".arena .table")`); if (!found) await sleep(100); }
+      if (!found) { rows.push({ id, w, h, error: "no board" }); continue; }
+      await ready(ev); await sleep(300);
+      rows.push({ id, w, h, ...(await ev(MEASURE)) });
+    } catch (e) { rows.push({ id, w, h, error: String(e?.message ?? e) }); }
   }
   writeFileSync(out, JSON.stringify(rows, null, 2) + "\n");
   for (const r of rows) console.log(JSON.stringify(r));
-  const widths = rows.flatMap(r => [r.battlefield, r.hand]).filter(x => x !== null);
-  const clipped = rows.filter(r => r.clipped).length, over = rows.filter(r => r.overflowX).length;
-  console.log(`${rows.length} puzzles, ${clipped} clipped, ${over} overflow sideways, card width ${Math.min(...widths)}..${Math.max(...widths)}`);
-  if (clipped || over) process.exitCode = 1;
+  const widths = rows.flatMap(r => [r.battlefield, r.hand]).filter(x => x != null);
+  const clipped = rows.filter(r => r.clipped).length, over = rows.filter(r => r.overflowX).length, errored = rows.filter(r => r.error).length;
+  console.log(`${rows.length} puzzles, ${clipped} clipped, ${over} overflow sideways, ${errored} errored, card width ${widths.length ? `${Math.min(...widths)}..${Math.max(...widths)}` : "n/a"}`);
+  if (clipped || over || errored) process.exitCode = 1;
 } catch (e) { console.log("ERR", e); process.exitCode = 1; } finally { await cdp.close(); }

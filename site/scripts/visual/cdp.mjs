@@ -56,7 +56,7 @@ export const ready = ev => ev(`async () => { await document.fonts.ready; await P
 
 export const btn = t => `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(t)} && !b.disabled)`;
 // Lock in is the top bar's quiet button before the end step and the gold centre one at it.
-export const lockIn = ev => ev(`() => { const b = document.querySelector('.lock, .lock-centre'); if (b) b.click(); return !!b; }`);
+export const lockIn = ev => ev(`() => { const b = document.querySelector('.lock:not(:disabled), .lock-centre:not(:disabled)'); if (b) b.click(); return !!b; }`);
 export const click = (ev, t) => ev(`() => { const b = ${btn(t)}; if (b) b.click(); return !!b; }`);
 
 // spec: "all", a count N for the first N of the site's index.json, or a comma list of full puzzle IDs.
