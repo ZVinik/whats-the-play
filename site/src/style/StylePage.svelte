@@ -76,7 +76,7 @@
         {/each}
       </ul>
       {#if g.title === "Board sizing"}
-        <p class="text-note fine">The first puzzle on the list at the four check sizes, with the card widths fit.mjs would measure. Change a token above and the frames follow. Works under npm run dev only.</p>
+        <p class="text-note fine">The first puzzle on the list at the five check sizes, with the card widths fit.mjs would measure. Change a token above and the frames follow. Works under npm run dev only.</p>
         <Sizing />
       {/if}
     {/each}

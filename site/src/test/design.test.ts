@@ -200,7 +200,10 @@ describe("design tokens", () => {
   it("every Layout rules comment names a rule in the guide", () => {
     const name = (s: string) => s.replace(/\s*\([^()]*\)\.?$/, "").replace(/\.$/, "").trim();
     const guide = readFileSync("../docs/design-system.md", "utf8") as string;
-    const layout = guide.slice(guide.indexOf("### Layout rules"), guide.indexOf("## Enforced by tests"));
+    const from = guide.indexOf("### Layout rules"), to = guide.indexOf("## Enforced by tests");
+    expect(from).toBeGreaterThanOrEqual(0);
+    expect(to).toBeGreaterThanOrEqual(0);
+    const layout = guide.slice(from, to);
     const rules = [...layout.matchAll(/^\*\*(.+?)\*\*/gm)].map((m) => name(m[1]));
     const used = files.flatMap(([, text]) => [...text.matchAll(/Layout rules: "([^"]+)"/g)].map((m) => name(m[1])));
     expect(used.filter((n) => !rules.includes(n))).toEqual([]);

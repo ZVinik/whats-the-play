@@ -40,8 +40,10 @@
     </select>
   </div>
   <!-- `lock` is the visual scripts' hook (site/scripts/visual/cdp.mjs lockIn), not a style: keep it. -->
-  {#if early}<button type="button" class="btn quiet lock" title="Lock in your play so far. The rest of the turn isn't played." onclick={onlock}>Lock in now</button>
-  {:else}<span class="btn quiet lock-slot" aria-hidden="true">Lock in now</span>{/if}
+  <div class="btn-group">
+    {#if early}<button type="button" class="btn quiet lock" title="Lock in your play so far. The rest of the turn isn't played." onclick={onlock}>Lock in now</button>
+    {:else}<span class="btn quiet lock-slot" aria-hidden="true">Lock in now</span>{/if}
+  </div>
   {#if pending}
     <div class="confirm popover" role="alertdialog" aria-label="Going back">
       {#each pending.lines as line}<p>{line}</p>{/each}
@@ -54,14 +56,14 @@
 </div>
 
 <style>
-  /* Layout rules: "The play screen's actions have fixed places." Undo first, then the secondary group (Reset, Skip, Speed), at the right of the top bar. */
+  /* Layout rules: "The play screen's actions have fixed places." Undo first, then the secondary group (Reset, Skip, Speed), then a divider (a second .btn-group) and Lock in now, at the right of the top bar. */
   .controls {
     position: relative;
     display: flex;
     align-items: center;
     gap: var(--space-3);
   }
-  /* Layout rules: "The play screen's actions have fixed places." The hidden twin of Lock in now: same pieces and text, so same
+  /* Layout rules: "The play screen's actions have fixed places." The hidden twin of Lock in now: same pieces and text inside the same divider, so same
      width, and the bar's controls do not slide when the button leaves at the end step. A span, so it is no second Lock in. */
   .lock-slot {
     visibility: hidden;

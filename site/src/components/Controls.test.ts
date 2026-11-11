@@ -49,6 +49,20 @@ describe("Controls", () => {
     expect([...group.children].map((e) => e.tagName)).toEqual(["BUTTON", "BUTTON", "SELECT"]);
     expect(group.children[0].textContent).toBe("Reset");
     expect(group.previousElementSibling!.textContent).toBe("Undo");
-    expect(group.nextElementSibling!.textContent).toBe("Lock in now");
+  });
+
+  // Lock in now is irreversible, so a divider (the secondary group's look) sets it apart from Skip and Speed, hidden or not.
+  it("puts a divider before Lock in now, also when its slot is hidden", () => {
+    render(true);
+    const check = () => {
+      const [first, lockGroup] = target.querySelectorAll(".btn-group");
+      expect(lockGroup.previousElementSibling).toBe(first);
+      expect(lockGroup.textContent!.trim()).toBe("Lock in now");
+    };
+    check();
+    unmount(app);
+    target.remove();
+    render(false);
+    check();
   });
 });

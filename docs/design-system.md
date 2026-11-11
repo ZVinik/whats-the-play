@@ -13,7 +13,7 @@ This guide states the rules as they are now, each with a short reason where the 
 | board, card, hand or pile size | the Board sizing group in `site/src/tokens.css` | the style page's sizing panel |
 | a board, card or arrow's look | its component, using tokens only | the board in a puzzle |
 
-The style page is dev-only: `npm run dev` in `site/`, then `localhost:5173/style.html`. It shows every token and every piece in each state, draws `--card-max` as a real card, and has a board-sizing panel under the Board sizing tokens: the first puzzle's play screen in scaled iframes at the four check sizes (the list in `scripts/visual/baseline.mjs`), each captioned with the battlefield and hand card widths measured as `scripts/visual/fit.mjs` does. The panel works only under `npm run dev`: `vite preview` and the deployed site send `frame-ancestors 'none'`, so the frames stay blank there. The build never contains the page.
+The style page is dev-only: `npm run dev` in `site/`, then `localhost:5173/style.html`. It shows every token and every piece in each state, draws `--card-max` as a real card, and has a board-sizing panel under the Board sizing tokens: the first puzzle's play screen in scaled iframes at the five check sizes (the list in `scripts/visual/baseline.mjs`), each captioned with the battlefield and hand card widths measured as `scripts/visual/fit.mjs` does. The panel works only under `npm run dev`: `vite preview` and the deployed site send `frame-ancestors 'none'`, so the frames stay blank there. The build never contains the page.
 
 ## Files
 
@@ -48,7 +48,7 @@ Each token's purpose is in its comment in `tokens.css`; the style page shows its
 
 Spacing terms that stay literal, with their reasons: the `2px * 4` (the back rows' paddings; the scale has no 2px step yet), the 28.4px in `.side`'s `--w` (the centre hint's line plus 0.2px of slack) and the `7rem` in `.stack-cards`' `--w` (the rail's 10px gaps, the zones' 2px gaps and 10.5px labels and room for the stack's text, tuned as one). The last two are measured heights, not paddings.
 
-Browser floor: Board's `.side --w` uses CSS `round()`, which needs Chrome and Edge 125+, Firefox 118+, Safari 15.4+. An older browser drops the whole declaration, and cards fall back to Card's 6rem default.
+Browser floor: Board's `.side --w` uses CSS `round()`, which needs Chrome and Edge 125+, Firefox 118+, Safari 15.4+. `--w` is an unregistered custom property, so an older browser keeps the declaration and Card's `var(--w, 6rem)` substitutes an invalid value: the 6rem fallback is not used, and the card's width and `--h` become invalid. Battlefield cards lose their size.
 
 Add a token by naming it for its role (not its colour), giving it a same-line purpose comment, and putting it under the right heading. The style page test fails until it has a sample there.
 
@@ -113,10 +113,10 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - The primary action sits at the bottom of the rail.
 - The instruction and its answers (Choose nothing, Confirm) stay on the centre line.
 - The end-step Lock in sits on the centre line, and it is the only Lock in at the end step; before the end step, Lock in now sits in the top bar's controls.
-- Undo first, then the secondary group (Reset, Skip, Speed), at the right of the top bar.
-- The top bar's controls hold still between steps: when Lock in now hides at the end step, its slot stays (invisible, not focusable), so Undo, Reset, Skip and Speed do not move.
+- Undo first, then the secondary group (Reset, Skip, Speed), then a divider and Lock in now, at the right of the top bar: the irreversible early lock sits apart from Skip and Speed.
+- The top bar's controls hold still between steps: when Lock in now hides at the end step, its slot stays (invisible, not focusable), so Undo, Reset, Skip and Speed do not move; the slot carries the divider too.
 
-**Cards stay as big as the play screen's.** The play screen's card size is the baseline. New views (the Reveal, anything later) keep cards that big where they can, and any view that must shrink them is measured and shown to the user before it lands.
+**Cards stay as big as the play screen's.** The play screen's card size is the baseline (the user is happy with its look and card sizing). New views (the Reveal, anything later) keep cards that big where they can, and any view that must shrink them is measured and shown to the user before it lands.
 
 **Layout holds still.**
 - A board's size and layout never change while it is on screen, only when the window does, and card size stays as stable as possible.
