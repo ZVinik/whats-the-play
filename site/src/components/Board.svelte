@@ -1008,8 +1008,11 @@
     flex-direction: column;
     min-width: 0;
   }
+  /* The Reveal's joined board gets --box as an exact splitWidth (x.9px), a split board's --width from bind:clientWidth,
+     which rounds. Rounding the box too keeps the card width, so every row's height, the same across a split. Play has
+     no --box and a whole-pixel --width: unchanged. */
   .side {
-    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((var(--room) - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), round(var(--box, var(--width)), 1px)) / var(--cols)), calc((var(--room) - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1430,11 +1433,13 @@
     padding-top: 6px;
   }
   /* Never taller than the room the piles leave (min-height 0), so a deep stack overhangs the piles below rather than
-     moving them. */
+     moving them. min-height alone doesn't do that: the rail sits in an auto-height grid row, so the stack's own height
+     would still size it. contain: size takes the content out of that sizing. */
   .middle {
     position: relative;
     flex: 1;
     min-height: 0;
+    contain: size;
     display: flex;
     align-items: center;
     justify-content: center;

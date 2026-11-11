@@ -27,6 +27,7 @@ const SNAP = `() => {
     heads: boards.map(b => b.querySelector('h2')?.textContent),
     boards: boards.map(r), head: boards.map(b => r(b.querySelector('.board-head'))), caps: boards.map(b => r(b.querySelector('.captions'))),
     side: document.querySelector('.side-col') ? r(document.querySelector('.side-col')) : null,
+    boardsH: document.querySelector('.boards') ? Math.round(document.querySelector('.boards').getBoundingClientRect().height) : null,
     table: document.querySelector('.decisions') ? Math.round(document.querySelector('.decisions').getBoundingClientRect().height) : null,
     stage: document.querySelector('.stage')?.clientWidth,
     cards: bs.map(b => { const o = {}; b.querySelectorAll('[data-card]').forEach(e => { let k = (e.matches('${BF}') ? 'bf' : e.closest('.hand') ? 'hand' : e.closest('.backs') ? 'opphand' : e.closest('.lane') ? 'lane' : e.closest('.stack') ? 'stack' : e.closest('.zone-list') ? 'zone' : 'other') + ':' + e.dataset.card, j = 0; while (o[k + '/' + j] !== undefined) j++; o[k + '/' + j] = Math.round(parseFloat(getComputedStyle(e.querySelector(".face") ?? e).width) * 10) / 10; }); return o; }),
@@ -69,7 +70,11 @@ try {
     const S = P.stops;
     for (let i = 1; i < S.length; i++) {
       const a = S[i - 1], b = S[i], at = `stop ${i - 1}->${i}`;
-      if (JSON.stringify(a.side) !== JSON.stringify(b.side)) P.fails.push(`${at} side column ${JSON.stringify(a.side)} -> ${JSON.stringify(b.side)}`);
+      // The side column's x, y and width never change. Its height follows the boards column (the graph runs beside both
+      // boards when stacked), so it may change only where the board count does on a stacked layout, and then equals it.
+      const grows = a.n !== b.n && (a.stacked || b.stacked);
+      const same = a.side && b.side && a.side[0] === b.side[0] && a.side[1] === b.side[1] && a.side[2] === b.side[2] && (a.side[3] === b.side[3] || (grows && b.side[3] === b.boardsH));
+      if (!same && JSON.stringify(a.side) !== JSON.stringify(b.side)) P.fails.push(`${at} side column ${JSON.stringify(a.side)} -> ${JSON.stringify(b.side)}`);
       // The decision table's height never changes while the Reveal plays, whether the boards are joined or split.
       if (a.table !== b.table) P.fails.push(`${at} table height ${a.table} -> ${b.table}`);
       if (a.n !== b.n) continue;

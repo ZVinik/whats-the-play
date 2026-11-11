@@ -106,11 +106,11 @@ Moved here from `docs/workflow.md`; the dates and reasons are the user's.
 
 **The board as it stood at the end of plan 4b-2 is the baseline (user, 2026-11-06).** The user is happy with its look and card sizing. New views (the Reveal, anything later) keep cards that big where they can, and any view that must shrink them is measured and shown to the user before it lands.
 
-**Layout holds still too (user, 2026-11-06, on the Reveal).**
+**Layout holds still too.**
 - A board's size and layout never change while it is on screen, only when the window does, and card size stays as stable as possible.
 - The one exception the user chose: the Reveal's board splits into two side by side where the lines differ and merges back where they meet, with play-size cards when joined and smaller ones when split ("big when joined").
 - Two lines are compared side by side (as in the Reveal's mockup). Room no card uses (a rail of piles, empty table) is what goes first to make that fit.
-- The hover preview and the note sit in a side column that never moves.
+- The hover preview and the note sit in a side column whose position and width never change. Side by side, its height never changes either. Stacked, it grows and shrinks with the boards column at a split or merge, because the graph runs beside both boards.
 
 **The Reveal's joined board takes the split boards' size (user, 2026-11-09; replaces "big when joined").**
 - The joined "Both of you" board fills exactly the box the two split boards take side by side: their combined width and their height (the user's red outline on HOB-009 at the combat damage stop). So the page doesn't change size when the lines split or merge, and the decision table under the boards stays where it is instead of scrolling in and out of view.

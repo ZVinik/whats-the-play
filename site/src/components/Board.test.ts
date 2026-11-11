@@ -2014,3 +2014,16 @@ describe("your hand's size", () => {
     expect(style).toMatch(/\.hand \.fan \+ \.apart\s*\{[^}]*margin-left:\s*calc\(var\(--m\) \+ 0\.8rem\)/);
   });
 });
+
+// The Reveal holds still at a split: the joined board's --box is Reveal's exact splitWidth, while a split board's --width
+// comes from bind:clientWidth, which rounds. Rounding the box the same way keeps the card width (and every row's height)
+// identical across a split. And a deep stack must not size the rail's auto-height row, or a stacked board grows.
+describe("the Reveal holds still", () => {
+  const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+  it("rounds the joined board's --box to whole pixels, as clientWidth rounds a split board's width", () => {
+    expect(style).toMatch(/\.side\s*\{\s*--w:[^;]*min\(var\(--width\), round\(var\(--box, var\(--width\)\), 1px\)\)/);
+  });
+  it("keeps the stack out of the rail's row height", () => {
+    expect(style).toMatch(/\.middle\s*\{[^}]*contain:\s*size;/);
+  });
+});
