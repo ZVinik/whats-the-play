@@ -43,7 +43,7 @@
   - Looks reuse existing pieces: `.h-section.score`, `.text-note`, `.pill`, `.pill.outline`, `.verdict`, `.chip`, `.data-table`, `.h-display.board` and `.panel.snug`. **No new piece is expected.** If one is needed, it goes in `app.css` and on the style page, and the report says why.
 - **Placement rules:** each new placement is a current rule in `docs/design-system.md`'s Layout rules, and its CSS carries `/* Layout rules: "…" */` naming it. `design.test.ts`'s "every Layout rules comment names a rule in the guide" enforces the match.
 - **Spacing:** touched declarations use `--space-*` where a step matches. Each touched file's count in `SPACING_PENDING` (`site/src/test/design.test.ts` ~line 155) is lowered to its new count, and no count goes up.
-- **Layout holds still:** nothing moves between beats. The band's height is fixed (one line), and its content depends only on the puzzle and the locked-in line, never on the beat. `reveal.mjs` passes at every size at Gate A.
+- **Layout holds still:** nothing moves between beats. The band's height is fixed (one line), and its content depends only on the puzzle and the locked-in line, never on the beat. `reveal.mjs` passes at every size in the full run before the final review.
 - **Wording:** every grading label (`LABEL` in Comparison), reason (`row.why`), timing note (`whereElse`), notice and end-state row stays, with the same words.
 - **CSP `style-src 'self'`:** no inline `style=`.
 - **Tests:** synthetic fixtures only (`site/src/test/fixture.ts`, set `TST`).
@@ -53,7 +53,7 @@
 
 ## Review Focus
 
-1. **The height budget missing the band.** If `--score-band` isn't in the `--chrome` Board subtracts, a height-limited Reveal board runs off the window by the band's height. Task 1 pins `--chrome` in a source test. Gate A's `reveal.mjs` runs at 1280×720 and 1000×900.
+1. **The height budget missing the band.** If `--score-band` isn't in the `--chrome` Board subtracts, a height-limited Reveal board runs off the window by the band's height. Task 1 pins `--chrome` in a source test. Gate A's `reveal.mjs` runs at 1280×720 and 1000×900, and the full run at the end covers all 43.
 2. **The graph's panel no longer level with the boards' tables.** The legend's band is `--chrome` today. With the band inside `--chrome`, the graph's head must use the head-and-captions height alone (`--heads`). Task 1 pins it, and the Gate A screenshots check it by eye.
 3. **A denominator you can't read off the table.** Rows that show Same but don't count are an inert trigger order, or a held row where both sides held nothing. So are Noted rows and rows after a different attack. Each one carries the "Not counted" tag (Task 2's tests), so the count of untagged Same and Different rows is the score's Y.
 4. **Long text in a row.** A trigger with many lines, or the held row's "Couldn't price: …" list, must wrap inside its cell, with no sideways scroll and no clamping. Task 2 pins the CSS. Gate B checks HOB-009 at 1000×900.
@@ -64,10 +64,11 @@
 ## Gate 0 (controller, before Task 1): the 5b baseline
 
 Build `main` at `96ae183` (`cd site && npm run build && npx vite preview --port 4180`). Run serially, one Edge lane, into `.superpowers/sdd/2026-11-11-plan-5c-results/baseline/`. 5b's `gateE/run.sh` is the pattern.
-- `node scripts/visual/baseline.mjs <ledger>/baseline/shots` (4 puzzles, four sizes).
-- `node scripts/visual/reveal.mjs <ledger>/baseline/reveal r-<w>x<h> <w> <h> 1 all 0` at 2000×1064, 1600×1000, 1280×720, 1000×900 and 2560×1440. Its result JSONs hold each puzzle's split and joined card widths: the "before" numbers for Gate A.
+Targeted, not full (user, 2026-11-11: one full run per plan this size, at the end):
+- `node scripts/visual/baseline.mjs <ledger>/baseline/shots 4` (4 puzzles, four sizes): the "before" shots for both gates.
+- `node scripts/visual/reveal.mjs <ledger>/baseline/reveal r-<w>x<h> <w> <h> 1 HOB-001,HOB-009,HOB-003 0` at 1600×1000, 1280×720 and 1000×900 (two height-limited sizes and a wide control). Its result JSONs hold each puzzle's split and joined card widths: the "before" numbers for Gate A.
 
-Record the run and the median card widths per size in the ledger. If the 5b ledger's `gateE/reveal` was taken at a commit whose `site/src` matches `96ae183`, it may be reused instead; say so in the ledger.
+Record the runs and the card widths in the ledger.
 
 ## Task 1: The score band
 
@@ -137,8 +138,8 @@ Record the run and the median card widths per size in the ledger. If the 5b ledg
 
 ## Gate A (controller): what the band costs, and the user's look
 
-- Rebuild, then run `reveal.mjs` at the five Gate 0 sizes on all 43, serially. 0 failures required.
-- Print a table per size: median and minimum split and joined card width, before (Gate 0) and after, and the change in px and %. Expected: no change at 2000×1064, 1600×1000 and 2560×1440 if those are width-limited; at most the band's height's share at 1280×720 and 1000×900.
+- Rebuild, then run `reveal.mjs` on Gate 0's three puzzles and three sizes. 0 failures required.
+- Print a table per puzzle and size: split and joined card width, before (Gate 0) and after, and the change in px and %. Expected: no change at 1600×1000 if it is width-limited; at most the band's height's share at 1280×720 and 1000×900.
 - Send the user the Step 6 shots and the table. **STOP.** The user okays the shrink and the copy, or rules: a smaller `--score-band` or shorter copy are token and copy edits. Recommend a new chat after this gate.
 
 ## Task 2: Decisions as rows
@@ -213,8 +214,8 @@ Bundled with Task 2: one implementer, one review. They are both small and both u
 ## Gate B (controller): rows checked in chat, then the user's look
 
 - **The table in chat first** (docs/workflow.md: real two-sided lines). Play HOB-009 and HOB-001 on a line that differs from the expert's: at least one Different row, one Only row, and for HOB-009 a moved play. For each, print the rendered table from the page's DOM as Step | You | Expert | Result. Check each row against `compare`'s rows: same reasons, same labels, a tag on exactly the uncounted rows, and untagged graded rows adding up to the score.
-- Rebuild. Run `baseline.mjs` (4 puzzles, four sizes) into `<ledger>/gateB/`, and `reveal.mjs` on HOB-001, HOB-009 and one control at 1600×1000 and 1000×900. Both must pass.
-- Send the user the shots beside Gate 0's. **STOP** for the user's look.
+- Rebuild. Run `baseline.mjs` (4 puzzles, four sizes) into `<ledger>/gateB/`, and send the user the shots beside Gate 0's. **STOP** for the user's look.
+- **The plan's one full run**, after the user's look and any fixes, before the final review: `reveal.mjs` on all 43 at 2000×1064, 1600×1000, 1280×720, 1000×900 and 2560×1440, serially (one Edge lane; 5b's `gateE/run.sh` is the pattern). 0 failures required. The play screen isn't touched, so `fit.mjs` and `stability.mjs` don't run.
 
 ## Final review, joint review, PR
 
