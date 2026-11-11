@@ -173,6 +173,26 @@ describe("palette", () => {
     for (const fg of ["--glow", "--atk", "--board-arrow", "--card-bad", "--board-pay", "--board-highlight", "--action-ring", "--board-focus"]) pair(fg, "--board-felt", 3);
   });
 
+  it("a puzzle tile is a light panel with readable ink and a forest hover", () => {
+    const tile = ruleBody(appCss, ".tile");
+    expect(tile).toMatch(/background:\s*var\(--panel\)/);
+    expect(tile).toMatch(/color:\s*var\(--ink\)/);
+    expect(tile).toMatch(/border:\s*1px solid var\(--line-strong\)/);
+    expect(tile).not.toMatch(/box-shadow/);
+    expect(ruleBody(appCss, ".tile:hover")).toMatch(/border-color:\s*var\(--tile-hover\)/);
+    expect(["--base-ivory", "--base-ivory-2", "--base-ivory-3", "--base-ivory-4"].map(resolve)).toContain(resolve("--panel"));
+    pair("--ink", "--panel", 4.5);
+    expect(resolve("--tile-hover")).toBe(resolve("--base-forest"));
+    for (const gone of ["--tile-fill", "--tile-line", "--tile-shade"]) expect(decls.has(gone), gone).toBe(false);
+  });
+
+  it("the board's shadow and warmth come from the base palette", () => {
+    expect(decls.get("--board-drop")).toMatch(/--base-ink\) 13%/);
+    expect(decls.get("--board-inner-shade")).toMatch(/--base-black\) 30%/);
+    expect(decls.get("--board-warmth")).toMatch(/--base-candle\) 15%/);
+    expect(resolve("--base-candle")).toBe("#D9A55C");
+  });
+
   it("PALETTE_PENDING is empty", () => {
     expect(PALETTE_PENDING).toEqual([]);
   });

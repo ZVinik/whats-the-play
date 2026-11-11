@@ -34,6 +34,7 @@
   --base-coral: #ff7a52; /* coral for attack arrows, apart from the attacker red */
   --base-crimson: #e45892; /* crimson magenta, 3.5:1 on forest: a card that cannot be chosen */
   --base-black: #000; /* black, the shadows' only colour */
+  --base-candle: #d9a55c; /* candle: the warm light on the board's midline, never a meaning */
   --base-white: #fff; /* white, for text on dark fills */
 
   /* Page and panels */
@@ -84,10 +85,8 @@
   --graph-hover-fill: var(--base-ink); /* hover pill fill, shown at low opacity */
   --shadow-solid: var(--base-black); /* shadow under the hover card preview, and the dark behind a card or pile */
 
-  /* Puzzle tiles: forest felt, flat */
-  --tile-fill: var(--base-forest); /* the tile's fill */
-  --tile-line: color-mix(in srgb, var(--base-black) 20%, transparent); /* tile border */
-  --tile-shade: color-mix(in srgb, var(--base-black) 27%, transparent); /* inner shade at the tile's edge */
+  /* Puzzle tiles: light panels (fill --panel, text --ink, border --line-strong) */
+  --tile-hover: var(--base-forest); /* a puzzle tile's border under the pointer */
 
   /* Combat states */
   --atk: var(--base-red-bright); /* attacking creatures, a picked card and the chevron */
@@ -121,8 +120,10 @@
 
   /* Board: the table and its game objects. The board has its own roles and never reads a page role. */
   --board-felt: var(--base-forest); /* the table's flat forest green, under the lighting layers */
-  --board-warmth: color-mix(in srgb, var(--base-ivory) 12%, transparent); /* warm light on the battlefield's midline */
+  --board-warmth: color-mix(in srgb, var(--base-candle) 15%, transparent); /* warm light on the battlefield's midline */
   --board-vignette: color-mix(in srgb, var(--base-black) 19%, transparent); /* dark falloff toward the table's edge */
+  --board-drop: color-mix(in srgb, var(--base-ink) 13%, transparent); /* the soft shadow the table casts on the page */
+  --board-inner-shade: color-mix(in srgb, var(--base-black) 30%, transparent); /* the table's inner darkening toward its edge */
   --board-rim: color-mix(in srgb, var(--base-ivory) 6%, transparent); /* hairline inside the table's edge */
   --board-text: var(--base-ivory); /* the board's default text */
   --board-focus: var(--base-ivory); /* the focus ring inside the table: slate is 1.7:1 on forest */

@@ -995,7 +995,7 @@
       var(--board-felt);
     color: var(--board-text);
     isolation: isolate;
-    box-shadow: inset 0 0 0 1px var(--board-rim), inset 0 0 90px var(--shadow), 0 18px 50px var(--shadow-solid);
+    box-shadow: inset 0 0 0 1px var(--board-rim), inset 0 0 60px var(--board-inner-shade), 0 1px 2px var(--board-drop), 0 6px 18px var(--board-drop);
     user-select: none;
   }
   /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest
@@ -1423,9 +1423,9 @@
     top: 50%;
     z-index: -1;
     width: var(--width);
-    height: calc((var(--room) - var(--chrome, 0px)) / 3);
+    height: calc((var(--room) - var(--chrome, 0px)) * 0.68);
     translate: -50% -50%;
-    background: radial-gradient(ellipse at 50% 50%, var(--board-warmth), transparent 72%);
+    background: radial-gradient(closest-side, var(--board-warmth), transparent);
     pointer-events: none;
   }
   /* In combat the fights fill the strip's middle, so the hint moves to its right end, clear of a stepping attacker. */

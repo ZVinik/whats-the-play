@@ -2075,9 +2075,17 @@ describe("the table's look", () => {
     expect(body(String.raw`\.main`)).not.toMatch(/isolation/);
   });
 
+  it("the table's shadow is soft and made of board roles", () => {
+    const table = body(String.raw`\.table`);
+    expect(table).toMatch(/inset 0 0 60px var\(--board-inner-shade\)/);
+    expect(table).toMatch(/0 1px 2px var\(--board-drop\), 0 6px 18px var\(--board-drop\)/);
+    expect(table).not.toMatch(/--shadow/);
+  });
+
   it("the centre glow sits on the battlefield's midline", () => {
     const glow = body(String.raw`\.centre::after`);
-    expect(glow).toMatch(/radial-gradient\(ellipse at 50% 50%, var\(--board-warmth\)/);
+    expect(glow).toMatch(/radial-gradient\(closest-side, var\(--board-warmth\), transparent\)/);
+    expect(glow).toMatch(/height:\s*calc\(\(var\(--room\) - var\(--chrome, 0px\)\) \* 0\.68\)/);
     expect(glow).toMatch(/z-index:\s*-1/);
     expect(glow).toMatch(/pointer-events:\s*none/);
     expect(glow).toMatch(/width:\s*var\(--width\)/);
