@@ -849,7 +849,7 @@
   .arena {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 18rem;
+    grid-template-columns: minmax(0, 1fr) var(--side-col);
     gap: 12px;
     align-items: start;
   }
@@ -861,9 +861,9 @@
      top, the stack, yours at the bottom, all from the window alone. Its width is the stack card's or the buttons' (COUNT_W),
      whichever is wider: Reveal's TS mirrors it (`lane`) with the 8px gap and the 6px side padding. Change them together. */
   .compact .table {
-    --pile: clamp(2.4rem, 6.5vh, 4.6rem);
+    --pile: clamp(var(--split-pile-min), var(--split-pile-fill), var(--split-pile-max));
     --stack-w: calc(var(--pile) * 0.9);
-    --lane: max(var(--stack-w), 4.6rem);
+    --lane: max(var(--stack-w), var(--count-w));
     grid-template-columns: minmax(0, 1fr) var(--lane);
     gap: 0 8px;
     padding: 6px 6px 8px;
@@ -976,8 +976,8 @@
     box-sizing: border-box;
     display: grid;
     /* The piles take their size from the window, like your hand, so the rail is three of them wide. */
-    --pile: clamp(3.1rem, 9vh, 6.5rem);
-    grid-template-columns: minmax(0, 1fr) max(9.5rem, calc(3 * var(--pile) + 16px));
+    --pile: clamp(var(--pile-min), var(--pile-fill), var(--pile-max));
+    grid-template-columns: minmax(0, 1fr) max(var(--rail-min), calc(3 * var(--pile) + 16px));
     gap: 0 12px;
     padding: 6px 14px 8px;
     border-radius: 14px;
@@ -997,14 +997,14 @@
      from the window alone, as in Arena, and its row (--hand-row) is the 62% of the card that shows above the table's
      edge (name, art and type line; the hover preview shows the rest), with .bottom's and .hand's padding. */
   .main {
-    --hand: clamp(3.5rem, 10vh, 6.75rem);
+    --hand: clamp(var(--hand-min), var(--hand-fill), var(--hand-max));
     --hand-row: calc(var(--hand) * 680 / 488 * 0.62 + 0.4rem + 4px);
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
   .side {
-    --w: max(2.5rem, min(var(--card-max), calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - var(--topbar) - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - var(--topbar) - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1555,10 +1555,10 @@
   /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
   /* Sized from the piles, as the rail is, so the stack fills most of the rail's width like the preview does, but no
      wider than lets two items and their text (1.56 card widths and about 3.2rem) fit the rail's middle, which is the
-     window's height less the top bar, a Reveal's --chrome, the paddings and gaps, the phase button and two zones (16.75rem and
+     window's height less the top bar, a Reveal's --chrome, the paddings and gaps, the phase button and two zones (the action box and 8.25rem, and
      2.79 piles). Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
   .stack-cards {
-    --w: min(calc(var(--pile) * 2.4), calc((100vh - var(--chrome, 0px) - var(--topbar) - 16.75rem - var(--pile) * 2.79) / 1.56));
+    --w: min(calc(var(--pile) * 2.4), calc((100vh - var(--chrome, 0px) - var(--topbar) - var(--action-box) - 8.25rem - var(--pile) * 2.79) / 1.56));
     --h: calc(var(--w) * 680 / 488);
     --step: calc(var(--w) * 0.165);
     position: relative;
@@ -1611,7 +1611,7 @@
     padding-bottom: 6px;
     /* One height whatever it holds (Continue on three lines, Attack and No attack, Other actions, nothing), so the zones
        above it never move between frames. Its content hangs from the bottom, where the button always sat. */
-    height: 8.5rem;
+    height: var(--action-box);
   }
   /* On the midline where the hint sits, out of flow so appearing never moves a card. At the end of the turn it is all
      there is to do, so it is the phase button's gold, larger, and pulses. */

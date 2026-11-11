@@ -8,11 +8,12 @@ This guide states the rules as they are now, each with a short reason where the 
 
 | To change | Edit | See it |
 |---|---|---|
-| a colour, a size, a font, a radius | its token in `site/src/tokens.css` | the style page |
+| a colour, a font, a radius, a text size | its token in `site/src/tokens.css` | the style page |
 | how a button, pill, chip, popover or other piece looks | its class in `site/src/app.css` | the style page |
+| board, card, hand or pile size | the Board sizing group in `site/src/tokens.css` | the style page's sizing panel |
 | a board, card or arrow's look | its component, using tokens only | the board in a puzzle |
 
-The style page is dev-only: `npm run dev` in `site/`, then `localhost:5173/style.html`. It shows every token and every piece in each state, draws `--card-max` as a real card, and ends with a board-sizing panel: the first puzzle's play screen in scaled iframes at the four check sizes (the list in `scripts/visual/baseline.mjs`), each captioned with the battlefield and hand card widths measured as `scripts/visual/fit.mjs` does. The panel works only under `npm run dev`: `vite preview` and the deployed site send `frame-ancestors 'none'`, so the frames stay blank there. The build never contains the page.
+The style page is dev-only: `npm run dev` in `site/`, then `localhost:5173/style.html`. It shows every token and every piece in each state, draws `--card-max` as a real card, and has a board-sizing panel under the Board sizing tokens: the first puzzle's play screen in scaled iframes at the four check sizes (the list in `scripts/visual/baseline.mjs`), each captioned with the battlefield and hand card widths measured as `scripts/visual/fit.mjs` does. The panel works only under `npm run dev`: `vite preview` and the deployed site send `frame-ancestors 'none'`, so the frames stay blank there. The build never contains the page.
 
 ## Files
 
@@ -43,7 +44,7 @@ Each token's purpose is in its comment in `tokens.css`; the style page shows its
 | Cards | `--card-hover-glow` `--card-playable-ring` `--card-bad` `--card-count-bg` `--card-count-ink` `--card-text-bg` `--card-text-edge` `--card-text-ink` `--card-mark-ink` `--card-pt-fill` `--card-hurt-fill` `--card-hit` | card states, count pill, text-only face, badges, the hit flash |
 | Type | `--font-ui` `--text-badge` `--text-caption` `--text-meta` `--text-legal` `--text-log` `--text-control` `--text-body` `--text-subhead` `--text-score` `--text-title` `--text-heading` | the UI font and the type scale |
 | Shape | `--radius-sm` `--radius-md` `--radius-lg` `--radius-xl` `--radius-pill` | corner radii, small to full |
-| Sizes | `--card-max` | the largest a battlefield card grows to |
+| Board sizing | `--card-max` `--card-min` `--hand-min` `--hand-fill` `--hand-max` `--pile-min` `--pile-fill` `--pile-max` `--rail-min` `--split-pile-min` `--split-pile-fill` `--split-pile-max` `--count-w` `--side-col` `--side-col-narrow` `--topbar` `--action-box` | every board and card size: cards, hand, piles, the rail, the side column, the top bar. A clamp is three tokens (min, fill, max) so Reveal's TS reads plain numbers. Proportions of a card inside Board's `fit` (`EDGE`, `BAND`, `680 / 488`, the `0.62` hand show) stay literal: they are shapes, not sizes |
 
 Add a token by naming it for its role (not its colour), giving it a same-line purpose comment, and putting it under the right heading. The style page test fails until it has a sample there.
 

@@ -7,7 +7,7 @@ import { SPEEDS, type Speed } from "../lib/play";
 import { beatOf, LOCKED, MATCHED, MERGED, SPLIT, timeline, UNTIMED } from "../lib/reveal";
 import { start, type Walk } from "../lib/walk";
 import { card, fixture, info, movedPlay, node, puzzle, view } from "../test/fixture";
-import Reveal, { clip, FLOOR, lane, NARROW, SIDE, splitWidth, stacks } from "./Reveal.svelte";
+import Reveal, { clip, FLOOR, lane, NARROW, rail, SIDE, splitWidth, stacks } from "./Reveal.svelte";
 import source from "./Reveal.svelte?raw";
 import branches from "./Branches.svelte?raw";
 
@@ -388,7 +388,7 @@ describe("Reveal", () => {
   it("up to 1200px the graph stays in a narrow right column: two stage columns, no band, the preview hangs left", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
     const narrow = style.slice(style.indexOf("@media (max-width: 1200px)"));
-    expect(narrow).toMatch(/\.stage\s*{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) 14rem/);
+    expect(narrow).toMatch(/\.stage\s*{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) var\(--side-col-narrow\)/);
     expect(narrow).not.toMatch(/order:\s*-1/);
     expect(narrow).not.toMatch(/height:\s*9rem/);
     expect(narrow).not.toMatch(/flex-direction:\s*row/);
@@ -465,5 +465,24 @@ describe("Reveal, the joined board's box", () => {
 
   it("a split board's width is what stacks() judges", () => {
     expect(splitWidth(1000, 800, true)).toBe((1000 - SIDE - 2 * 12) / 2 - 12 - lane(800));
+  });
+});
+
+// Pinned before the sizes moved into tokens.css: the stack decision must hold through the move.
+describe("Reveal, the stack decision is unchanged", () => {
+  it("rail, lane, SIDE and NARROW at three window heights", () => {
+    expect([SIDE, NARROW]).toEqual([288, 224]);
+    expect([720, 900, 1064].map(rail)).toEqual([222.39999999999998, 271, 315.28000000000003]);
+    expect([720, 900, 1064].map(lane)).toEqual([81.6, 81.6, 81.6]);
+  });
+
+  it("stacks at four widths and three heights, wide and narrow", () => {
+    const got = [1000, 1280, 1600, 2000].map((w) => [720, 900, 1064].map((vh) => [stacks(w, vh), stacks(w, vh, false)]));
+    expect(got).toEqual([
+      [[false, true], [false, true], [false, true]],
+      [[true, true], [false, true], [false, true]],
+      [[true, true], [true, true], [false, true]],
+      [[true, true], [true, true], [false, true]],
+    ]);
   });
 });

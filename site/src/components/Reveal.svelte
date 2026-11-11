@@ -1,20 +1,27 @@
 <script lang="ts" module>
-  // The size floor's layout constants mirror CSS. Change them together.
-  // - GAP: .stage's and .boards' gap. SIDE: the side column (18rem, as Board's log column in play). NARROW: the same column
-  //   up to 1200px (14rem: the graph's 200px plus its scroller's border and scrollbar; the legend, nowrap, needs ~210px).
+  import { size } from "../lib/tokens";
+  // The size floor's layout constants mirror CSS. Every size comes from tokens.css's Board sizing group, so only the formulas
+  // are kept in step with Board's.
+  // - GAP: .stage's and .boards' gap. SIDE: the side column (--side-col, as Board's log column in play). NARROW: the same column
+  //   up to 1200px (--side-col-narrow; the legend, nowrap, needs ~210px).
   // - rail: Board's play rail (.table's rail column and its --pile clamp, plus the 12px column gap), at a window `vh` px tall.
   // - lane: Board's `.compact .table` lane (--lane: the wider of the stack card, 0.9 of its --pile clamp, and the count buttons,
-  //   COUNT_W = 4.6rem, plus its 8px gap).
+  //   COUNT_W, plus its 8px gap).
   // - PLAY_PAD and SPLIT_PAD: the .table side padding of a play board (2 x 14px) and of a split one (2 x 6px).
   const REM = 16;
+  // A token's px at a window `vh` tall: the clamps' fill is a share of the window height, the rest are rem.
+  const px = (name: string, vh = 0) => {
+    const { n, unit } = size(name);
+    return unit === "rem" ? n * REM : unit === "vh" ? (vh * n) / 100 : n;
+  };
   const clamp = (lo: number, x: number, hi: number) => Math.min(hi, Math.max(lo, x));
   export const GAP = 12;
-  export const SIDE = 18 * REM;
-  export const NARROW = 14 * REM;
+  export const SIDE = px("--side-col");
+  export const NARROW = px("--side-col-narrow");
   const PLAY_PAD = 2 * 14, SPLIT_PAD = 2 * 6;
-  export const rail = (vh: number) => Math.max(9.5 * REM, 3 * clamp(3.1 * REM, (vh * 9) / 100, 6.5 * REM) + 16) + 12;
-  const COUNT_W = 4.6 * REM;
-  export const lane = (vh: number) => Math.max(0.9 * clamp(2.4 * REM, (vh * 6.5) / 100, 4.6 * REM), COUNT_W) + 8;
+  export const rail = (vh: number) => Math.max(px("--rail-min"), 3 * clamp(px("--pile-min"), px("--pile-fill", vh), px("--pile-max")) + 16) + 12;
+  const COUNT_W = px("--count-w");
+  export const lane = (vh: number) => Math.max(0.9 * clamp(px("--split-pile-min"), px("--split-pile-fill", vh), px("--split-pile-max")), COUNT_W) + 8;
   // Side by side, a board's cards must be at least FLOOR times the width of a stacked board's (docs/workflow.md, "Card
   // size"): below that the boards stack and keep the play size. Both widths are caps from the window alone, measured on
   // .stage, so the choice never changes with a beat. `wide` is the window above 1200px; the side column sits right of the
@@ -204,7 +211,7 @@
   /* The same two columns as Board's .arena: the boards, then the side column where play has its log. */
   .stage {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 18rem;
+    grid-template-columns: minmax(0, 1fr) var(--side-col);
     gap: 12px;
     align-items: start;
     /* The head and the captions sit above a board, so its table fits the window under them: Board takes --chrome off the
@@ -298,7 +305,7 @@
      preview keeps pointer-events: none so a card under it never flickers. Last, so it wins over the rules above. */
   @media (max-width: 1200px) {
     .stage {
-      grid-template-columns: minmax(0, 1fr) 14rem;
+      grid-template-columns: minmax(0, 1fr) var(--side-col-narrow);
     }
     .side-col {
       z-index: 20;

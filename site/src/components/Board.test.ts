@@ -135,10 +135,8 @@ describe("Board", () => {
     expect(styles).toMatch(/\.topbar\s*\{[^}]*height: calc\(var\(--topbar\) - 12px\);/);
     expect([...target.querySelector(".notice")!.classList]).toEqual(expect.arrayContaining(["text-note", "one-line"]));
     expect(appCss).toMatch(/\.text-note\.one-line\s*\{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
-    // Task 3b turns the hand's 3.5rem minimum into a token; strip it until then.
-    const rest = styles.replace("clamp(3.5rem,", "");
-    expect(rest).not.toContain("3.5rem");
-    expect(rest).not.toContain("20.25rem");
+    expect(styles).not.toContain("3.5rem");
+    expect(styles).not.toContain("20.25rem");
   });
 
   it("names the choice in the prompt", () => {
@@ -1996,7 +1994,7 @@ describe("Board in a Reveal's window", () => {
   // .stack-cards 192px, taller than the 177px of rail the table's chrome-reduced height left it, and an auto-height row
   // grows to its rail's content. The stack's width cap assumed a window-tall table, so it must take --chrome off too.
   it("the stack's card width takes --chrome off the window height, as the table does", () => {
-    expect(style).toMatch(/\.stack-cards\s*\{[^}]*100vh - var\(--chrome, 0px\) - var\(--topbar\) - 16\.75rem/);
+    expect(style).toMatch(/\.stack-cards\s*\{[^}]*100vh - var\(--chrome, 0px\) - var\(--topbar\) - var\(--action-box\) - 8\.25rem/);
   });
   it("a split board's table is as tall as its rows, and its stack is centred between the piles", () => {
     expect(style).toMatch(/\.compact \.table\s*\{[^}]*min-height:\s*0/);

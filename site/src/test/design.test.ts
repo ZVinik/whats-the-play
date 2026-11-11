@@ -123,6 +123,18 @@ describe("design tokens", () => {
   });
 
   // A token's name says what it is; the comment says what it is for, so a later palette change knows what it touches.
+  it("board sizes come only from the Board sizing group", () => {
+    const styles = (name: string) => {
+      const text = files.find(([path]) => path.endsWith(name))![1];
+      return text.slice(text.indexOf("<style>"));
+    };
+    const script = files.find(([path]) => path.endsWith("/Reveal.svelte"))![1].split("</script>")[0];
+    for (const name of ["/Board.svelte", "/Reveal.svelte"])
+      for (const lit of ["18rem", "14rem", "9.5rem", "8.5rem", "4.6rem", "2.5rem", "20.25rem", "clamp(3.5rem", "clamp(3.1rem", "clamp(2.4rem"])
+        expect(styles(name), `${name} has ${lit}`).not.toContain(lit);
+    for (const lit of ["18 * REM", "14 * REM", "4.6 * REM", "3.1 * REM", "2.4 * REM"]) expect(script).not.toContain(lit);
+  });
+
   it("every token in tokens.css says what it is for", () => {
     const css = files.find(([path]) => path.endsWith("tokens.css"))?.[1] ?? "";
     const bare = css.split("\n").filter((l) => /^\s*--[\w-]+:/.test(l) && !/\/\*.+\*\/\s*$/.test(l));

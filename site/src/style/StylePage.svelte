@@ -2,27 +2,25 @@
   import Card from "../components/Card.svelte";
   import Sizing from "./Sizing.svelte";
   import tokenSource from "../tokens.css?raw";
+  import { tokenLines, type TokenLine } from "../lib/tokens";
   import { card, info, node, puzzle, view } from "../test/fixture";
 
   // The reference for the design system, served only by the dev server (style.html is not a build input). Tokens are read
   // from tokens.css itself and the pieces are real elements with app.css's classes, so the page cannot drift from the CSS;
   // StylePage.test.ts fails when a token or a selector has no sample here.
-  type Token = { name: string; value: string; note: string };
-  const groups: { title: string; tokens: Token[] }[] = [];
-  for (const line of tokenSource.split("\n")) {
-    const head = line.match(/^\s*\/\* ([^*]+?) \*\/\s*$/);
-    if (head) groups.push({ title: head[1], tokens: [] });
-    const t = line.match(/^\s*(--[\w-]+):\s*(.+?);\s*\/\*\s*(.+?)\s*\*\/\s*$/);
-    if (t && groups.length) groups.at(-1)!.tokens.push({ name: t[1], value: t[2], note: t[3] });
+  const groups: { title: string; tokens: TokenLine[] }[] = [];
+  for (const t of tokenLines(tokenSource)) {
+    if (groups.at(-1)?.title !== t.group) groups.push({ title: t.group, tokens: [] });
+    groups.at(-1)!.tokens.push(t);
   }
 
   // Which CSS property a token's sample shows it through; colours and gradients are the default.
-  const kindOf = (t: Token) =>
+  const kindOf = (t: TokenLine) =>
     t.name.startsWith("--text-") ? "text"
     : t.name.startsWith("--radius-") ? "radius"
     : t.name === "--font-ui" || t.name === "--display" ? "font"
     : t.name === "--card-max" ? "width"
-    : t.name === "--topbar" ? "size"
+    : t.group === "Board sizing" ? "size"
     : /^\d+px \d+px/.test(t.value) ? "shadow"
     : "fill";
 
@@ -60,7 +58,7 @@
             {#if kind === "width"}
               <figure class="max-sample"><div class="frame" style:--w="var(--card-max)"><Card puzzle={p} card={card(1, "Bear")} /></div><figcaption class="text-note fine">{t.name}: {t.value}</figcaption></figure>
             {:else if kind === "size"}
-              <span class="size" style:width={`var(${t.name})`}></span>
+              {#if t.value.endsWith("vh")}<span class="text-note fine">{t.value}</span>{:else}<span class="size" style:width={`var(${t.name})`}></span>{/if}
             {:else}
             <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
               style:background={kind === "fill" ? `var(${t.name})` : null}
@@ -74,6 +72,10 @@
           </li>
         {/each}
       </ul>
+      {#if g.title === "Board sizing"}
+        <p class="text-note fine">The first puzzle on the list at the four check sizes, with the card widths fit.mjs would measure. Change a token above and the frames follow. Works under npm run dev only.</p>
+        <Sizing />
+      {/if}
     {/each}
   </section>
 
@@ -164,12 +166,6 @@
     </div>
   </section>
 
-  <section>
-    <h2 class="h-display list">Board</h2>
-    <p class="text-note">The board needs a puzzle: open one from <a href="/">the puzzle list</a> on this dev server.</p>
-    <p class="text-note fine">The first puzzle on the list at the four check sizes, with the card widths fit.mjs would measure. Works under npm run dev only.</p>
-    <Sizing />
-  </section>
 </main>
 
 <style>

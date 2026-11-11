@@ -2,6 +2,7 @@ import "../test/resize"; // before the sizing panel mounts: bind:clientWidth nee
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../app.css?raw";
+import { tokenLines } from "../lib/tokens";
 import tokens from "../tokens.css?raw";
 import StylePage from "./StylePage.svelte";
 
@@ -115,5 +116,15 @@ describe("StylePage", () => {
     const sample = [...(await render()).querySelectorAll("li")].find((li) => li.querySelector(".token-name")?.textContent === "--topbar")!;
     expect(sample.querySelector(".size")).not.toBeNull();
     expect(sample.querySelector(".swatch")).toBeNull();
+  });
+
+  it("board sizing tokens show as sizes, not colours", async () => {
+    const group = tokenLines(tokens).filter((t) => t.group === "Board sizing").map((t) => t.name);
+    expect(group.length).toBeGreaterThan(10);
+    for (const li of (await render()).querySelectorAll("li")) {
+      const name = li.querySelector(".token-name")?.textContent ?? "";
+      if (!group.includes(name)) continue;
+      expect([...li.querySelectorAll<HTMLElement>("[style]")].filter((e) => e.style.background), name).toEqual([]);
+    }
   });
 });
