@@ -164,6 +164,9 @@ describe("palette", () => {
     pair("--attack-ink", "--attack", 4.5);
     pair("--board-text", "--board-glass", 4.5);
     pair("--hint-ink", "--hint-bg", 4.5);
+    pair("--board-quiet-ink", "--board-felt", 4.5);
+    pair("--board-note-ink", "--board-glass", 4.5);
+    pair("--board-note-ink", "--board-felt", 4.5);
   });
 
   it("board marks read at 3:1 on forest", () => {
@@ -196,6 +199,15 @@ describe("palette", () => {
     expect(rulesFor(".table .popover")).toMatch(/background:\s*var\(--board-glass\)/);
     expect(rulesFor(".table :focus-visible")).toMatch(/var\(--board-focus\)/);
     expect(rulesFor(".table .btn.count.diff")).toMatch(/var\(--board-diff\)/);
+  });
+
+  it("a disabled phase button is flat board colours, not a filter", () => {
+    const rule = rulesFor(".btn-go:disabled");
+    expect(rule).not.toMatch(/filter|opacity/);
+    expect(rule).toMatch(/background:\s*var\(--board-disabled-fill\)/);
+    expect(rule).toMatch(/color:\s*var\(--board-disabled-ink\)/);
+    pair("--board-disabled-ink", "--board-disabled-fill", 3);
+    pair("--board-disabled-ink", "--board-felt", 3);
   });
 
   it("a disabled count and quiet button keep their own ink", () => {

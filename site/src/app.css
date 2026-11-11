@@ -110,7 +110,7 @@ button {
 }
 
 /* The primary action in the display face: Arena's phase button and the end-of-turn Lock in. Size and position stay with
-   each use. attack is the red variant. Disabled, a filter dims fill and ink together, so the ink stays readable on its own fill. */
+   each use. attack is the red variant. Disabled, it swaps to a dark flat fill and a gray ink (board roles, no filter or opacity), so the ink is a measured pair. */
 .btn-go {
   padding: 10px 14px 8px;
   border: 0;
@@ -125,7 +125,8 @@ button {
   filter: brightness(1.08);
 }
 .btn-go:disabled {
-  filter: grayscale(1) brightness(0.6);
+  background: var(--board-disabled-fill);
+  color: var(--board-disabled-ink);
   cursor: default;
 }
 .btn-go.attack {
@@ -218,10 +219,10 @@ button {
   background: var(--board-hover);
 }
 .table .popover-item.dim {
-  color: var(--board-quiet-ink);
+  color: var(--board-note-ink);
 }
 .table .text-note {
-  color: color-mix(in srgb, var(--board-text) 75%, transparent);
+  color: var(--board-note-ink);
 }
 
 /* A pill with an outline, for a tag that sits beside a heading. */

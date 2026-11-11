@@ -12,6 +12,7 @@
   --base-warm-gray-dark: #bfb5a0; /* darker warm gray for borders that must read on a raised fill */
   --base-paper: #fffcf5; /* near-white paper, for a tooltip lifted off the page */
   --base-gray-green: #595f54; /* muted text and secondary marks */
+  --base-gray-green-mid: #8a8f84; /* mid gray-green: disabled text on the board, 3.5:1 on forest */
   --base-gray-green-light: #777c71; /* lighter gray-green: a disabled control, 3:1 on the raised fill */
   --base-ink-soft: #3b4037; /* softened ink for text inside a muted box */
   --base-ink: #232722; /* ink: text, headings and the Expert line */
@@ -129,9 +130,11 @@
   --board-raised: color-mix(in srgb, var(--base-black) 20%, transparent); /* buttons and pills on the table, a dark veil over forest */
   --board-hover: color-mix(in srgb, var(--base-ivory) 12%, transparent); /* a button or popover row under the pointer on the table */
   --board-glass: var(--base-forest-deep); /* popovers over the table, opaque */
-  --board-quiet-ink: color-mix(in srgb, var(--base-ivory) 70%, transparent); /* a text-only button on the table */
+  --board-quiet-ink: var(--base-ivory-4); /* a text-only button on the table, a step below ivory */
+  --board-note-ink: var(--base-ivory-3); /* a muted note on the table: the text-note and the dim popover row */
   --board-quiet-line: color-mix(in srgb, var(--base-ivory) 40%, transparent); /* underline of a text-only button on the table */
-  --board-disabled-ink: color-mix(in srgb, var(--base-ivory) 45%, transparent); /* the text of a disabled button on the table */
+  --board-disabled-ink: var(--base-gray-green-mid); /* the text of a disabled button on the table, and of the disabled phase button */
+  --board-disabled-fill: var(--base-forest-deep); /* the fill of the disabled phase button on the table: dark and flat, apart from burgundy */
   --board-pay: var(--base-amber); /* the lands a spell will tap, and the hovered pile's ring */
   --board-mana: var(--base-amber); /* your mana pool and the mana-available count */
   --board-diff: var(--base-ochre-light); /* a pile count that differs from the other board's */
