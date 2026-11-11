@@ -22,9 +22,9 @@
 - **Placement is part of the system as rules (user, 2026-11-10).** Every placement that is a design decision is written as a current rule in `docs/design-system.md`'s Layout rules: where a piece sits, such as the primary action at the bottom of the rail or Lock in on the centre line. The CSS that implements a rule carries a one-line comment naming it (`/* Layout rules: "…" */`). Where a test can check the rule, a test does. Placement CSS stays in its component, because it only means something there.
 - **Spacing is tokens from 5b on (user, 2026-11-10).** New and touched elements use the Spacing group (Task 4b). The raw spacing left in each file is counted in `SPACING_PENDING`. A count may only go down, and 5d must bring every count to zero.
 - **Two exceptions to design-only (user, 2026-11-10):**
-  - The Reveal's TS copies of its sizes are read from `tokens.css`'s source (`?raw`, as the style page already does), not hardcoded. That covers `rail`'s pile clamp, `lane`'s pile clamp, `COUNT_W`, `SIDE` and `NARROW`. The formulas don't change. Task 3b only.
+  - The Reveal's TS copies of its sizes are read from `tokens.css`'s source (`?raw`, as the style page already does), not hardcoded. That covers `rail`'s pile clamp, `lane`'s pile clamp, `COUNT_W`, `SIDE` and `NARROW`. The formulas don't change. Task 3b, and Task 4c, which caps the height they read (Amendment 1).
   - Controls gets one new prop, `early`, and an `{#if}` on it. Board passes it the negation of the condition its centre Lock in already uses. Task 6 only.
-- **Design only:** apart from those exceptions, no file in `site/src/lib/` changes. Board's `fit`, `EDGE`, `BAND` and the other TS sizing constants, and the Reveal's `lane`, `splitWidth`, `stacks` and `FLOOR`, are unchanged. A `.svelte` script block may change only to import a piece or pass a prop. **If a fix turns out to need a change to `fit` or Reveal's TS, stop and bring it to the user** (spec).
+- **Design only:** apart from those exceptions, no file in `site/src/lib/` changes. Board's `fit`, `EDGE`, `BAND` and the other TS sizing constants, and the Reveal's `lane`, `splitWidth`, `stacks` and `FLOOR` formulas, are unchanged (Task 4c caps only the height they read). A `.svelte` script block may change only to import a piece or pass a prop. **If a fix turns out to need a change to `fit` or Reveal's TS, stop and bring it to the user** (spec).
 - **Everything in the system:** new values are tokens in `site/src/tokens.css`, each with a same-line purpose comment. New looks are pieces in `site/src/app.css`. The style page shows each new token and piece, and `design.test.ts` and `StylePage.test.ts` enforce this.
 - **Layout holds still:** no play resizes a card or moves the layout (docs/design-system.md, Layout rules). The stability and Reveal checks pass at every gate that changes layout.
 - **Check sizes:** 2000×1064, 1600×1000, 1280×720 and 1000×900, plus the audit's 1348×936 and 1366×768 for the hand.
@@ -37,7 +37,7 @@
 ## Review Focus
 
 0. **Something new that isn't in the system.** Each change lands in `tokens.css` or `app.css` and has a sample on the style page. The checked list:
-   - tokens: Board sizing (3b), `--topbar` (3), `--play-max` and `--card-max` (4);
+   - tokens: Board sizing (3b), `--topbar` (3), `--board-max-w`, `--board-max-h` and `--card-max` (4, 4c);
    - tokens: Spacing (4b);
    - pieces: `.text-note.one-line` (3), `.btn-group` and the reused `.eyebrow` (6);
    - placement: guide rules with linked CSS comments (3, 4, 6), and a test that each comment names a rule (8);
@@ -242,6 +242,55 @@ Why `main`: `.main` (Board's `bind:clientWidth`) and the Reveal's `.stage` both 
 - Then run `reveal.mjs` at the four sizes on all puzzles, with 0 failures. At 2000 and 1600 wide, the split boards still go side by side (Review Focus 2). If a candidate stacks them at 1600, report it with that candidate's sheet.
 - Check the style panel shows the chosen values.
 
+## Amendment 1 (user, 2026-11-10): an explicit board cap, and split boards are that board halved
+
+Reviewed by both plan reviewers (technical and Limited); their fixes are folded in below.
+
+**Why.** Task 4 capped only the page's width. The table's height and the card formula start from `100vh`, so on a tall window the felt keeps growing and cards grow until `--card-max` stops them. At 2000×1064 every battlefield card is height-limited (158–182px, after3b/), so a width cap alone changes nothing there. The roadmap's 5b item is "a maximum board size, which sets the largest card": the cap is a box, a width and a height.
+
+**Design.**
+- **The board cap is a box.** `--play-max` is renamed `--board-max-w` (same value and meaning: the widest the puzzle page grows, board, rail and log). A new `--board-max-h` is the tallest the play area below the top bar grows: in play the table; in the Reveal a board's head, captions and table. Both are in the Board sizing group. Elsewhere in this plan, `--play-max` now reads `--board-max-w`.
+- **One height in place of `100vh`.** Board defines `--room: min(100vh - var(--topbar), var(--board-max-h))` once, on `.arena` (Board has no single root: `header.topbar` and `.arena` are siblings; `.table`, `.compact .table`, `.main`, `.side` and `.stack-cards` are all inside `.arena`, and the Reveal's `--chrome` is set on an ancestor). These three expressions change, exactly:
+  - `.table` min-height (~line 975): `100vh - var(--topbar) - var(--chrome, 0px)` → `var(--room) - var(--chrome, 0px)`;
+  - `.side --w` (~1007): `100vh - var(--topbar) - var(--chrome, 0px)` → `var(--room) - var(--chrome, 0px)`;
+  - `.stack-cards --w` (~1561): `100vh - var(--chrome, 0px) - var(--topbar)` → `var(--room) - var(--chrome, 0px)`.
+
+  Below the cap the values are identical: the rooms at the four check sizes are 1008, 944, 664 and 844px.
+- **The fills follow the same cap.** `--hand-fill`, `--pile-fill` and `--split-pile-fill` are `10vh`, `9vh` and `6.5vh` today. They become unitless percents of the capped window height (`--hand-fill: 10`, `--pile-fill: 9`, `--split-pile-fill: 6.5`), and CSS writes `calc(var(--pile-fill) * (var(--room) + var(--topbar)) / 100)` inside each clamp, so `--room` is the only place `100vh` is read. Percents, not shares (`0.09`), keep the TS arithmetic `(h * n) / 100` bit-identical, so Task 3b's pinned floats hold.
+- **Split boards are bounded by the board halved.** Side by side, the Reveal's two split boards sit inside the same box as the play board: each gets half the capped stage's width, less the side column, gaps and lane (`splitWidth`, unchanged), and the capped height (new). They don't fill it: a split board is width-limited (about 560px wide in a 1440px box), so its cards are set by width and extra height stays felt. Both split boards already size their cards from the widest board in the whole puzzle (Board's `whole`, ~line 491), so the two lines' cards always match. Stacked windows (1280×720 and smaller) are unchanged: each stacked board is the play board's size and the page scrolls.
+- **Where the board sits on a taller window:** at the top, with the credits below, centred horizontally (main's `margin: 0 auto`). Both reviewers recommend top: the opponent's side, your side and your hand stay together under the top bar. Gate B shows vertically centred only as the alternative.
+- **`--card-max` stays** as the largest a single card gets, so a sparse board (HOB-025: one creature) doesn't blow its card up to the box. The guide says to set it near a typical mid-board's card size, so card scale doesn't jump between puzzles.
+- **Exception to design-only (extends the Reveal one; user, 2026-11-10):** the Reveal's TS caps its height in one place, the module's `px()`: `const h = Math.min(vh, size("--board-max-h").n + px("--topbar"))`, and percent tokens read as `(h * n) / 100`. `rail`, `lane`, `stacks` and `splitWidth`'s formulas and the instance's `vh` binding (~lines 111–116, 141) don't change. `Board.fit` is untouched. Global Constraints' "Two exceptions" and "Design only" bullets now read "Task 3b and Task 4c (Amendment 1)".
+
+### Task 4c: The board's maximum height
+
+**Files:**
+- Modify: `site/src/tokens.css`: rename `--play-max` → `--board-max-w`; add `--board-max-h: 1080px` (starting value, changes nothing at the four check sizes); the three fills become percents (`--hand-fill: 10`, `--pile-fill: 9`, `--split-pile-fill: 6.5`), each comment saying "percent of the board's capped height".
+- Modify: `site/src/App.svelte` (`main.puzzle`, ~line 93) and `site/src/components/App.test.ts` (~lines 55, 62): `var(--board-max-w)`.
+- Modify: `site/src/components/Board.svelte`: `--room` on `.arena`; the three expressions above; the three fill clamps (~864, ~979, ~1000). The rule's CSS comment uses the guide's exact rule name, `/* Layout rules: "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum" */` (or the rule's new name if the guide edit renames it; Task 8's test checks they match). Comments that say "window height" (~970–972, ~1556–1559) say "the board's height (capped)".
+- Modify: `site/src/components/Reveal.svelte`: module `px()` caps `vh` as above; the comments at ~lines 7 and 12 say "the board's height (capped)". Its styles have no `100vh` (line ~318's `70vh` is the hover preview, not board sizing).
+- Modify: `site/src/lib/tokens.ts`: `size()` accepts a unitless number (`unit: "percent"`).
+- Modify: `site/src/style/StylePage.svelte`: `kindOf` shows a `percent` token as text (today's `endsWith("vh")` test would draw `9` as a zero-width bar). `site/src/style/Sizing.svelte`: add 2560×1440 to `SIZES`, the only size where the height cap shows.
+- Modify: `docs/design-system.md` (~line 96 and the merged rule): the board's maximum is a box, `--board-max-w` by `--board-max-h`, with `--card-max` capping a single card (set near a mid-board's card size); side by side, split boards are bounded by that box halved; on a taller or wider window the board sits at the top, centred.
+- Test: `site/src/test/design.test.ts`, `site/src/lib/tokens.test.ts`, `site/src/components/Reveal.test.ts`, `site/src/components/App.test.ts`, `site/src/components/Board.test.ts` (~lines 1990, 1991, 1997 pin the old `100vh - …` expressions; rewrite them to `var(--room) - var(--chrome, 0px)`).
+
+- [ ] **Step 1: Write the failing tests:**
+  - `design.test.ts`, `"board heights come from the board cap"`: in Board's and Reveal's styles, `100vh` appears only in `--room`'s definition (the hand row's `clip-path: inset(-100vh …)` is a clip, not a size, and is allowed by name); no `--play-max` remains anywhere in `site/src`.
+  - `tokens.test.ts`: `size("--pile-fill")` is `{ n: 9, unit: "percent" }`.
+  - `Reveal.test.ts`: Task 3b's pinned stack-decision test passes unchanged; new: `rail`, `lane` and `stacks` at a window 1440 tall equal their values at 1136 tall (1080 + the 56px top bar).
+  - `App.test.ts` and `Board.test.ts`: the edits above.
+- [ ] **Step 2: Run** the five files. Expected: the new tests FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `npm run check`: PASS. Then `fit.mjs` at the four sizes: identical to `after3b/` (battlefield, bar and table within 0.5px; hand jitter under 3px). Then `fit.mjs` at 2560×1440: the table is `--board-max-h` tall, 0 clipped, 0 overflow.
+- [ ] **Step 5: Commit:** `feat(site): the board's maximum is a box; split boards are bounded by it halved`
+
+**Gate B (replaces Task 4's Gate B list where they differ):**
+- **Candidates** are boxes with heights under 1008, so they differ at 2000×1064 too: `--board-max-w` × `--board-max-h` of 1280×900, 1440×960, 1440×1080 and 1600×1080, each with `--card-max` at 10, 12 and 14rem. `fit.mjs` at 2000×1064, 1600×1000 and 2560×1440 for each.
+- **Play screenshots** at 2000×1064 and 2560×1440 (the box shows: margin right and below), on these puzzles: sparsest HOB-025, most crowded HOB-003, mostly tapped HOB-011, counters plus an Aura or Equipment HOB-022, blockers with arrows HOB-021. No HOB puzzle has a text-only token. Plus one 3840×2160 shot at scale 1 (the box as an island) and one with the board vertically centred, as the alternative.
+- **Reveal screenshots** of the same puzzles split side by side at 2000×1064, 2560×1440 and 1600×1000 (the narrowest window that still splits, so the smallest split cards), with the combat state where the arrows cross into the differing line; plus one joined board at 2560×1440.
+- **Split card size:** `reveal.mjs` (a check tool, outside `site/src`) reports each puzzle's smallest split-board battlefield card width; if it doesn't yet, add that to its result JSON. Each candidate's sheet shows the play card width beside the smallest split card. The user sets a floor (suggested about 80px; Arena at 1080p shows 100–130px) and any candidate below it is flagged. If split cards fall under the floor, the user may choose a shorter split height instead of the full box.
+- The rest of Task 4's Gate B stands: sheets with `crop.mjs`, badges, land-pile counts and arrow targets pointed out at each candidate's smallest card; the user picks and the values are committed; `reveal.mjs` at the four sizes plus 2560×1440 with 0 failures, side by side still holding at 2000 and 1600 wide; the style panel shows the chosen values.
+
 ## Task 4b: Spacing tokens and the spacing guard
 
 **Files:**
@@ -346,7 +395,7 @@ Copy changes (fixed copy, allowed):
 
 **Gate D (controller):**
 - `stability.mjs` at the four sizes and at scale 1.5 shows 0 failures.
-- `fit.mjs` at all six sizes shows 0 clipped.
+- `fit.mjs` at all six sizes and 2560×1440 shows 0 clipped.
 - `baseline.mjs` and `reveal.mjs` run end to end with the updated lock-in step.
 - Screenshots of the mockup's six states beside the mockup, at 1600×1000 and 1280×720, for the user.
 - Hovering a hand card still shows the preview, so the 38% of each hand card below the table's edge can always be read.
@@ -381,7 +430,7 @@ A loaded image is opaque and covers the name. A card whose image fails shows its
 ## Task 8: Final gate and the guide
 
 **Files:**
-- Modify: `docs/design-system.md`: no dated ruling that 5b touched is left (the board's maximum, battlefield card size, the hand, one primary action). The pieces and tokens tables list `--topbar`, `--play-max` and any new piece.
+- Modify: `docs/design-system.md`: no dated ruling that 5b touched is left (the board's maximum, battlefield card size, the hand, one primary action). The pieces and tokens tables list `--topbar`, `--board-max-w`, `--board-max-h` and any new piece.
 - Modify: `docs/roadmap.md` (row 5: 5b's status)
 
 - Test: `site/src/test/design.test.ts`
@@ -397,7 +446,7 @@ A loaded image is opaque and covers the name. A card whose image fails shows its
 
 **Gate E (user):**
 - The user looks at the four sizes on real puzzles.
-- `stability.mjs` and `reveal.mjs` on all puzzles at the four sizes show 0 failures.
-- `fit.mjs` at the six sizes shows 0 clipped and no horizontal overflow.
+- `stability.mjs` and `reveal.mjs` on all puzzles at the four sizes and 2560×1440 show 0 failures.
+- `fit.mjs` at the six sizes and 2560×1440 shows 0 clipped and no horizontal overflow.
 
 Then the final whole-branch review (engineering and Limited), the joint review, and the PR (docs/workflow.md).
