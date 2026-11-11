@@ -4,7 +4,7 @@ import { size, tokenLines } from "./tokens";
 describe("tokens", () => {
   it("size reads a token's number and unit", () => {
     expect(size("--pile-min")).toEqual({ n: 3.1, unit: "rem" });
-    expect(size("--pile-fill")).toEqual({ n: 9, unit: "vh" });
+    expect(size("--pile-fill")).toEqual({ n: 9, unit: "percent" });
   });
 
   it("size throws on an unknown token", () => {

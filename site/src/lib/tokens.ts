@@ -19,8 +19,8 @@ export function tokenLines(text: string): TokenLine[] {
 const parsed = new Map(tokenLines(source).map((t) => [t.name, t.value]));
 
 // A size token as a number and its unit, for the TS that mirrors CSS (Reveal's size floor). Throws rather than guess.
-export function size(name: string): { n: number; unit: "rem" | "vh" | "px" } {
-  const m = parsed.get(name)?.match(/^(-?[\d.]+)(rem|vh|px)$/);
-  if (!m) throw new Error(`${name} is not a rem, vh or px size in tokens.css`);
-  return { n: Number(m[1]), unit: m[2] as "rem" | "vh" | "px" };
+export function size(name: string): { n: number; unit: "rem" | "vh" | "px" | "percent" } {
+  const m = parsed.get(name)?.match(/^(-?[\d.]+)(rem|vh|px)?$/);
+  if (!m) throw new Error(`${name} is not a rem, vh, px or percent size in tokens.css`);
+  return { n: Number(m[1]), unit: (m[2] ?? "percent") as "rem" | "vh" | "px" | "percent" };
 }

@@ -469,6 +469,14 @@ describe("Reveal, the joined board's box", () => {
 });
 
 // Pinned before the sizes moved into tokens.css: the stack decision must hold through the move.
+describe("Reveal, the board's height cap", () => {
+  it("rail, lane and stacks at a window 1440 tall equal those at 1136 (1080 + the 56px top bar)", () => {
+    expect(rail(1440)).toBe(rail(1136));
+    expect(lane(1440)).toBe(lane(1136));
+    expect([1500, 2560].map((w) => stacks(w, 1440))).toEqual([1500, 2560].map((w) => stacks(w, 1136)));
+  });
+});
+
 describe("Reveal, the stack decision is unchanged", () => {
   it("rail, lane, SIDE and NARROW at three window heights", () => {
     expect([SIDE, NARROW]).toEqual([288, 224]);

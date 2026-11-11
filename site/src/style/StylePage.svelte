@@ -58,7 +58,7 @@
             {#if kind === "width"}
               <figure class="max-sample"><div class="frame" style:--w="var(--card-max)"><Card puzzle={p} card={card(1, "Bear")} /></div><figcaption class="text-note fine">{t.name}: {t.value}</figcaption></figure>
             {:else if kind === "size"}
-              {#if t.value.endsWith("vh")}<span class="text-note fine">{t.value}</span>{:else}<span class="size" style:width={`var(${t.name})`}></span>{/if}
+              {#if !/(rem|px)$/.test(t.value)}<span class="text-note fine">{t.value}</span>{:else}<span class="size" style:width={`var(${t.name})`}></span>{/if}
             {:else}
             <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
               style:background={kind === "fill" ? `var(${t.name})` : null}

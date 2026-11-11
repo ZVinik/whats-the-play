@@ -9,10 +9,12 @@
   //   COUNT_W, plus its 8px gap).
   // - PLAY_PAD and SPLIT_PAD: the .table side padding of a play board (2 x 14px) and of a split one (2 x 6px).
   const REM = 16;
-  // A token's px at a window `vh` tall: the clamps' fill is a share of the window height, the rest are rem.
-  const px = (name: string, vh = 0) => {
+  // A token's px at a window `vh` tall: the clamps' fill is a percent of the board's height (capped), the rest are rem or px.
+  // The height is capped here, once, as Board's --room caps it in CSS: the board is never taller than --board-max-h under the bar.
+  const px = (name: string, vh = 0): number => {
     const { n, unit } = size(name);
-    return unit === "rem" ? n * REM : unit === "vh" ? (vh * n) / 100 : n;
+    if (unit !== "percent") return unit === "rem" ? n * REM : n;
+    return (Math.min(vh, size("--board-max-h").n + px("--topbar")) * n) / 100;
   };
   const clamp = (lo: number, x: number, hi: number) => Math.min(hi, Math.max(lo, x));
   export const GAP = 12;

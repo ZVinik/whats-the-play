@@ -90,7 +90,7 @@
   }
   /* Layout rules: "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum" */
   main.puzzle {
-    max-width: var(--play-max);
+    max-width: var(--board-max-w);
   }
   .topbar {
     display: flex;

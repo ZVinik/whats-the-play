@@ -165,18 +165,19 @@
   /* Board sizing */
   /* Every board and card size lives here; Reveal's TS reads these numbers (lib/tokens.ts) and the style page's sizing panel shows
      their effect. Proportions of a card inside Board's fit (EDGE, BAND, 680 / 488, the 0.62 hand show) are shapes, not sizes, and stay literal. */
-  --play-max: 1440px; /* the widest the puzzle page grows; past it the window's extra width is margin */
+  --board-max-w: 1440px; /* the widest the puzzle page grows (board, rail and log); past it the window's extra width is margin */
+  --board-max-h: 1080px; /* the tallest the play area below the top bar grows; past it the window's extra height is margin */
   --card-max: 14rem; /* the largest a battlefield card grows to */
   --card-min: 2.5rem; /* the smallest a battlefield card shrinks to */
   --hand-min: 3.5rem; /* the smallest a hand card shrinks to */
-  --hand-fill: 10vh; /* a hand card's width as a share of the window height */
+  --hand-fill: 10; /* a hand card's width, in percent of the board's capped height */
   --hand-max: 6.75rem; /* the largest a hand card grows to */
   --pile-min: 3.1rem; /* the smallest a play board's rail pile shrinks to */
-  --pile-fill: 9vh; /* a play board's rail pile width as a share of the window height */
+  --pile-fill: 9; /* a play board's rail pile width, in percent of the board's capped height */
   --pile-max: 6.5rem; /* the largest a play board's rail pile grows to */
   --rail-min: 9.5rem; /* the narrowest the play board's rail gets */
   --split-pile-min: 2.4rem; /* the smallest a split board's pile shrinks to */
-  --split-pile-fill: 6.5vh; /* a split board's pile width as a share of the window height */
+  --split-pile-fill: 6.5; /* a split board's pile width, in percent of the board's capped height */
   --split-pile-max: 4.6rem; /* the largest a split board's pile grows to */
   --count-w: 4.6rem; /* a split board's pile-count buttons, which set its lane's floor */
   --side-col: 18rem; /* the log and graph column beside the boards */

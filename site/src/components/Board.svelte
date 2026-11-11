@@ -846,7 +846,12 @@
     font-size: var(--text-meta);
     line-height: 1.3;
   }
+  /* Layout rules: "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum" */
+  /* The board's height cap, read here once: every height below (the table, the card widths' height caps, the hand and pile
+     fills) starts from --room, never from the window's raw height. Below the cap it is the window less the top bar, so nothing changes size.
+     Reveal's TS mirrors it in px(); a Reveal's --chrome is set on an ancestor and taken off where --room is used. */
   .arena {
+    --room: min(100vh - var(--topbar), var(--board-max-h));
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--side-col);
@@ -861,7 +866,7 @@
      top, the stack, yours at the bottom, all from the window alone. Its width is the stack card's or the buttons' (COUNT_W),
      whichever is wider: Reveal's TS mirrors it (`lane`) with the 8px gap and the 6px side padding. Change them together. */
   .compact .table {
-    --pile: clamp(var(--split-pile-min), var(--split-pile-fill), var(--split-pile-max));
+    --pile: clamp(var(--split-pile-min), calc(var(--split-pile-fill) * (var(--room) + var(--topbar)) / 100), var(--split-pile-max));
     --stack-w: calc(var(--pile) * 0.9);
     --lane: max(var(--stack-w), var(--count-w));
     grid-template-columns: minmax(0, 1fr) var(--lane);
@@ -967,16 +972,16 @@
   }
 
   /* The playmat: slate lit warm at the centre, darker toward a vignette, with a faint line where the halves meet. */
-  /* The table fills the window's height whatever it holds, so the battlefield's cards resizing never moves the
+  /* The table fills the board's height (capped) whatever it holds, so the battlefield's cards resizing never moves the
      table's edges, your hand or the piles. It only grows when the cards are at their smallest and still don't fit.
-     --topbar is the whole band above it. */
+     --room is the window under --topbar, capped at --board-max-h. */
   .table {
     position: relative;
-    min-height: calc(100vh - var(--topbar) - var(--chrome, 0px));
+    min-height: calc(var(--room) - var(--chrome, 0px));
     box-sizing: border-box;
     display: grid;
     /* The piles take their size from the window, like your hand, so the rail is three of them wide. */
-    --pile: clamp(var(--pile-min), var(--pile-fill), var(--pile-max));
+    --pile: clamp(var(--pile-min), calc(var(--pile-fill) * (var(--room) + var(--topbar)) / 100), var(--pile-max));
     grid-template-columns: minmax(0, 1fr) max(var(--rail-min), calc(3 * var(--pile) + 16px));
     gap: 0 12px;
     padding: 6px 14px 8px;
@@ -997,14 +1002,14 @@
      from the window alone, as in Arena, and its row (--hand-row) is the 62% of the card that shows above the table's
      edge (name, art and type line; the hover preview shows the rest), with .bottom's and .hand's padding. */
   .main {
-    --hand: clamp(var(--hand-min), var(--hand-fill), var(--hand-max));
+    --hand: clamp(var(--hand-min), calc(var(--hand-fill) * (var(--room) + var(--topbar)) / 100), var(--hand-max));
     --hand-row: calc(var(--hand) * 680 / 488 * 0.62 + 0.4rem + 4px);
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
   .side {
-    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - var(--topbar) - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((var(--room) - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1555,10 +1560,10 @@
   /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
   /* Sized from the piles, as the rail is, so the stack fills most of the rail's width like the preview does, but no
      wider than lets two items and their text (1.56 card widths and about 3.2rem) fit the rail's middle, which is the
-     window's height less the top bar, a Reveal's --chrome, the paddings and gaps, the phase button and two zones (the action box and 8.25rem, and
+     board's height (capped) less a Reveal's --chrome, the paddings and gaps, the phase button and two zones (the action box and 8.25rem, and
      2.79 piles). Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
   .stack-cards {
-    --w: min(calc(var(--pile) * 2.4), calc((100vh - var(--chrome, 0px) - var(--topbar) - var(--action-box) - 8.25rem - var(--pile) * 2.79) / 1.56));
+    --w: min(calc(var(--pile) * 2.4), calc((var(--room) - var(--chrome, 0px) - var(--action-box) - 8.25rem - var(--pile) * 2.79) / 1.56));
     --h: calc(var(--w) * 680 / 488);
     --step: calc(var(--w) * 0.165);
     position: relative;

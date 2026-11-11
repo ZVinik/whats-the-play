@@ -135,6 +135,19 @@ describe("design tokens", () => {
     for (const lit of ["18 * REM", "14 * REM", "4.6 * REM", "3.1 * REM", "2.4 * REM"]) expect(script).not.toContain(lit);
   });
 
+  // The board's height cap is read once: --room on .arena, and Reveal's px() for the same cap in TS.
+  it("board heights come from the board cap", () => {
+    const styles = (name: string) => {
+      const text = files.find(([path]) => path.endsWith(name))![1];
+      return text.slice(text.indexOf("<style>"));
+    };
+    for (const name of ["/Board.svelte", "/Reveal.svelte"]) {
+      const lines = styles(name).split("\n").filter((l) => l.includes("100vh") && !l.includes("clip-path"));
+      expect(lines.map((l) => l.trim()), name).toEqual(name === "/Board.svelte" ? [expect.stringMatching(/^--room: min\(100vh - var\(--topbar\), var\(--board-max-h\)\);/)] : []);
+    }
+    expect(files.filter(([, text]) => text.includes("play-max")).map(([path]) => path)).toEqual([]);
+  });
+
   it("every token in tokens.css says what it is for", () => {
     const css = files.find(([path]) => path.endsWith("tokens.css"))?.[1] ?? "";
     const bare = css.split("\n").filter((l) => /^\s*--[\w-]+:/.test(l) && !/\/\*.+\*\/\s*$/.test(l));

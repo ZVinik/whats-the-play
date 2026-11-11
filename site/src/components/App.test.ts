@@ -52,14 +52,14 @@ describe("App", () => {
     expect(target.querySelector('a[href="https://creativecommons.org/licenses/by/4.0/"]')).not.toBeNull();
   });
 
-  it("a puzzle page is capped at --play-max; the list is not", async () => {
+  it("a puzzle page is capped at --board-max-w; the list is not", async () => {
     await render("#/p/TST-001");
     expect(target.querySelector("main")!.classList.contains("puzzle")).toBe(true);
     unmount(app);
     target.remove();
     await render("#/");
     expect(target.querySelector("main")!.classList.contains("puzzle")).toBe(false);
-    expect(appSource).toContain("max-width: var(--play-max)");
+    expect(appSource).toContain("max-width: var(--board-max-w)");
   });
 
   it("the expert's own line matches in full", async () => {

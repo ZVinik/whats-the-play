@@ -1987,14 +1987,14 @@ describe("Board display mode", () => {
 describe("Board in a Reveal's window", () => {
   const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
   it("takes --chrome off the table's height and the card width's height cap, defaulting to none", () => {
-    expect(style).toMatch(/\.table\s*\{[^}]*min-height:\s*calc\(100vh - var\(--topbar\) - var\(--chrome, 0px\)\)/);
-    expect(style).toMatch(/\.side\s*\{[^}]*100vh - var\(--topbar\) - var\(--chrome, 0px\)/);
+    expect(style).toMatch(/\.table\s*\{[^}]*min-height:\s*calc\(var\(--room\) - var\(--chrome, 0px\)\)/);
+    expect(style).toMatch(/\.side\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\)/);
   });
   // At stop 2->3 of a stacked split (a real puzzle at 1280x720) the Expert's board grew 664 -> 731px: a spell on the stack made
   // .stack-cards 192px, taller than the 177px of rail the table's chrome-reduced height left it, and an auto-height row
   // grows to its rail's content. The stack's width cap assumed a window-tall table, so it must take --chrome off too.
   it("the stack's card width takes --chrome off the window height, as the table does", () => {
-    expect(style).toMatch(/\.stack-cards\s*\{[^}]*100vh - var\(--chrome, 0px\) - var\(--topbar\) - var\(--action-box\) - 8\.25rem/);
+    expect(style).toMatch(/\.stack-cards\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\) - var\(--action-box\) - 8\.25rem/);
   });
   it("a split board's table is as tall as its rows, and its stack is centred between the piles", () => {
     expect(style).toMatch(/\.compact \.table\s*\{[^}]*min-height:\s*0/);

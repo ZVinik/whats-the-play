@@ -68,10 +68,10 @@ describe("StylePage", () => {
   });
 
   // Same list as scripts/visual/baseline.mjs.
-  const SIZES = [[2000, 1064], [1600, 1000], [1280, 720], [1000, 900]];
+  const SIZES = [[2000, 1064], [1600, 1000], [1280, 720], [1000, 900], [2560, 1440]];
   const frames = (root: HTMLElement) => [...root.querySelectorAll<HTMLIFrameElement>(".sizing iframe")];
 
-  it("sizing panel shows the first puzzle at the four check sizes", async () => {
+  it("sizing panel shows the first puzzle at the check sizes", async () => {
     const got = frames(await render()).map((f) => [f.getAttribute("src")!.endsWith("#/p/TST-001"), +f.getAttribute("width")!, +f.getAttribute("height")!]);
     expect(got).toEqual(SIZES.map(([w, h]) => [true, w, h]));
   });
