@@ -420,3 +420,24 @@ Every role **not** drawn on the board: page, panels, text, tables, tooltips, pil
   - an empty table cell's rail is solid, so a dash only means Expert;
   - P/T green is mixed toward black, apart from Same;
   - Gate A checks a mono-blue and a non-blue hand.
+
+## Gate A tuning (user, 2026-11-11)
+
+After seeing the built site, the user asked for three changes, each chosen from screenshots (references: `.superpowers/brainstorm/` mockups `gate-a-fixes.html`, `glow-options.html`):
+
+1. **The puzzle list's tiles go light** (option A). Dark tiles on ivory with thin gaps made the Hermann-grid illusion (grey dots at the crossings).
+   - `.tile` (app.css ~468): fill `--panel`, text `--ink`, a 1px `--line-strong` border, no inset shadow.
+   - Hover: the border turns forest, through a page role (e.g. `--tile-hover`).
+   - `--tile-fill`, `--tile-line` and `--tile-shade` become page roles or go.
+   - Test: the tile's text clears 4.5:1 on its fill, and the fill resolves to an ivory-family base.
+2. **A soft shadow round the board.** `.table`'s outer `0 18px 50px` pure black and its 90px inner darkening were tuned for the black page; on ivory they smudge.
+   - Outer: `0 1px 2px` plus `0 6px 18px`, ink at about 12–14%, through a role (e.g. `--board-drop`).
+   - Inner: `inset 0 0 60px` black at about 30%, through a role.
+   - Leave `--shadow` and `--shadow-solid` for popovers, previews and card edges.
+3. **The centre glow: warm and wide.** The `.centre::after` glow:
+   - is two thirds of the room's height, `calc((var(--room) - var(--chrome, 0px)) * 0.68)`;
+   - is `radial-gradient(closest-side, var(--board-warmth), transparent)`;
+   - uses `--board-warmth` = a new base `--base-candle` `#D9A55C` at 15%, today's warm light. Amber stays mana-only.
+   - Board.test's glow test is updated to pin `closest-side`.
+
+Ruling (controller): this is tuning the user asked for at the gate, colour and shadow only. One implementer and one task review, with no plan reviewers.
