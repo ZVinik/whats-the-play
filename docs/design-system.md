@@ -61,6 +61,7 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn sm
 | `.btn` | any ordinary button | `.small` for a popover header, `.quiet` text-only, `.count` a lane pile (`.diff` when its count differs); hover, disabled, focus |
 | `.btn-group` | a row of related secondary buttons, after the buttons they follow (the top bar's Reset, Skip, Speed, and Lock in now after its own divider) | its `.btn`s draw quieter; the divider and gap are tokens; hover, disabled |
 | `.btn-go` | the one primary action: the phase button, end-of-turn Lock in | `.attack` red variant; hover, disabled |
+| `.crumb` | the puzzle's place in a top bar (`HOB-003 Â· Turn 5, your turn`), after the site title | muted plain text with a divider on its left; no modifiers |
 | `.pill` | a small tag | `.outline` beside a heading |
 | `.popover`, `.popover-item` | card menus, other actions, the confirm dialog, zone lists | item `.dim`; hover, disabled |
 | `.panel` | any bordered box holding content | `.snug` smaller radius |
@@ -105,9 +106,15 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - Why: in HOB-040 casting Goblin Plate Mail shrank every card and casting Ravening Warg grew them back; later, a board that held still had cards far smaller than the window allowed.
 
 **The play screen's top bar has one fixed height.**
-- The band above the table is `--topbar` (3.5rem): main's top padding, the bar (`--topbar` less 12px) and its margin. Every height budget subtracts that token, so the table, and your hand with it, ends inside the window.
+- The band above the table is `--topbar` (3.5rem): main's top padding, the bar (`--topbar` less 12px) and its margin. A 1px `--line` under the bar closes it, drawn inside that height (`box-sizing: border-box`), so no budget changes. The puzzle is a `.crumb` after the site title, not a pill. Every height budget subtracts that token, so the table, and your hand with it, ends inside the window.
 - The notice is one line, `The opponent can't cast spells or activate abilities this turn.`, cut with an ellipsis (`.text-note.one-line`) when narrow; the full sentence, with blocks and triggers, is its hover text. All 43 puzzles are on your own turn; if one on the opponent's turn is published, revisit the notice.
 - Why: at 1000x900 the notice wrapped, the bar grew to 94px against the 56px budgeted, and all 43 puzzles' hands ran about 50px past the window.
+
+**The Reveal's score sits in its top bar.**
+- Shown once, centred: the bar is three columns (`minmax(0, 1fr) auto minmax(0, 1fr)`) and the score is the middle one, on the bar's centre line. The site title and the puzzle's `.crumb` are the left column; Same final position (or the nothing-to-score line) and the controls are the right, right-aligned. The same 1px line sits under the bar, inside its height.
+- Its content depends on the line, never on the beat, so it never moves while the Reveal plays.
+- The bar keeps its one fixed height and never wraps: the score and the controls never shrink. The columns are pinned (left, centre, right), so the right group stays right-aligned even with no score. When the window is too narrow the crumb and the Same final position pill (or the nothing-to-score line) sit in different halves and each gives way within its own half, with an ellipsis and its full text as a title; the pill can be cut before the crumb, which keeps the score centred.
+- Why: the audit found the score under the replay, at y of about 600; a band above the boards fixed that but cost the cards 7% of their width at 1280x720.
 
 **The play screen's actions have fixed places.**
 - The primary action sits at the bottom of the rail.
@@ -124,12 +131,19 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - Two lines are compared side by side (as in the Reveal's mockup). Room no card uses (a rail of piles, empty table) is what goes first to make that fit.
 - The hover preview and the note sit in a side column whose position and width never change. Side by side, its height never changes either. Stacked, it grows and shrinks with the boards column at a split or merge, because the graph runs beside both boards.
 
-**The Reveal's joined board takes the split boards' size (user, 2026-11-09; replaces "big when joined").**
+**The Reveal's joined board takes the split boards' size.**
 - The joined "Both of you" board fills exactly the box the two split boards take side by side: their combined width and their height (the user's red outline on HOB-009 at the combat damage stop). So the page doesn't change size when the lines split or merge, and the decision table under the boards stays where it is instead of scrolling in and out of view.
-- With the same rows at the same height, the joined board's cards come out the same size as a split board's, with empty space at its sides. The user chose that (2026-11-09) over a taller joined board or a reflowed one, to keep the table in view.
+- With the same rows at the same height, the joined board's cards come out the same size as a split board's, with empty space at its sides. The user chose that over a taller joined board or a reflowed one, to keep the table in view.
 - In narrow windows, where split boards stack, the joined board is unchanged.
 
-**The Reveal's graph stays in that column, right of the boards, at every window size (user, 2026-11-09).** The user chose this over a band above the boards, though at about 1000px wide it shrinks the Reveal's cards about a third below play's (lock-in resizes them there).
+**Decisions read as rows.**
+- One row per decision, in turn order: Step | You | Expert | Result. A Same row whose sides read alike is one Both chip across You and Expert.
+- Text wraps in its cell, never clamped and never scrolled sideways.
+- A row that doesn't count says "Not counted", and a play made in different phases shows its verdict once, on its later row, so the rows that count add up to the score.
+- The end-of-turn row is left out when neither side held anything up (the held-up section below says so).
+- Why: the audit found five side-scrolling columns hard to scan, and the score's total hard to work out.
+
+**The Reveal's graph stays in that column, right of the boards, at every window size.** The user chose this over a band above the boards, though at about 1000px wide it shrinks the Reveal's cards about a third below play's (lock-in resizes them there). Its "Turn timeline" heading is a board heading's piece and height, so it sits level with "Both of you" and the panel starts level with the boards' tables; its legend sits inside the panel, above the scrolling part. Its phase marks and legend read at the meta size (12px) in the soft ink.
 
 ## Enforced by tests
 

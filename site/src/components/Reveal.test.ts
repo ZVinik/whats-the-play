@@ -10,6 +10,7 @@ import { card, fixture, info, movedPlay, node, puzzle, view } from "../test/fixt
 import Reveal, { clip, FLOOR, lane, NARROW, rail, SIDE, splitWidth, stacks } from "./Reveal.svelte";
 import source from "./Reveal.svelte?raw";
 import branches from "./Branches.svelte?raw";
+import tokenCss from "../tokens.css?raw";
 
 // Only `snap` is watched: Board calls it for a slide and for nothing else, so a call means a beat animated.
 vi.mock("../lib/motion", async (orig) => {
@@ -253,11 +254,15 @@ describe("Reveal", () => {
     expect([...seen].join()).toContain(UNTIMED);
   });
 
-  it("keeps the page title and the puzzle pill", () => {
+  it("keeps the page title and the puzzle as a crumb, not a pill", () => {
     render([1, 1, 0]);
     const bar = target.querySelector(".reveal .topbar")!;
     expect(bar.textContent).toContain("Page title");
-    expect(bar.textContent).toContain("TST-001");
+    const crumb = bar.querySelector(".crumb")!;
+    expect(crumb.textContent).toMatch(/^TST-001 · Turn \d+, /);
+    expect(crumb.classList.contains("pill")).toBe(false);
+    expect(crumb.getAttribute("title")).toBe(crumb.textContent);
+    expect([...bar.querySelectorAll(".pill")].some((p) => p.textContent!.includes("TST-001"))).toBe(false);
   });
 
   it("a reveal board has no card buttons", () => {
@@ -420,14 +425,107 @@ describe("Reveal chrome", () => {
     expect(style).toMatch(/--chrome:/);
   });
 
-  it("the side column scrolls with the page and stretches to the boards; the legend's band is --chrome", () => {
+  it("the side column scrolls with the page and stretches to the boards; the timeline heading's band is --chrome", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
     const side = style.match(/\.side-col\s*\{[^}]*\}/)![0];
     expect(side).not.toMatch(/sticky/);
     expect(side).not.toMatch(/(?<![-\w])height:/);
     expect(side).toMatch(/align-self:\s*stretch/);
     expect(style).toMatch(/\.stage\s*\{[^}]*--chrome:/);
-    expect(branches).toMatch(/\.legend\s*\{[^}]*height:\s*var\(--chrome\)/);
+    expect(branches).toMatch(/h2\.timeline-head\s*\{[^}]*height:\s*var\(--chrome\)/);
+  });
+});
+
+describe("Reveal, the score in the top bar", () => {
+  const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+  // The body of the rule whose selector list names `selector`, comments stripped.
+  const rule = (selector: string) =>
+    [...style.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(([, list]) => list.split(",").some((x) => x.trim() === selector)).map((m) => m[2]).join(" ");
+
+  it("shows the score once, in the top bar", () => {
+    render([1, 1, 0]);
+    const hits = [...target.querySelectorAll("*")].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && /Matched \d+ of \d+/.test(n.textContent!)));
+    expect(hits.length).toBe(1);
+    expect(target.querySelector(".topbar")!.contains(hits[0])).toBe(true);
+  });
+
+  it("a turn with nothing graded says so instead of 0 of 0", () => {
+    const mystery = card(40, "Mystery", { power: 0, toughness: 0, sampled: true });
+    const p = puzzle(
+      [
+        node(0, "priority", view({ expert: { hand: [mystery] } }), [[0, { action: "cast", card: 40, face: "Mystery" }, 1], [1, { action: "pass" }, 1]]),
+        node(1, "end", view()),
+      ],
+      { expert_path: [0], uncompared: [0] },
+    );
+    expect(compare(p, [0]).total).toBe(0);
+    render([0], p);
+    expect(target.querySelector(".topbar .none")!.textContent).toBe("Nothing this turn could be scored against the expert's line.");
+    expect(target.textContent).not.toMatch(/Matched 0 of 0/);
+  });
+
+  it("the top bar keeps its fixed height, and no band is left in the height budget", () => {
+    expect(rule(".topbar")).toMatch(/height:\s*calc\(var\(--topbar\) - 12px\)/);
+    expect(style).toMatch(/--chrome:\s*calc\(1\.75rem \+ 4px \+ 34px \+ 4px\)/);
+    expect(style + branches + tokenCss).not.toMatch(/score-band|--heads/);
+  });
+
+  it("the score is the bar's centre column, between the title group and the pill and controls", () => {
+    render(fixture.expert_path);
+    const bar = target.querySelector(".reveal .topbar")!;
+    const score = bar.querySelector(".score")!;
+    expect(score.parentElement).toBe(bar);
+    expect(bar.querySelector(".lead")!.contains(bar.querySelector(".crumb"))).toBe(true);
+    expect(bar.querySelector(".trail")!.contains(bar.querySelector(".controls"))).toBe(true);
+    expect(bar.querySelector(".trail")!.contains(bar.querySelector(".verdict"))).toBe(true);
+    expect(rule(".topbar")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto minmax\(0, 1fr\)/);
+    expect(rule(".topbar .score")).toMatch(/grid-column:\s*2/);
+  });
+
+  it("the three columns are pinned, so the right group stays in the third when there is no score", () => {
+    const p = puzzle([node(0, "priority", view(), [[0, { action: "pass" }, 1]]), node(1, "end", view())], { expert_path: [0], uncompared: [0] });
+    render([0], p);
+    const bar = target.querySelector(".reveal .topbar")!;
+    expect(bar.querySelector(".score")).toBeNull();
+    expect(bar.querySelector(".trail")!.contains(bar.querySelector(".none"))).toBe(true);
+    expect(rule(".lead")).toMatch(/grid-column:\s*1/);
+    expect(rule(".trail")).toMatch(/grid-column:\s*3/);
+    expect(rule(".lead") + rule(".trail")).not.toMatch(/row-gap|gap:\s*var\(--space-3\) /);
+  });
+
+  it("the bar's rule keeps the height and draws the line inside it", () => {
+    expect(rule(".topbar")).toMatch(/height:\s*calc\(var\(--topbar\) - 12px\)/);
+    expect(rule(".topbar")).toMatch(/box-sizing:\s*border-box/);
+    expect(rule(".topbar")).toMatch(/border-bottom:\s*1px solid var\(--line\)/);
+  });
+
+  it("the score and the controls are never cut; the crumb and the pill each give way within their own half", () => {
+    expect(rule(".controls")).toMatch(/flex:\s*none/);
+    expect(rule(".topbar .score")).toMatch(/white-space:\s*nowrap/);
+    for (const sel of [".topbar .crumb", ".topbar .none", ".topbar .verdict"]) {
+      expect(rule(sel), sel).toMatch(/flex:\s*0 1 auto/);
+      expect(rule(sel), sel).toMatch(/min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/);
+    }
+  });
+
+  it("the verdict pill and the NONE line carry their full text as a title, for when they are cut", () => {
+    render(fixture.expert_path);
+    const pill = target.querySelector(".topbar .verdict")!;
+    expect(pill.textContent).toMatch(/^Same final position/);
+    expect(pill.getAttribute("title")).toBe(pill.textContent);
+    const none = (() => {
+      const p = puzzle([node(0, "priority", view(), [[0, { action: "pass" }, 1]]), node(1, "end", view())], { expert_path: [0], uncompared: [0] });
+      render([0], p);
+      return target.querySelector(".topbar .none")!;
+    })();
+    expect(none.getAttribute("title")).toBe("Nothing this turn could be scored against the expert's line.");
+  });
+
+  it("the Reveal's top bar never wraps", () => {
+    expect(rule(".topbar")).toMatch(/grid-auto-flow:\s*column/);
+    expect(rule(".lead")).toMatch(/flex-wrap:\s*nowrap/);
+    expect(rule(".trail")).toMatch(/flex-wrap:\s*nowrap/);
+    expect(rule(".topbar .crumb")).toMatch(/min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis/);
   });
 });
 
@@ -436,7 +534,8 @@ describe("Reveal, a play moved between phases", () => {
     const t = render([1, 0, 0], movedPlay());
     click(button("Restart"));
     for (let i = 0; i < t.beats.length; i++) {
-      expect(target.querySelector(".decisions .col.current")).toBeNull();
+      expect(target.querySelectorAll(".decisions tbody tr").length).toBeGreaterThan(0);
+      expect(target.querySelector(".decisions .current")).toBeNull();
       toNext();
     }
   });

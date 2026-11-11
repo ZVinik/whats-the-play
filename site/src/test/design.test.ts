@@ -156,11 +156,11 @@ describe("design tokens", () => {
     "/src/App.svelte": 6,
     "/src/app.css": 17,
     "/components/Board.svelte": 36,
-    "/components/Branches.svelte": 6,
+    "/components/Branches.svelte": 4,
     "/components/Card.svelte": 5,
-    "/components/Comparison.svelte": 8,
+    "/components/Comparison.svelte": 3,
     "/components/Credits.svelte": 3,
-    "/components/Reveal.svelte": 9,
+    "/components/Reveal.svelte": 7,
     "/style/StylePage.svelte": 5,
   };
   // A file's gap, margin and padding declarations with a px or rem length anywhere in the value, calc() included.

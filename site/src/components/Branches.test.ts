@@ -400,3 +400,31 @@ describe("Branches, a half of a moved play", () => {
     expect(tip.querySelectorAll(".miss").length).toBe(0);
   });
 });
+
+describe("Branches, the heading and legend", () => {
+  const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+  const rule = (sel: string) => style.match(new RegExp(sel.replace(".", String.raw`\.`) + String.raw`\s*\{[^}]*\}`))![0];
+
+  it("heads the graph Turn timeline", () => {
+    render([1, 1, 0]);
+    const head = target.querySelector(".timeline-head")!;
+    expect(head.tagName).toBe("H2");
+    expect(head.textContent).toBe("Turn timeline");
+  });
+
+  it("the legend sits inside the graph's panel, outside its scroller", () => {
+    render([1, 1, 0]);
+    expect(target.querySelector(".graph-panel .legend")).not.toBeNull();
+    expect(target.querySelector(".scroller .legend")).toBeNull();
+    expect(target.querySelector(".scroller")!.classList.contains("panel")).toBe(false);
+    expect(all(".legend span").map((e) => e.textContent)).toEqual(["You", "Expert", "Both", "Spell cast"]);
+  });
+
+  it("phase marks and the legend are readable", () => {
+    for (const sel of [".phase", ".legend"]) {
+      expect(rule(sel)).toMatch(/font-size:\s*var\(--text-meta\)/);
+      expect(rule(sel)).toMatch(/var\(--ink-soft\)/);
+      expect(rule(sel)).not.toMatch(/10\.5px|--muted/);
+    }
+  });
+});

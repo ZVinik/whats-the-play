@@ -105,6 +105,9 @@
       <button class="btn-go attack">Attack</button><button class="btn-go attack" disabled>Disabled</button>
     </div>
 
+    <h3 class="h-section">Crumb (.crumb)</h3>
+    <div class="row"><span class="crumb">TST-001 · Turn 5, your turn</span></div>
+
     <h3 class="h-section">Pills and verdicts (.pill, .verdict)</h3>
     <div class="row">
       <span class="pill">pill</span><span class="pill outline">outline</span>

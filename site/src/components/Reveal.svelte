@@ -51,6 +51,7 @@
 
 <script lang="ts">
   import { onDestroy, untrack, type Snippet } from "svelte";
+  import { compare } from "../lib/compare";
   import { settle } from "../lib/motion";
   import { SPEEDS, type Speed } from "../lib/play";
   import { SPLIT, timeline, type Beat, type Side } from "../lib/reveal";
@@ -66,6 +67,9 @@
 
   const puzzle = $derived(walk.puzzle);
   const t = $derived(timeline(puzzle, walk.path));
+  const result = $derived(compare(puzzle, walk.path));
+  const verdict = $derived(`Same final position${result.blocksReal ? "" : " (blocks simulated)"}`);
+  const NONE = "Nothing this turn could be scored against the expert's line.";
   let beat = $state(0);
   // A lone beat, or lines that part at the first beat, wait for Play: there is nothing to play through to, or the split
   // would pass unseen. A plain decision board at beat 0 still plays on.
@@ -136,6 +140,7 @@
   // The hover preview of either board, drawn in the side column. It belongs to the beat it was hovered at, as Board keeps
   // its own with its node: a board that goes away under the pointer never sends the leave.
   let hovered = $state<{ beat: number; src: string } | null>(null);
+  const turn = $derived(`${puzzle.id} · Turn ${view.turn}, ${view.active === "expert" ? "your turn" : "the opponent's turn"}`);
   const preview = $derived(hovered?.beat === beat ? hovered.src : null);
   const onpreview = (src: string | null) => (hovered = src ? { beat, src } : null);
 </script>
@@ -144,16 +149,23 @@
 
 <section class="reveal" data-beat={beat}>
   <header class="topbar">
-    {@render children?.()}
-    <span class="pill">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
-    <div class="controls">
-      <button type="button" class="btn" onclick={restart}>Restart</button>
-      <button type="button" class="btn" disabled={beat === 0} onclick={back}>Back</button>
-      <button type="button" class="btn" disabled={beat >= last} onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</button>
-      <button type="button" class="btn" title="Play to the next stop" disabled={beat >= last} onclick={next}>Next</button>
-      <select class="btn" aria-label="Speed" bind:value={speed}>
-        {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
-      </select>
+    <div class="lead">
+      {@render children?.()}
+      <span class="crumb" title={turn}>{turn}</span>
+    </div>
+    {#if result.total}<h2 class="h-section score">Matched {result.matched} of {result.total}</h2>{/if}
+    <div class="trail">
+      {#if !result.total}<p class="text-note none" title={NONE}>{NONE}</p>{/if}
+      {#if result.sameEnd}<span class="pill verdict same" title={verdict}>{verdict}</span>{/if}
+      <div class="controls">
+        <button type="button" class="btn" onclick={restart}>Restart</button>
+        <button type="button" class="btn" disabled={beat === 0} onclick={back}>Back</button>
+        <button type="button" class="btn" disabled={beat >= last} onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</button>
+        <button type="button" class="btn" title="Play to the next stop" disabled={beat >= last} onclick={next}>Next</button>
+        <select class="btn" aria-label="Speed" bind:value={speed}>
+          {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
+        </select>
+      </div>
     </div>
   </header>
 
@@ -192,23 +204,67 @@
     </aside>
   </div>
 
-  <Comparison {walk} {t} />
+  <Comparison {walk} {t} {result} />
 </section>
 
 <style>
   /* Layout rules: "The play screen's top bar has one fixed height." */
   .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--space-3) var(--space-4);
+    height: calc(var(--topbar) - 12px);
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 4px;
+  }
+  /* Layout rules: "The Reveal's score sits in its top bar." The score is the middle column, so it sits on the bar's centre line
+     whatever the two sides hold; the title and crumb are the left column, the pill and the controls the right. The score and the
+     controls are never cut. The columns are pinned (1, 2, 3), so the right group stays right-aligned with no score. The crumb and the
+     pill sit in different halves, each giving way within its own half (an ellipsis, the full text as a title), so the bar never wraps
+     or overflows the window and its height budget holds. */
+  .lead,
+  .trail {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    height: calc(var(--topbar) - 12px);
-    margin-bottom: 4px;
+    flex-wrap: nowrap;
+    column-gap: var(--space-4);
+    min-width: 0;
+  }
+  .lead {
+    grid-column: 1;
+  }
+  .trail {
+    grid-column: 3;
+    justify-content: flex-end;
+  }
+  .lead > :global(:not(.crumb)) {
+    flex: none;
+  }
+  .topbar .crumb,
+  .topbar .none,
+  .topbar .verdict {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .topbar .score,
+  .topbar .none,
+  .topbar .verdict {
+    margin: 0;
+  }
+  .topbar .score {
+    grid-column: 2;
+    white-space: nowrap;
   }
   .controls {
     display: flex;
-    gap: 8px;
-    margin-left: auto;
+    flex: none;
+    gap: var(--space-3);
   }
   /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" The same
      two columns as Board's .arena: the boards, then the side column where play has its log. */
@@ -281,7 +337,7 @@
     gap: 10px;
     min-width: 0;
   }
-  /* The branch graph's box: its legend above and its panel (the scroller) below; the box itself never scrolls or resizes. */
+  /* The branch graph's box: the heading, then a panel holding the legend and the scroller; the box itself never scrolls or resizes. */
   .graph {
     position: relative;
     display: flex;
