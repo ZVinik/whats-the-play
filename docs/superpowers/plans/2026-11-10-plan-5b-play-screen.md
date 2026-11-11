@@ -249,6 +249,7 @@ Why `main`: `.main` (Board's `bind:clientWidth`) and the Reveal's `.stage` both 
 - Modify: `site/src/test/design.test.ts`
 - Modify: `site/src/style/StylePage.svelte`: `kindOf` gives `--space-*` a `"size"` sample (Task 3b's bar).
 - Modify: `docs/design-system.md`: the tokens table gains Spacing. The "Enforced by tests" table gains the spacing guard, with "5d empties `SPACING_PENDING`".
+- Modify: `site/src/components/Board.svelte`, the two padding sums Task 3b left as numbers (its review): `3.9rem` in `.side`'s `--w` (~line 1007: the table's padding, the centre line and both back rows' padding) and `8.25rem` in `.stack-cards`' `--w` (~line 1561: the rail's paddings, gaps, phase button and part of a zone). Write each as the sum of the tokens it stands for, so a padding change can't leave it stale. Any part that can't be written that way goes on the guide's "stays literal" line with its reason. The values must not change: `fit.mjs` at the four sizes matches Task 3b's (`after3b/`).
 - Read: `docs/roadmap.md`, 5d's bullet. It already holds the done-check (`SPACING_PENDING` empty), added when this plan was written. If the test's name differs from what the roadmap says, update the roadmap to match.
 
 **Interfaces:**
