@@ -1,0 +1,62 @@
+/* Plan 5d reference: the token override injected into the dev site for the approved mockups (2026-11-11). A mockup, not the implementation: the component overrides at the end (!important) show where 5d splits a token, not how. */
+/* v2: burgundy only on the primary action; headings ink; glows bright and separate from You; board has its own colours. */
+:root {
+  --bg: #F5F1E7;
+  --panel: #EFEADD;
+  --raised: #E7E0D0;
+  --raised-hover: #DDD5C3;
+  --line: #D8D0BF;
+  --line-strong: #BFB5A0;
+  --glass: #F5F1E7f0;
+  --shadow: #0000002a;
+  --shadow-solid: #23272240;
+  --ink: #232722;
+  --muted: #595F54;
+  --gold: #E9DFC6;          /* board highlights: emblem rims, the selected-card glow, the midline */
+  --gold-soft: #232722;     /* headings and links: ink */
+  --pill-bg: #E7E0D0;
+  --pill-ink: #3B4037;
+  --ok: #3E7A57; --ok-fill: #DCE8DA; --ok-ink: #24523A;
+  --diff: #B86E2A; --diff-fill: #F2E1C8; --diff-ink: #7A4512;
+  --miss: #A8433A; --miss-fill: #F1D6D0; --miss-ink: #7E2A22;
+  --neutral-fill: #E7E0D0;
+  --table-head: #EAE4D6;
+  --line-faint: #E4DDCD;
+  --tip-bg: #FFFCF5;
+  --ink-soft: #3B4037;
+  --caption: #595F54;
+  --graph-both: #8A8F84;
+  --graph-hover-fill: #232722;
+  --tgt: #6FB6FF;           /* bright glow for playable cards and targets, not You */
+  --board-felt: #193B32;
+  --tile-fill-top: #193B32; --tile-fill-bottom: #193B32;
+  --tile-line: #0003; --tile-shade: #0004;
+  --board-vignette: #00000030;
+  --board-grain-light: #0000; --board-grain-dark: #0000;
+  --board-rim: #0000;
+  --action-top: #843D4B; --action-mid: #843D4B; --action-bottom: #843D4B;
+  --action-edge: #4A1F28; --action-ring: #F5F1E799; --action-glow: #F5F1E7b3;
+  --action-ink: #F5F1E7; --action-shine: #0000;
+  --attack-top: #B5452F; --attack-mid: #B5452F; --attack-bottom: #B5452F;
+  --quiet-line: #23272240; --quiet-hover: #232722;
+  --count-ink: #F5F1E7; --count-hover: #ffffff1f; --count-hover-line: #F5F1E780;
+  --step-off: #F5F1E740;
+  --step-now: #F5F1E7; --step-now-deep: #F5F1E7; --step-now-ink: #232722;
+  --board-amber: #F5F1E7;
+  --board-badge-rim: #D8D0BF;
+  --board-badge-ink: #F5F1E7;
+  --board-emblem-dark: #0006;
+  --board-seat-you: #365A86;
+  --board-seat-opp: #5E3540;
+  --card-count-bg: #232722; --card-count-ink: #F5F1E7;
+  --card-text-bg: #F5F1E7;
+}
+.h-display.board { color: #232722 !important; }
+:focus-visible { outline-color: #365A86 !important; }
+.btn.count { background: #00000033 !important; border-color: #F5F1E733 !important; }
+.lane.you, .dot.you { --c: #365A86 !important; }
+.lane.expert, .dot.expert { --c: #232722 !important; }
+.lane.expert { stroke-dasharray: 6 5 !important; stroke-linecap: butt !important; }
+.you { --c: #365A86 !important; }
+.expert { --c: #232722 !important; }
+:root { --diff: #A8792C; --diff-fill: #EFE3C8; --diff-ink: #6B4E17; --miss: #A8792C; --miss-fill: #EFE3C8; --miss-ink: #6B4E17; }
