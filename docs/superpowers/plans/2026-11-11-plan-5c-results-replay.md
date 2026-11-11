@@ -28,6 +28,8 @@
 
   The user asked whether it was needed. Claude's recommendation is to drop it, which also keeps the side column unchanged. **Confirm at plan review**; if the user wants it, it becomes an amendment.
 
+- **The coloured verdict boxes (`.chip`) stay as they are**, each moved whole into its table cell: same colours, labels and text. Colouring whole rows instead is not part of 5c, and 5d's outline is not changed for it (user, 2026-11-11).
+
 ## Global Constraints
 
 - **Design only (spec)**, with these exceptions, each an `{#if}` or a moved line rather than new computation:
