@@ -206,6 +206,8 @@ describe("palette", () => {
     expect(rule).not.toMatch(/filter|opacity/);
     expect(rule).toMatch(/background:\s*var\(--board-disabled-fill\)/);
     expect(rule).toMatch(/color:\s*var\(--board-disabled-ink\)/);
+    // .btn-go.attack ties .btn-go:disabled on specificity, so the disabled rule must come after it.
+    expect(appCss.indexOf("\n.btn-go:disabled {")).toBeGreaterThan(appCss.indexOf("\n.btn-go.attack {"));
     pair("--board-disabled-ink", "--board-disabled-fill", 3);
     pair("--board-disabled-ink", "--board-felt", 3);
   });
