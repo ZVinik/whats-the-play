@@ -68,6 +68,7 @@
   const puzzle = $derived(walk.puzzle);
   const t = $derived(timeline(puzzle, walk.path));
   const result = $derived(compare(puzzle, walk.path));
+  const verdict = $derived(`Same final position${result.blocksReal ? "" : " (blocks simulated)"}`);
   const NONE = "Nothing this turn could be scored against the expert's line.";
   let beat = $state(0);
   // A lone beat, or lines that part at the first beat, wait for Play: there is nothing to play through to, or the split
@@ -152,9 +153,9 @@
     {#if result.total}
       <h2 class="h-section score">Matched {result.matched} of {result.total}</h2>
     {:else}
-      <p class="text-note none">{NONE}</p>
+      <p class="text-note none" title={NONE}>{NONE}</p>
     {/if}
-    {#if result.sameEnd}<span class="pill verdict same">Same final position{result.blocksReal ? "" : " (blocks simulated)"}</span>{/if}
+    {#if result.sameEnd}<span class="pill verdict same" title={verdict}>{verdict}</span>{/if}
     <div class="controls">
       <button type="button" class="btn" onclick={restart}>Restart</button>
       <button type="button" class="btn" disabled={beat === 0} onclick={back}>Back</button>
@@ -214,19 +215,28 @@
     height: calc(var(--topbar) - 12px);
     margin-bottom: 4px;
   }
-  /* Layout rules: "The Reveal's score sits in its top bar." The puzzle's pill is the one item that gives way, so the bar never wraps and its height budget holds. */
-  .topbar .puzzle {
+  /* Layout rules: "The Reveal's score sits in its top bar." The score and the controls are never cut. The puzzle's pill gives way
+     first (its shrink factor dwarfs the others'), then the verdict pill and the NONE line, so the bar never wraps or overflows the
+     window and its height budget holds; each cut text carries its full text as a title. */
+  .topbar .puzzle,
+  .topbar .none,
+  .topbar .verdict {
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .topbar .puzzle {
+    flex-shrink: 100;
+  }
   .topbar .score,
   .topbar .none,
   .topbar .verdict {
-    flex: none;
     margin: 0;
+  }
+  .topbar .score {
+    flex: none;
   }
   .controls {
     display: flex;
@@ -305,7 +315,7 @@
     gap: 10px;
     min-width: 0;
   }
-  /* The branch graph's box: its legend above and its panel (the scroller) below; the box itself never scrolls or resizes. */
+  /* The branch graph's box: the heading, then a panel holding the legend and the scroller; the box itself never scrolls or resizes. */
   .graph {
     position: relative;
     display: flex;

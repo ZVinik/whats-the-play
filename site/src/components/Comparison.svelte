@@ -92,7 +92,7 @@
             {#if earlier}
               <p class="why text-note fine">{whereElse(row, half!)}</p>
             {:else}
-              <p class="why text-note fine" title={row.why}>{row.why}</p>
+              <p class="why text-note fine">{row.why}</p>
             {/if}
           </td>
         </tr>
@@ -139,8 +139,9 @@
   .comparison > :first-child {
     margin-top: 0;
   }
-  /* Layout rules: "Decisions read as rows." Step is as narrow as its text, You and Expert share the rest equally, Result is about
-     a third; text wraps in its cell, so nothing is clamped or scrolled sideways. */
+  /* Layout rules: "Decisions read as rows." Under table-layout: fixed only Step (a fixed 7rem, enough for most phase names) and
+     Result (30%, room for its reason) are sized; You and Expert split what is left equally, so the widths can never sum past
+     100%. Text wraps in its cell, so nothing is clamped or scrolled sideways. */
   .decisions {
     table-layout: fixed;
   }
@@ -151,15 +152,8 @@
   .decisions th:first-child {
     width: 7rem;
   }
-  .decisions th:nth-child(2),
-  .decisions th:nth-child(3) {
-    width: 35%;
-  }
   .decisions th:last-child {
     width: 30%;
-  }
-  .step {
-    white-space: nowrap;
   }
   .src {
     color: var(--ink-soft);

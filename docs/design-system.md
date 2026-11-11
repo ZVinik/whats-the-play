@@ -112,7 +112,7 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 **The Reveal's score sits in its top bar.**
 - Shown once, after the puzzle pill, with Same final position beside it; the controls stay at the right.
 - Its content depends on the line, never on the beat, so it never moves while the Reveal plays.
-- The bar keeps its one fixed height and never wraps: the score, its pill and the controls never shrink, and the puzzle pill is the one item that gives way (an ellipsis).
+- The bar keeps its one fixed height and never wraps: the score and the controls never shrink. When the window is too narrow the puzzle pill gives way first (an ellipsis), then the Same final position pill and the nothing-to-score line (each an ellipsis, with its full text as a title).
 - Why: the audit found the score under the replay, at y of about 600; a band above the boards fixed that but cost the cards 7% of their width at 1280x720.
 
 **The play screen's actions have fixed places.**

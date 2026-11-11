@@ -436,7 +436,7 @@ describe("Reveal, the score in the top bar", () => {
   const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
   // The body of the rule whose selector list names `selector`, comments stripped.
   const rule = (selector: string) =>
-    [...style.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].find(([, list]) => list.split(",").some((x) => x.trim() === selector))![2];
+    [...style.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(([, list]) => list.split(",").some((x) => x.trim() === selector)).map((m) => m[2]).join(" ");
 
   it("shows the score once, in the top bar", () => {
     render([1, 1, 0]);
@@ -466,9 +466,27 @@ describe("Reveal, the score in the top bar", () => {
     expect(style + branches + tokenCss).not.toMatch(/score-band|--heads/);
   });
 
-  it("the score, its pill and the controls are never cut; only the puzzle pill shrinks", () => {
-    for (const sel of [".topbar .score", ".topbar .verdict", ".controls"]) expect(rule(sel), sel).toMatch(/flex:\s*none/);
-    expect(rule(".topbar .puzzle")).toMatch(/flex:\s*0 1 auto/);
+  it("the score and the controls are never cut; the puzzle pill gives way first, then the verdict pill and the NONE line", () => {
+    for (const sel of [".topbar .score", ".controls"]) expect(rule(sel), sel).toMatch(/flex:\s*none/);
+    const puzzleShrink = Number(rule(".topbar .puzzle").match(/flex-shrink:\s*(\d+)/)![1]);
+    expect(puzzleShrink).toBeGreaterThan(1);
+    for (const sel of [".topbar .none", ".topbar .verdict"]) {
+      expect(rule(sel), sel).toMatch(/flex:\s*0 1 auto/);
+      expect(rule(sel), sel).toMatch(/min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/);
+    }
+  });
+
+  it("the verdict pill and the NONE line carry their full text as a title, for when they are cut", () => {
+    render(fixture.expert_path);
+    const pill = target.querySelector(".topbar .verdict")!;
+    expect(pill.textContent).toMatch(/^Same final position/);
+    expect(pill.getAttribute("title")).toBe(pill.textContent);
+    const none = (() => {
+      const p = puzzle([node(0, "priority", view(), [[0, { action: "pass" }, 1]]), node(1, "end", view())], { expert_path: [0], uncompared: [0] });
+      render([0], p);
+      return target.querySelector(".topbar .none")!;
+    })();
+    expect(none.getAttribute("title")).toBe("Nothing this turn could be scored against the expert's line.");
   });
 
   it("the Reveal's top bar never wraps", () => {
@@ -483,7 +501,8 @@ describe("Reveal, a play moved between phases", () => {
     const t = render([1, 0, 0], movedPlay());
     click(button("Restart"));
     for (let i = 0; i < t.beats.length; i++) {
-      expect(target.querySelector(".decisions .col.current")).toBeNull();
+      expect(target.querySelectorAll(".decisions tbody tr").length).toBeGreaterThan(0);
+      expect(target.querySelector(".decisions .current")).toBeNull();
       toNext();
     }
   });

@@ -167,7 +167,15 @@ describe("Comparison grading notes", () => {
     expect(source).not.toMatch(/line-clamp/);
     expect(style).not.toMatch(/overflow-x:\s*auto/);
     expect(style).toMatch(/\.why\s*\{[^}]*white-space:\s*pre-line/);
-    expect(style).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(style).toMatch(/\.decisions th,\s*\.decisions td\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  });
+
+  it("Step and Result have set widths; You and Expert split the rest, and Step may wrap in its narrow column", () => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1].replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(style).toMatch(/th:first-child\s*\{[^}]*width:\s*7rem/);
+    expect(style).toMatch(/th:last-child\s*\{[^}]*width:\s*30%/);
+    expect(style).not.toMatch(/35%|nth-child/);
+    expect(style).not.toMatch(/\.step\s*\{[^}]*white-space/);
   });
 });
 
@@ -187,7 +195,7 @@ describe("Comparison, a play made in different phases", () => {
     expect(chipText(late.querySelector(".chip.you")!)).toMatch(/^Cast Elk/);
     const why = late.querySelector(".why")!;
     expect(why.textContent).toMatch(/^Timing Difference: You cast it in main 2\. The expert in main 1$/);
-    expect(why.getAttribute("title")).toBe(why.textContent);
+    expect(why.hasAttribute("title")).toBe(false);
   });
 
   it("a moved play shows its verdict once, on its later row", () => {
