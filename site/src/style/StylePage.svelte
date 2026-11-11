@@ -99,18 +99,11 @@
       <button class="btn">Rest</button><button class="btn" disabled>Disabled</button>
       <button class="btn small">small</button><button class="btn small" disabled>small disabled</button>
       <button class="btn quiet">quiet</button><button class="btn quiet" disabled>quiet disabled</button>
-      <button class="btn count">Library<br />30</button><button class="btn count diff">Library<br />29</button><button class="btn count" disabled>Disabled<br />0</button>
     </div>
 
     <h3 class="h-section">Secondary group (.btn-group)</h3>
     <div class="row">
       <div class="btn-group"><button class="btn">Reset</button><button class="btn" disabled>Skip</button><select class="btn" aria-label="Speed"><option>Normal</option></select></div>
-    </div>
-
-    <h3 class="h-section">Primary action (.btn-go)</h3>
-    <div class="row">
-      <button class="btn-go">Go</button><button class="btn-go" disabled>Disabled</button>
-      <button class="btn-go attack">Attack</button><button class="btn-go attack" disabled>Disabled</button>
     </div>
 
     <h3 class="h-section">Crumb (.crumb)</h3>
@@ -121,7 +114,6 @@
       <span class="pill">pill</span><span class="pill outline">outline</span>
       {#each statuses as s}<span class="verdict {s}">{s}</span>{/each}
       <span class="verdict noted">noted</span><span class="verdict ungraded">ungraded</span>
-      <span class="hint-pill">hint-pill</span>
     </div>
 
     <h3 class="h-section">Chips (.chip)</h3>
@@ -165,10 +157,32 @@
       </tbody>
     </table>
 
-    <h3 class="h-section">Turn steps (.ladder)</h3>
-    <ol class="ladder row">
-      <li class="done"><span>Main</span></li><li class="now"><span>Combat</span></li><li><span>End</span></li>
-    </ol>
+  </section>
+
+  <section>
+    <h2 class="h-display list">Pieces on the board</h2>
+    <p class="text-note fine">The same pieces inside the table, where the board's own roles replace the page's, and the pieces that live only there: the primary action, the pile buttons, the hint and the turn steps.</p>
+    <div class="table board-sample">
+      <div class="row">
+        <button class="btn">Rest</button><button class="btn" disabled>Disabled</button>
+        <button class="btn quiet">quiet</button><button class="btn quiet" disabled>quiet disabled</button>
+        <button class="btn count">Library<br />30</button><button class="btn count diff">Library<br />29</button><button class="btn count" disabled>Disabled<br />0</button>
+      </div>
+      <div class="row">
+        <button class="btn-go">Go</button><button class="btn-go" disabled>Disabled</button>
+        <button class="btn-go attack">Attack</button><button class="btn-go attack" disabled>Disabled</button>
+      </div>
+      <div class="row">
+        <span class="pill">pill</span><span class="pill mana">Mana: G G</span><span class="hint-pill">hint-pill</span>
+        <p class="text-note">text-note</p>
+      </div>
+      <div class="popover narrow">
+        <button class="popover-item">Item</button><button class="popover-item dim">dim item</button>
+      </div>
+      <ol class="ladder row">
+        <li class="done"><span>Main</span></li><li class="now"><span>Combat</span></li><li><span>End</span></li>
+      </ol>
+    </div>
   </section>
 
   <section>
@@ -197,6 +211,7 @@
   .sample { min-width: 2.5rem; }
   .swatch { display: inline-block; width: 2.5rem; height: 1.5rem; border: 1px solid var(--line-strong); }
   .narrow { width: 12rem; }
+  .board-sample { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5); border-radius: var(--radius-xl); background: var(--board-felt); color: var(--board-text); }
   .pad { padding: 1rem; }
   .card-sample { width: 9rem; margin: 0; }
   .frame { position: relative; height: 12.5rem; }

@@ -16,6 +16,7 @@
   --base-ink-soft: #3b4037; /* softened ink for text inside a muted box */
   --base-ink: #232722; /* ink: text, headings and the Expert line */
   --base-forest: #193b32; /* the board's deep forest green */
+  --base-forest-deep: #0e211b; /* a green-black darker than forest: popovers, the life badge and the hint over the board */
   --base-burgundy: #843d4b; /* burgundy: the main action only */
   --base-slate: #365a86; /* slate blue: You and the focus ring */
   --base-green: #3e7a57; /* the Same verdict's green */
@@ -30,7 +31,7 @@
   --base-red: #b5452f; /* red for the Attack button with ivory text */
   --base-red-bright: #ff5a3c; /* bright attacker red: glow, chevron and hit flash */
   --base-coral: #ff7a52; /* coral for attack arrows, apart from the attacker red */
-  --base-crimson: #d9467e; /* crimson magenta: a card that cannot be chosen */
+  --base-crimson: #e45892; /* crimson magenta, 3.5:1 on forest: a card that cannot be chosen */
   --base-black: #000; /* black, the shadows' only colour */
   --base-white: #fff; /* white, for text on dark fills */
 
@@ -42,7 +43,7 @@
   --line: var(--base-warm-gray); /* hairline borders and dividers */
   --line-strong: var(--base-warm-gray-dark); /* borders that must read on --raised and over the page */
   --glass: color-mix(in srgb, var(--base-ivory) 94%, transparent); /* popover background, translucent over the board */
-  --shadow: #000c; /* popover drop shadow */
+  --shadow: color-mix(in srgb, var(--base-black) 80%, transparent); /* popover drop shadow, and the dark behind badge text and card edges */
 
   /* Text */
   --ink: var(--base-ink); /* body text */
@@ -54,7 +55,6 @@
 
   /* Brand and action */
   --display: "Grenze", Georgia, serif; /* headings and the wordmark (Grenze) */
-  --gold: #c8a45a; /* the board's highlights: emblem rims, the selected-card glow, the midline (retires with the board's recolour) */
   --focus: var(--base-slate); /* the focus ring on the page */
   --pill-bg: var(--base-ivory-3); /* pill background */
   --pill-ink: var(--base-ink-soft); /* pill text */
@@ -81,98 +81,99 @@
   --cast-band: var(--base-warm-gray); /* the band behind a cast-spell row, at full opacity */
   --graph-both: var(--base-gray-green); /* the joined lane, the current-row ring and the hover pill outline */
   --graph-hover-fill: var(--base-ink); /* hover pill fill, shown at low opacity */
-  --shadow-solid: #000; /* shadow under the hover card preview */
+  --shadow-solid: var(--base-black); /* shadow under the hover card preview, and the dark behind a card or pile */
 
-  /* Puzzle tiles: green felt, not the board's grey */
-  --tile-fill-top: #2d5446; /* centre of the tile's radial fill */
-  --tile-fill-bottom: #14231f; /* edge of the tile's radial fill */
-  --tile-line: #2a4a3e; /* tile border */
-  --tile-shade: #0008; /* inner shade at the tile's edge */
+  /* Puzzle tiles: forest felt, flat */
+  --tile-fill: var(--base-forest); /* the tile's fill */
+  --tile-line: color-mix(in srgb, var(--base-black) 20%, transparent); /* tile border */
+  --tile-shade: color-mix(in srgb, var(--base-black) 27%, transparent); /* inner shade at the tile's edge */
 
   /* Combat states */
-  --atk: #ff5a3c; /* attacking creatures and attack arrows */
-  --tgt: #4fa8ff; /* targets and block arrows */
+  --atk: var(--base-red-bright); /* attacking creatures, a picked card and the chevron */
+  --glow: var(--base-glow); /* you can act on this: a playable card's glow and a legal target's */
 
   /* Primary actions on the board: the phase, Lock in and Attack buttons, and the small board controls and steps around them */
-  --action-top: #ffcf7a; /* top of the primary action's gold fill */
-  --action-mid: #e8922b; /* middle of the primary action's gold fill */
-  --action-bottom: #c9701c; /* bottom of the primary action's gold fill */
-  --action-edge: #3a2208; /* dark ring round the primary action */
-  --action-ring: #f5c46c99; /* thin gold ring outside the dark one */
-  --action-glow: #f5c46cb3; /* the pulsing glow of the end-of-turn Lock in button */
-  --action-ink: #241503; /* text on the primary action */
-  --action-shine: #ffe2a666; /* highlight under the primary action's text */
-  --attack-top: #ff9a72; /* top of the Attack button's red fill */
-  --attack-mid: #de4a2c; /* middle of the Attack button's red fill */
-  --attack-bottom: #b5321a; /* bottom of the Attack button's red fill */
-  --attack-edge: #3a0e06; /* dark ring round the Attack button */
-  --attack-ring: color-mix(in srgb, var(--attack-top) 60%, transparent); /* thin red ring outside the dark one */
-  --attack-ink: #fff4ec; /* text on the Attack button */
-  --shade-soft: #0008; /* soft dark: text shadow on Attack, the edge of a step diamond */
+  --action: var(--base-burgundy); /* the primary action's flat fill */
+  --action-edge: color-mix(in srgb, var(--base-burgundy) 45%, var(--base-black)); /* dark ring round the primary action */
+  --action-ring: var(--base-ivory); /* thin ivory ring outside the dark one */
+  --action-glow: color-mix(in srgb, var(--base-ivory) 70%, transparent); /* the pulsing glow of the end-of-turn Lock in button */
+  --action-ink: var(--base-ivory); /* text on the primary action */
+  --attack: var(--base-red); /* the Attack button's flat fill */
+  --attack-edge: color-mix(in srgb, var(--base-red) 30%, var(--base-black)); /* dark ring round the Attack button */
+  --attack-ring: color-mix(in srgb, var(--base-coral) 60%, transparent); /* thin red ring outside the dark one */
+  --attack-ink: var(--base-ivory); /* text on the Attack button */
+  --shade-soft: color-mix(in srgb, var(--base-black) 53%, transparent); /* soft dark: text shadow on Attack, the edge of a step diamond */
   --quiet-ink: var(--base-gray-green); /* a text-only button on the page */
   --quiet-line: color-mix(in srgb, var(--base-ink) 25%, transparent); /* underline of a text-only button */
   --quiet-hover: var(--base-ink); /* a text-only button under the pointer */
-  --count-ink: #e8ecf3; /* text on a lane pile button */
-  --count-hover: #2a313d; /* fill of a lane pile button under the pointer */
-  --count-hover-line: #5a6578; /* border of a lane pile button under the pointer */
-  --hint-bg: #0b0d10e0; /* the hint pill over the board's midline */
-  --hint-line: #ffffff14; /* the hint pill's border */
-  --hint-ink: #d6e4ff; /* the hint pill's text */
-  --alert-ink: #ffb4a8; /* the note that explains why mana came untapped */
-  --step-off: #ffffff38; /* a turn-step diamond not yet reached */
-  --step-done: color-mix(in srgb, var(--gold) 40%, transparent); /* a turn-step diamond already passed */
-  --step-now: #e7c57c; /* the current turn-step diamond */
-  --step-now-deep: #b88d3c; /* bottom of the current step's name label */
-  --step-now-ink: #1d1405; /* text of the current step's name label */
+  --count-ink: var(--base-ivory); /* text on a lane pile button */
+  --count-hover: var(--board-hover); /* fill of a lane pile button under the pointer */
+  --count-hover-line: color-mix(in srgb, var(--base-ivory) 50%, transparent); /* border of a lane pile button under the pointer */
+  --hint-bg: var(--base-forest-deep); /* the hint pill over the board's midline, opaque */
+  --hint-line: color-mix(in srgb, var(--base-ivory) 8%, transparent); /* the hint pill's border */
+  --hint-ink: var(--base-ivory); /* the hint pill's text */
+  --alert-ink: color-mix(in srgb, var(--base-coral) 55%, var(--base-white)); /* the note that explains why mana came untapped */
+  --step-off: color-mix(in srgb, var(--base-ivory) 20%, transparent); /* a turn-step diamond not yet reached */
+  --step-done: color-mix(in srgb, var(--base-ivory) 65%, transparent); /* a turn-step diamond already passed */
+  --step-now: var(--base-ivory); /* the current turn-step diamond and its name label */
+  --step-now-ink: var(--base-ink); /* text of the current step's name label */
 
-  /* Board: the table and its game objects */
-  --board-felt: linear-gradient(165deg, #2d3238, #1f2328 55%, #25282d); /* the slate base of the table, under the lighting layers */
-  --board-warmth: #d9a55c26; /* warm light at the table's centre */
-  --board-vignette: #000000b0; /* dark falloff toward the table's edge */
-  --board-grain-light: #ffffff04; /* faint light diagonal grain on the table */
-  --board-grain-dark: #00000012; /* faint dark diagonal grain on the table */
-  --board-rim: #ffffff0f; /* hairline inside the table's edge */
-  --board-who: #ffffffa8; /* the seat's name beside its emblem */
-  --board-mana: #9fe39f; /* the mana-available count */
-  --board-amber: #ffd27a; /* your mana pool text, and the ring on a hovered pile */
-  --board-label: #ffffff80; /* the small zone label above a pile */
-  --board-seat-you: #2f6a5c; /* your life emblem's teal disc */
-  --board-seat-opp: #6a2f3c; /* the opponent's life emblem's maroon disc */
-  --board-disc-shine: #ffffff30; /* highlight at the top of an emblem disc */
-  --board-disc-rays: #ffffff0a; /* sunburst rays on an emblem disc */
-  --board-disc-edge: #181b21; /* dark outer edge of an emblem disc */
-  --board-emblem-dark: #2a2112; /* dark ring between an emblem disc and its gold rim */
-  --board-emblem-halo: #00000099; /* soft ring outside an emblem's gold rim */
-  --board-well: #0d0f13; /* inset ring inside an emblem disc, shared by every emblem state */
-  --board-tgt-dark: #0d2134; /* dark ring inside an emblem's target glow */
-  --board-atk-dark: #2b0d08; /* dark ring inside an emblem's attacker glow */
-  --board-badge-rim: #8c7442; /* border of the life total badge */
-  --board-badge-fill: linear-gradient(#24272e, #0e1013); /* the life total badge's dark fill */
-  --board-badge-ink: #f6ecd6; /* the life total's text */
-  --board-chevron: linear-gradient(#ff8a5c, #d23a1e); /* the red chevron over an attacker */
-  --board-library-back: repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px); /* a library pile's stand-in for the card back until the image loads */
-  --board-library-edge: 2px 2px 0 #161b25, 4px 4px 0 #10141b; /* the library's stacked-card edge */
-  --board-count-ink: #fff; /* the count on a pile */
-  --board-shade: #000a; /* translucent black behind stack text and under a pile */
-  --board-pile-empty: #ffffff40; /* dashed outline of an empty pile */
-  --board-name-ink: #ddd; /* a card name in a pile list */
-  --board-stack-back: #222; /* a stack card's backing until its image loads */
-  --board-stack-ring: #9fd4ff; /* the pale-blue ring round a spell on the stack */
-  --board-arrow: #ff7a52; /* the attack arrow and its head (not --atk: 32 apart in green) */
+  /* Board: the table and its game objects. The board has its own roles and never reads a page role. */
+  --board-felt: var(--base-forest); /* the table's flat forest green, under the lighting layers */
+  --board-warmth: color-mix(in srgb, var(--base-ivory) 12%, transparent); /* warm light on the battlefield's midline */
+  --board-vignette: color-mix(in srgb, var(--base-black) 19%, transparent); /* dark falloff toward the table's edge */
+  --board-rim: color-mix(in srgb, var(--base-ivory) 6%, transparent); /* hairline inside the table's edge */
+  --board-text: var(--base-ivory); /* the board's default text */
+  --board-focus: var(--base-ivory); /* the focus ring inside the table: slate is 1.7:1 on forest */
+  --board-highlight: var(--base-ivory-3); /* emblem rims, a lit copy, the midline and the stack ring */
+  --board-raised: color-mix(in srgb, var(--base-black) 20%, transparent); /* buttons and pills on the table, a dark veil over forest */
+  --board-hover: color-mix(in srgb, var(--base-ivory) 12%, transparent); /* a button or popover row under the pointer on the table */
+  --board-glass: var(--base-forest-deep); /* popovers over the table, opaque */
+  --board-quiet-ink: color-mix(in srgb, var(--base-ivory) 70%, transparent); /* a text-only button on the table */
+  --board-quiet-line: color-mix(in srgb, var(--base-ivory) 40%, transparent); /* underline of a text-only button on the table */
+  --board-disabled-ink: color-mix(in srgb, var(--base-ivory) 45%, transparent); /* the text of a disabled button on the table */
+  --board-pay: var(--base-amber); /* the lands a spell will tap, and the hovered pile's ring */
+  --board-mana: var(--base-amber); /* your mana pool and the mana-available count */
+  --board-diff: var(--base-ochre-light); /* a pile count that differs from the other board's */
+  --board-who: color-mix(in srgb, var(--base-ivory) 66%, transparent); /* the seat's name beside its emblem */
+  --board-label: color-mix(in srgb, var(--base-ivory) 50%, transparent); /* the small zone label above a pile */
+  --board-seat-you: var(--base-slate); /* your life emblem's disc */
+  --board-seat-opp: var(--base-gray-green); /* the opponent's life emblem's disc */
+  --board-disc-shine: color-mix(in srgb, var(--base-white) 19%, transparent); /* highlight at the top of an emblem disc */
+  --board-disc-rays: color-mix(in srgb, var(--base-white) 4%, transparent); /* sunburst rays on an emblem disc */
+  --board-disc-edge: var(--base-forest-deep); /* dark outer edge of an emblem disc */
+  --board-emblem-dark: color-mix(in srgb, var(--base-black) 40%, transparent); /* dark ring between an emblem disc and its rim */
+  --board-emblem-halo: color-mix(in srgb, var(--base-black) 60%, transparent); /* soft ring outside an emblem's rim */
+  --board-well: var(--base-forest-deep); /* inset ring inside an emblem disc, shared by every emblem state */
+  --board-tgt-dark: var(--base-forest-deep); /* dark ring inside an emblem's target glow */
+  --board-atk-dark: color-mix(in srgb, var(--base-red) 25%, var(--base-black)); /* dark ring inside an emblem's attacker glow */
+  --board-badge-rim: var(--base-warm-gray); /* border of the life total badge */
+  --board-badge-fill: var(--base-forest-deep); /* the life total badge's flat dark fill */
+  --board-badge-ink: var(--base-ivory); /* the life total's text */
+  --board-chevron: linear-gradient(var(--base-coral), var(--base-red)); /* the red chevron over an attacker */
+  --board-library-back: repeating-linear-gradient(45deg, var(--base-ink), var(--base-ink) 5px, var(--base-ink-soft) 5px, var(--base-ink-soft) 10px); /* a library pile's stand-in for the card back until the image loads */
+  --board-library-edge: 2px 2px 0 var(--base-ink), 4px 4px 0 var(--base-black); /* the library's stacked-card edge */
+  --board-count-ink: var(--base-white); /* the count on a pile */
+  --board-shade: color-mix(in srgb, var(--base-black) 67%, transparent); /* translucent black behind stack text and under a pile */
+  --board-pile-empty: color-mix(in srgb, var(--base-ivory) 25%, transparent); /* dashed outline of an empty pile */
+  --board-name-ink: var(--base-ivory-4); /* a card name in a pile list */
+  --board-stack-back: var(--base-ink); /* a stack card's backing until its image loads */
+  --board-stack-ring: var(--board-highlight); /* the ring round a spell on the stack: ivory, so blue only means you can act */
+  --board-arrow: var(--base-coral); /* the attack arrow and its head (not --atk: kept apart from the attacker red) */
 
   /* Cards: a card face is a game object, drawn as a card rather than a control */
-  --card-hover-glow: #ffbf4799; /* soft amber glow round a clickable card under the pointer */
-  --card-playable-ring: #bfe0ff; /* pale ring marking a playable card (its glow is --tgt) */
-  --card-bad: #e5484d; /* ring and glow on a card that cannot be chosen */
-  --card-count-bg: #15171c; /* the stack-count pill's fill, and its text when lit gold */
-  --card-count-ink: #f3e3bd; /* the stack-count pill's text */
-  --card-text-bg: #e9e4d4; /* parchment of a text-only card face */
-  --card-text-edge: #3a4150; /* border of a text-only card face */
-  --card-text-ink: #111; /* text on a text-only card face */
-  --card-mark-ink: #fff; /* text of the badges over a card's art */
-  --card-pt-fill: #1f8f4a; /* power/toughness badge */
-  --card-hurt-fill: #8e2a1f; /* damage badge */
-  --card-hit: #ff4a3a; /* the red flash when a card takes a hit (Element.animate keyframes) */
+  --card-hover-glow: color-mix(in srgb, var(--base-ivory) 60%, transparent); /* soft ivory glow round a clickable card under the pointer */
+  --card-playable-ring: color-mix(in srgb, var(--base-glow) 60%, var(--base-white)); /* pale ring marking a playable card (its glow is --glow) */
+  --card-bad: var(--base-crimson); /* ring and glow on a card that cannot be chosen */
+  --card-count-bg: var(--base-ink); /* the stack-count pill's fill, and its text when lit */
+  --card-count-ink: var(--base-ivory); /* the stack-count pill's text */
+  --card-text-bg: var(--base-ivory); /* paper of a text-only card face */
+  --card-text-edge: var(--base-gray-green); /* border of a text-only card face */
+  --card-text-ink: var(--base-ink); /* text on a text-only card face */
+  --card-mark-ink: var(--base-white); /* text of the badges over a card's art */
+  --card-pt-fill: color-mix(in srgb, var(--base-green) 70%, var(--base-black)); /* power/toughness badge, darker than the Same green */
+  --card-hurt-fill: var(--base-red); /* damage badge */
+  --card-hit: var(--base-red-bright); /* the red flash when a card takes a hit (Element.animate keyframes) */
 
   /* Type */
   --font-ui: system-ui, sans-serif; /* every UI font stack except headings */

@@ -110,16 +110,15 @@ button {
 }
 
 /* The primary action in the display face: Arena's phase button and the end-of-turn Lock in. Size and position stay with
-   each use. attack is the red variant. */
+   each use. attack is the red variant. Disabled, a filter dims fill and ink together, so the ink stays readable on its own fill. */
 .btn-go {
   padding: 10px 14px 8px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: linear-gradient(var(--action-top), var(--action-mid) 55%, var(--action-bottom));
+  background: var(--action);
   box-shadow: 0 0 0 2px var(--action-edge), 0 0 0 3.5px var(--action-ring), 0 8px 22px var(--shadow-solid);
   color: var(--action-ink);
   font: 700 1.45rem/1.05 var(--display);
-  text-shadow: 0 1px 0 var(--action-shine);
   cursor: pointer;
 }
 .btn-go:hover:not(:disabled) {
@@ -130,7 +129,7 @@ button {
   cursor: default;
 }
 .btn-go.attack {
-  background: linear-gradient(var(--attack-top), var(--attack-mid) 55%, var(--attack-bottom));
+  background: var(--attack);
   box-shadow: 0 0 0 2px var(--attack-edge), 0 0 0 3.5px var(--attack-ring), 0 8px 22px var(--shadow-solid);
   color: var(--attack-ink);
   text-shadow: 0 1px 2px var(--shade-soft);
@@ -165,9 +164,64 @@ button {
 .btn.count:focus-visible {
   outline-offset: 1px;
 }
-.btn.count.diff {
-  border-color: var(--diff);
-  color: var(--diff);
+
+/* Page pieces that land on the board get the board's roles: the page's ivory fills and ink would be unreadable on forest.
+   Scoped to .table, so the same pieces keep their page look elsewhere. These come after the page rules and are as specific
+   as the rules they answer; a disabled count or quiet button keeps its own ink because its rule follows .btn:disabled. */
+.table :focus-visible {
+  outline-color: var(--board-focus);
+}
+.table .btn {
+  border-color: var(--board-quiet-line);
+  background: var(--board-raised);
+  color: var(--board-text);
+}
+.table .btn:hover:not(:disabled) {
+  background: var(--board-hover);
+}
+.table .btn:disabled {
+  color: var(--board-disabled-ink);
+}
+.table .btn.count {
+  color: var(--count-ink);
+}
+.table .btn.count.diff {
+  border-color: var(--board-diff);
+  color: var(--board-diff);
+}
+.table .btn.count:hover:not(:disabled) {
+  border-color: var(--count-hover-line);
+  background: var(--count-hover);
+}
+.table .btn.quiet {
+  border: 0;
+  background: none;
+  color: var(--board-quiet-ink);
+  text-decoration-color: var(--board-quiet-line);
+}
+.table .btn.quiet:hover:not(:disabled) {
+  background: none;
+  color: var(--board-text);
+}
+.table .pill {
+  background: var(--board-raised);
+  color: var(--board-text);
+}
+.table .pill.mana {
+  color: var(--board-mana);
+}
+.table .popover {
+  border-color: var(--board-quiet-line);
+  background: var(--board-glass);
+}
+.table .popover-item:hover:not(:disabled) {
+  background: var(--board-hover);
+}
+.table .popover-item.dim {
+  color: var(--board-quiet-ink);
+}
+.table .text-note {
+  color: color-mix(in srgb, var(--board-text) 75%, transparent);
 }
 
 /* A pill with an outline, for a tag that sits beside a heading. */
@@ -176,8 +230,8 @@ button {
   color: var(--muted);
 }
 
-/* Dark popovers: card menus, other actions, the confirm dialog, zone lists. A .btn inside keeps its own look; every
-   other button is a row (.popover-item). */
+/* Popovers: card menus, other actions, the confirm dialog, zone lists, choices. Ivory on the page; on the board a .table rule
+   makes them dark. A .btn inside keeps its own look; every other button is a row (.popover-item). */
 .popover {
   display: flex;
   flex-direction: column;
@@ -263,7 +317,7 @@ button {
 }
 .ladder > .now span {
   border-radius: var(--radius-pill);
-  background: linear-gradient(var(--step-now), var(--step-now-deep));
+  background: var(--step-now);
   color: var(--step-now-ink);
   font: 700 1.1em/1.2 var(--display);
 }
@@ -414,15 +468,15 @@ button {
   padding: 18px 12px;
   border: 1px solid var(--tile-line);
   border-radius: var(--radius-xl);
-  background: radial-gradient(ellipse at 50% 40%, var(--tile-fill-top), var(--tile-fill-bottom));
-  color: var(--ink);
+  background: var(--tile-fill);
+  color: var(--board-text);
   font-weight: 700;
   text-align: center;
   text-decoration: none;
   box-shadow: inset 0 0 30px var(--tile-shade);
 }
 .tile:hover {
-  border-color: var(--gold);
+  border-color: var(--board-highlight);
 }
 
 @media (prefers-reduced-motion: reduce) {

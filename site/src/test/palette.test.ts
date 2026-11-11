@@ -45,22 +45,8 @@ export function pair(fg: string, bg: string, floor: number) {
   expect(contrast(f!, b!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(floor);
 }
 
-// Roles still holding a raw colour. Tasks 2 and 3 move them onto base tokens; the list only shrinks and is empty at Task 3's end.
-export const PALETTE_PENDING: string[] = [
-  "--shadow", "--gold", "--shadow-solid", "--tile-fill-top", "--tile-fill-bottom", "--tile-line",
-  "--tile-shade", "--atk", "--tgt", "--action-top", "--action-mid", "--action-bottom", "--action-edge", "--action-ring",
-  "--action-glow", "--action-ink", "--action-shine", "--attack-top", "--attack-mid", "--attack-bottom", "--attack-edge",
-  "--attack-ink", "--shade-soft", "--count-ink", "--count-hover", "--count-hover-line",
-  "--hint-bg", "--hint-line", "--hint-ink", "--alert-ink", "--step-off", "--step-now", "--step-now-deep", "--step-now-ink",
-  "--board-felt", "--board-warmth", "--board-vignette", "--board-grain-light", "--board-grain-dark", "--board-rim",
-  "--board-who", "--board-mana", "--board-amber", "--board-label", "--board-seat-you", "--board-seat-opp",
-  "--board-disc-shine", "--board-disc-rays", "--board-disc-edge", "--board-emblem-dark", "--board-emblem-halo", "--board-well",
-  "--board-tgt-dark", "--board-atk-dark", "--board-badge-rim", "--board-badge-fill", "--board-badge-ink", "--board-chevron",
-  "--board-library-back", "--board-library-edge", "--board-count-ink", "--board-shade", "--board-pile-empty",
-  "--board-name-ink", "--board-stack-back", "--board-stack-ring", "--board-arrow", "--card-hover-glow", "--card-playable-ring",
-  "--card-bad", "--card-count-bg", "--card-count-ink", "--card-text-bg", "--card-text-edge", "--card-text-ink",
-  "--card-mark-ink", "--card-pt-fill", "--card-hurt-fill", "--card-hit",
-];
+// Roles still holding a raw colour. Empty since Task 3: every role reads the base palette.
+export const PALETTE_PENDING: string[] = [];
 
 const RAW = new RegExp(String.raw`#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(|(?<![\w-])(${NAMED.join("|")})\b(?!-)`, "i");
 const raw = [...decls].filter(([, v]) => RAW.test(v)).map(([n]) => n);
@@ -150,5 +136,79 @@ describe("palette", () => {
 
   it("a dash means Expert only", () => {
     expect(ruleBody(appCss, ".chip.none")).not.toMatch(/dashed/);
+  });
+
+  it("board roles resolve to the spec's colours", () => {
+    const want = { "--board-felt": "--base-forest", "--board-text": "--base-ivory", "--glow": "--base-glow", "--action": "--base-burgundy", "--action-ink": "--base-ivory", "--board-seat-you": "--base-slate", "--board-pay": "--base-amber", "--board-mana": "--base-amber" };
+    for (const [role, base] of Object.entries(want)) expect(resolve(role), role).toBe(resolve(base));
+  });
+
+  it("states that must look different do", () => {
+    for (const [a, b] of [["--glow", "--you"], ["--card-bad", "--atk"], ["--board-arrow", "--atk"], ["--board-pay", "--board-highlight"]]) {
+      expect(resolve(a), a).not.toBeNull();
+      expect(resolve(a), `${a} vs ${b}`).not.toBe(resolve(b));
+    }
+    const mix = (role: string) => {
+      const m = decls.get(role)?.match(/^color-mix\(in srgb, var\(--base-ivory\) ([\d.]+)%, transparent\)$/);
+      expect(m, `${role} is ivory mixed with transparent`).not.toBeNull();
+      return Number(m![1]);
+    };
+    expect(mix("--step-done") - mix("--step-off")).toBeGreaterThanOrEqual(35);
+  });
+
+  it("board text reads at 4.5:1", () => {
+    for (const fg of ["--board-text", "--count-ink", "--board-diff", "--board-mana"]) pair(fg, "--board-felt", 4.5);
+    pair("--board-badge-ink", "--board-badge-fill", 4.5);
+    pair("--step-now-ink", "--step-now", 4.5);
+    pair("--action-ink", "--action", 4.5);
+    pair("--attack-ink", "--attack", 4.5);
+    pair("--board-text", "--board-glass", 4.5);
+    pair("--hint-ink", "--hint-bg", 4.5);
+  });
+
+  it("board marks read at 3:1 on forest", () => {
+    for (const fg of ["--glow", "--atk", "--board-arrow", "--card-bad", "--board-pay", "--board-highlight", "--action-ring", "--board-focus"]) pair(fg, "--board-felt", 3);
+  });
+
+  it("PALETTE_PENDING is empty", () => {
+    expect(PALETTE_PENDING).toEqual([]);
+  });
+
+  it("no component names --gold or --tgt", () => {
+    const own = Object.entries(sources).filter(([path]) => /\/components\/[^/]+\.svelte$|\/app\.css$/.test(path));
+    expect(own.length).toBeGreaterThan(5);
+    expect(own.filter(([, text]) => /--(gold|tgt)/.test(text)).map(([path]) => path)).toEqual([]);
+    expect(decls.has("--gold") || decls.has("--tgt")).toBe(false);
+  });
+
+  // The rules in app.css whose selector list holds this exact selector, joined: one piece may be styled across several rules.
+  const rulesFor = (sel: string) =>
+    [...appCss.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}@]+)\{([^}]*)\}/g)]
+      .filter((m) => m[1].split(",").some((s) => s.trim() === sel))
+      .map((m) => m[2])
+      .join(";");
+
+  it("page pieces on the board have board looks", () => {
+    for (const sel of [".btn", ".btn.quiet", ".pill", ".popover", ".popover-item:hover:not(:disabled)", ".text-note", ":focus-visible"]) {
+      expect(rulesFor(`.table ${sel}`), `.table ${sel}`).toMatch(/var\(--board-/);
+    }
+    expect(rulesFor(".table .btn")).toMatch(/color:\s*var\(--board-text\)/);
+    expect(rulesFor(".table .popover")).toMatch(/background:\s*var\(--board-glass\)/);
+    expect(rulesFor(".table :focus-visible")).toMatch(/var\(--board-focus\)/);
+    expect(rulesFor(".table .btn.count.diff")).toMatch(/var\(--board-diff\)/);
+  });
+
+  it("a disabled count and quiet button keep their own ink", () => {
+    // .btn:disabled and .btn.count tie on specificity, so the order of the rules is what keeps the ink.
+    const at = (css: string, re: RegExp) => css.search(re);
+    for (const [css, scope] of [[appCss, ""], [appCss, ".table "]] as const) {
+      const disabled = at(css, new RegExp(String.raw`\n${scope.replace(".", String.raw`\.`)}\.btn:disabled\s*\{`));
+      expect(disabled, `${scope}.btn:disabled`).toBeGreaterThan(-1);
+      for (const k of ["count", "quiet"]) {
+        const own = at(css, new RegExp(String.raw`\n${scope.replace(".", String.raw`\.`)}\.btn\.${k}\s*\{`));
+        expect(own, `${scope}.btn.${k} follows ${scope}.btn:disabled`).toBeGreaterThan(disabled);
+        expect(rulesFor(`${scope}.btn.${k}`), `${scope}.btn.${k}`).toMatch(/(?<![-\w])color:/);
+      }
+    }
   });
 });
