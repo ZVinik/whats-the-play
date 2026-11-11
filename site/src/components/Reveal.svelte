@@ -158,13 +158,13 @@
       {#if !result.total}<p class="text-note none" title={NONE}>{NONE}</p>{/if}
       {#if result.sameEnd}<span class="pill verdict same" title={verdict}>{verdict}</span>{/if}
       <div class="controls">
-      <button type="button" class="btn" onclick={restart}>Restart</button>
-      <button type="button" class="btn" disabled={beat === 0} onclick={back}>Back</button>
-      <button type="button" class="btn" disabled={beat >= last} onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</button>
-      <button type="button" class="btn" title="Play to the next stop" disabled={beat >= last} onclick={next}>Next</button>
-      <select class="btn" aria-label="Speed" bind:value={speed}>
-        {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
-      </select>
+        <button type="button" class="btn" onclick={restart}>Restart</button>
+        <button type="button" class="btn" disabled={beat === 0} onclick={back}>Back</button>
+        <button type="button" class="btn" disabled={beat >= last} onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</button>
+        <button type="button" class="btn" title="Play to the next stop" disabled={beat >= last} onclick={next}>Next</button>
+        <select class="btn" aria-label="Speed" bind:value={speed}>
+          {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
+        </select>
       </div>
     </div>
   </header>
@@ -222,17 +222,22 @@
   }
   /* Layout rules: "The Reveal's score sits in its top bar." The score is the middle column, so it sits on the bar's centre line
      whatever the two sides hold; the title and crumb are the left column, the pill and the controls the right. The score and the
-     controls are never cut. The crumb gives way first (its shrink factor dwarfs the others'), then the verdict pill and the NONE
-     line, so the bar never wraps or overflows the window and its height budget holds; each cut text carries its full text as a title. */
+     controls are never cut. The columns are pinned (1, 2, 3), so the right group stays right-aligned with no score. The crumb and the
+     pill sit in different halves, each giving way within its own half (an ellipsis, the full text as a title), so the bar never wraps
+     or overflows the window and its height budget holds. */
   .lead,
   .trail {
     display: flex;
     align-items: center;
     flex-wrap: nowrap;
-    gap: var(--space-3) var(--space-4);
+    column-gap: var(--space-4);
     min-width: 0;
   }
+  .lead {
+    grid-column: 1;
+  }
   .trail {
+    grid-column: 3;
     justify-content: flex-end;
   }
   .lead > :global(:not(.crumb)) {
@@ -246,9 +251,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .topbar .crumb {
-    flex-shrink: 100;
   }
   .topbar .score,
   .topbar .none,

@@ -113,7 +113,7 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 **The Reveal's score sits in its top bar.**
 - Shown once, centred: the bar is three columns (`minmax(0, 1fr) auto minmax(0, 1fr)`) and the score is the middle one, on the bar's centre line. The site title and the puzzle's `.crumb` are the left column; Same final position (or the nothing-to-score line) and the controls are the right, right-aligned. The same 1px line sits under the bar, inside its height.
 - Its content depends on the line, never on the beat, so it never moves while the Reveal plays.
-- The bar keeps its one fixed height and never wraps: the score and the controls never shrink. When the window is too narrow the crumb gives way first (an ellipsis, its full text as a title), then the Same final position pill and the nothing-to-score line (each an ellipsis, with its full text as a title).
+- The bar keeps its one fixed height and never wraps: the score and the controls never shrink. The columns are pinned (left, centre, right), so the right group stays right-aligned even with no score. When the window is too narrow the crumb and the Same final position pill (or the nothing-to-score line) sit in different halves and each gives way within its own half, with an ellipsis and its full text as a title; the pill can be cut before the crumb, which keeps the score centred.
 - Why: the audit found the score under the replay, at y of about 600; a band above the boards fixed that but cost the cards 7% of their width at 1280x720.
 
 **The play screen's actions have fixed places.**

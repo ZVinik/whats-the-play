@@ -482,18 +482,27 @@ describe("Reveal, the score in the top bar", () => {
     expect(rule(".topbar .score")).toMatch(/grid-column:\s*2/);
   });
 
+  it("the three columns are pinned, so the right group stays in the third when there is no score", () => {
+    const p = puzzle([node(0, "priority", view(), [[0, { action: "pass" }, 1]]), node(1, "end", view())], { expert_path: [0], uncompared: [0] });
+    render([0], p);
+    const bar = target.querySelector(".reveal .topbar")!;
+    expect(bar.querySelector(".score")).toBeNull();
+    expect(bar.querySelector(".trail")!.contains(bar.querySelector(".none"))).toBe(true);
+    expect(rule(".lead")).toMatch(/grid-column:\s*1/);
+    expect(rule(".trail")).toMatch(/grid-column:\s*3/);
+    expect(rule(".lead") + rule(".trail")).not.toMatch(/row-gap|gap:\s*var\(--space-3\) /);
+  });
+
   it("the bar's rule keeps the height and draws the line inside it", () => {
     expect(rule(".topbar")).toMatch(/height:\s*calc\(var\(--topbar\) - 12px\)/);
     expect(rule(".topbar")).toMatch(/box-sizing:\s*border-box/);
     expect(rule(".topbar")).toMatch(/border-bottom:\s*1px solid var\(--line\)/);
   });
 
-  it("the score and the controls are never cut; the crumb gives way first, then the verdict pill and the NONE line", () => {
+  it("the score and the controls are never cut; the crumb and the pill each give way within their own half", () => {
     expect(rule(".controls")).toMatch(/flex:\s*none/);
     expect(rule(".topbar .score")).toMatch(/white-space:\s*nowrap/);
-    const puzzleShrink = Number(rule(".topbar .crumb").match(/flex-shrink:\s*(\d+)/)![1]);
-    expect(puzzleShrink).toBeGreaterThan(1);
-    for (const sel of [".topbar .none", ".topbar .verdict"]) {
+    for (const sel of [".topbar .crumb", ".topbar .none", ".topbar .verdict"]) {
       expect(rule(sel), sel).toMatch(/flex:\s*0 1 auto/);
       expect(rule(sel), sel).toMatch(/min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/);
     }
