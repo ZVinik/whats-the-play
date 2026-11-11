@@ -74,7 +74,7 @@
     right: 0;
     z-index: 80;
     width: 22rem;
-    border-color: var(--gold);
+    border-color: var(--line-strong);
   }
   .confirm p {
     margin: 0 0 var(--space-1);

@@ -1699,7 +1699,7 @@
   /* A phase line starts a turn step's run of events, so it reads as a heading, not an event. */
   .log li.heading {
     margin-top: 4px;
-    color: var(--gold-soft);
+    color: var(--heading);
     font-weight: 700;
     list-style: none;
     margin-left: -1.2rem;

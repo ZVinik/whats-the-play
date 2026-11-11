@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import source from "../tokens.css?raw";
+import appCss from "../app.css?raw";
 import { NAMED } from "./colours";
+import branches from "../components/Branches.svelte?raw";
+
+// Every component and stylesheet, as design.test reads them, to check that none names a base token.
+const sources = import.meta.glob<string>("/src/**/*.{svelte,css}", { query: "?raw", import: "default", eager: true });
 
 // The palette guard: roles read the base palette instead of holding raw colours, and contrast is tested on resolved hexes.
 // Test-only on purpose. It builds no string from an undeclared name, because design.test's "every var() names a declared
@@ -42,13 +47,10 @@ export function pair(fg: string, bg: string, floor: number) {
 
 // Roles still holding a raw colour. Tasks 2 and 3 move them onto base tokens; the list only shrinks and is empty at Task 3's end.
 export const PALETTE_PENDING: string[] = [
-  "--bg", "--panel", "--raised", "--raised-hover", "--line", "--line-strong", "--glass", "--shadow", "--ink", "--muted",
-  "--gold", "--gold-soft", "--pill-bg", "--pill-ink", "--ok", "--ok-fill", "--ok-ink", "--diff", "--diff-fill", "--diff-ink",
-  "--miss", "--miss-fill", "--miss-ink", "--neutral-fill", "--table-head", "--line-faint", "--tip-bg", "--ink-soft",
-  "--caption", "--graph-both", "--graph-hover-fill", "--shadow-solid", "--tile-fill-top", "--tile-fill-bottom", "--tile-line",
+  "--shadow", "--gold", "--shadow-solid", "--tile-fill-top", "--tile-fill-bottom", "--tile-line",
   "--tile-shade", "--atk", "--tgt", "--action-top", "--action-mid", "--action-bottom", "--action-edge", "--action-ring",
   "--action-glow", "--action-ink", "--action-shine", "--attack-top", "--attack-mid", "--attack-bottom", "--attack-edge",
-  "--attack-ink", "--shade-soft", "--quiet-line", "--quiet-hover", "--count-ink", "--count-hover", "--count-hover-line",
+  "--attack-ink", "--shade-soft", "--count-ink", "--count-hover", "--count-hover-line",
   "--hint-bg", "--hint-line", "--hint-ink", "--alert-ink", "--step-off", "--step-now", "--step-now-deep", "--step-now-ink",
   "--board-felt", "--board-warmth", "--board-vignette", "--board-grain-light", "--board-grain-dark", "--board-rim",
   "--board-who", "--board-mana", "--board-amber", "--board-label", "--board-seat-you", "--board-seat-opp",
@@ -95,5 +97,58 @@ describe("palette", () => {
 
   it("the light ochre reads on forest", () => {
     pair("--base-ochre-light", "--base-forest", 4.5);
+  });
+
+  const ruleBody = (css: string, selector: string) => css.match(new RegExp(String.raw`(?:^|\})\s*${selector.replace(/\./g, String.raw`\.`)}\s*\{([^}]*)\}`, "m"))?.[1] ?? "";
+
+  it("page roles resolve to the spec's colours", () => {
+    const want = { "--bg": "--base-ivory", "--ink": "--base-ink", "--muted": "--base-gray-green", "--line": "--base-warm-gray", "--you": "--base-slate", "--expert": "--base-ink", "--diff": "--base-ochre", "--ok": "--base-green" };
+    for (const [role, base] of Object.entries(want)) expect(resolve(role), role).toBe(resolve(base));
+  });
+
+  it("page text meets 4.5:1", () => {
+    for (const fg of ["--ink", "--muted", "--heading", "--link", "--caption"]) for (const bg of ["--bg", "--panel", "--table-head"]) pair(fg, bg, 4.5);
+    pair("--pill-ink", "--pill-bg", 4.5);
+    pair("--pill-ink", "--neutral-fill", 4.5);
+    pair("--ok-ink", "--ok-fill", 4.5);
+    pair("--diff-ink", "--diff-fill", 4.5);
+    pair("--warn-ink", "--panel", 4.5);
+    pair("--quiet-ink", "--bg", 4.5);
+  });
+
+  it("page marks meet 3:1", () => {
+    for (const fg of ["--you", "--expert", "--diff"]) pair(fg, "--panel", 3);
+    pair("--focus", "--bg", 3);
+    pair("--disabled-ink", "--raised", 3);
+    pair("--disabled-ink", "--bg", 3);
+  });
+
+  it("the cast band shows", () => {
+    pair("--cast-band", "--panel", 1.15);
+    expect(ruleBody(branches, ".band")).not.toMatch(/(?<!-)opacity/);
+  });
+
+  it("burgundy, ochre and amber each keep one meaning", () => {
+    const users = (base: string) => [...decls].filter(([, v]) => v.includes(`var(${base}`)).map(([n]) => n);
+    expect(users("--base-burgundy").filter((n) => !n.startsWith("--action"))).toEqual([]);
+    expect(users("--base-ochre").filter((n) => !/^--(diff|warn-ink|board-diff)/.test(n))).toEqual([]);
+    expect(users("--base-amber").filter((n) => !["--board-pay", "--board-mana"].includes(n))).toEqual([]);
+    const named = Object.entries(sources).filter(([path, text]) => !path.endsWith("tokens.css") && text.includes("--base-")).map(([path]) => path);
+    expect(named).toEqual([]);
+  });
+
+  it("disabled controls use a colour, not opacity", () => {
+    for (const sel of [".btn:disabled", ".btn-group .btn:disabled"]) {
+      expect(ruleBody(appCss, sel), sel).toContain("--disabled-ink");
+      expect(ruleBody(appCss, sel), sel).not.toContain("opacity");
+    }
+  });
+
+  it("the page is a light colour scheme", () => {
+    expect(appCss).toMatch(/color-scheme:\s*light/);
+  });
+
+  it("a dash means Expert only", () => {
+    expect(ruleBody(appCss, ".chip.none")).not.toMatch(/dashed/);
   });
 });

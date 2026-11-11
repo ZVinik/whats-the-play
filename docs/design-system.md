@@ -2,7 +2,7 @@
 
 How the site looks, and where to change it. Values (colours, sizes) live only in `site/src/tokens.css` and show on the style page, so this guide names things and never copies a value.
 
-This guide states the rules as they are now, each with a short reason where the reason stops someone undoing it. It keeps no dated rulings: how a rule came about lives in git, the plan and spec docs, and the PRs. The few dated rulings still below belong to plans 5c and 5d, which rewrite them into current rules; by the end of plan 5 none are left.
+This guide states the rules as they are now, each with a short reason where the reason stops someone undoing it. It keeps no dated rulings: how a rule came about lives in git, the plan and spec docs, and the PRs. The few dated rulings still below belong to plans 5c and 5e, which rewrite them into current rules; by the end of plan 5 none are left.
 
 ## How to change a thing
 
@@ -31,9 +31,9 @@ Each token's purpose is in its comment in `tokens.css`; the style page shows its
 | Group | Tokens | For |
 |---|---|---|
 | Page and panels | `--bg` `--panel` `--raised` `--raised-hover` `--line` `--line-strong` `--glass` `--shadow` | page, surfaces, borders, popover glass |
-| Text | `--ink` `--muted` | body and secondary text |
-| Brand and action | `--display` `--gold` `--gold-soft` `--pill-bg` `--pill-ink` | heading face, brand accent, links, pills |
-| Verdicts | `--ok` `--ok-fill` `--ok-ink` `--diff` `--diff-fill` `--diff-ink` `--miss` `--miss-fill` `--miss-ink` `--neutral-fill` | one set per grading status: edge, badge fill, badge ink |
+| Text | `--ink` `--muted` `--heading` `--link` `--warn-ink` `--disabled-ink` | body and secondary text, headings, links, warnings, disabled controls |
+| Brand and action | `--display` `--gold` `--focus` `--pill-bg` `--pill-ink` | heading face, the board's highlight, the page focus ring, pills |
+| Verdicts | `--ok` `--ok-fill` `--ok-ink` `--diff` `--diff-fill` `--diff-ink` `--neutral-fill` | one set per grading status: edge, badge fill, badge ink |
 | Tables, tooltips, captions | `--table-head` `--line-faint` `--tip-bg` `--ink-soft` `--caption` | data tables, the tooltip, chip causes, captions |
 | Branch graph | `--graph-both` `--graph-hover-fill` `--shadow-solid` | the joined lane, hover pill, hover preview shadow |
 | Puzzle tiles | `--tile-fill-top` `--tile-fill-bottom` `--tile-line` `--tile-shade` | the green felt of a list tile |
@@ -43,7 +43,7 @@ Each token's purpose is in its comment in `tokens.css`; the style page shows its
 | Cards | `--card-hover-glow` `--card-playable-ring` `--card-bad` `--card-count-bg` `--card-count-ink` `--card-text-bg` `--card-text-edge` `--card-text-ink` `--card-mark-ink` `--card-pt-fill` `--card-hurt-fill` `--card-hit` | card states, count pill, text-only face, badges, the hit flash |
 | Type | `--font-ui` `--text-badge` `--text-caption` `--text-meta` `--text-legal` `--text-log` `--text-control` `--text-body` `--text-subhead` `--text-score` `--text-title` `--text-heading` | the UI font and the type scale |
 | Shape | `--radius-sm` `--radius-md` `--radius-lg` `--radius-xl` `--radius-pill` | corner radii, small to full |
-| Spacing | `--space-1` `--space-2` `--space-3` `--space-4` `--space-5` | gap, margin and padding. A starter scale (4, 6, 8, 12, 16px) matching today's common gaps; plan 5d sets the real one. A size that sums paddings (Board's `--w` terms) writes them as these tokens, so a padding change can't leave it stale. Some terms stay literal (below) |
+| Spacing | `--space-1` `--space-2` `--space-3` `--space-4` `--space-5` | gap, margin and padding. A starter scale (4, 6, 8, 12, 16px) matching today's common gaps; plan 5e sets the real one. A size that sums paddings (Board's `--w` terms) writes them as these tokens, so a padding change can't leave it stale. Some terms stay literal (below) |
 | Board sizing | `--card-max` `--card-min` `--hand-min` `--hand-fill` `--hand-max` `--pile-min` `--pile-fill` `--pile-max` `--rail-min` `--split-pile-min` `--split-pile-fill` `--split-pile-max` `--count-w` `--side-col` `--side-col-narrow` `--board-max-w` `--board-max-h` `--topbar` `--action-box` | every board and card size: cards, hand, piles, the rail, the side column, the top bar. A clamp is three tokens (min, fill, max) so Reveal's TS reads plain numbers. Proportions of a card inside Board's `fit` (`EDGE`, `BAND`, `680 / 488`, the `0.62` hand show) stay literal: they are shapes, not sizes |
 
 Spacing terms that stay literal, with their reasons: the `2px * 4` (the back rows' paddings; the scale has no 2px step yet), the 28.4px in `.side`'s `--w` (the centre hint's line plus 0.2px of slack) and the `7rem` in `.stack-cards`' `--w` (the rail's 10px gaps, the zones' 2px gaps and 10.5px labels and room for the stack's text, tuned as one). The last two are measured heights, not paddings.
@@ -82,10 +82,12 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn sm
 Design rules, for anyone changing the site's look.
 
 - Every UI element is a piece in the system, or is replaced by one. A new view adds or reuses pieces and never styles its own. Game objects (cards, emblems, piles, lane, arrows, graph) are drawn rather than styled as controls, but take every colour and size role from tokens.
-- One primary action per state. On the play screen that is the phase button (pass, Attack) while there is a move, and the gold Lock in my play at the end step. Lock in now, before the end step, is a quiet `.btn`, never a second primary.
-- In the graph, You is `--tgt` (blue) and Expert is `--gold`; no other view has a You or Expert colour token yet. Different must read apart from gold. Today's Different amber (`--diff`) is still close to `--gold`; plan 5d moves it away (user, 2026-11-10). Until then never use `--gold` for a Different state, and never rely on hue alone: the verdict label tells them apart.
+- One primary action per state. On the play screen that is the phase button (pass, Attack) while there is a move, and the Lock in my play at the end step. Lock in now, before the end step, is a quiet `.btn`, never a second primary.
+- In the graph, You is slate (`--you`) and solid; Expert is ink (`--expert`) and dashed, so the two differ by more than a colour. Same is green (`--ok*`), and any difference, Different, Only you or Only the expert, is ochre (`--diff*`); the label names which, never the hue alone.
+- Burgundy is only the main action. Amber is only mana. Glow blue is only "you can act on this". Slate is You and the page focus ring; ink is the Expert line, headings (`--heading`) and links (`--link`).
+- Base tokens (`--base-*`) are named for their colour and roles for their job; components and `app.css` use roles only. A disabled control changes colour (`--disabled-ink`), never opacity. Every contrast pair is in `palette.test.ts`.
 - A verdict colour always comes with a text label.
-- Red means an error or a card that cannot be chosen (`--card-bad`), an attack or damage (`--atk`, `--board-arrow`, `--card-hurt-fill`, `--card-hit`), or a one-sided play, Only you or Only the expert (`--miss` set). Nothing else is red.
+- Red means an error or a card that cannot be chosen (`--card-bad`), an attack or damage (`--atk`, `--board-arrow`, `--card-hurt-fill`, `--card-hit`), Nothing else is red.
 - Every interactive piece has a visible focus ring.
 - No raw colours, inline styles or HTML sinks in components.
 
@@ -152,11 +154,12 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 | No raw colours outside `tokens.css`, in styles, in markup `style:` directives or in scripts: hex, functional notations (`rgb`, `hsl`, `oklch`, `color`...) and all CSS named colours in declarations | `design.test.ts`: "no raw colours outside tokens.css", "no raw colours in scripts", "scans a style: expression past an inner template literal" |
 | Every `var()` names a declared property, in styles, markup, scripts and TS (a misspelling in a `<script>` fails too) | `design.test.ts`: "every var() names a declared property" |
 | `tokens.css` holds only custom properties | `design.test.ts`: "tokens.css holds only custom properties in :root" |
+| Page text meets 4.5:1 and page marks 3:1 on resolved hexes; each role is a base token, not a raw colour; burgundy, ochre and amber keep one meaning; no component names a base token; disabled controls and the dash for Expert; a light colour scheme | `palette.test.ts`; `Branches.test.ts`: "Expert's lane is dashed and You's solid" |
 | Every token says what it is for | `design.test.ts`: "every token in tokens.css says what it is for" |
 | Every button wears a piece, or is a listed game object | `design.test.ts`: "every button wears a piece or is a listed game object" |
 | Every token and every piece has a sample on the style page | `StylePage.test.ts`: "lists every token declared in tokens.css", "shows an element for every piece selector in app.css" |
 | The style page never ships | `check-release.test.mjs`: "refuses the dev-only style page" |
-| Raw gap, margin and padding (a px or rem length, calc() included; `em` is card geometry) never grow past each file's `SPACING_PENDING` count, and the counts are exact; 5d empties `SPACING_PENDING` | `design.test.ts`: "raw spacing per file never exceeds SPACING_PENDING", "SPACING_PENDING counts are exact" |
+| Raw gap, margin and padding (a px or rem length, calc() included; `em` is card geometry) never grow past each file's `SPACING_PENDING` count, and the counts are exact; 5e empties `SPACING_PENDING` | `design.test.ts`: "raw spacing per file never exceeds SPACING_PENDING", "SPACING_PENDING counts are exact" |
 | Every Layout rules comment in the CSS names a rule in this guide | `design.test.ts`: "every Layout rules comment names a rule in the guide" |
 | No inline styles or transitions, no HTML sinks | `safety.test.ts`: "no inline styles or transitions in components", "no HTML sinks in source" |
 

@@ -11,7 +11,7 @@
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 * {
@@ -32,7 +32,7 @@ body {
 }
 
 a {
-  color: var(--gold-soft);
+  color: var(--link);
 }
 
 button {
@@ -41,7 +41,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -76,7 +76,7 @@ button {
   background: var(--raised-hover);
 }
 .btn:disabled {
-  opacity: 0.45;
+  color: var(--disabled-ink);
   cursor: default;
 }
 
@@ -106,7 +106,7 @@ button {
   background: var(--raised-hover);
 }
 .btn-group .btn:disabled {
-  opacity: 0.4;
+  color: var(--disabled-ink);
 }
 
 /* The primary action in the display face: Arena's phase button and the end-of-turn Lock in. Size and position stay with
@@ -149,9 +149,6 @@ button {
   background: none;
   color: var(--quiet-hover);
 }
-.btn.quiet:disabled {
-  opacity: 1;
-}
 
 /* A pile's name over its number, in the split board's lane. diff marks a count unlike the other board's. */
 .btn.count {
@@ -167,9 +164,6 @@ button {
 }
 .btn.count:focus-visible {
   outline-offset: 1px;
-}
-.btn.count:disabled {
-  opacity: 1;
 }
 .btn.count.diff {
   border-color: var(--diff);
@@ -233,7 +227,6 @@ button {
 }
 .chip.none {
   color: var(--muted);
-  border-style: dashed;
 }
 .chip.same {
   border-left-color: var(--ok);
@@ -243,7 +236,7 @@ button {
 }
 .chip.only_you,
 .chip.only_expert {
-  border-left-color: var(--miss);
+  border-left-color: var(--diff);
 }
 
 /* The hint over the board's midline: what the player is being asked. */
@@ -304,8 +297,8 @@ button {
 }
 .verdict.only_you,
 .verdict.only_expert {
-  background: var(--miss-fill);
-  color: var(--miss-ink);
+  background: var(--diff-fill);
+  color: var(--diff-ink);
 }
 .verdict.noted,
 .verdict.ungraded {
@@ -319,7 +312,7 @@ button {
   color: var(--muted);
 }
 .text-note.warn {
-  color: var(--diff);
+  color: var(--warn-ink);
   font-weight: 700;
 }
 .text-note.alert {
@@ -357,16 +350,16 @@ button {
   font: 700 var(--text-heading)/1.1 var(--display);
 }
 .h-display.board {
-  color: var(--gold);
+  color: var(--heading);
   font: 700 var(--text-subhead)/1.2 var(--display);
 }
 .h-display.soft {
-  color: var(--gold-soft);
+  color: var(--heading);
 }
 
 /* A heading in the UI face. small labels a column; score is the result headline. */
 .h-section {
-  color: var(--gold-soft);
+  color: var(--heading);
   font-size: var(--text-body);
   font-weight: 700;
 }

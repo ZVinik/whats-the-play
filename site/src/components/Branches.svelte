@@ -222,10 +222,14 @@
     background: var(--c);
     vertical-align: middle;
   }
-  .you { --c: var(--tgt); }
-  .expert { --c: var(--gold); }
+  .you { --c: var(--you); }
+  .expert { --c: var(--expert); }
   .joined, .both { --c: var(--graph-both); }
-  .diff { --c: var(--diff); }
+  .diff { --c: var(--cast-band); }
+  /* The Expert marker is dashed like its lane, so the two lines differ by more than a colour. */
+  .legend .expert::before {
+    background: repeating-linear-gradient(90deg, var(--c) 0 3px, transparent 3px 5px);
+  }
   /* An inner scroller, so the hover preview (the graph box's other child) stays put while this scrolls. */
   .scroller {
     flex: 1;
@@ -262,15 +266,19 @@
     stroke-width: 3;
     stroke-linecap: round;
   }
+  /* A dash means Expert; You's lane stays solid. Butt caps keep the dashes square. */
+  .lane.expert {
+    stroke-dasharray: 6 5;
+    stroke-linecap: butt;
+  }
   .dot {
     fill: var(--c);
     stroke: var(--panel);
     stroke-width: 2;
   }
   .band {
-    fill: var(--diff);
-    opacity: 0.16;
-    transition: opacity 140ms ease-out;
+    fill: var(--cast-band);
+    transition: fill 140ms ease-out;
   }
   .ring {
     fill: none;
@@ -293,7 +301,7 @@
     opacity: 1;
   }
   .band.on {
-    opacity: 0.3;
+    fill: var(--line-strong);
   }
   /* No browser focus box on the full-width rect. Focus sets the tip, which turns on the same pill or band the pointer does, so
      keyboard focus needs no ring of its own. */
@@ -320,7 +328,7 @@
     }
   }
   .head {
-    color: var(--gold-soft);
+    color: var(--heading);
   }
   .facts {
     color: var(--muted);

@@ -9,7 +9,11 @@
   --base-ivory-3: #e7e0d0; /* second step down from ivory */
   --base-ivory-4: #ddd5c3; /* third step down from ivory */
   --base-warm-gray: #d8d0bf; /* warm gray for hairlines and quiet fills */
+  --base-warm-gray-dark: #bfb5a0; /* darker warm gray for borders that must read on a raised fill */
+  --base-paper: #fffcf5; /* near-white paper, for a tooltip lifted off the page */
   --base-gray-green: #595f54; /* muted text and secondary marks */
+  --base-gray-green-light: #777c71; /* lighter gray-green: a disabled control, 3:1 on the raised fill */
+  --base-ink-soft: #3b4037; /* softened ink for text inside a muted box */
   --base-ink: #232722; /* ink: text, headings and the Expert line */
   --base-forest: #193b32; /* the board's deep forest green */
   --base-burgundy: #843d4b; /* burgundy: the main action only */
@@ -31,48 +35,52 @@
   --base-white: #fff; /* white, for text on dark fills */
 
   /* Page and panels */
-  --bg: #08090b; /* page background */
-  --panel: #151920; /* cards, dialogs and the side panels */
-  --raised: #1d222b; /* buttons and controls sitting on a panel */
-  --raised-hover: #262c37; /* hover fill for buttons and popover rows */
-  --line: #2a303b; /* hairline borders and dividers */
-  --line-strong: #39404d; /* borders that must read on --raised and over the page */
-  --glass: #12161ccc; /* popover background, translucent over the board */
+  --bg: var(--base-ivory); /* page background */
+  --panel: var(--base-ivory-2); /* cards, dialogs and the side panels */
+  --raised: var(--base-ivory-3); /* buttons and controls sitting on a panel */
+  --raised-hover: var(--base-ivory-4); /* hover fill for buttons and popover rows */
+  --line: var(--base-warm-gray); /* hairline borders and dividers */
+  --line-strong: var(--base-warm-gray-dark); /* borders that must read on --raised and over the page */
+  --glass: color-mix(in srgb, var(--base-ivory) 94%, transparent); /* popover background, translucent over the board */
   --shadow: #000c; /* popover drop shadow */
 
   /* Text */
-  --ink: #e8e8e8; /* body text */
-  --muted: #9aa3b2; /* secondary text and captions */
+  --ink: var(--base-ink); /* body text */
+  --muted: var(--base-gray-green); /* secondary text and captions */
+  --heading: var(--base-ink); /* headings */
+  --link: var(--base-ink); /* links */
+  --warn-ink: var(--base-ochre-ink); /* a warning note (.text-note.warn) */
+  --disabled-ink: var(--base-gray-green-light); /* the text of a disabled control, in place of fading it */
 
   /* Brand and action */
   --display: "Grenze", Georgia, serif; /* headings and the wordmark (Grenze) */
-  --gold: #c8a45a; /* brand accent: focus rings, highlights, the primary action */
-  --gold-soft: #e5cf9c; /* links */
-  --pill-bg: #222731; /* pill background */
-  --pill-ink: #bcc3cf; /* pill text */
+  --gold: #c8a45a; /* the board's highlights: emblem rims, the selected-card glow, the midline (retires with the board's recolour) */
+  --focus: var(--base-slate); /* the focus ring on the page */
+  --pill-bg: var(--base-ivory-3); /* pill background */
+  --pill-ink: var(--base-ink-soft); /* pill text */
 
   /* Verdicts: one set per grading status. The edge colours a chip's left border, the fill and ink colour its verdict badge. */
-  --ok: #3fa36b; /* edge for Same: the player's play matches the expert's */
-  --ok-fill: #1d4a31; /* Same verdict badge background */
-  --ok-ink: #8fe3b0; /* Same verdict badge text */
-  --diff: #e0a52c; /* edge for Different, warning text (.text-note.warn), the graph's cast-spell legend and band, and a pile count that differs from the other board's */
-  --diff-fill: #4d3a12; /* Different verdict badge background */
-  --diff-ink: #f2cd78; /* Different verdict badge text, and a differing value in the end-position table */
-  --miss: #d9534f; /* edge for Only you and Only the expert: one side made a play the other did not */
-  --miss-fill: #4f1f1e; /* Only you and Only the expert verdict badge background */
-  --miss-ink: #f3a3a0; /* Only you and Only the expert verdict badge text */
-  --neutral-fill: #2a2f38; /* Noted and Not graded verdict badge background (their text is --pill-ink) */
+  --ok: var(--base-green); /* edge for Same: the player's play matches the expert's */
+  --ok-fill: var(--base-green-fill); /* Same verdict badge background */
+  --ok-ink: var(--base-green-ink); /* Same verdict badge text */
+  --diff: var(--base-ochre); /* edge for Different, Only you and Only the expert, the cast-spell mark, and a pile count that differs from the other board's */
+  --diff-fill: var(--base-ochre-fill); /* Different, Only you and Only the expert verdict badge background */
+  --diff-ink: var(--base-ochre-ink); /* Different, Only you and Only the expert verdict badge text, and a differing value in the end-position table */
+  --neutral-fill: var(--base-ivory-3); /* Noted and Not graded verdict badge background (their text is --pill-ink) */
 
   /* Tables, tooltips and captions */
-  --table-head: #11151b; /* header row of a data table */
-  --line-faint: #242a33; /* dividers between data-table rows */
-  --tip-bg: #0d1117; /* tooltip background */
-  --ink-soft: #c9d1db; /* the words that matter inside a muted box: a chip's cause */
-  --caption: #aeb6c4; /* caption lines above a board */
+  --table-head: var(--base-ivory-3); /* header row of a data table */
+  --line-faint: var(--base-ivory-3); /* dividers between data-table rows */
+  --tip-bg: var(--base-paper); /* tooltip background */
+  --ink-soft: var(--base-ink-soft); /* the words that matter inside a muted box: a chip's cause */
+  --caption: var(--base-gray-green); /* caption lines above a board */
 
   /* Branch graph */
-  --graph-both: #8a93a3; /* the joined lane, the current-row ring and the hover pill outline */
-  --graph-hover-fill: #fff; /* hover pill fill, shown at low opacity */
+  --you: var(--base-slate); /* You's lane, dot and legend mark: solid */
+  --expert: var(--base-ink); /* Expert's lane, dot and legend mark: dashed */
+  --cast-band: var(--base-warm-gray); /* the band behind a cast-spell row, at full opacity */
+  --graph-both: var(--base-gray-green); /* the joined lane, the current-row ring and the hover pill outline */
+  --graph-hover-fill: var(--base-ink); /* hover pill fill, shown at low opacity */
   --shadow-solid: #000; /* shadow under the hover card preview */
 
   /* Puzzle tiles: green felt, not the board's grey */
@@ -101,9 +109,9 @@
   --attack-ring: color-mix(in srgb, var(--attack-top) 60%, transparent); /* thin red ring outside the dark one */
   --attack-ink: #fff4ec; /* text on the Attack button */
   --shade-soft: #0008; /* soft dark: text shadow on Attack, the edge of a step diamond */
-  --quiet-ink: color-mix(in srgb, var(--quiet-hover) 69.02%, transparent); /* a text-only button (No attack) */
-  --quiet-line: #ffffff40; /* underline of a text-only button */
-  --quiet-hover: #fff; /* a text-only button under the pointer */
+  --quiet-ink: var(--base-gray-green); /* a text-only button on the page */
+  --quiet-line: color-mix(in srgb, var(--base-ink) 25%, transparent); /* underline of a text-only button */
+  --quiet-hover: var(--base-ink); /* a text-only button under the pointer */
   --count-ink: #e8ecf3; /* text on a lane pile button */
   --count-hover: #2a313d; /* fill of a lane pile button under the pointer */
   --count-hover-line: #5a6578; /* border of a lane pile button under the pointer */
@@ -188,7 +196,7 @@
   --radius-pill: 99px; /* pills and fully rounded chips */
 
   /* Spacing */
-  /* Plan 5d sets the real scale; these match today's common gaps, so adopting them moves nothing. Gap, margin and padding use
+  /* Plan 5e sets the real scale; these match today's common gaps, so adopting them moves nothing. Gap, margin and padding use
      them (design.test.ts counts the raw ones still left), and a size that sums paddings reads them by name. */
   --space-1: 4px; /* the tightest step: the secondary group's left margin and the confirm's paragraph gap */
   --space-2: 6px; /* the table's top padding, the centre line's vertical padding and the rail's top padding (Board's size sums also read it), and the secondary group's gap */
