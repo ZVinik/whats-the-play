@@ -139,6 +139,7 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - One row per decision, in turn order: Step | You | Expert | Result. A Same row whose sides read alike is one Both chip across You and Expert.
 - Text wraps in its cell, never clamped and never scrolled sideways.
 - A row that doesn't count says "Not counted", and a play made in different phases shows its verdict once, on its later row, so the rows that count add up to the score.
+- The end-of-turn row is left out when neither side held anything up (the held-up section below says so).
 - Why: the audit found five side-scrolling columns hard to scan, and the score's total hard to work out.
 
 **The Reveal's graph stays in that column, right of the boards, at every window size.** The user chose this over a band above the boards, though at about 1000px wide it shrinks the Reveal's cards about a third below play's (lock-in resizes them there). Its "Turn timeline" heading is a board heading's piece and height, so it sits level with "Both of you" and the panel starts level with the boards' tables; its legend sits inside the panel, above the scrolling part. Its phase marks and legend read at the meta size (12px) in the soft ink.

@@ -23,6 +23,8 @@ function mountChips(p: Puzzle, path: number[], tweak?: (t: ReturnType<typeof tim
   flushSync();
   return [...target.querySelectorAll(".decisions tbody tr")];
 }
+// The held-up row of a turn where neither side held anything up is left out of the table; every other row shows.
+const shown = ({ row }: { row: { you?: unknown; expert?: unknown; status: string; counted: boolean } }) => !(!row.you && !row.expert && row.status === "same" && !row.counted);
 // A chip's words, without its small side label ("You", "Expert", "Both").
 const chipText = (el: Element) => el.textContent!.slice(el.querySelector(".who")!.textContent!.length).trim();
 
@@ -106,7 +108,7 @@ describe("Comparison decision rows", () => {
     mountChips(fixture, path);
     expect([...target.querySelectorAll(".decisions thead th")].map((e) => e.textContent)).toEqual(["Step", "You", "Expert", "Result"]);
     expect(target.querySelector("table.decisions")!.classList.contains("data-table")).toBe(true);
-    expect(target.querySelectorAll(".decisions tbody tr").length).toBe(columns(timeline(fixture, path)).length);
+    expect(target.querySelectorAll(".decisions tbody tr").length).toBe(columns(timeline(fixture, path)).filter(shown).length);
   });
 
   it("a Same row whose texts differ (an alike pick) keeps two chips under its Same pill", () => {
@@ -239,6 +241,7 @@ describe("Comparison, rows that don't count", () => {
     p.nodes[2].held = ["Shock"];
     return [p, [0, 0]] as [Puzzle, number[]];
   };
+  const stepsOf = () => [...target.querySelectorAll(".decisions tbody .step")].map((e) => e.textContent);
   const labels = () => [...target.querySelectorAll(".decisions tbody .result")].map((e) => e.textContent);
 
   it("a row that doesn't count says Not counted", () => {
@@ -252,15 +255,22 @@ describe("Comparison, rows that don't count", () => {
     unmount(app);
     target.remove();
 
-    const [p2, b] = bothHeldNothing();
-    expect(compare(p2, b).rows.at(-1)).toMatchObject({ status: "same", counted: false });
-    expect(mountChips(p2, b).at(-1)!.querySelector(".result")!.textContent).toBe("Not counted");
-    unmount(app);
-    target.remove();
-
     const [p3, c] = noted();
     expect(compare(p3, c).rows.at(-1)).toMatchObject({ status: "noted", counted: false });
     expect(mountChips(p3, c).at(-1)!.querySelector(".result")!.textContent).toBe("Not counted");
+  });
+
+  it("when neither side held anything up there is no End of turn row; when the expert did, its row shows", () => {
+    const [p2, b] = bothHeldNothing();
+    expect(compare(p2, b).rows.at(-1)).toMatchObject({ status: "same", counted: false });
+    expect(columns(timeline(p2, b)).some((c) => !shown(c))).toBe(true);
+    mountChips(p2, b);
+    expect(stepsOf()).not.toContain("End of turn");
+    unmount(app);
+    target.remove();
+    const [p3, c] = noted();
+    mountChips(p3, c);
+    expect(stepsOf()).toContain("End of turn");
   });
 
   it("a counted Same row, an Only the expert row and an ungraded row keep their labels", () => {

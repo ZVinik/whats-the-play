@@ -66,6 +66,8 @@
         {@const said = SIDES.map(([side]) => (sides.includes(side) ? rowSaid(t, side, row[side]!) : undefined))}
         {@const half = row.you && row.expert && sides.length === 1 ? sides[0] : undefined}
         {@const earlier = half && early(row, half)}
+        <!-- Both sides held nothing up: that row has no decisions and adds no point, and "The expert's held-up plays: none" below says so. -->
+        {#if row.you || row.expert || row.status !== "same" || row.counted}
         <tr class={row.status}>
           <th scope="row" class="step">{stepOf(row[sides[0]])}</th>
           <!-- A Same row whose sides read alike is one chip across both columns; an alike pick or a different draw keeps two. -->
@@ -96,6 +98,7 @@
             {/if}
           </td>
         </tr>
+        {/if}
       {/each}
     </tbody>
   </table>
