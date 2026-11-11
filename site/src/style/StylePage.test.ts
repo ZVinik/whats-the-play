@@ -99,6 +99,20 @@ describe("StylePage", () => {
     expect(root.querySelectorAll(".sizing figcaption")[1].textContent).toContain("1600×1000 · battlefield 0px · hand none");
   });
 
+  it("reports a tapped card's unrotated width, not its rotated bounding box", async () => {
+    const root = await render();
+    const f = frames(root)[1];
+    const html = '<div class="arena"><div class="table"><div class="side"><div class="face"></div></div></div></div>';
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const face = doc.querySelector(".face")!;
+    Object.defineProperty(face, "offsetWidth", { value: 112 });
+    face.getBoundingClientRect = () => ({ width: 156 }) as DOMRect;
+    Object.defineProperty(f, "contentDocument", { value: doc });
+    f.dispatchEvent(new Event("load"));
+    flushSync();
+    expect(root.querySelectorAll(".sizing figcaption")[1].textContent).toContain("battlefield 112px");
+  });
+
   it("says so when the puzzle list can't be fetched", async () => {
     vi.stubGlobal("fetch", async () => { throw new Error("offline"); });
     const root = await render();

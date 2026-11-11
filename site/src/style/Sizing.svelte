@@ -13,10 +13,11 @@
   let captions = $state(SIZES.map(([w, h]) => `${w}×${h} · loading`));
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
-  // fit.mjs's selectors and measure: the first battlefield card's width, and your hand's.
+  // fit.mjs's selectors and measure: the first battlefield card's width, and your hand's. The layout width, because a
+  // tapped card turns by CSS `rotate` and its bounding box would be its height; `.face` is the card's own box.
   const width = (doc: Document, selector: string) => {
-    const el = doc.querySelector(selector);
-    return el ? `${Math.round(el.getBoundingClientRect().width)}px` : "none";
+    const el = doc.querySelector<HTMLElement>(selector);
+    return el ? `${el.offsetWidth}px` : "none";
   };
   const measure = (i: number, frame: HTMLIFrameElement) => {
     const [w, h] = SIZES[i];

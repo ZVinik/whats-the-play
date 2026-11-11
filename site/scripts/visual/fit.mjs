@@ -20,7 +20,9 @@ const which = await puzzleIds(process.argv[6], "all");
 // row; it does not catch cards cut off inside the table. topbar is the rendered height of the top bar's <header> (`header.topbar`).
 const MEASURE = `() => {
   const r = s => document.querySelector(s)?.getBoundingClientRect();
-  const width = s => { const b = r(s); return b ? +b.width.toFixed(2) : null; };
+  // Card widths are layout widths (computed style), not bounding boxes: a tapped card turns by CSS rotate, so its bounding
+  // box is its height. .face is the card's own box, inside the turning .turn. Sizing.svelte's captions mirror this.
+  const width = s => { const e = document.querySelector(s); return e ? +parseFloat(getComputedStyle(e).width).toFixed(2) : null; };
   const t = r(".arena .table"), bar = r("header.topbar"), bottom = r(".expert .bottom");
   const handBottom = bottom ? +bottom.bottom.toFixed(2) : null;
   return {
