@@ -59,7 +59,7 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn sm
 | Piece | Use it for | Modifiers and states |
 |---|---|---|
 | `.btn` | any ordinary button | `.small` for a popover header, `.quiet` text-only, `.count` a lane pile (`.diff` when its count differs); hover, disabled, focus |
-| `.btn-group` | a row of related secondary buttons, after the buttons they follow (the top bar's Reset, Skip, Speed) | its `.btn`s draw quieter; the divider and gap are tokens; hover, disabled |
+| `.btn-group` | a row of related secondary buttons, after the buttons they follow (the top bar's Reset, Skip, Speed, and Lock in now after its own divider) | its `.btn`s draw quieter; the divider and gap are tokens; hover, disabled |
 | `.btn-go` | the one primary action: the phase button, end-of-turn Lock in | `.attack` red variant; hover, disabled |
 | `.pill` | a small tag | `.outline` beside a heading |
 | `.popover`, `.popover-item` | card menus, other actions, the confirm dialog, zone lists | item `.dim`; hover, disabled |
@@ -69,7 +69,7 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn sm
 | `.hint-pill` | what the player is being asked, over the board's midline | |
 | `.ladder` | the turn's steps as diamonds | `.done`, `.now` |
 | `.eyebrow` | the small caps label naming a side or group | |
-| `.text-note` | secondary text | `.warn` `.alert` `.fine` `.caption` `.legal` |
+| `.text-note` | secondary text | `.warn` `.alert` `.fine` `.caption` `.legal` `.one-line` (one line, ellipsis when narrow: the top bar's notice) |
 | `.h-display` | headings in the display face | `.page` `.list` `.board` `.board.soft` (colour only) |
 | `.h-section` | headings in the UI face | `.small` `.score` |
 | `.data-table` | a table of labelled values | row `.differs` |
@@ -120,7 +120,7 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 
 **Layout holds still.**
 - A board's size and layout never change while it is on screen, only when the window does, and card size stays as stable as possible.
-- The one exception the user chose: the Reveal's board splits into two side by side where the lines differ and merges back where they meet, with play-size cards when joined and smaller ones when split ("big when joined").
+- The one exception the user chose: the Reveal's board splits into two side by side where the lines differ and merges back where they meet, with the sizes set by the joined-board rule below.
 - Two lines are compared side by side (as in the Reveal's mockup). Room no card uses (a rail of piles, empty table) is what goes first to make that fit.
 - The hover preview and the note sit in a side column whose position and width never change. Side by side, its height never changes either. Stacked, it grows and shrinks with the boards column at a split or merge, because the graph runs beside both boards.
 
@@ -143,6 +143,7 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 | Every token and every piece has a sample on the style page | `StylePage.test.ts`: "lists every token declared in tokens.css", "shows an element for every piece selector in app.css" |
 | The style page never ships | `check-release.test.mjs`: "refuses the dev-only style page" |
 | Raw gap, margin and padding (a px or rem length, calc() included; `em` is card geometry) never grow past each file's `SPACING_PENDING` count, and the counts are exact; 5d empties `SPACING_PENDING` | `design.test.ts`: "raw spacing per file never exceeds SPACING_PENDING", "SPACING_PENDING counts are exact" |
+| Every Layout rules comment in the CSS names a rule in this guide | `design.test.ts`: "every Layout rules comment names a rule in the guide" |
 | No inline styles or transitions, no HTML sinks | `safety.test.ts`: "no inline styles or transitions in components", "no HTML sinks in source" |
 
-Only partly tested: "every UI element is a piece" is checked for buttons, not for other elements. Not tested, so a reviewer checks them: one primary action per state, the colour meanings, verdict labels, focus rings, and the layout rules (screenshots at several window sizes).
+Only partly tested: "every UI element is a piece" is checked for buttons, not for other elements. Not tested, so a reviewer checks them: one primary action per state, the colour meanings, verdict labels, focus rings, and the placements themselves. The layout rules' CSS comments are tested; the placements are checked by the visual scripts (`site/scripts/visual`: `fit.mjs`, `stability.mjs`, `reveal.mjs`) and screenshots, not unit tests.
