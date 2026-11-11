@@ -984,7 +984,7 @@
     --pile: clamp(var(--pile-min), calc(var(--pile-fill) * (var(--room) + var(--topbar)) / 100), var(--pile-max));
     grid-template-columns: minmax(0, 1fr) max(var(--rail-min), calc(3 * var(--pile) + 16px));
     gap: 0 12px;
-    padding: 6px 14px 8px;
+    padding: var(--space-2) 14px var(--space-3);
     border-radius: 14px;
     background:
       radial-gradient(ellipse 50% 34% at 46% 50%, var(--board-warmth), transparent 72%),
@@ -998,7 +998,7 @@
   /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest row
      (--cols) and the table above your hand against both sides' rows (--rows-you, --rows-opp), all in card widths from
      `fit`. The fixed term is the table's padding (top and bottom), the centre line's padding and its 28.4px (the hint's line plus 0.2px of
-     slack) and both back rows' padding (2px a side, 4 of them). --card-max only stops a huge
+     slack) and both back rows' padding (2px top and bottom on each of four rows, a literal: the scale has no 2px step). The table's and the centre's paddings are the same tokens as these terms. --card-max only stops a huge
      window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so 244px at 2x). Your hand's card width (--hand) comes
      from the window alone, as in Arena, and its row (--hand-row) is the 62% of the card that shows above the table's
      edge (name, art and type line; the hover preview shows the rest), with .bottom's and .hand's padding. */
@@ -1013,7 +1013,7 @@
      which rounds. Rounding the box too keeps the card width, so every row's height, the same across a split. Play has
      no --box and a whole-pixel --width: unchanged. */
   .side {
-    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), round(var(--box, var(--width)), 1px)) / var(--cols)), calc((var(--room) - var(--chrome, 0px) - (var(--space-2) + var(--space-3) + var(--space-2) * 2 + 28.4px + var(--space-1) * 2) - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), round(var(--box, var(--width)), 1px)) / var(--cols)), calc((var(--room) - var(--chrome, 0px) - (var(--space-2) + var(--space-3) + var(--space-2) * 2 + 28.4px + 2px * 4) - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1397,7 +1397,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 6px 0;
+    padding: var(--space-2) 0;
     min-height: 40.2px;
   }
   .centre::before {
@@ -1431,7 +1431,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding-top: 6px;
+    padding-top: var(--space-2);
   }
   /* Never taller than the room the piles leave (min-height 0), so a deep stack overhangs the piles below rather than
      moving them. min-height alone doesn't do that: the rail sits in an auto-height grid row, so the stack's own height

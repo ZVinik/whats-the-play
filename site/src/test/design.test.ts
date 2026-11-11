@@ -153,7 +153,7 @@ describe("design tokens", () => {
   const SPACING_PENDING: Record<string, number> = {
     "/src/App.svelte": 6,
     "/src/app.css": 18,
-    "/components/Board.svelte": 38,
+    "/components/Board.svelte": 36,
     "/components/Branches.svelte": 6,
     "/components/Card.svelte": 5,
     "/components/Comparison.svelte": 8,
