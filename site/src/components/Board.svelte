@@ -1414,6 +1414,7 @@
     align-items: flex-end;
     padding-right: 1rem;
   }
+  /* Layout rules: "The play screen's actions have fixed places." */
   .hint {
     position: relative;
     white-space: nowrap; /* one line, so the strip never grows (see .centre) */
@@ -1612,6 +1613,7 @@
     overflow: hidden;
   }
 
+  /* Layout rules: "The play screen's actions have fixed places." */
   /* The phase button: Arena's place at the bottom right, in the display face. */
   .go {
     position: relative;
@@ -1625,6 +1627,7 @@
        above it never move between frames. Its content hangs from the bottom, where the button always sat. */
     height: var(--action-box);
   }
+  /* Layout rules: "The play screen's actions have fixed places." */
   /* On the midline where the hint sits, out of flow so appearing never moves a card. At the end of the turn it is all
      there is to do, so it is the phase button's gold, larger, and pulses. */
   .lock-centre {
