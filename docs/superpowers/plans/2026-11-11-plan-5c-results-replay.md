@@ -110,7 +110,7 @@ The user ruled (2026-11-11): use 5b's saved baseline, not a re-run.
 ```
 
   The copy, after the Limited review; the user okays it before dispatch:
-  - `COUNTS = "Each untagged row is one decision; a play only one of you made counts as a miss. Tagged rows don't count."`
+  - `COUNTS = "A play only one of you made counts as a miss; rows marked Not counted or Not graded don't count."` It names only words the player sees on the page, never "tag" or "untagged" (user, 2026-11-11). The same goes for every other player-facing string in this plan.
   - `NONE = "Nothing this turn could be scored against the expert's line."`
 
 - [ ] **Step 1: Write the failing tests.** In `Reveal.test.ts`, mounted on the existing fixtures:
