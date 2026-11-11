@@ -139,6 +139,24 @@ The user ruled (2026-11-11): use 5b's saved baseline, not a re-run.
 - Print a table per puzzle and size: split and joined card width, before (5b's Gate E JSON) and after, and the change in px and %. Expected: no change at 1600×1000 if it is width-limited, and at most the band's share of the height at 1280×720 and 1000×900.
 - Send the user the Step 6 shots and the table. **STOP.** The user okays the shrink, or rules on it: a smaller `--score-band` is a token edit. Recommend a new chat after this gate.
 
+## Amendment 1 (user, 2026-11-11, at Gate A): the score in the top bar
+
+With the "what counts" sentence gone, the score is a short heading that fits the Reveal's top bar, so the band's height cost is pointless. At Gate A the band cost 7% of the card width at 1280×720.
+- **The change:**
+  - "Matched X of Y" (`.h-section.score`), `NONE` and the Same-final-position pill move into the Reveal's `.topbar`, after the puzzle pill.
+  - The `.score-band` element, the `--score-band` token, `--heads` and the `--chrome` change are removed. `--chrome` returns to `calc(1.75rem + 4px + 34px + 4px)`, and Branches' `.legend` to `height: var(--chrome)`.
+  - Everything else in Task 1 stays: `compare` moved to Reveal, Comparison's `result` prop, its "Decisions" heading, the nowrap top bar and the guide's rewritten rulings.
+- **Overflow:** the score, the pill and the controls are `flex: none`. The puzzle pill is the only item that shrinks (ellipsis), so on a narrow window it gives way first.
+- **Guide:** the Layout rule becomes **"The Reveal's score sits in its top bar."** It says: shown once, after the puzzle pill; content depends on the line, never on the beat; the bar keeps one fixed height. The "below the score band" wording is undone.
+- **Tests:**
+  - the score shows once, inside `.topbar`;
+  - `NONE` shows instead of 0 of 0;
+  - the score and pill are `flex: none`;
+  - `--chrome` is the head and captions alone, with no `--score-band` token left;
+  - the top bar still never wraps.
+- **Check:** `reveal-fit.mjs` (ledger) on HOB-001, HOB-009 and HOB-003 at 1600×1000, 1280×720 and 1000×900. Card widths must equal 5b's Gate E. The top bar must stay one line at 1000×900, and the shots are looked at.
+- Plan reviewers skipped (user, 2026-11-11): the change removes code. The task re-review checks it.
+
 ## Task 2: Decisions as rows
 
 **Files:**
