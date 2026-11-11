@@ -58,32 +58,47 @@
   {/if}
 
   <h3 class="h-section">Decisions</h3>
-  <!-- One column per row on a subgrid, so the step, both chips, the result and the grading note line up across columns whatever a chip's text. -->
-  <div class="decisions" role="group" aria-label="Decisions">
-    {#each cols as { row, sides }, i}
-      {@const said = SIDES.map(([side]) => (sides.includes(side) ? rowSaid(t, side, row[side]!) : undefined))}
-      {@const half = row.you && row.expert && sides.length === 1 ? sides[0] : undefined}
-      <div class="col">
-        <span class="step h-section small">{stepOf(row[sides[0]])}</span>
-        <!-- A Same row whose sides read alike is one chip across both chip rows; an alike pick or a different draw keeps two. -->
-        {#if row.status === "same" && !half && said[0] && said[1] && saidText(said[0]) === saidText(said[1])}
-          <div class="chip both {row.status}"><span class="who eyebrow">Both</span><span class="src">{said[0].cause}</span>{said[0].lines.length ? `: ${said[0].lines.join("; ")}` : ""}</div>
-        {:else}
-          {#each SIDES as [side, label], k}
-            <div class="chip {side} {row.status}" class:none={!said[k]}>
-              <span class="who eyebrow">{label}</span>{#if said[k]}<span class="src">{said[k].cause}</span>{said[k].lines.length ? `: ${said[k].lines.join("; ")}` : ""}{:else}—{/if}
-            </div>
-          {/each}
-        {/if}
-        <span class="result verdict {row.status}">{LABEL[row.status]}</span>
-        {#if half && early(row, half)}
-          <p class="why text-note fine">{whereElse(row, half)}</p>
-        {:else}
-          <p class="why text-note fine" class:held={!row.you && !row.expert} title={row.why}>{row.why}</p>
-        {/if}
-      </div>
-    {/each}
-  </div>
+  <!-- One row per decision in turn order, so the eye reads across a play and down the turn; a moved play is two rows, its verdict on the later one. -->
+  <table class="decisions data-table">
+    <thead><tr><th>Step</th><th>You</th><th>Expert</th><th>Result</th></tr></thead>
+    <tbody>
+      {#each cols as { row, sides }}
+        {@const said = SIDES.map(([side]) => (sides.includes(side) ? rowSaid(t, side, row[side]!) : undefined))}
+        {@const half = row.you && row.expert && sides.length === 1 ? sides[0] : undefined}
+        {@const earlier = half && early(row, half)}
+        <tr class={row.status}>
+          <th scope="row" class="step">{stepOf(row[sides[0]])}</th>
+          <!-- A Same row whose sides read alike is one chip across both columns; an alike pick or a different draw keeps two. -->
+          {#if row.status === "same" && !half && said[0] && said[1] && saidText(said[0]) === saidText(said[1])}
+            <td class="both" colspan="2"><div class="chip both {row.status}"><span class="who eyebrow">Both</span><span class="src">{said[0].cause}</span>{said[0].lines.length ? `: ${said[0].lines.join("; ")}` : ""}</div></td>
+          {:else}
+            {#each SIDES as [side, label], k}
+              <td class={side}>
+                <div class="chip {side} {row.status}" class:none={!said[k]}>
+                  <span class="who eyebrow">{label}</span>{#if said[k]}<span class="src">{said[k].cause}</span>{said[k].lines.length ? `: ${said[k].lines.join("; ")}` : ""}{:else}—{/if}
+                </div>
+              </td>
+            {/each}
+          {/if}
+          <td class="result-cell">
+            {#if !earlier}
+              <!-- Only a row that counts (or is ungraded, a word of its own) carries its status; the rest say they aren't counted, so the labelled rows add up to the score. -->
+              {#if row.counted || row.status === "ungraded"}
+                <span class="result verdict {row.status}">{LABEL[row.status]}</span>
+              {:else}
+                <span class="result verdict ungraded">Not counted</span>
+              {/if}
+            {/if}
+            {#if earlier}
+              <p class="why text-note fine">{whereElse(row, half!)}</p>
+            {:else}
+              <p class="why text-note fine" title={row.why}>{row.why}</p>
+            {/if}
+          </td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
 
   {#if ends}
     <h3 class="h-section">Where the turn ended</h3>
@@ -124,51 +139,42 @@
   .comparison > :first-child {
     margin-top: 0;
   }
+  /* Layout rules: "Decisions read as rows." Step is as narrow as its text, You and Expert share the rest equally, Result is about
+     a third; text wraps in its cell, so nothing is clamped or scrolled sideways. */
   .decisions {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(11rem, 1fr);
-    grid-template-rows: auto auto auto auto auto;
-    gap: 6px 8px;
-    padding-bottom: 6px;
-    overflow-x: auto;
+    table-layout: fixed;
   }
-  .col {
-    display: grid;
-    grid-row: span 5;
-    grid-template-rows: subgrid;
+  .decisions th,
+  .decisions td {
+    overflow-wrap: anywhere;
   }
-  .col {
-    padding: 6px;
-    border-radius: 10px;
+  .decisions th:first-child {
+    width: 7rem;
+  }
+  .decisions th:nth-child(2),
+  .decisions th:nth-child(3) {
+    width: 35%;
+  }
+  .decisions th:last-child {
+    width: 30%;
   }
   .step {
     white-space: nowrap;
-  }
-  /* The Both chip spans the You and Expert chip rows of the column's subgrid, so the pill and the reason still line up across columns. */
-  .chip.both {
-    grid-row: span 2;
   }
   .src {
     color: var(--ink-soft);
   }
   .result {
-    justify-self: start;
+    display: block;
+    width: fit-content;
   }
-  /* The grading reason under the column. A line break in it is real (Not Counted has a line of its own); three lines at most
-     with the full text in the title, except the held-up row's, which is the only account of the held plays. */
+  /* The grading reason under the label. A line break in it is real (Not Counted has a line of its own). */
   .why {
     margin: 0;
     white-space: pre-line;
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
   }
-  .why.held {
-    display: block;
-    overflow: visible;
+  .result + .why {
+    margin-top: var(--space-1);
   }
   .ends {
     max-width: 44rem;

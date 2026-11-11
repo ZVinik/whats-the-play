@@ -2,7 +2,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import { compare } from "../lib/compare";
 import type { Puzzle } from "../lib/puzzle";
-import { timeline } from "../lib/reveal";
+import { columns, timeline } from "../lib/reveal";
 import { start } from "../lib/walk";
 import { card, fixture, movedPlay, node, puzzle, view } from "../test/fixture";
 import Comparison from "./Comparison.svelte";
@@ -21,7 +21,7 @@ function mountChips(p: Puzzle, path: number[], tweak?: (t: ReturnType<typeof tim
   target = document.body.appendChild(document.createElement("div"));
   app = mount(Comparison, { target, props: { walk: { ...start(p), path }, t, result: compare(p, path) } });
   flushSync();
-  return [...target.querySelectorAll(".decisions .col")];
+  return [...target.querySelectorAll(".decisions tbody tr")];
 }
 // A chip's words, without its small side label ("You", "Expert", "Both").
 const chipText = (el: Element) => el.textContent!.slice(el.querySelector(".who")!.textContent!.length).trim();
@@ -84,7 +84,7 @@ describe("Comparison decision rows", () => {
     expect(cols[0].querySelector(".why")!.textContent).toBe(why);
   });
 
-  it("a Same row whose sides read alike is one Both chip, spanning both chip rows", () => {
+  it("a Same row whose sides read alike is one Both chip", () => {
     const cols = mountChips(discarding(0), [0, 0]);
     const both = cols[0].querySelectorAll(".chip");
     expect(both.length).toBe(1);
@@ -92,8 +92,21 @@ describe("Comparison decision rows", () => {
     expect(both[0].querySelector(".who")!.textContent).toBe("Both");
     expect(chipText(both[0])).toBe("Instructor's trigger: Drew Swamp; Discarded Wolf");
     expect(cols[0].querySelector(".result")!.textContent).toBe("Same");
-    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
-    expect(style).toMatch(/\.chip\.both\s*\{[^}]*grid-row:\s*span 2/);
+  });
+
+  it("a Both row spans the You and Expert columns", () => {
+    const cols = mountChips(discarding(0), [0, 0]);
+    expect((cols[0].querySelector("td.both") as HTMLTableCellElement).colSpan).toBe(2);
+    expect(cols[0].querySelector("td.you")).toBeNull();
+    expect(cols[0].querySelector("td.expert")).toBeNull();
+  });
+
+  it("lays decisions out as rows with Step, You, Expert and Result", () => {
+    const path = [1, 1, 0];
+    mountChips(fixture, path);
+    expect([...target.querySelectorAll(".decisions thead th")].map((e) => e.textContent)).toEqual(["Step", "You", "Expert", "Result"]);
+    expect(target.querySelector("table.decisions")!.classList.contains("data-table")).toBe(true);
+    expect(target.querySelectorAll(".decisions tbody tr").length).toBe(columns(timeline(fixture, path)).length);
   });
 
   it("a Same row whose texts differ (an alike pick) keeps two chips under its Same pill", () => {
@@ -140,28 +153,27 @@ describe("Comparison grading notes", () => {
     expect(cols[i].querySelector(".chip")!.hasAttribute("title")).toBe(false);
   });
 
-  it("the held-up row shows its note, and why keeps line breaks and clamps", () => {
+  it("the held-up row shows its note", () => {
     const path = [1, 0];
     const rows = compare(fixture, path).rows;
     const cols = mountWith(path);
     const held = cols[rows.length - 1].querySelector(".why")!;
     expect(held.textContent).toBe(rows[rows.length - 1].note);
     expect(held.textContent).not.toBe("");
-    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
-    expect(style).toMatch(/\.why\s*\{[^}]*white-space:\s*pre-line/);
-    expect(style).toMatch(/line-clamp:\s*3/);
   });
 
-  it("every column has five rows: step, two chips, result, why (a Both chip takes two of them)", () => {
-    const cols = mountWith([1, 1, 0]);
-    expect(cols.every((c) => c.children.length === (c.querySelector(".chip.both") ? 4 : 5))).toBe(true);
-    expect(target.querySelector(".labels")).toBeNull();
+  it("long reasons wrap and are never clamped", () => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+    expect(source).not.toMatch(/line-clamp/);
+    expect(style).not.toMatch(/overflow-x:\s*auto/);
+    expect(style).toMatch(/\.why\s*\{[^}]*white-space:\s*pre-line/);
+    expect(style).toMatch(/overflow-wrap:\s*anywhere/);
   });
 });
 
 describe("Comparison, a play made in different phases", () => {
   const path = [1, 0, 0];
-  const stepsOf = () => [...target.querySelectorAll(".col .step")].map((e) => e.textContent);
+  const stepsOf = () => [...target.querySelectorAll(".decisions tbody .step")].map((e) => e.textContent);
 
   it("is a column per phase in turn order: the earlier half names where the other side played it, the later half has the grading reason", () => {
     const cols = mountChips(movedPlay(), path);
@@ -176,13 +188,20 @@ describe("Comparison, a play made in different phases", () => {
     const why = late.querySelector(".why")!;
     expect(why.textContent).toMatch(/^Timing Difference: You cast it in main 2\. The expert in main 1$/);
     expect(why.getAttribute("title")).toBe(why.textContent);
-    expect(cols.map((c) => c.querySelector(".result")!.textContent)).toEqual(["Different", "Different", "Not graded"]);
-    expect(cols.every((c) => c.children.length === 5)).toBe(true);
   });
 
-  it("a moved row graded Same shows two halves under the Same pill, never a Both chip; the earlier half's why is its only hint", () => {
+  it("a moved play shows its verdict once, on its later row", () => {
+    const cols = mountChips(movedPlay(), path);
+    expect(cols[0].querySelector(".result")).toBeNull();
+    expect(cols[0].querySelector(".why")!.textContent).toBe("You cast it in main 2");
+    expect(cols[1].querySelector(".result")!.textContent).toBe("Different");
+    expect(cols[1].querySelector(".why")!.textContent).toMatch(/^Timing Difference/);
+    expect(cols[2].querySelector(".result")!.textContent).toBe("Not graded");
+  });
+
+  it("a moved row graded Same shows two halves and one Same pill, never a Both chip; the earlier half's why is its only hint", () => {
     const cols = mountChips({ ...movedPlay(), timing: undefined }, path);
-    expect(cols.map((c) => c.querySelector(".result")!.textContent).slice(0, 2)).toEqual(["Same", "Same"]);
+    expect(cols.map((c) => c.querySelector(".result")?.textContent)).toEqual([undefined, "Same", "Not graded"]);
     expect(target.querySelector(".chip.both")).toBeNull();
     expect(cols[0].querySelector(".why")!.textContent).toBe("You cast it in main 2");
   });
@@ -191,6 +210,72 @@ describe("Comparison, a play made in different phases", () => {
     const cols = mountChips(movedPlay(), [0, 0]);
     expect(stepsOf()).toEqual(["Main 1", "End of turn"]);
     expect(cols[0].querySelector(".chip.both")).not.toBeNull();
+  });
+});
+
+describe("Comparison, rows that don't count", () => {
+  const afterAttack = () => {
+    const p = structuredClone(fixture);
+    p.nodes.find((n) => n.id === 14)!.state.combat = [{ attacker: 8, blockers: [20] }, { attacker: 4, blockers: [23] }];
+    return [p, [1, 0, 2, 0, 0, 0, 0, 1, 0, 2, 0, 0]] as [Puzzle, number[]];
+  };
+  const bothHeldNothing = () => {
+    const p = discarding(0);
+    p.nodes[2].held = [];
+    p.nodes[3].held = [];
+    return [p, [0, 0]] as [Puzzle, number[]];
+  };
+  const noted = () => {
+    const p = discarding(0);
+    p.held_up = [];
+    p.nodes[2].held = ["Shock"];
+    return [p, [0, 0]] as [Puzzle, number[]];
+  };
+  const labels = () => [...target.querySelectorAll(".decisions tbody .result")].map((e) => e.textContent);
+
+  it("a row that doesn't count says Not counted", () => {
+    const [p1, a] = afterAttack();
+    const cs = columns(timeline(p1, a));
+    const rows1 = mountChips(p1, a);
+    const out = rows1.filter((_, i) => !cs[i].row.counted && cs[i].row.status !== "ungraded");
+    expect(out.length).toBeGreaterThan(0);
+    expect(out.every((r) => r.querySelector(".result")!.textContent === "Not counted")).toBe(true);
+    expect(out.every((r) => r.querySelector(".result")!.classList.contains("ungraded"))).toBe(true);
+    unmount(app);
+    target.remove();
+
+    const [p2, b] = bothHeldNothing();
+    expect(compare(p2, b).rows.at(-1)).toMatchObject({ status: "same", counted: false });
+    expect(mountChips(p2, b).at(-1)!.querySelector(".result")!.textContent).toBe("Not counted");
+    unmount(app);
+    target.remove();
+
+    const [p3, c] = noted();
+    expect(compare(p3, c).rows.at(-1)).toMatchObject({ status: "noted", counted: false });
+    expect(mountChips(p3, c).at(-1)!.querySelector(".result")!.textContent).toBe("Not counted");
+  });
+
+  it("a counted Same row, an Only the expert row and an ungraded row keep their labels", () => {
+    mountChips(fixture, [1, 1, 0]);
+    expect(labels()).toContain("Only the expert");
+    expect(labels()).toContain("Not graded");
+    unmount(app);
+    target.remove();
+    mountChips(discarding(0), [0, 0]);
+    expect(labels()[0]).toBe("Same");
+  });
+
+  it("the rows that count add up to the score", () => {
+    const cases: [Puzzle, number[]][] = [afterAttack(), bothHeldNothing(), noted(), [movedPlay(), [1, 0, 0]], [fixture, [1, 1, 0]], [fixture, [1, 0, 2, 1, 0, 0, 0, 0, 0, 2, 0, 0]]];
+    for (const [p, path] of cases) {
+      const r = compare(p, path);
+      mountChips(p, path);
+      const counted = labels().filter((l) => ["Same", "Different", "Only you", "Only the expert"].includes(l!));
+      expect(counted.length).toBe(r.total);
+      expect(counted.filter((l) => l === "Same").length).toBe(r.matched);
+      unmount(app);
+      target.remove();
+    }
   });
 });
 

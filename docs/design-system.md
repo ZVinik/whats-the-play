@@ -135,6 +135,12 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - With the same rows at the same height, the joined board's cards come out the same size as a split board's, with empty space at its sides. The user chose that over a taller joined board or a reflowed one, to keep the table in view.
 - In narrow windows, where split boards stack, the joined board is unchanged.
 
+**Decisions read as rows.**
+- One row per decision, in turn order: Step | You | Expert | Result. A Same row whose sides read alike is one Both chip across You and Expert.
+- Text wraps in its cell, never clamped and never scrolled sideways.
+- A row that doesn't count says "Not counted", and a play made in different phases shows its verdict once, on its later row, so the rows that count add up to the score.
+- Why: the audit found five side-scrolling columns hard to scan, and the score's total hard to work out.
+
 **The Reveal's graph stays in that column, right of the boards, at every window size.** The user chose this over a band above the boards, though at about 1000px wide it shrinks the Reveal's cards about a third below play's (lock-in resizes them there).
 
 ## Enforced by tests
