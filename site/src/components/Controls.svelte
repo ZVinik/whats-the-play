@@ -40,7 +40,7 @@
     </select>
   </div>
   {#if early}<button type="button" class="btn quiet lock" title="Lock in your play so far. The rest of the turn isn't played." onclick={onlock}>Lock in now</button>
-  {:else}<span class="btn quiet lock lock-slot" aria-hidden="true">Lock in now</span>{/if}
+  {:else}<span class="btn quiet lock-slot" aria-hidden="true">Lock in now</span>{/if}
   {#if pending}
     <div class="confirm popover" role="alertdialog" aria-label="Going back">
       {#each pending.lines as line}<p>{line}</p>{/each}
