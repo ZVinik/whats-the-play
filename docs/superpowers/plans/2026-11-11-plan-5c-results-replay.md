@@ -157,6 +157,36 @@ With the "what counts" sentence gone, the score is a short heading that fits the
 - **Check:** `reveal-fit.mjs` (ledger) on HOB-001, HOB-009 and HOB-003 at 1600×1000, 1280×720 and 1000×900. Card widths must equal 5b's Gate E. The top bar must stay one line at 1000×900, and the shots are looked at.
 - Plan reviewers skipped (user, 2026-11-11): the change removes code. The task re-review checks it.
 
+## Amendment 2 (user, 2026-11-11, at the joint review): the top bars, from a designer's mockup
+
+The user picked three ideas from a designer's mockup. One more, the buttons, goes to 5d. The other, the timeline along the bottom, goes to the roadmap as an idea; it reverses a ruling from 2026-11-09.
+
+1. **A divider, then the puzzle as plain text**, in both the play screen's and the Reveal's top bars:
+   - after the site title, a thin vertical divider, then `HOB-003 · Turn 5, your turn`;
+   - the text is the same as today, but plain, not in a `.pill`.
+
+   It is a new shared piece in `app.css`, `.crumb`: muted text with a left divider in an existing line token. It is shown on the style page. Board's top bar (`Board.svelte` ~line 713) and Reveal's (`Reveal.svelte` ~line 152) both use it. In the Reveal it still gives way first, with an ellipsis and `title` set to the full text.
+2. **The Reveal's score centred** in its top bar, on the bar's centre line (e.g. `grid-template-columns: 1fr auto 1fr`, with the score in the middle column).
+   - The left group (title and crumb) and the right group (the Same-final-position pill, then the controls, right-aligned) keep the shrink order Amendment 1's fix set: the crumb gives way first, then the pill and NONE. The score and the controls are never cut.
+   - Where the pill goes is left to the builder (beside the score, or at the start of the right group). It must not push the score off centre.
+3. **A line under the top bar**, on both screens: a 1px bottom border in an existing line token.
+   - The bar's total height doesn't change. The border sits inside `calc(var(--topbar) - 12px)` (`box-sizing: border-box`), so `--topbar`'s height budget and every board's size are untouched.
+
+- **Guide:**
+  - the Layout rules for both top bars (the play screen's "one fixed height" and "The Reveal's score sits in its top bar.") are updated: the crumb, the centred score, the line;
+  - `.crumb` goes in the Pieces table.
+- **Tests:**
+  - both bars render the crumb (no `.pill` for the puzzle);
+  - the Reveal's score is in the bar's centre column;
+  - each bar's rule keeps `height: calc(var(--topbar) - 12px)` and has `box-sizing: border-box` with the border;
+  - `.crumb` is on the style page (the existing guards).
+- **Check:**
+  - `reveal-fit.mjs` on HOB-001, HOB-009 and HOB-003 at 1600×1000, 1280×720 and 1000×900: 0 failures, widths unchanged;
+  - `fit.mjs` at 1000×900 and 1600×1000 on the same three, 0 clipped;
+  - the top bar's overflow measurement at 1000×900 with the long pill and NONE, as in the final fix wave;
+  - shots looked at.
+- Plan reviewers skipped: a small CSS and markup change. The task review checks it.
+
 ## Task 2: Decisions as rows
 
 **Files:**
