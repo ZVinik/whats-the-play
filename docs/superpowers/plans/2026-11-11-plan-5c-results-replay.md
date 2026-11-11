@@ -61,14 +61,11 @@
 
 ---
 
-## Gate 0 (controller, before Task 1): the 5b baseline
+## Baseline: 5b's saved Gate E (nothing re-run)
 
-Build `main` at `96ae183` (`cd site && npm run build && npx vite preview --port 4180`). Run serially, one Edge lane, into `.superpowers/sdd/2026-11-11-plan-5c-results/baseline/`. 5b's `gateE/run.sh` is the pattern.
-Targeted, not full (user, 2026-11-11: one full run per plan this size, at the end):
-- `node scripts/visual/baseline.mjs <ledger>/baseline/shots 4` (4 puzzles, four sizes): the "before" shots for both gates.
-- `node scripts/visual/reveal.mjs <ledger>/baseline/reveal r-<w>x<h> <w> <h> 1 HOB-001,HOB-009,HOB-003 0` at 1600×1000, 1280×720 and 1000×900 (two height-limited sizes and a wide control). Its result JSONs hold each puzzle's split and joined card widths: the "before" numbers for Gate A.
-
-Record the runs and the card widths in the ledger.
+The user ruled (2026-11-11): use 5b's saved baseline, not a re-run.
+- **Card widths:** `.superpowers/sdd/2026-11-10-plan-5b-play-screen/gateE/reveal/result-<w>x<h>.json`. They come from `reveal.mjs` on all 43 puzzles at 2000×1064, 1600×1000, 1280×720, 1000×900 and 2560×1440, at `52d03ba`. Its Reveal is the same as main's at `96ae183`: the commits after it changed only tests, comments and `fit.mjs`. These are the "before" numbers for Gate A and the full run.
+- **Looks:** 5b saved no Reveal screenshots at its end. Gate shots are shown beside the same puzzle on main (the live site, whatstheplay.io, serves main's Reveal).
 
 ## Task 1: The score band
 
@@ -138,8 +135,8 @@ Record the runs and the card widths in the ledger.
 
 ## Gate A (controller): what the band costs, and the user's look
 
-- Rebuild, then run `reveal.mjs` on Gate 0's three puzzles and three sizes. 0 failures required.
-- Print a table per puzzle and size: split and joined card width, before (Gate 0) and after, and the change in px and %. Expected: no change at 1600×1000 if it is width-limited; at most the band's height's share at 1280×720 and 1000×900.
+- Rebuild, then run `reveal.mjs` on HOB-001, HOB-009 and HOB-003 at 1600×1000, 1280×720 and 1000×900 (two height-limited sizes and a wide control). 0 failures required.
+- Print a table per puzzle and size: split and joined card width, before (5b's Gate E JSON) and after, and the change in px and %. Expected: no change at 1600×1000 if it is width-limited; at most the band's height's share at 1280×720 and 1000×900.
 - Send the user the Step 6 shots and the table. **STOP.** The user okays the shrink and the copy, or rules: a smaller `--score-band` or shorter copy are token and copy edits. Recommend a new chat after this gate.
 
 ## Task 2: Decisions as rows
@@ -214,7 +211,7 @@ Bundled with Task 2: one implementer, one review. They are both small and both u
 ## Gate B (controller): rows checked in chat, then the user's look
 
 - **The table in chat first** (docs/workflow.md: real two-sided lines). Play HOB-009 and HOB-001 on a line that differs from the expert's: at least one Different row, one Only row, and for HOB-009 a moved play. For each, print the rendered table from the page's DOM as Step | You | Expert | Result. Check each row against `compare`'s rows: same reasons, same labels, a tag on exactly the uncounted rows, and untagged graded rows adding up to the score.
-- Rebuild. Run `baseline.mjs` (4 puzzles, four sizes) into `<ledger>/gateB/`, and send the user the shots beside Gate 0's. **STOP** for the user's look.
+- Rebuild. Run `baseline.mjs` (4 puzzles, four sizes) into `<ledger>/gateB/`, and send the user the shots. **STOP** for the user's look.
 - **The plan's one full run**, after the user's look and any fixes, before the final review: `reveal.mjs` on all 43 at 2000×1064, 1600×1000, 1280×720, 1000×900 and 2560×1440, serially (one Edge lane; 5b's `gateE/run.sh` is the pattern). 0 failures required. The play screen isn't touched, so `fit.mjs` and `stability.mjs` don't run.
 
 ## Final review, joint review, PR
