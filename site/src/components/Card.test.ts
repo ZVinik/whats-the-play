@@ -1,7 +1,8 @@
 import { flushSync, mount, unmount } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { card, info, node, puzzle, view } from "../test/fixture";
+import type { Puzzle } from "../lib/puzzle";
+import { card, info, land, node, puzzle, view } from "../test/fixture";
 import { settle } from "../lib/motion";
 import Card from "./Card.svelte";
 import source from "./Card.svelte?raw";
@@ -107,5 +108,59 @@ describe("Card in a compact board", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
     expect(style).toMatch(/--mark-text:\s*11px/);
     expect(style).toMatch(/\.compact\s+\.mark\s*\{[^}]*font-size:\s*var\(--mark-text\)/);
+  });
+});
+
+// Until the image loads, a named frame in the text face's look shows in its place. Frame and image share one grid
+// cell, so DOM order decides the painting and a loaded image covers the frame; a positioned frame would paint over the
+// art and its artist line for good (a Scryfall rule).
+describe("Card loading frame", () => {
+  const render = (c: ReturnType<typeof card>, cards: Puzzle["cards"] = { Bear: info("Bear") }) => {
+    const p = puzzle([node(0, "end", view())], { cards });
+    const target = document.body.appendChild(document.createElement("div"));
+    const app = mount(Card, { target, props: { puzzle: p, card: c } });
+    flushSync();
+    const out = { frame: target.querySelector(".face .loading"), img: target.querySelector(".face img:not(.back)"), after: target.querySelector(".face .loading + img") };
+    return Object.assign(out, { done: () => (unmount(app), target.remove()) });
+  };
+  const rule = (sel: string) => {
+    const style = source.match(/<style>([\s\S]*)<\/style>/)![1].replace(/\/\*[\s\S]*?\*\//g, "");
+    return [...style.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(([, s]) => s.split(",").some((x) => x.trim() === sel)).map(([, , body]) => body).join(";");
+  };
+
+  it("an image card shows its name under the image until it loads", () => {
+    const r = render(card(1, "Bear"));
+    expect(r.frame!.textContent).toContain("Bear");
+    expect(r.frame!.getAttribute("aria-hidden")).toBe("true");
+    expect(r.after).toBe(r.img);
+    r.done();
+    expect(rule(".loading")).not.toMatch(/position\s*:\s*absolute/);
+    expect(rule(".loading")).toMatch(/grid-area:\s*1\s*\/\s*1/);
+    expect(rule(".face img")).toMatch(/grid-area:\s*1\s*\/\s*1/);
+  });
+
+  it("the face's grid is fixed to its box, so an image can't push the artist line out", () => {
+    expect(rule(".face")).toMatch(/grid-template:\s*minmax\(0,\s*1fr\)\s*\/\s*minmax\(0,\s*1fr\)/);
+  });
+
+  it("a creature's loading frame shows its P/T", () => {
+    const creature = render(card(1, "Bear"));
+    expect(creature.frame!.textContent).toContain("2/2");
+    creature.done();
+    const plain = render(land(2), { Mountain: info("Mountain", "", "") });
+    expect(plain.frame!.textContent).not.toMatch(/\d\/\d/);
+    plain.done();
+  });
+
+  it("a text-only card has no loading frame", () => {
+    const r = render(card(1, "Bear"), {});
+    expect(r.frame).toBeNull();
+    r.done();
+  });
+
+  it("a hidden card has no loading frame", () => {
+    const r = render({ id: 3, hidden: true } as never);
+    expect(r.frame).toBeNull();
+    r.done();
   });
 });

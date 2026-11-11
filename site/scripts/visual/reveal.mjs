@@ -5,7 +5,7 @@
 // Writes <out dir>/result-<label>.json, and with shots=1 <out dir>/shots/*.png.
 import { writeFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { SITE, launch, sleep, ready, click, puzzleIds } from "./cdp.mjs";
+import { SITE, launch, sleep, ready, click, lockIn, puzzleIds } from "./cdp.mjs";
 
 const [outArg, label, W, H, DSF, which, shots] = process.argv.slice(2);
 const dir = resolve(outArg), vw = +W, vh = +H;
@@ -27,6 +27,7 @@ const SNAP = `() => {
     heads: boards.map(b => b.querySelector('h2')?.textContent),
     boards: boards.map(r), head: boards.map(b => r(b.querySelector('.board-head'))), caps: boards.map(b => r(b.querySelector('.captions'))),
     side: document.querySelector('.side-col') ? r(document.querySelector('.side-col')) : null,
+    boardsH: document.querySelector('.boards') ? Math.round(document.querySelector('.boards').getBoundingClientRect().height) : null,
     table: document.querySelector('.decisions') ? Math.round(document.querySelector('.decisions').getBoundingClientRect().height) : null,
     stage: document.querySelector('.stage')?.clientWidth,
     cards: bs.map(b => { const o = {}; b.querySelectorAll('[data-card]').forEach(e => { let k = (e.matches('${BF}') ? 'bf' : e.closest('.hand') ? 'hand' : e.closest('.backs') ? 'opphand' : e.closest('.lane') ? 'lane' : e.closest('.stack') ? 'stack' : e.closest('.zone-list') ? 'zone' : 'other') + ':' + e.dataset.card, j = 0; while (o[k + '/' + j] !== undefined) j++; o[k + '/' + j] = Math.round(parseFloat(getComputedStyle(e.querySelector(".face") ?? e).width) * 10) / 10; }); return o; }),
@@ -44,7 +45,7 @@ try {
     const P = result.puzzles[id] = { stops: [], fails: [] };
     await send("Page.navigate", { url: "about:blank" }); await sleep(100);
     await send("Page.navigate", { url: `${SITE}/#/p/${id}` });
-    for (let i = 0; i < 100 && !(await hasButton("Lock in my play")); i++) await sleep(100);
+    for (let i = 0; i < 100 && !(await ev(`() => !!document.querySelector(".arena .table")`)); i++) await sleep(100);
     // Wait for the opening run to end: Skip disabled or gone, no "Playing…" button.
     for (let i = 0; i < 200; i++) {
       const busy = await ev(`() => { const s = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Skip'); return (s && !s.disabled) || [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Playing…'); }`);
@@ -53,7 +54,7 @@ try {
     await ready(ev); await sleep(200);
     const play = await settled(); P.play = play.bf[0];
     if (shots === "1") await shot(`${id}-${label}-play`);
-    if (!(await click(ev, "Lock in my play"))) { P.fails.push("no Lock in button"); continue; }
+    if (!(await lockIn(ev))) { P.fails.push("no Lock in button"); continue; }
     await sleep(500); await ev(`() => { const s = document.querySelector('select[aria-label=Speed]'); s.value = 'Fast'; s.dispatchEvent(new Event('change', { bubbles: true })); }`); await click(ev, "Pause"); await sleep(300);
     for (let k = 0; k < 400; k++) {
       const s = await settled(); s.k = k; P.stops.push(s);
@@ -69,7 +70,11 @@ try {
     const S = P.stops;
     for (let i = 1; i < S.length; i++) {
       const a = S[i - 1], b = S[i], at = `stop ${i - 1}->${i}`;
-      if (JSON.stringify(a.side) !== JSON.stringify(b.side)) P.fails.push(`${at} side column ${JSON.stringify(a.side)} -> ${JSON.stringify(b.side)}`);
+      // The side column's x, y and width never change. Its height follows the boards column (the graph runs beside both
+      // boards when stacked), so it may change only where the board count does on a stacked layout, and then equals it.
+      const grows = a.n !== b.n && (a.stacked || b.stacked);
+      const same = a.side && b.side && a.side[0] === b.side[0] && a.side[1] === b.side[1] && a.side[2] === b.side[2] && (a.side[3] === b.side[3] || (grows && b.side[3] === b.boardsH));
+      if (!same && JSON.stringify(a.side) !== JSON.stringify(b.side)) P.fails.push(`${at} side column ${JSON.stringify(a.side)} -> ${JSON.stringify(b.side)}`);
       // The decision table's height never changes while the Reveal plays, whether the boards are joined or split.
       if (a.table !== b.table) P.fails.push(`${at} table height ${a.table} -> ${b.table}`);
       if (a.n !== b.n) continue;

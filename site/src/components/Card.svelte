@@ -73,6 +73,7 @@
   {#if card.hidden}
     <img class="back" src={CARD_BACK} alt="" />
   {:else if image}
+    <span class="loading" aria-hidden="true"><span>{card.name}</span>{#if creature}<span>{card.power}/{card.toughness}</span>{/if}</span>
     <img decoding="sync" src={image.src} alt={card.name} />
     {@render marks()}
   {:else}
@@ -173,7 +174,9 @@
   .face {
     top: 0;
     left: calc(var(--n) * var(--dx));
-    display: block;
+    display: grid;
+    /* Fixed to the face's box: an auto row could outgrow --h, and overflow: hidden would clip the artist line. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     color: inherit;
     font: inherit;
     text-align: left;
@@ -228,6 +231,21 @@
   .selected:hover .face {
     box-shadow: 0 0 0 3px var(--atk), 0 0 22px var(--atk);
   }
+  /* The frame and the image share one grid cell and neither is positioned, so DOM order paints the image over the frame.
+     A positioned frame would paint above the image for good and cover the art and its artist line. */
+  .face img,
+  .loading {
+    grid-area: 1 / 1;
+  }
+  .loading {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: center;
+  }
+  .loading > :last-child:not(:first-child) {
+    align-self: flex-end;
+  }
   img {
     display: block;
     width: 100%;
@@ -237,7 +255,9 @@
   .back {
     background: var(--board-library-back);
   }
-  .text {
+  /* The loading frame is the text face's look, so the two share one rule and can't drift. */
+  .text,
+  .loading {
     display: flex;
     flex-direction: column;
     gap: 0.15rem;

@@ -711,10 +711,8 @@
 <header class="topbar">
   {@render children?.()}
   <span class="pill">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
-  <p class="notice text-note">
-    The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.
-  </p>
-  <Controls bind:walk bind:speed running={!!run} shown={run ? { from: run.from, frames: run.fs.slice(0, run.i + 1) } : undefined} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
+  <p class="notice text-note one-line" title="The opponent can't cast spells or activate abilities this turn. They still block, their triggered abilities still happen, and they make the choices your cards or theirs ask of them.">The opponent can't cast spells or activate abilities this turn.</p>
+  <Controls bind:walk bind:speed running={!!run} shown={run ? { from: run.from, frames: run.fs.slice(0, run.i + 1) } : undefined} early={busy || node.kind !== "end"} onstop={stopRun} onlock={() => { stopRun(); onlock(); }} />
 </header>
 {/if}
 
@@ -829,23 +827,34 @@
 
 
 <style>
+  /* Layout rules: "The play screen's top bar has one fixed height." */
   .topbar {
     display: flex;
     align-items: center;
     gap: 6px 14px;
-    min-height: 40px;
+    height: calc(var(--topbar) - 12px);
     margin-bottom: 4px;
+  }
+  /* global: the title and the controls come from other components, which this component's scoped class can't reach. */
+  .topbar > :global(:not(.notice)) {
+    flex: none;
   }
   .notice {
     flex: 1;
+    min-width: 0;
     margin: 0;
     font-size: var(--text-meta);
     line-height: 1.3;
   }
+  /* Layout rules: "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum" */
+  /* The board's height cap, read here once: every height below (the table, the card widths' height caps, the hand and pile
+     fills) starts from --room, never from the window's raw height. Below the cap it is the window less the top bar, so nothing changes size.
+     Reveal's TS mirrors it in px(); a Reveal's --chrome is set on an ancestor and taken off where --room is used. */
   .arena {
+    --room: min(100vh - var(--topbar), var(--board-max-h));
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 18rem;
+    grid-template-columns: minmax(0, 1fr) var(--side-col);
     gap: 12px;
     align-items: start;
   }
@@ -857,9 +866,9 @@
      top, the stack, yours at the bottom, all from the window alone. Its width is the stack card's or the buttons' (COUNT_W),
      whichever is wider: Reveal's TS mirrors it (`lane`) with the 8px gap and the 6px side padding. Change them together. */
   .compact .table {
-    --pile: clamp(2.4rem, 6.5vh, 4.6rem);
+    --pile: clamp(var(--split-pile-min), calc(var(--split-pile-fill) * (var(--room) + var(--topbar)) / 100), var(--split-pile-max));
     --stack-w: calc(var(--pile) * 0.9);
-    --lane: max(var(--stack-w), 4.6rem);
+    --lane: max(var(--stack-w), var(--count-w));
     grid-template-columns: minmax(0, 1fr) var(--lane);
     gap: 0 8px;
     padding: 6px 6px 8px;
@@ -963,19 +972,19 @@
   }
 
   /* The playmat: slate lit warm at the centre, darker toward a vignette, with a faint line where the halves meet. */
-  /* The table fills the window's height whatever it holds, so the battlefield's cards resizing never moves the
+  /* The table fills the board's height (capped) whatever it holds, so the battlefield's cards resizing never moves the
      table's edges, your hand or the piles. It only grows when the cards are at their smallest and still don't fit.
-     3.5rem is the page's top bar. */
+     --room is the window under --topbar, capped at --board-max-h. */
   .table {
     position: relative;
-    min-height: calc(100vh - 3.5rem - var(--chrome, 0px));
+    min-height: calc(var(--room) - var(--chrome, 0px));
     box-sizing: border-box;
     display: grid;
     /* The piles take their size from the window, like your hand, so the rail is three of them wide. */
-    --pile: clamp(3.1rem, 9vh, 6.5rem);
-    grid-template-columns: minmax(0, 1fr) max(9.5rem, calc(3 * var(--pile) + 16px));
+    --pile: clamp(var(--pile-min), calc(var(--pile-fill) * (var(--room) + var(--topbar)) / 100), var(--pile-max));
+    grid-template-columns: minmax(0, 1fr) max(var(--rail-min), calc(3 * var(--pile) + 16px));
     gap: 0 12px;
-    padding: 6px 14px 8px;
+    padding: var(--space-2) 14px var(--space-3);
     border-radius: 14px;
     background:
       radial-gradient(ellipse 50% 34% at 46% 50%, var(--board-warmth), transparent 72%),
@@ -986,21 +995,27 @@
     box-shadow: inset 0 0 0 1px var(--board-rim), inset 0 0 90px var(--shadow), 0 18px 50px var(--shadow-solid);
     user-select: none;
   }
-  /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest row
-     (--cols) and the table above your hand against both sides' rows (--rows-you, --rows-opp), all in card widths from
-     `fit`. 3.9rem is the table's padding, the centre line and both back rows' padding. --card-max only stops a huge
-     window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so 244px at 2x). Your hand's card width (--hand) comes
-     from the window alone, as in Arena, and its row (--hand-row) is the 62% of the card that shows above the table's
-     edge (name, art and type line; the hover preview shows the rest), with .bottom's and .hand's padding. */
+  /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest
+     row (--cols) and the table above your hand against both sides' rows (--rows-you, --rows-opp), all in card widths
+     from `fit`. The fixed term is the table's padding (top and bottom), the centre line's padding and its 28.4px (the
+     hint's line plus 0.2px of slack) and both back rows' padding (2px top and bottom on each of four rows, a literal:
+     the scale has no 2px step). The table's and the centre's paddings are the same tokens as these terms. --card-max
+     only stops a huge window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so
+     244px at 2x). Your hand's card width (--hand) comes from the window alone, as in Arena, and its row (--hand-row)
+     is the 62% of the card that shows above the table's edge (name, art and type line; the hover preview shows the
+     rest), with .bottom's and .hand's padding. */
   .main {
-    --hand: clamp(3.5rem, 10vh, 6.75rem);
+    --hand: clamp(var(--hand-min), calc(var(--hand-fill) * (var(--room) + var(--topbar)) / 100), var(--hand-max));
     --hand-row: calc(var(--hand) * 680 / 488 * 0.62 + 0.4rem + 4px);
     display: flex;
     flex-direction: column;
     min-width: 0;
   }
+  /* The Reveal's joined board gets --box as an exact splitWidth (x.9px), a split board's --width from bind:clientWidth,
+     which rounds. Rounding the box too keeps the card width, so every row's height, the same across a split. Play has
+     no --box and a whole-pixel --width: unchanged. */
   .side {
-    --w: max(2.5rem, min(var(--card-max), calc(min(var(--width), var(--box, var(--width))) / var(--cols)), calc((100vh - 3.5rem - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), round(var(--box, var(--width)), 1px)) / var(--cols)), calc((var(--room) - var(--chrome, 0px) - (var(--space-2) + var(--space-3) + var(--space-2) * 2 + 28.4px + 2px * 4) - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1384,7 +1399,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 6px 0;
+    padding: var(--space-2) 0;
     min-height: 40.2px;
   }
   .centre::before {
@@ -1401,6 +1416,7 @@
     align-items: flex-end;
     padding-right: 1rem;
   }
+  /* Layout rules: "The play screen's actions have fixed places." */
   .hint {
     position: relative;
     white-space: nowrap; /* one line, so the strip never grows (see .centre) */
@@ -1418,14 +1434,16 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding-top: 6px;
+    padding-top: var(--space-2);
   }
   /* Never taller than the room the piles leave (min-height 0), so a deep stack overhangs the piles below rather than
-     moving them. */
+     moving them. min-height alone doesn't do that: the rail sits in an auto-height grid row, so the stack's own height
+     would still size it. contain: size takes the content out of that sizing. */
   .middle {
     position: relative;
     flex: 1;
     min-height: 0;
+    contain: size;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1551,10 +1569,11 @@
   /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
   /* Sized from the piles, as the rail is, so the stack fills most of the rail's width like the preview does, but no
      wider than lets two items and their text (1.56 card widths and about 3.2rem) fit the rail's middle, which is the
-     window's height less the top bar, a Reveal's --chrome, the paddings and gaps, the phase button and two zones (17rem and
-     2.79 piles). Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
+     board's height (capped) less a Reveal's --chrome, the paddings and gaps, the phase button and two zones (the action box, the table's
+     and the rail's top paddings, 7rem for the rest, and 2.79 piles). The 7rem stays literal: the rail's three 10px gaps, the zones' 2px gaps and
+     10.5px labels, and room for the stack's text, tuned together. Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
   .stack-cards {
-    --w: min(calc(var(--pile) * 2.4), calc((100vh - var(--chrome, 0px) - 20.25rem - var(--pile) * 2.79) / 1.56));
+    --w: min(calc(var(--pile) * 2.4), calc((var(--room) - var(--chrome, 0px) - var(--action-box) - (var(--space-2) + var(--space-3) + var(--space-2)) - 7rem - var(--pile) * 2.79) / 1.56));
     --h: calc(var(--w) * 680 / 488);
     --step: calc(var(--w) * 0.165);
     position: relative;
@@ -1596,7 +1615,8 @@
     overflow: hidden;
   }
 
-  /* The phase button: Arena's place at the bottom right, in the display face. */
+  /* Layout rules: "The play screen's actions have fixed places." The phase button: Arena's place at the bottom
+     right, in the display face. */
   .go {
     position: relative;
     display: flex;
@@ -1607,10 +1627,11 @@
     padding-bottom: 6px;
     /* One height whatever it holds (Continue on three lines, Attack and No attack, Other actions, nothing), so the zones
        above it never move between frames. Its content hangs from the bottom, where the button always sat. */
-    height: 8.5rem;
+    height: var(--action-box);
   }
-  /* On the midline where the hint sits, out of flow so appearing never moves a card. At the end of the turn it is all
-     there is to do, so it is the phase button's gold, larger, and pulses. */
+  /* Layout rules: "The play screen's actions have fixed places." On the midline where the hint sits, out of
+     flow so appearing never moves a card. At the end of the turn it is all there is to do, so it is the phase
+     button's gold, larger, and pulses. */
   .lock-centre {
     position: absolute;
     top: 50%;

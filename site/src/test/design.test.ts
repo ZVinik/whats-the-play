@@ -1,3 +1,6 @@
+// The site has no @types/node, and the guide sits outside Vite's served root, so a ?raw glob is denied.
+// @ts-expect-error node:fs resolves at run time under vitest
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // Every design value lives in tokens.css; components say what a thing is (var(--miss)), never what it looks like (#d9534f).
@@ -122,10 +125,96 @@ describe("design tokens", () => {
     expect(bad).toEqual([]);
   });
 
+  it("board sizes come only from the Board sizing group", () => {
+    const styles = (name: string) => {
+      const text = files.find(([path]) => path.endsWith(name))![1];
+      return text.slice(text.indexOf("<style>"));
+    };
+    const script = files.find(([path]) => path.endsWith("/Reveal.svelte"))![1].split("</script>")[0];
+    for (const name of ["/Board.svelte", "/Reveal.svelte"])
+      for (const lit of ["18rem", "14rem", "9.5rem", "8.5rem", "4.6rem", "2.5rem", "20.25rem", "clamp(3.5rem", "clamp(3.1rem", "clamp(2.4rem"])
+        expect(styles(name), `${name} has ${lit}`).not.toContain(lit);
+    for (const lit of ["18 * REM", "14 * REM", "4.6 * REM", "3.1 * REM", "2.4 * REM"]) expect(script).not.toContain(lit);
+  });
+
+  // The board's height cap is read once: --room on .arena, and Reveal's px() for the same cap in TS.
+  it("board heights come from the board cap", () => {
+    const styles = (name: string) => {
+      const text = files.find(([path]) => path.endsWith(name))![1];
+      return text.slice(text.indexOf("<style>"));
+    };
+    for (const name of ["/Board.svelte", "/Reveal.svelte"]) {
+      const lines = styles(name).split("\n").filter((l) => l.includes("100vh") && !l.includes("clip-path"));
+      expect(lines.map((l) => l.trim()), name).toEqual(name === "/Board.svelte" ? [expect.stringMatching(/^--room: min\(100vh - var\(--topbar\), var\(--board-max-h\)\);/)] : []);
+    }
+    expect(files.filter(([, text]) => text.includes("play-max")).map(([path]) => path)).toEqual([]);
+  });
+
+  // Spacing is a token too (--space-*), so one edit moves a gap everywhere. Counts only go down: a task that tokenises some
+  // lowers its file's number, and plan 5d empties the map. `em` is card geometry (it scales with the card's font), not spacing.
+  const SPACING_PENDING: Record<string, number> = {
+    "/src/App.svelte": 6,
+    "/src/app.css": 17,
+    "/components/Board.svelte": 36,
+    "/components/Branches.svelte": 6,
+    "/components/Card.svelte": 5,
+    "/components/Comparison.svelte": 8,
+    "/components/Credits.svelte": 3,
+    "/components/Reveal.svelte": 9,
+    "/style/StylePage.svelte": 5,
+  };
+  // A file's gap, margin and padding declarations with a px or rem length anywhere in the value, calc() included.
+  const SPACING_DECL = /(?:^|[;{\s])(?:gap|row-gap|column-gap|margin[\w-]*|padding[\w-]*)\s*:\s*([^;}]*)/g;
+  const rawSpacing = (path: string, text: string) =>
+    [...(path.endsWith(".svelte") ? styles(comments(text)) : comments(text)).matchAll(SPACING_DECL)].filter((m) => /[\d.](px|rem)\b/.test(m[1])).length;
+  const spacingCounts = () =>
+    Object.fromEntries(files.flatMap(([path, text]) => (path.endsWith("tokens.css") ? [] : [[path, rawSpacing(path, text)] as const])).filter(([, n]) => n));
+  const pending = (path: string) => Object.entries(SPACING_PENDING).find(([suffix]) => path.endsWith(suffix))?.[1] ?? 0;
+
+  it("counts raw spacing, calc() included, and lets em and var() pass", () => {
+    expect(rawSpacing("x.css", ".a { gap: 12px; margin: 0 auto; padding: calc(var(--space-3) + 2px) 0; }")).toBe(2);
+    expect(rawSpacing("x.css", ".a { margin: 0.5em; padding: var(--space-3); /* gap: 4px */ --pad: 4px; }")).toBe(0);
+    expect(rawSpacing("x.svelte", '<p style:gap="4px"></p><style>\n.a { margin-top: 1rem }\n</style>')).toBe(1);
+  });
+
+  it("raw spacing per file never exceeds SPACING_PENDING", () => {
+    expect(Object.entries(spacingCounts()).filter(([path, n]) => n > pending(path))).toEqual([]);
+  });
+
+  it("SPACING_PENDING counts are exact", () => {
+    const counts = spacingCounts();
+    const count = (suffix: string) => Object.entries(counts).find(([path]) => path.endsWith(suffix))?.[1] ?? 0;
+    expect(Object.fromEntries(Object.keys(SPACING_PENDING).map((suffix) => [suffix, count(suffix)]))).toEqual(SPACING_PENDING);
+    expect(Object.values(SPACING_PENDING)).not.toContain(0);
+  });
+
   // A token's name says what it is; the comment says what it is for, so a later palette change knows what it touches.
   it("every token in tokens.css says what it is for", () => {
     const css = files.find(([path]) => path.endsWith("tokens.css"))?.[1] ?? "";
     const bare = css.split("\n").filter((l) => /^\s*--[\w-]+:/.test(l) && !/\/\*.+\*\/\s*$/.test(l));
     expect(bare).toEqual([]);
+  });
+
+  // Layout comments in CSS point at the guide's bold rule names, so a rule's reasons are one search away and a renamed or deleted rule
+  // can't leave a comment pointing at nothing. A name is the bold text without a trailing "(…)" and the final ".".
+  it("every Layout rules comment names a rule in the guide", () => {
+    const name = (s: string) => s.replace(/\s*\([^()]*\)\.?$/, "").replace(/\.$/, "").trim();
+    const guide = readFileSync("../docs/design-system.md", "utf8") as string;
+    const from = guide.indexOf("### Layout rules"), to = guide.indexOf("## Enforced by tests");
+    expect(from).toBeGreaterThanOrEqual(0);
+    expect(to).toBeGreaterThanOrEqual(0);
+    const layout = guide.slice(from, to);
+    const rules = [...layout.matchAll(/^\*\*(.+?)\*\*/gm)].map((m) => name(m[1]));
+    const used = files.flatMap(([, text]) => [...text.matchAll(/Layout rules: "([^"]+)"/g)].map((m) => name(m[1])));
+    expect(used.filter((n) => !rules.includes(n))).toEqual([]);
+    // Plan 5b's rules: each has at least one comment in the CSS that carries it out.
+    for (const n of [
+      "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum",
+      "The play screen's top bar has one fixed height",
+      "The play screen's actions have fixed places",
+    ]) {
+      expect(rules).toContain(n);
+      expect(used).toContain(n);
+    }
   });
 });

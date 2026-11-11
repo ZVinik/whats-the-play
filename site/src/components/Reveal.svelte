@@ -1,20 +1,29 @@
 <script lang="ts" module>
-  // The size floor's layout constants mirror CSS. Change them together.
-  // - GAP: .stage's and .boards' gap. SIDE: the side column (18rem, as Board's log column in play). NARROW: the same column
-  //   up to 1200px (14rem: the graph's 200px plus its scroller's border and scrollbar; the legend, nowrap, needs ~210px).
-  // - rail: Board's play rail (.table's rail column and its --pile clamp, plus the 12px column gap), at a window `vh` px tall.
+  import { size } from "../lib/tokens";
+  // The size floor's layout constants mirror CSS. Every size comes from tokens.css's Board sizing group, so only the formulas
+  // are kept in step with Board's.
+  // - GAP: .stage's and .boards' gap. SIDE: the side column (--side-col, as Board's log column in play). NARROW: the same column
+  //   up to 1200px (--side-col-narrow; the legend, nowrap, needs ~210px).
+  // - rail: Board's play rail (.table's rail column and its --pile clamp, plus the 12px column gap), at a window `vh` px tall (capped at the board's maximum plus the top bar).
   // - lane: Board's `.compact .table` lane (--lane: the wider of the stack card, 0.9 of its --pile clamp, and the count buttons,
-  //   COUNT_W = 4.6rem, plus its 8px gap).
+  //   COUNT_W, plus its 8px gap).
   // - PLAY_PAD and SPLIT_PAD: the .table side padding of a play board (2 x 14px) and of a split one (2 x 6px).
   const REM = 16;
+  // A token's px at a window `vh` px tall: the clamps' fill is a percent of the window's height (capped at the board's maximum plus the top bar), the rest are rem or px.
+  // The height is capped here, once, as Board's --room caps it in CSS: the board is never taller than --board-max-h under the bar.
+  const px = (name: string, vh = 0): number => {
+    const { n, unit } = size(name);
+    if (unit !== "percent") return unit === "rem" ? n * REM : n;
+    return (Math.min(vh, px("--board-max-h") + px("--topbar")) * n) / 100;
+  };
   const clamp = (lo: number, x: number, hi: number) => Math.min(hi, Math.max(lo, x));
   export const GAP = 12;
-  export const SIDE = 18 * REM;
-  export const NARROW = 14 * REM;
+  export const SIDE = px("--side-col");
+  export const NARROW = px("--side-col-narrow");
   const PLAY_PAD = 2 * 14, SPLIT_PAD = 2 * 6;
-  export const rail = (vh: number) => Math.max(9.5 * REM, 3 * clamp(3.1 * REM, (vh * 9) / 100, 6.5 * REM) + 16) + 12;
-  const COUNT_W = 4.6 * REM;
-  export const lane = (vh: number) => Math.max(0.9 * clamp(2.4 * REM, (vh * 6.5) / 100, 4.6 * REM), COUNT_W) + 8;
+  export const rail = (vh: number) => Math.max(px("--rail-min"), 3 * clamp(px("--pile-min"), px("--pile-fill", vh), px("--pile-max")) + 16) + 12;
+  const COUNT_W = px("--count-w");
+  export const lane = (vh: number) => Math.max(0.9 * clamp(px("--split-pile-min"), px("--split-pile-fill", vh), px("--split-pile-max")), COUNT_W) + 8;
   // Side by side, a board's cards must be at least FLOOR times the width of a stacked board's (docs/workflow.md, "Card
   // size"): below that the boards stack and keep the play size. Both widths are caps from the window alone, measured on
   // .stage, so the choice never changes with a beat. `wide` is the window above 1200px; the side column sits right of the
@@ -187,12 +196,13 @@
 </section>
 
 <style>
+  /* Layout rules: "The play screen's top bar has one fixed height." */
   .topbar {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 6px 14px;
-    min-height: 40px;
+    height: calc(var(--topbar) - 12px);
     margin-bottom: 4px;
   }
   .controls {
@@ -200,10 +210,11 @@
     gap: 8px;
     margin-left: auto;
   }
-  /* The same two columns as Board's .arena: the boards, then the side column where play has its log. */
+  /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" The same
+     two columns as Board's .arena: the boards, then the side column where play has its log. */
   .stage {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 18rem;
+    grid-template-columns: minmax(0, 1fr) var(--side-col);
     gap: 12px;
     align-items: start;
     /* The head and the captions sit above a board, so its table fits the window under them: Board takes --chrome off the
@@ -246,7 +257,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* Two lines, empty or not. */
+  /* Layout rules: "Layout holds still." Two lines, empty or not. */
   .captions {
     height: 34px;
     margin: 0 0 4px;
@@ -260,6 +271,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Layout rules: "Layout holds still." contain: size keeps the preview and the graph from sizing the column, so its height
+     never changes as they change. */
   .side-col {
     align-self: stretch;
     contain: size;
@@ -290,14 +303,16 @@
     pointer-events: none;
   }
 
-  /* Up to 1200px the side column keeps its place right of the boards but narrows to NARROW (the graph's own width; the
-     boards give up that much, which is why the floor above reserves it). Too thin to hold the hover preview, so that hangs
-     left of the graph over the boards' right edge, drawn from the column so no board moves; .side-col keeps its z-index
-     (a grid item with a z-index is a stacking context) so Board's z-indexed piles and stack never paint over the preview, and the
-     preview keeps pointer-events: none so a card under it never flickers. Last, so it wins over the rules above. */
+  /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" Up to
+     1200px the side column keeps its place right of the boards but narrows to NARROW (the graph's own width;
+     the boards give up that much, which is why the floor above reserves it). Too thin to hold the hover
+     preview, so that hangs left of the graph over the boards' right edge, drawn from the column so no board
+     moves; .side-col keeps its z-index (a grid item with a z-index is a stacking context) so Board's z-indexed
+     piles and stack never paint over the preview, and the preview keeps pointer-events: none so a card under it
+     never flickers. Last, so it wins over the rules above. */
   @media (max-width: 1200px) {
     .stage {
-      grid-template-columns: minmax(0, 1fr) 14rem;
+      grid-template-columns: minmax(0, 1fr) var(--side-col-narrow);
     }
     .side-col {
       z-index: 20;

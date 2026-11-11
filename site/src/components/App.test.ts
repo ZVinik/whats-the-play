@@ -1,3 +1,4 @@
+import appSource from "../App.svelte?raw";
 import "../test/resize"; // before Board mounts: bind:clientWidth needs ResizeObserver
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,6 +52,16 @@ describe("App", () => {
     expect(target.querySelector('a[href="https://creativecommons.org/licenses/by/4.0/"]')).not.toBeNull();
   });
 
+  it("a puzzle page is capped at --board-max-w; the list is not", async () => {
+    await render("#/p/TST-001");
+    expect(target.querySelector("main")!.classList.contains("puzzle")).toBe(true);
+    unmount(app);
+    target.remove();
+    await render("#/");
+    expect(target.querySelector("main")!.classList.contains("puzzle")).toBe(false);
+    expect(appSource).toContain("max-width: var(--board-max-w)");
+  });
+
   it("the expert's own line matches in full", async () => {
     await render("#/p/TST-001");
     click(cardButton(8));
@@ -77,7 +88,7 @@ describe("App", () => {
     click(button("Attack"));
     click(button("Undo"));
     click(button("Go back"));
-    click(button("Lock in my play"));
+    click(button("Lock in now"));
     expect(target.textContent).toContain("You went back after seeing the blocks");
   });
 
@@ -223,7 +234,7 @@ describe("App, locked in", () => {
     click(button("Attack"));
     click(target.querySelector(".choices button"));
     click(target.querySelector(".lock-centre"));
-    for (const name of ["Undo", "Reset", "Lock in my play"]) expect(button(name), name).toBeNull();
+    for (const name of ["Undo", "Reset", "Lock in my play", "Lock in now"]) expect(button(name), name).toBeNull();
     expect(target.querySelector(".lock-centre")).toBeNull();
     expect(target.querySelector(".reveal")).not.toBeNull();
     const { total } = compare(puzzle, puzzle.expert_path);

@@ -6,8 +6,10 @@
   // `onstop` drops the run: Skip is that alone, and Undo and Reset do it before the walk moves back, since a retaken option
   // recreates the same path and the run could not tell. `shown` is the run's frames on screen: Undo and Reset flag only
   // the reveals those held.
-  type Props = { walk: Walk; running: boolean; shown?: Shown; speed: Speed; onstop: () => void; onlock: () => void };
-  let { walk = $bindable(), running, shown, speed = $bindable(), onstop, onlock }: Props = $props();
+  // `early` is true before the end step, where Lock in now is quiet and sits here; at the end step the Board's gold centre
+  // button is the only Lock in.
+  type Props = { walk: Walk; running: boolean; shown?: Shown; speed: Speed; early: boolean; onstop: () => void; onlock: () => void };
+  let { walk = $bindable(), running, shown, speed = $bindable(), early, onstop, onlock }: Props = $props();
 
   const LINES = {
     blocks: "You've seen the blocks. Going back will flag this attempt.",
@@ -30,12 +32,18 @@
 
 <div class="controls">
   <button type="button" class="btn" disabled={!undoSteps(walk)} onclick={() => back(undo, undoSteps(walk))}>Undo</button>
-  <button type="button" class="btn" disabled={walk.path.length === lead(walk)} onclick={() => back(reset, walk.path.length - lead(walk))}>Reset</button>
-  <button type="button" class="btn" disabled={!running} onclick={onstop}>Skip</button>
-  <select class="btn" aria-label="Speed" bind:value={speed}>
-    {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
-  </select>
-  <button type="button" class="btn ok lock" onclick={onlock}>Lock in my play</button>
+  <div class="btn-group">
+    <button type="button" class="btn" disabled={walk.path.length === lead(walk)} onclick={() => back(reset, walk.path.length - lead(walk))}>Reset</button>
+    <button type="button" class="btn" disabled={!running} onclick={onstop}>Skip</button>
+    <select class="btn" aria-label="Speed" bind:value={speed}>
+      {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
+    </select>
+  </div>
+  <!-- `lock` is the visual scripts' hook (site/scripts/visual/cdp.mjs lockIn), not a style: keep it. -->
+  <div class="btn-group">
+    {#if early}<button type="button" class="btn quiet lock" title="Lock in your play so far. The rest of the turn isn't played." onclick={onlock}>Lock in now</button>
+    {:else}<span class="btn quiet lock-slot" aria-hidden="true">Lock in now</span>{/if}
+  </div>
   {#if pending}
     <div class="confirm popover" role="alertdialog" aria-label="Going back">
       {#each pending.lines as line}<p>{line}</p>{/each}
@@ -48,24 +56,31 @@
 </div>
 
 <style>
+  /* Layout rules: "The play screen's actions have fixed places." Undo first, then the secondary group (Reset, Skip, Speed), then a divider (a second .btn-group) and Lock in now, at the right of the top bar. */
   .controls {
     position: relative;
     display: flex;
-    gap: 8px;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  /* Layout rules: "The play screen's actions have fixed places." The hidden twin of Lock in now: same pieces and text inside the same divider, so same
+     width, and the bar's controls do not slide when the button leaves at the end step. A span, so it is no second Lock in. */
+  .lock-slot {
+    visibility: hidden;
   }
   .confirm {
     position: absolute;
-    top: calc(100% + 8px);
+    top: calc(100% + var(--space-3));
     right: 0;
     z-index: 80;
     width: 22rem;
     border-color: var(--gold);
   }
   .confirm p {
-    margin: 0 0 4px;
+    margin: 0 0 var(--space-1);
   }
   .row {
     display: flex;
-    gap: 8px;
+    gap: var(--space-3);
   }
 </style>

@@ -71,21 +71,33 @@ button {
   cursor: default;
 }
 
-/* A button that sits on a panel and affirms (Lock in my play). */
-.btn.ok {
-  padding: 8px 16px;
-  border-color: var(--go);
-  background: var(--go);
-  font-size: var(--text-body);
-  font-weight: 700;
-}
-.btn.ok:hover:not(:disabled) {
-  background: var(--go-hover);
-}
-
 /* A smaller button, for a popover's header. */
 .btn.small {
   padding: 3px 10px;
+}
+
+/* A row of related secondary buttons, set apart from the buttons before it by a divider and drawn quieter than them. */
+.btn-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-1);
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--line-strong);
+}
+.btn-group .btn {
+  border-color: var(--line);
+  background: none;
+  color: var(--muted);
+}
+.btn-group select.btn {
+  background: var(--bg);
+}
+.btn-group .btn:hover:not(:disabled) {
+  background: var(--raised-hover);
+}
+.btn-group .btn:disabled {
+  opacity: 0.4;
 }
 
 /* The primary action in the display face: Arena's phase button and the end-of-turn Lock in. Size and position stay with
@@ -312,6 +324,12 @@ button {
 .text-note.caption {
   color: var(--caption);
   font-size: var(--text-control);
+}
+/* One line, cut with an ellipsis; put the full text in title. */
+.text-note.one-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .text-note.legal {
   font-size: var(--text-legal);

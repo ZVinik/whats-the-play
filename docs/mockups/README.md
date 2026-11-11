@@ -5,3 +5,5 @@
 `reveal-graph.html` is the Reveal's branch graph, approved by the user on 2026-11-06 (plan 4b-3, Amendment 3): GitHub-style lanes as a scroll bar, notes only as tooltips. Its stops are illustrative.
 
 `reveal-rows.html` is the Reveal's decision table and the graph dot's hover, approved by the user on 2026-11-09 (plan 4b-3, Amendment 12): one column per thing that happened, a double-height "Both" chip where the lines agree, a small You | Expert hover box. Its Main 2 column is illustrative.
+
+`play-actions.html` is the play screen's action cluster (plan 5b, Task 5), for the user to approve before Task 6 builds it: six states (main phase, attackers, targets, upkeep trigger, mid-run, end step) with the current step named in the rail's `.go` box, the instruction on the centre line, one primary action, and one Lock in. Open it bare for all six stacked, or with `#1` to `#6` for one state at the window size. Its script only stamps the six frames from one template (`innerHTML`: never copy it); the card faces are placeholders.

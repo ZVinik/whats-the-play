@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What's the Play? - play-screen action cluster (mockup)</title>
+<!-- Static reference for plan 5b Task 6. Geometry and values copied from site/src (Board.svelte, Controls.svelte, app.css,
+     tokens.css as of 2026-11-10). Open it bare to see all six states stacked, or with #1 .. #6 to see one state at the window
+     size. The script only stamps out the six frames from one template; it builds DOM with innerHTML, which never ships. -->
+<style>
+  :root {
+    --bg:#08090b; --panel:#151920; --raised:#1d222b; --raised-hover:#262c37; --line:#2a303b; --line-strong:#39404d;
+    --glass:#12161ccc; --shadow:#000c; --ink:#e8e8e8; --muted:#9aa3b2; --display:"Grenze", Georgia, serif;
+    --gold:#c8a45a; --gold-soft:#e5cf9c; --pill-bg:#222731; --pill-ink:#bcc3cf;
+    --atk:#ff5a3c; --tgt:#4fa8ff; --diff:#e0a52c;
+    --action-top:#ffcf7a; --action-mid:#e8922b; --action-bottom:#c9701c; --action-edge:#3a2208; --action-ring:#f5c46c99;
+    --action-glow:#f5c46cb3; --action-ink:#241503; --action-shine:#ffe2a666;
+    --attack-top:#ff9a72; --attack-mid:#de4a2c; --attack-bottom:#b5321a; --attack-edge:#3a0e06;
+    --attack-ring:color-mix(in srgb, var(--attack-top) 60%, transparent); --attack-ink:#fff4ec; --shade-soft:#0008;
+    --quiet-hover:#fff; --quiet-ink:color-mix(in srgb, var(--quiet-hover) 69.02%, transparent); --quiet-line:#ffffff40;
+    --hint-bg:#0b0d10e0; --hint-line:#ffffff14; --hint-ink:#d6e4ff;
+    --step-off:#ffffff38; --step-done:color-mix(in srgb, var(--gold) 40%, transparent); --step-now:#e7c57c;
+    --step-now-deep:#b88d3c; --step-now-ink:#1d1405;
+    --board-felt:linear-gradient(165deg, #2d3238, #1f2328 55%, #25282d); --board-warmth:#d9a55c26; --board-vignette:#000000b0;
+    --board-rim:#ffffff0f; --board-who:#ffffffa8; --board-label:#ffffff80; --board-seat-you:#2f6a5c; --board-seat-opp:#6a2f3c;
+    --board-disc-shine:#ffffff30; --board-disc-edge:#181b21; --board-emblem-dark:#2a2112; --board-emblem-halo:#00000099;
+    --board-well:#0d0f13; --board-badge-rim:#8c7442; --board-badge-fill:linear-gradient(#24272e, #0e1013);
+    --board-badge-ink:#f6ecd6; --board-chevron:linear-gradient(#ff8a5c, #d23a1e);
+    --board-library-back:repeating-linear-gradient(45deg, #2a3140, #2a3140 5px, #323b4d 5px, #323b4d 10px);
+    --board-amber:#ffd27a; --board-mana:#9fe39f; --board-shade:#000a; --board-count-ink:#fff;
+    --card-playable-ring:#bfe0ff; --card-hover-glow:#ffbf4799;
+    --font-ui:system-ui, sans-serif; --text-meta:12px; --text-control:13px; --text-caption:11px; --text-badge:10.5px;
+    --radius-sm:6px; --radius-md:8px; --radius-lg:10px; --radius-pill:99px;
+    --board-max-w:1600px; --board-max-h:1080px; --card-max:7rem; --card-min:2.5rem; --hand-max:6.75rem;
+    --pile-min:3.1rem; --pile-fill:9; --pile-max:6.5rem; --rail-min:9.5rem; --side-col:18rem; --topbar:3.5rem; --action-box:8.5rem;
+    --note:#7fd0ff; /* mockup annotations only, never shipped */
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 var(--font-ui); }
+  button, select { font:inherit; color:inherit; }
+
+  /* ---- app.css pieces ---- */
+  .pill { display:inline-block; padding:3px 10px; border-radius:var(--radius-pill); background:var(--pill-bg); color:var(--pill-ink); font-size:var(--text-meta); white-space:nowrap; }
+  .btn { padding:6px 12px; border:1px solid var(--line-strong); border-radius:var(--radius-sm); background:var(--raised); font-size:var(--text-control); cursor:pointer; }
+  .btn:disabled { opacity:.45; cursor:default; }
+  .btn-go { padding:10px 14px 8px; border:0; border-radius:var(--radius-pill);
+    background:linear-gradient(var(--action-top), var(--action-mid) 55%, var(--action-bottom));
+    box-shadow:0 0 0 2px var(--action-edge), 0 0 0 3.5px var(--action-ring), 0 8px 22px #000;
+    color:var(--action-ink); font:700 1.45rem/1.05 var(--display); text-shadow:0 1px 0 var(--action-shine); cursor:pointer; }
+  .btn-go.attack { background:linear-gradient(var(--attack-top), var(--attack-mid) 55%, var(--attack-bottom));
+    box-shadow:0 0 0 2px var(--attack-edge), 0 0 0 3.5px var(--attack-ring), 0 8px 22px #000; color:var(--attack-ink); text-shadow:0 1px 2px var(--shade-soft); }
+  .btn-go:disabled { filter:grayscale(1) brightness(.6); cursor:default; }
+  .btn.quiet { padding:2px; border:0; background:none; color:var(--quiet-ink); text-decoration:underline var(--quiet-line); text-underline-offset:3px; }
+  .btn.quiet:disabled { opacity:1; }
+  .hint-pill { padding:4px 14px; border:1px solid var(--hint-line); border-radius:var(--radius-pill); background:var(--hint-bg); color:var(--hint-ink); font-size:var(--text-control); }
+  .popover { display:flex; gap:6px; padding:8px; border:1px solid var(--line-strong); border-radius:var(--radius-lg); background:var(--glass); box-shadow:0 10px 30px var(--shadow); }
+  .text-note { color:var(--muted); }
+  .one-line { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  /* ---- mock framing: each state is one window tall ---- */
+  .state { height:100vh; padding:8px 8px 8px; display:flex; flex-direction:column; border-bottom:6px solid #000; }
+  .cap { padding:6px 12px; background:#0e2230; color:var(--note); font-size:13px; }
+  .single .cap { display:none; }
+  .page { flex:1; min-height:0; width:min(100%, var(--board-max-w)); margin:0 auto; display:flex; flex-direction:column; }
+  .state { --H:min(calc(100vh - var(--topbar) - 8px), var(--board-max-h)); }
+
+  /* ---- top bar: one fixed line (the 3.5rem band) ---- */
+  .topbar { display:flex; align-items:center; gap:8px; height:calc(var(--topbar) - 12px); margin:0 0 4px; flex:none; }
+  .topbar h1 { margin:0 8px 0 0; font:700 24px/1 var(--display); white-space:nowrap; }
+  .opp { display:inline-flex; align-items:center; gap:6px; }
+  .lands { display:inline-flex; gap:3px; margin-left:6px; vertical-align:-1px; }
+  .lands i { width:9px; height:9px; border-radius:50%; background:var(--board-mana); }
+  .lands i.t { background:none; border:1px solid var(--muted); }
+  .notice { flex:1; min-width:0; margin:0; }
+  .controls { display:flex; align-items:center; gap:8px; flex:none; }
+  .group { display:flex; align-items:center; gap:6px; margin-left:4px; padding-left:12px; border-left:1px solid var(--line-strong); }
+  .group .btn { border-color:var(--line); background:none; color:var(--muted); }
+  .group select.btn { background:var(--bg); }
+  .group .btn:disabled { opacity:.4; }
+  .lockrow { margin-left:8px; }
+
+  /* ---- arena ---- */
+  .arena { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) var(--side-col); gap:10px; }
+  .table { position:relative; height:var(--H); overflow:hidden; border:1px solid var(--line); border-radius:12px; display:grid;
+    --pile:clamp(var(--pile-min), calc(var(--H) * var(--pile-fill) / 100), var(--pile-max));
+    --w:clamp(var(--card-min), calc(var(--H) * .125), var(--card-max));
+    --h:calc(var(--w) * 680 / 488);
+    --hw:clamp(3.5rem, calc(var(--H) * .1), var(--hand-max));
+    grid-template-columns:minmax(0,1fr) max(var(--rail-min), calc(var(--pile) * 3 + 16px + 12px));
+    background:radial-gradient(ellipse 60% 50% at 50% 50%, var(--board-warmth), transparent), var(--board-felt); box-shadow:inset 0 0 120px var(--board-vignette), inset 0 0 0 1px var(--board-rim); }
+  .log { padding:10px 12px; font-size:12.5px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-md); align-self:start; }
+  .log h2 { margin:0 0 6px; font:700 18px/1.2 var(--display); color:var(--gold-soft); }
+  .log b { display:block; margin-top:4px; color:var(--gold-soft); }
+
+  .main { position:relative; display:flex; flex-direction:column; padding:6px 8px 0; min-width:0; }
+  .row { position:relative; flex:1; display:flex; align-items:center; justify-content:center; gap:8px; min-height:0; }
+  .opp-side .row.back { align-items:flex-start; }
+  .you-side .row.back { align-items:flex-end; }
+  .side { flex:1; display:flex; flex-direction:column; min-height:0; }
+  .centre { position:relative; flex:none; display:flex; flex-direction:column; align-items:center; padding:6px 0; min-height:40.2px; }
+  .centre::before { content:""; position:absolute; left:0; right:0; top:50%; height:1px;
+    background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--gold) 35%, transparent) 20%, color-mix(in srgb, var(--gold) 35%, transparent) 80%, transparent); }
+  .centre.combat { align-items:flex-end; padding-right:1rem; }
+  .hint { position:relative; white-space:nowrap; }
+  .choice { position:absolute; top:100%; left:50%; z-index:60; translate:-50% 0; }
+  .lock-centre { position:absolute; top:50%; left:50%; z-index:61; translate:-50% -50%; padding:14px 34px 12px; font-size:2rem; white-space:nowrap; animation:pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 2px var(--action-edge), 0 0 0 3.5px var(--action-ring), 0 0 30px 8px var(--action-glow); } }
+
+  /* placeholder cards (the real ones are Scryfall images) */
+  .card { position:relative; flex:none; width:var(--w); height:var(--h); border-radius:4.5% / 3.2%; border:2px solid #000; color:#111;
+    font:700 10px/1.1 "Palatino Linotype", Georgia, serif; box-shadow:0 4px 10px var(--board-shade); overflow:hidden; }
+  .card i { position:absolute; left:4px; top:3px; right:4px; font-style:normal; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .card b { position:absolute; right:3px; bottom:3px; padding:0 5px; border-radius:5px; background:#1f8f4a; color:#fff; font:700 12px/16px system-ui; }
+  .g { background:linear-gradient(#78a36e, #2f5a39); } .r { background:linear-gradient(#d98466, #7a3322); }
+  .w { background:linear-gradient(#f0e6c0, #b9ae80); } .u { background:linear-gradient(#78a8d8, #284a74); }
+  .land { height:calc(var(--h) * .6); width:calc(var(--w) * .6); font-size:8px; }
+  .landbox { position:absolute; left:8px; display:flex; flex-wrap:wrap; gap:6px; max-width:calc(50% - 4rem); }
+  .tapped { rotate:90deg; margin:0 calc(var(--w) * .12); filter:brightness(.6); }
+  .back-c { background:var(--board-library-back); border-color:#000; }
+  .play { box-shadow:0 0 0 2px var(--card-playable-ring), 0 0 14px #4fa8ff66; }
+  .sel-atk { box-shadow:0 0 0 3px var(--atk), 0 0 20px var(--atk); }
+  .can-atk { box-shadow:0 0 0 2px var(--card-playable-ring); }
+  .sel-tgt { box-shadow:0 0 0 3px var(--tgt), 0 0 20px var(--tgt); }
+  .attacking { translate:0 calc(-1 * min(var(--w) * .3, 1.1rem)); }
+  .attacking::before { content:""; position:absolute; left:50%; top:-.85rem; z-index:2; width:1.7rem; height:.65rem; translate:-50% 0;
+    background:var(--board-chevron); clip-path:polygon(50% 0, 100% 70%, 100% 100%, 50% 30%, 0 100%, 0 70%); }
+  .backs { position:absolute; top:calc(var(--h) * -.55); left:50%; translate:-50% 0; display:flex; gap:-0; }
+  .backs .card { width:calc(var(--w) * .7); height:calc(var(--w) * .7 * 680 / 488); margin-left:-6px; }
+
+  .lifebox { position:relative; flex:none; display:flex; flex-direction:column; align-items:center; z-index:1; }
+  .disc { position:relative; width:5.2rem; height:5.2rem; border-radius:50%;
+    background:radial-gradient(circle at 50% 36%, var(--board-disc-shine) 0, transparent 34%), radial-gradient(circle at 50% 50%, var(--seat) 0%, var(--board-disc-edge) 74%);
+    box-shadow:0 0 0 2px var(--board-emblem-dark), 0 0 0 4px var(--gold), 0 0 0 5px var(--board-emblem-halo), inset 0 0 0 5px var(--board-well), 0 8px 20px var(--shadow); }
+  .disc.tgt { box-shadow:0 0 0 2px #0d2134, 0 0 0 4px var(--tgt), 0 0 26px 4px var(--tgt), inset 0 0 0 5px var(--board-well); }
+  .num { position:absolute; left:50%; bottom:-6px; min-width:2.6rem; padding:0 .5rem; translate:-50% 0; border:1px solid var(--board-badge-rim); border-radius:99px;
+    background:var(--board-badge-fill); box-shadow:0 3px 10px var(--shadow); color:var(--board-badge-ink); font:700 1.7rem/1.15 var(--display); text-align:center; }
+  .who { margin-top:10px; color:var(--board-who); font-size:12px; white-space:nowrap; }
+
+  /* the band beside your emblem: facts, the step ladder (the overview), the mana pool */
+  .you-side { position:relative; padding-bottom:2.4rem; }
+  .band { position:absolute; bottom:0; height:2.3rem; display:flex; flex-direction:column; justify-content:flex-end; font-size:12px; white-space:nowrap; }
+  .band.l { right:calc(50% + 3.4rem); align-items:flex-end; }
+  .facts { position:absolute; left:10px; bottom:2px; color:var(--muted); font-size:12px; }
+  .ladder { position:relative; display:flex; align-items:flex-end; gap:.35em; height:2.1em; margin:0; padding:0 0 .1em; list-style:none; font-size:14px; }
+  .ladder li::before { content:""; display:block; width:.5em; height:.5em; rotate:45deg; background:var(--step-off); box-shadow:0 0 0 1px var(--shade-soft); }
+  .ladder .done::before { background:var(--step-done); } .ladder .now::before { background:var(--step-now); }
+  .ladder li { position:relative; }
+  .ladder .now span { position:absolute; left:50%; bottom:1.1em; translate:-50% 0; padding:0 .6em; border-radius:var(--radius-pill);
+    background:linear-gradient(var(--step-now), var(--step-now-deep)); color:var(--step-now-ink); font:700 1.1em/1.2 var(--display); }
+  .ladder span { display:none; }
+  .ladder .now span { display:block; }
+  .hand { position:relative; flex:none; display:flex; justify-content:center; height:calc(var(--hw) * 680 / 488 * .62); }
+  .hand .card { --w:var(--hw); margin-left:-6px; rotate:calc(var(--o) * 2deg); translate:0 calc(var(--o) * var(--o) * 1px); }
+
+  /* ---- the rail ---- */
+  .rail { display:flex; flex-direction:column; gap:10px; padding:6px 8px 0 0; min-width:0; }
+  .zones { display:flex; justify-content:flex-end; gap:8px; }
+  .zone { display:flex; flex-direction:column; align-items:center; gap:2px; }
+  .zone .label { color:var(--board-label); font-size:10.5px; }
+  .pile { width:var(--pile); height:calc(var(--pile) * 680 / 488); border-radius:5px; background:#000; box-shadow:0 0 0 1px #000, 0 4px 10px var(--board-shade); position:relative; }
+  .pile.lib { background:var(--board-library-back); }
+  .pile.empty { background:none; box-shadow:none; border:1px dashed #ffffff40; }
+  .pile u { position:absolute; left:50%; top:30%; translate:-50% 0; padding:0 6px; border-radius:99px; background:var(--shadow); color:var(--board-count-ink); font-size:11px; text-decoration:none; }
+  .middle { position:relative; flex:1; min-height:0; display:flex; align-items:center; justify-content:center; }
+  .stack-card { width:calc(var(--pile) * 1.8); height:calc(var(--pile) * 1.8 * 680 / 488); border-radius:4.5% / 3.2%; box-shadow:0 0 0 2px #9fd4ff, 0 0 30px color-mix(in srgb, var(--tgt) 53%, transparent); }
+  .stack-text { margin:6px 0 0; padding:6px 10px; border-radius:8px; background:var(--board-shade); font-size:12px; }
+
+  /* the phase button's box: one fixed height, content hanging from the bottom */
+  .go { position:relative; display:flex; flex-direction:column; justify-content:flex-end; align-items:stretch; gap:6px; padding-bottom:6px; height:var(--action-box);
+    outline:1px dashed color-mix(in srgb, var(--note) 55%, transparent); outline-offset:2px; }
+  .go::after { content:"8.5rem box"; position:absolute; left:4px; top:-1px; color:var(--note); font-size:9px; }
+  /* The step the button ends: the ladder's lit label (same gold pill, same display face), so it reads as the current
+     step, not as a caption that needs a button under it. */
+  .step { align-self:center; padding:0 .9em; border-radius:var(--radius-pill); background:linear-gradient(var(--step-now), var(--step-now-deep)); color:var(--step-now-ink); font:700 1.1rem/1.25 var(--display); white-space:nowrap; }
+  .go .btn-go { text-align:center; }
+  .go .sub { align-self:center; }
+  .go summary { list-style:none; text-align:center; }
+  .slot { padding:6px 8px; border:1px dashed var(--line-strong); border-radius:var(--radius-pill); color:var(--muted); font-size:var(--text-meta); text-align:center; }
+</style>
+</head>
+<body>
+<script>
+  const STEPS = ["Untap", "Upkeep", "Draw", "Main 1", "Begin combat", "Attackers", "Blockers", "Damage", "End combat", "Main 2", "End", "Cleanup"];
+  const card = (c, n, pt, cls = "") => `<div class="card ${c} ${cls}"><i>${n}</i>${pt ? `<b>${pt}</b>` : ""}</div>`;
+  const land = (c, n, cls = "") => `<div class="card land ${c} ${cls}"><i>${n}</i></div>`;
+  const pile = (name, n, cls = "") => `<div class="zone"><div class="pile ${cls}"><u>${n}</u></div><span class="label">${name}</span></div>`;
+  const ghost = `<div class="card back-c" style="width:calc(var(--hw))"></div>`;
+
+  // Opponent: 3 in hand, 5 lands (3 untapped). You: 17 life, 5 in hand.
+  const STATES = [
+    { t: "1 · Main phase, pass button", step: 3, hint: "", go: ["other", "pass:Go to combat"], lock: "now", playable: true, undo: false },
+    { t: "2 · Choosing attackers", step: 5, hint: "Choose the creatures that attack", combat: true, go: ["attack"], lock: "now", atk: true },
+    { t: "3 · Choosing targets (no pass button in the rail)", step: 3, hint: "Quarrel: choose a creature you control, then one you don't",
+      choice: ["Confirm (1 chosen)|disabled", "Done – no target"], go: ["slot:Answer on the board"], lock: "now", tgt: true },
+    { t: "4 · Upkeep trigger asking for targets", step: 1, hint: "Choose a target for the upkeep trigger", choice: ["Done – no target"],
+      go: ["slot:Answer on the board"], lock: "now", tgt: true },
+    { t: "5 · Mid-run (Continue)", step: 4, hint: "", go: ["cont:Continue to declare attackers"], lock: "now", running: true },
+    { t: "6 · End step", step: 10, hint: "", go: ["slot:Lock in on the board"], lock: "centre" },
+  ];
+
+  function goBox(s) {
+    const g = s.go.map((x) => {
+      const [k, v] = x.split(":");
+      if (k === "other") return `<details class="others"><summary class="btn">Other actions</summary></details>`;
+      if (k === "pass" || k === "cont") return `<button class="btn-go">${v}</button>`;
+      if (k === "attack") return `<button class="btn-go attack">Attack</button><button class="sub btn quiet">No attack</button>`;
+      return `<div class="slot">${v}</div>`;
+    }).join("");
+    return `<div class="go"><span class="step">${STEPS[s.step]}</span>${g}</div>`;
+  }
+
+  function frame(s, i) {
+    const ladder = STEPS.map((n, j) => `<li class="${j === s.step ? "now" : j < s.step ? "done" : ""}"><span>${n}</span></li>`).join("");
+    const hand = [["g", "Cloudhide Bear", "3/3"], ["g", "Ridge Scout", "2/2"], ["w", "Plains"], ["r", "Mountain"], ["r", "Mountain"]]
+      .map(([c, n, pt], j) => card(c, n, pt, `${s.playable ? "play" : ""}`).replace('class="card', `style="--o:${j - 2}" class="card`)).join("");
+    const lock = s.lock === "now"
+      ? `<button class="btn quiet lockrow" title="Lock in your play so far. The rest of the turn isn't played.">Lock in now</button>` : "";
+    const atkCls = (n) => (s.atk ? n : "");
+    return `<section class="state" id="s${i + 1}"><div class="cap">${s.t}</div><div class="page">
+  <header class="topbar">
+    <h1>What's the Play?</h1>
+    <span class="pill">HOB-001 · Turn 10, your turn</span>
+    <span class="pill opp" title="Opponent: 3 cards in hand, 3 of 5 lands untapped">Opp: 3 in hand · 3 of 5 lands untapped<span class="lands"><i></i><i></i><i></i><i class="t"></i><i class="t"></i></span></span>
+    <p class="notice text-note one-line" title="The opponent can't cast spells or activate abilities this turn.">The opponent can't cast spells or activate abilities this turn.</p>
+    <div class="controls">
+      <button class="btn" ${s.undo === false ? "disabled" : ""}>Undo</button>
+      <div class="group"><button class="btn" ${s.undo === false ? "disabled" : ""}>Reset</button><button class="btn" ${s.running ? "" : "disabled"}>Skip</button><select class="btn" aria-label="Speed"><option>Normal</option></select></div>
+      ${lock}
+    </div>
+  </header>
+  <div class="arena">
+    <div class="table">
+      <div class="main">
+        <div class="side opp-side">
+          <div class="row back">
+            <div class="landbox" style="top:0">${land("g", "Forest", "tapped")}${land("g", "Forest", "tapped")}${land("r", "Mountain")}${land("r", "Mountain")}${land("w", "Plains")}</div>
+            <div class="lifebox" style="--seat:var(--board-seat-opp);margin-top:2px"><div class="disc"><span class="num">22</span></div><span class="who">3 in hand</span></div>
+          </div>
+          <div class="row">${card("r", "Dwarf Raider", "1/1")}${card("r", "Dwarf Veteran", "3/4", s.tgt ? "sel-tgt" : "")}</div>
+        </div>
+        <div class="centre ${s.combat ? "combat" : ""}">
+          ${s.hint ? `<span class="hint hint-pill">${s.hint}</span>` : ""}
+          ${s.lock === "centre" ? `<button class="lock-centre btn-go">Lock in my play</button>` : ""}
+          ${s.choice ? `<div class="choice popover">${s.choice.map((c) => { const [t, d] = c.split("|"); return `<button class="btn" ${d ? "disabled" : ""}>${t}</button>`; }).join("")}</div>` : ""}
+        </div>
+        <div class="side you-side">
+          <div class="row">${card("g", "Spider Scout", "2/3", atkCls("attacking sel-atk"))}${card("g", "Elvish Ranger", "3/4", s.tgt ? "sel-tgt" : atkCls("can-atk"))}${card("w", "Stonecrag Giant", "4/4", atkCls("attacking sel-atk"))}</div>
+          <div class="row back">
+            <div class="landbox" style="bottom:0">${land("g", "Forest")}${land("r", "Mountain", "tapped")}${land("w", "Plains")}${land("r", "Mountain")}</div>
+            <div class="lifebox" style="--seat:var(--board-seat-you);margin-bottom:-2.2rem"><div class="disc ${s.tgt && i === 3 ? "tgt" : ""}"><span class="num">17</span></div></div>
+            </div>
+          <span class="facts">5 in hand · No land played</span><div class="band l"><ol class="ladder" aria-label="Steps of the turn">${ladder}</ol></div>
+        </div>
+        <div class="hand">${hand}</div>
+      </div>
+      <aside class="rail">
+        <div class="zones">${pile("Library", 29, "lib")}${pile("Graveyard", 2)}${pile("Exile", 0, "empty")}</div>
+        <div class="middle"></div>
+        <div class="zones">${pile("Library", 28, "lib")}${pile("Graveyard", 1)}${pile("Exile", 1)}</div>
+        ${goBox(s)}
+      </aside>
+    </div>
+    <aside class="log"><h2>What happened</h2><b>Upkeep</b><b>Draw</b><div>1. You drew Mountain</div><b>Main 1</b></aside>
+  </div>
+</div></section>`;
+  }
+
+  const only = +location.hash.slice(1);
+  document.body.classList.toggle("single", only > 0);
+  document.body.insertAdjacentHTML("beforeend", STATES.map(frame).filter((_, i) => !only || i + 1 === only).join(""));
+</script>
+</body>
+</html>

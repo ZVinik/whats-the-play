@@ -1,26 +1,26 @@
 <script lang="ts">
   import Card from "../components/Card.svelte";
+  import Sizing from "./Sizing.svelte";
   import tokenSource from "../tokens.css?raw";
+  import { tokenLines, type TokenLine } from "../lib/tokens";
   import { card, info, node, puzzle, view } from "../test/fixture";
 
   // The reference for the design system, served only by the dev server (style.html is not a build input). Tokens are read
   // from tokens.css itself and the pieces are real elements with app.css's classes, so the page cannot drift from the CSS;
   // StylePage.test.ts fails when a token or a selector has no sample here.
-  type Token = { name: string; value: string; note: string };
-  const groups: { title: string; tokens: Token[] }[] = [];
-  for (const line of tokenSource.split("\n")) {
-    const head = line.match(/^\s*\/\* ([^*]+?) \*\/\s*$/);
-    if (head) groups.push({ title: head[1], tokens: [] });
-    const t = line.match(/^\s*(--[\w-]+):\s*(.+?);\s*\/\*\s*(.+?)\s*\*\/\s*$/);
-    if (t && groups.length) groups.at(-1)!.tokens.push({ name: t[1], value: t[2], note: t[3] });
+  const groups: { title: string; tokens: TokenLine[] }[] = [];
+  for (const t of tokenLines(tokenSource)) {
+    if (groups.at(-1)?.title !== t.group) groups.push({ title: t.group, tokens: [] });
+    groups.at(-1)!.tokens.push(t);
   }
 
   // Which CSS property a token's sample shows it through; colours and gradients are the default.
-  const kindOf = (t: Token) =>
+  const kindOf = (t: TokenLine) =>
     t.name.startsWith("--text-") ? "text"
     : t.name.startsWith("--radius-") ? "radius"
     : t.name === "--font-ui" || t.name === "--display" ? "font"
     : t.name === "--card-max" ? "width"
+    : t.group === "Board sizing" || t.group === "Spacing" ? "size"
     : /^\d+px \d+px/.test(t.value) ? "shadow"
     : "fill";
 
@@ -29,6 +29,8 @@
   const p = puzzle([node(0, "end", view())], {
     cards: { Bear: { ...info("Bear"), faces: [BEAR.replace("%s", "normal")], large: [BEAR.replace("%s", "large")] } },
   });
+  // The fixture's URL never loads, so this card stays on its loading frame.
+  const waiting = puzzle([node(0, "end", view())], { cards: { Bear: info("Bear") } });
   const states: [string, Record<string, unknown>][] = [
     ["rest", {}],
     ["playable", { playable: true }],
@@ -39,6 +41,7 @@
     ["gold", { gold: 1, count: 3 }],
     ["chosen, count", { chosen: 2, count: 3 }],
     ["compact", { compact: true, inPlay: true }],
+    ["loading", { puzzle: waiting }],
   ];
   const statuses = ["same", "different", "only_you", "only_expert"];
 </script>
@@ -55,18 +58,27 @@
         {#each g.tokens as t}
           {@const kind = kindOf(t)}
           <li>
+            {#if kind === "width"}
+              <figure class="max-sample"><div class="frame" style:--w="var(--card-max)"><Card puzzle={p} card={card(1, "Bear")} /></div><figcaption class="text-note fine">{t.name}: {t.value}</figcaption></figure>
+            {:else if kind === "size"}
+              {#if !/(rem|px)$/.test(t.value)}<span class="text-note fine">{t.value}</span>{:else}<span class="size" style:width={`var(${t.name})`}></span>{/if}
+            {:else}
             <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
-              style:background={kind === "fill" ? `var(${t.name})` : kind === "width" ? "var(--line-strong)" : null}
+              style:background={kind === "fill" ? `var(${t.name})` : null}
               style:border-radius={kind === "radius" ? `var(${t.name})` : null}
               style:box-shadow={kind === "shadow" ? `var(${t.name})` : null}
               style:font-size={kind === "text" ? `var(${t.name})` : null}
-              style:font-family={kind === "font" ? `var(${t.name})` : null}
-              style:width={kind === "width" ? `var(${t.name})` : null}>{kind === "text" || kind === "font" ? "Aa" : ""}</span>
+              style:font-family={kind === "font" ? `var(${t.name})` : null}>{kind === "text" || kind === "font" ? "Aa" : ""}</span>
+            {/if}
             <code class="token-name">{t.name}</code>
             <span class="text-note fine">{t.note}</span>
           </li>
         {/each}
       </ul>
+      {#if g.title === "Board sizing"}
+        <p class="text-note fine">The first puzzle on the list at the five check sizes, with the card widths fit.mjs would measure. Change a token above and the frames follow. Works under npm run dev only.</p>
+        <Sizing />
+      {/if}
     {/each}
   </section>
 
@@ -77,10 +89,14 @@
     <h3 class="h-section">Buttons (.btn)</h3>
     <div class="row">
       <button class="btn">Rest</button><button class="btn" disabled>Disabled</button>
-      <button class="btn ok">ok</button><button class="btn ok" disabled>ok disabled</button>
       <button class="btn small">small</button><button class="btn small" disabled>small disabled</button>
       <button class="btn quiet">quiet</button><button class="btn quiet" disabled>quiet disabled</button>
       <button class="btn count">Library<br />30</button><button class="btn count diff">Library<br />29</button><button class="btn count" disabled>Disabled<br />0</button>
+    </div>
+
+    <h3 class="h-section">Secondary group (.btn-group)</h3>
+    <div class="row">
+      <div class="btn-group"><button class="btn">Reset</button><button class="btn" disabled>Skip</button><select class="btn" aria-label="Speed"><option>Normal</option></select></div>
     </div>
 
     <h3 class="h-section">Primary action (.btn-go)</h3>
@@ -123,6 +139,7 @@
     <p class="text-note">text-note</p>
     <p class="text-note warn">warn</p><p class="text-note alert">alert</p><p class="text-note fine">fine</p>
     <p class="text-note caption">caption</p><p class="text-note legal">legal</p>
+    <p class="text-note one-line narrow">one-line: cut with an ellipsis when the text is longer than its room</p>
     <p class="h-display page"><a href="/">h-display page</a></p>
     <p class="h-display list">h-display list</p><p class="h-display board">h-display board</p><p class="h-display board soft">h-display soft</p>
     <p class="h-section">h-section</p><p class="h-section small">h-section small</p><p class="h-section score">h-section score</p>
@@ -156,10 +173,6 @@
     </div>
   </section>
 
-  <section>
-    <h2 class="h-display list">Board</h2>
-    <p class="text-note">The board needs a puzzle: open one from <a href="/">the puzzle list</a> on this dev server.</p>
-  </section>
 </main>
 
 <style>
@@ -174,4 +187,8 @@
   .pad { padding: 1rem; }
   .card-sample { width: 9rem; margin: 0; }
   .frame { position: relative; height: 12.5rem; }
+  .size { display: block; height: 0.75rem; border: 1px solid var(--muted); box-sizing: border-box; }
+  .one-line.narrow { max-width: 16rem; }
+  .max-sample { margin: 0; }
+  .max-sample .frame { width: var(--card-max); height: calc(var(--card-max) * 680 / 488); }
 </style>

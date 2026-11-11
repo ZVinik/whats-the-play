@@ -9,6 +9,7 @@ import type { Option, Puzzle, PuzzleNode, RunStep, View, ViewCard } from "../lib
 import { CARD_BACK } from "../lib/interact";
 import Board from "./Board.svelte";
 import source from "./Board.svelte?raw";
+import appCss from "../app.css?raw";
 
 let target: HTMLElement;
 let app: object;
@@ -119,11 +120,26 @@ describe("Board", () => {
     expect(button("Resolve Shock")).not.toBeNull();
   });
 
-  it("says the opponent can't respond", () => {
+  it("says the opponent can't respond in one line, with the full sentence on hover", () => {
     render();
-    expect(target.textContent).toContain(
-      "The opponent can't cast spells or activate abilities this turn. Their only choices are blocks and choices your cards or theirs ask them to make.",
+    const notice = target.querySelector(".notice")!;
+    expect(notice.textContent!.trim()).toBe("The opponent can't cast spells or activate abilities this turn.");
+    expect(notice.getAttribute("title")).toBe(
+      "The opponent can't cast spells or activate abilities this turn. They still block, their triggered abilities still happen, and they make the choices your cards or theirs ask of them.",
     );
+  });
+
+  it("the play top bar never wraps", () => {
+    render();
+    const styles = source.slice(source.indexOf("<style>"));
+    expect(styles).toMatch(/\.topbar\s*\{[^}]*height: calc\(var\(--topbar\) - 12px\);/);
+    expect([...target.querySelector(".notice")!.classList]).toEqual(expect.arrayContaining(["text-note", "one-line"]));
+    expect(appCss).toMatch(/\.text-note\.one-line\s*\{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
+    // What keeps the bar to one line: the notice shrinks (min-width: 0 lets its ellipsis engage) and everything else holds its size.
+    expect(styles).toMatch(/\.notice\s*\{[^}]*min-width: 0;/);
+    expect(styles).toMatch(/\.topbar > :global\(:not\(\.notice\)\)\s*\{[^}]*flex: none;/);
+    expect(styles).not.toContain("3.5rem");
+    expect(styles).not.toContain("20.25rem");
   });
 
   it("names the choice in the prompt", () => {
@@ -1460,7 +1476,7 @@ describe("Board playback", () => {
     const onlock = vi.fn();
     render([], run(resolves), onlock);
     pass();
-    click(button("Lock in my play"));
+    click(button("Lock in now"));
     expect(onlock).toHaveBeenCalledOnce();
     expect(life()).toBe("16");
   });
@@ -1775,6 +1791,22 @@ describe("Board autoplay", () => {
     click(centre);
     expect(onlock).toHaveBeenCalledOnce();
   });
+
+  const lockIns = () => [...target.querySelectorAll("button")].filter((b) => b.textContent!.includes("Lock in"));
+
+  it("one Lock in at the end step", () => {
+    render([0, 0], attackTo(forcedNext()));
+    expect(lockIns().map((b) => b.textContent!.trim())).toEqual(["Lock in my play"]);
+    expect([...target.querySelectorAll(".btn-go")]).toEqual(lockIns());
+  });
+
+  it("early lock in before the end", () => {
+    const onlock = vi.fn();
+    render([], fixture, onlock);
+    expect(lockIns().map((b) => b.textContent!.trim())).toEqual(["Lock in now"]);
+    click(lockIns()[0]);
+    expect(onlock).toHaveBeenCalledOnce();
+  });
 });
 
 describe("Board display mode", () => {
@@ -1974,14 +2006,14 @@ describe("Board display mode", () => {
 describe("Board in a Reveal's window", () => {
   const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
   it("takes --chrome off the table's height and the card width's height cap, defaulting to none", () => {
-    expect(style).toMatch(/\.table\s*\{[^}]*min-height:\s*calc\(100vh - 3\.5rem - var\(--chrome, 0px\)\)/);
-    expect(style).toMatch(/\.side\s*\{[^}]*100vh - 3\.5rem - var\(--chrome, 0px\)/);
+    expect(style).toMatch(/\.table\s*\{[^}]*min-height:\s*calc\(var\(--room\) - var\(--chrome, 0px\)\)/);
+    expect(style).toMatch(/\.side\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\)/);
   });
   // At stop 2->3 of a stacked split (a real puzzle at 1280x720) the Expert's board grew 664 -> 731px: a spell on the stack made
   // .stack-cards 192px, taller than the 177px of rail the table's chrome-reduced height left it, and an auto-height row
   // grows to its rail's content. The stack's width cap assumed a window-tall table, so it must take --chrome off too.
   it("the stack's card width takes --chrome off the window height, as the table does", () => {
-    expect(style).toMatch(/\.stack-cards\s*\{[^}]*100vh - var\(--chrome, 0px\) - 20\.25rem/);
+    expect(style).toMatch(/\.stack-cards\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\) - var\(--action-box\) - \(var\(--space-2\) \+ var\(--space-3\) \+ var\(--space-2\)\) - 7rem/);
   });
   it("a split board's table is as tall as its rows, and its stack is centred between the piles", () => {
     expect(style).toMatch(/\.compact \.table\s*\{[^}]*min-height:\s*0/);
@@ -1999,5 +2031,18 @@ describe("your hand's size", () => {
     expect(style).toMatch(/\.expert \.hand\s*\{[^}]*--m:\s*min\(8px, calc\(\(var\(--width\) - 0\.8rem - var\(--count\) \* var\(--hand\)\) \/ \(var\(--count\) - 1\)\)\)/);
     expect(style).toMatch(/\.hand \.fan \+ \.fan\s*\{[^}]*margin-left:\s*var\(--m\)/);
     expect(style).toMatch(/\.hand \.fan \+ \.apart\s*\{[^}]*margin-left:\s*calc\(var\(--m\) \+ 0\.8rem\)/);
+  });
+});
+
+// The Reveal holds still at a split: the joined board's --box is Reveal's exact splitWidth, while a split board's --width
+// comes from bind:clientWidth, which rounds. Rounding the box the same way keeps the card width (and every row's height)
+// identical across a split. And a deep stack must not size the rail's auto-height row, or a stacked board grows.
+describe("the Reveal holds still", () => {
+  const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+  it("rounds the joined board's --box to whole pixels, as clientWidth rounds a split board's width", () => {
+    expect(style).toMatch(/\.side\s*\{\s*--w:[^;]*min\(var\(--width\), round\(var\(--box, var\(--width\)\), 1px\)\)/);
+  });
+  it("keeps the stack out of the rail's row height", () => {
+    expect(style).toMatch(/\.middle\s*\{[^}]*contain:\s*size;/);
   });
 });
