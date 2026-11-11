@@ -165,6 +165,7 @@
   /* Board sizing */
   /* Every board and card size lives here; Reveal's TS reads these numbers (lib/tokens.ts) and the style page's sizing panel shows
      their effect. Proportions of a card inside Board's fit (EDGE, BAND, 680 / 488, the 0.62 hand show) are shapes, not sizes, and stay literal. */
+  --play-max: 1440px; /* the widest the puzzle page grows; past it the window's extra width is margin */
   --card-max: 14rem; /* the largest a battlefield card grows to */
   --card-min: 2.5rem; /* the smallest a battlefield card shrinks to */
   --hand-min: 3.5rem; /* the smallest a hand card shrinks to */

@@ -1,4 +1,5 @@
-import "../test/resize"; // before Board mounts: bind:clientWidth needs ResizeObserver
+import appSource from "../App.svelte?raw";
+import "../test/resize";// before Board mounts: bind:clientWidth needs ResizeObserver
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compare } from "../lib/compare";
@@ -49,6 +50,16 @@ describe("App", () => {
     await render("#/p/TST-001");
     expect(target.textContent).toContain(FAN);
     expect(target.querySelector('a[href="https://creativecommons.org/licenses/by/4.0/"]')).not.toBeNull();
+  });
+
+  it("a puzzle page is capped at --play-max; the list is not", async () => {
+    await render("#/p/TST-001");
+    expect(target.querySelector("main")!.classList.contains("puzzle")).toBe(true);
+    unmount(app);
+    target.remove();
+    await render("#/");
+    expect(target.querySelector("main")!.classList.contains("puzzle")).toBe(false);
+    expect(appSource).toContain("max-width: var(--play-max)");
   });
 
   it("the expert's own line matches in full", async () => {

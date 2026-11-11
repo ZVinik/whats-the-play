@@ -89,18 +89,15 @@ Plan 5 (2026-11-10) is design only: no logic changes, nothing in `site/src/lib/`
 
 Moved here from `docs/workflow.md`; the dates and reasons are the user's.
 
-**Battlefield cards as big as possible, without surprise resizes (user, 2026-11-06).**
-- Cards in play are as large as the window allows, and don't change size on every play. The table, your hand and the piles keep one size whatever is in play. Battlefield cards resize only when they truly must, never because of a small change (an Equipment attaching, a land tapping), on any screen size.
-- "Sudden" means a play changing the cards' size. Resizing the window may make them bigger or smaller, and should, to use the room.
+**Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum (user).**
+- Cards in play are as large as the window allows, and don't change size on every play. The table, your hand and the piles keep one size whatever is in play. Battlefield cards resize only when they truly must, never because of a small change (an Equipment attaching, a land tapping), on any screen size. "Sudden" means a play changing the cards' size; resizing the window may make them bigger or smaller, and should, to use the room.
 - A full land row squeezes (its piles overlap, as in Arena) instead of shrinking the cards. Creatures, Equipment and other permanents are never overlapped, so they and the window set the size, from the widest board anywhere in the puzzle.
 - Room the cards don't need is waste: judge a layout change by whether it makes cards bigger without bringing resizes back.
+- The board has a maximum size. Past it the cards would get too large, so the puzzle page stops growing at `--play-max` (the board, rail and log, or the Reveal's boards and side column) and the extra window is margin. `--card-max` sets the largest card. The sizing panel on the style page shows both.
+- The board's height budget includes the hand and the action controls, so the hand is never clipped (a UI audit at 1348x936 found HOB-001's hand cut off at the board's edge). "Clipped" means your hand's visible row (the 62% above the table's edge) runs past the bottom of the window. Your cards hanging off the table's edge, and the opponent's hand cut off at the table's top edge, stay as they are.
+- The caps' values come from screenshots at the usual window sizes, shown to the user.
 - Check new board UI at several window sizes (e.g. 2000x1064, 1600x1000, 1280x720, 1000x900), not one.
 - Why: in HOB-040 casting Goblin Plate Mail shrank every card and casting Ravening Warg grew them back; later, a board that held still had cards far smaller than the window allowed.
-
-**The board has a maximum size (user, 2026-11-10; amends "as big as the window allows").**
-- Past a certain window size the cards get too large because the board does, so the board stops growing at a cap and the extra window becomes margin. Card size follows the board up to that cap (`--card-max`), which sets the largest card.
-- The board's height budget includes the hand and the action controls, so the hand is never clipped (a UI audit at 1348x936 found HOB-001's hand cut off at the board's edge). "Clipped" means your hand's visible row (the 62% above the table's edge) runs past the bottom of the window. Your cards hanging off the table's edge, and the opponent's hand cut off at the table's top edge, stay as they are.
-- The cap's value comes from screenshots at the usual window sizes, shown to the user.
 
 **The play screen's top bar has one fixed height.**
 - The band above the table is `--topbar` (3.5rem): main's top padding, the bar (`--topbar` less 12px) and its margin. Every height budget subtracts that token, so the table, and your hand with it, ends inside the window.

@@ -47,7 +47,7 @@
 
 {#snippet title()}<h1 class="h-display page"><a href="#/">What's the Play?</a></h1>{/snippet}
 
-<main>
+<main class:puzzle={route.page === "puzzle"}>
   {#if route.page === "puzzle" && walk && !error}
     {#if locked}
       <!-- Lock in is final: the Reveal replays the turn in the board's place and holds the Comparison. -->
@@ -81,11 +81,16 @@
 </main>
 
 <style>
-  /* No max width: on a puzzle the board's width is what lets its cards grow (Board's `fit`). The puzzle list keeps
-     its own (.list). */
+  /* On a puzzle the board's width is what lets its cards grow (Board's `fit`), so the cap is a token, not a literal.
+     Board's `.main` and the Reveal's `.stage` both sit inside main, so one cap covers play and the Reveal. The puzzle
+     list keeps its own (.list). */
   main {
     margin: 0 auto;
     padding: 8px 20px 24px;
+  }
+  /* Layout rules: "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum" */
+  main.puzzle {
+    max-width: var(--play-max);
   }
   .topbar {
     display: flex;
