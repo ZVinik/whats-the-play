@@ -31,6 +31,9 @@ let fails = 0, checks = 0, drags = 0;
 const report = (...a) => { fails++; console.log("FAIL", ...a); };
 try {
   await send("Runtime.enable"); await send("Page.enable");
+  // Headless Edge's inner height shrinks ~34 px a few seconds after launch; pin the labelled size so the first puzzle isn't measured in a taller window.
+  await send("Emulation.setDeviceMetricsOverride", { width: +w, height: +h, deviceScaleFactor: +scale, mobile: false });
+  await sleep(300);
   for (const p of list) {
     await load(p);
     await mouse(2, 2); await sleep(100);
