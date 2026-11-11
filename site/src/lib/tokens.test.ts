@@ -17,10 +17,14 @@ describe("tokens", () => {
     vi.doMock("../tokens.css?raw", () => ({
       default: "  /* G */\n  --tst-px: 16px; /* read */\n  --tst-em: 1em; /* not read */\n  --tst-pct: 50%; /* not read */\n  --tst-stack: a, b; /* not a size */\n",
     }));
-    const { size: fixtureSize } = await import("./tokens");
-    expect(() => fixtureSize("--tst-px")).not.toThrow(); // px is read
-    for (const name of ["--tst-em", "--tst-pct", "--tst-stack"]) expect(() => fixtureSize(name), name).toThrow();
-    vi.doUnmock("../tokens.css?raw");
+    try {
+      const { size: fixtureSize } = await import("./tokens");
+      expect(() => fixtureSize("--tst-px")).not.toThrow(); // px is read
+      for (const name of ["--tst-em", "--tst-pct", "--tst-stack"]) expect(() => fixtureSize(name), name).toThrow();
+    } finally {
+      vi.doUnmock("../tokens.css?raw");
+      vi.resetModules();
+    }
   });
 
   it("tokenLines gives each token its note and the heading above it", () => {

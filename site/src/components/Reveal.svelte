@@ -210,8 +210,8 @@
     gap: 8px;
     margin-left: auto;
   }
-  /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" The same two columns as Board's .arena:
-     the boards, then the side column where play has its log. */
+  /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" The same
+     two columns as Board's .arena: the boards, then the side column where play has its log. */
   .stage {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--side-col);
@@ -303,11 +303,13 @@
     pointer-events: none;
   }
 
-  /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" Up to 1200px the side column keeps its place right of the boards but narrows to NARROW (the graph's own width; the
-     boards give up that much, which is why the floor above reserves it). Too thin to hold the hover preview, so that hangs
-     left of the graph over the boards' right edge, drawn from the column so no board moves; .side-col keeps its z-index
-     (a grid item with a z-index is a stacking context) so Board's z-indexed piles and stack never paint over the preview, and the
-     preview keeps pointer-events: none so a card under it never flickers. Last, so it wins over the rules above. */
+  /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" Up to
+     1200px the side column keeps its place right of the boards but narrows to NARROW (the graph's own width;
+     the boards give up that much, which is why the floor above reserves it). Too thin to hold the hover
+     preview, so that hangs left of the graph over the boards' right edge, drawn from the column so no board
+     moves; .side-col keeps its z-index (a grid item with a z-index is a stacking context) so Board's z-indexed
+     piles and stack never paint over the preview, and the preview keeps pointer-events: none so a card under it
+     never flickers. Last, so it wins over the rules above. */
   @media (max-width: 1200px) {
     .stage {
       grid-template-columns: minmax(0, 1fr) var(--side-col-narrow);

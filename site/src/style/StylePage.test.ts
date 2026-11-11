@@ -81,6 +81,7 @@ describe("StylePage", () => {
     // Drop the frames' load listeners so "never loaded" is set here, not left to jsdom's habit of not loading iframes.
     vi.spyOn(HTMLIFrameElement.prototype, "addEventListener").mockImplementation(() => {});
     const root = await render();
+    // A load that reaches the page would change the captions, so this fails if the stub above stops holding the listeners back.
     frames(root).forEach((f) => f.dispatchEvent(new Event("load")));
     flushSync();
     const caps = [...root.querySelectorAll(".sizing figcaption")].map((c) => c.textContent);
