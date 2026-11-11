@@ -254,11 +254,15 @@ describe("Reveal", () => {
     expect([...seen].join()).toContain(UNTIMED);
   });
 
-  it("keeps the page title and the puzzle pill", () => {
+  it("keeps the page title and the puzzle as a crumb, not a pill", () => {
     render([1, 1, 0]);
     const bar = target.querySelector(".reveal .topbar")!;
     expect(bar.textContent).toContain("Page title");
-    expect(bar.textContent).toContain("TST-001");
+    const crumb = bar.querySelector(".crumb")!;
+    expect(crumb.textContent).toMatch(/^TST-001 · Turn \d+, /);
+    expect(crumb.classList.contains("pill")).toBe(false);
+    expect(crumb.getAttribute("title")).toBe(crumb.textContent);
+    expect([...bar.querySelectorAll(".pill")].some((p) => p.textContent!.includes("TST-001"))).toBe(false);
   });
 
   it("a reveal board has no card buttons", () => {
@@ -466,9 +470,28 @@ describe("Reveal, the score in the top bar", () => {
     expect(style + branches + tokenCss).not.toMatch(/score-band|--heads/);
   });
 
-  it("the score and the controls are never cut; the puzzle pill gives way first, then the verdict pill and the NONE line", () => {
-    for (const sel of [".topbar .score", ".controls"]) expect(rule(sel), sel).toMatch(/flex:\s*none/);
-    const puzzleShrink = Number(rule(".topbar .puzzle").match(/flex-shrink:\s*(\d+)/)![1]);
+  it("the score is the bar's centre column, between the title group and the pill and controls", () => {
+    render(fixture.expert_path);
+    const bar = target.querySelector(".reveal .topbar")!;
+    const score = bar.querySelector(".score")!;
+    expect(score.parentElement).toBe(bar);
+    expect(bar.querySelector(".lead")!.contains(bar.querySelector(".crumb"))).toBe(true);
+    expect(bar.querySelector(".trail")!.contains(bar.querySelector(".controls"))).toBe(true);
+    expect(bar.querySelector(".trail")!.contains(bar.querySelector(".verdict"))).toBe(true);
+    expect(rule(".topbar")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) auto minmax\(0, 1fr\)/);
+    expect(rule(".topbar .score")).toMatch(/grid-column:\s*2/);
+  });
+
+  it("the bar's rule keeps the height and draws the line inside it", () => {
+    expect(rule(".topbar")).toMatch(/height:\s*calc\(var\(--topbar\) - 12px\)/);
+    expect(rule(".topbar")).toMatch(/box-sizing:\s*border-box/);
+    expect(rule(".topbar")).toMatch(/border-bottom:\s*1px solid var\(--line\)/);
+  });
+
+  it("the score and the controls are never cut; the crumb gives way first, then the verdict pill and the NONE line", () => {
+    expect(rule(".controls")).toMatch(/flex:\s*none/);
+    expect(rule(".topbar .score")).toMatch(/white-space:\s*nowrap/);
+    const puzzleShrink = Number(rule(".topbar .crumb").match(/flex-shrink:\s*(\d+)/)![1]);
     expect(puzzleShrink).toBeGreaterThan(1);
     for (const sel of [".topbar .none", ".topbar .verdict"]) {
       expect(rule(sel), sel).toMatch(/flex:\s*0 1 auto/);
@@ -490,9 +513,10 @@ describe("Reveal, the score in the top bar", () => {
   });
 
   it("the Reveal's top bar never wraps", () => {
-    expect(rule(".topbar")).toMatch(/flex-wrap:\s*nowrap/);
-    expect(rule(".topbar")).not.toMatch(/flex-wrap:\s*wrap/);
-    expect(rule(".topbar .puzzle")).toMatch(/min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis/);
+    expect(rule(".topbar")).toMatch(/grid-auto-flow:\s*column/);
+    expect(rule(".lead")).toMatch(/flex-wrap:\s*nowrap/);
+    expect(rule(".trail")).toMatch(/flex-wrap:\s*nowrap/);
+    expect(rule(".topbar .crumb")).toMatch(/min-width:\s*0;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis/);
   });
 });
 

@@ -61,6 +61,7 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn sm
 | `.btn` | any ordinary button | `.small` for a popover header, `.quiet` text-only, `.count` a lane pile (`.diff` when its count differs); hover, disabled, focus |
 | `.btn-group` | a row of related secondary buttons, after the buttons they follow (the top bar's Reset, Skip, Speed, and Lock in now after its own divider) | its `.btn`s draw quieter; the divider and gap are tokens; hover, disabled |
 | `.btn-go` | the one primary action: the phase button, end-of-turn Lock in | `.attack` red variant; hover, disabled |
+| `.crumb` | the puzzle's place in a top bar (`HOB-003 Â· Turn 5, your turn`), after the site title | muted plain text with a divider on its left; no modifiers |
 | `.pill` | a small tag | `.outline` beside a heading |
 | `.popover`, `.popover-item` | card menus, other actions, the confirm dialog, zone lists | item `.dim`; hover, disabled |
 | `.panel` | any bordered box holding content | `.snug` smaller radius |
@@ -105,14 +106,14 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 - Why: in HOB-040 casting Goblin Plate Mail shrank every card and casting Ravening Warg grew them back; later, a board that held still had cards far smaller than the window allowed.
 
 **The play screen's top bar has one fixed height.**
-- The band above the table is `--topbar` (3.5rem): main's top padding, the bar (`--topbar` less 12px) and its margin. Every height budget subtracts that token, so the table, and your hand with it, ends inside the window.
+- The band above the table is `--topbar` (3.5rem): main's top padding, the bar (`--topbar` less 12px) and its margin. A 1px `--line` under the bar closes it, drawn inside that height (`box-sizing: border-box`), so no budget changes. The puzzle is a `.crumb` after the site title, not a pill. Every height budget subtracts that token, so the table, and your hand with it, ends inside the window.
 - The notice is one line, `The opponent can't cast spells or activate abilities this turn.`, cut with an ellipsis (`.text-note.one-line`) when narrow; the full sentence, with blocks and triggers, is its hover text. All 43 puzzles are on your own turn; if one on the opponent's turn is published, revisit the notice.
 - Why: at 1000x900 the notice wrapped, the bar grew to 94px against the 56px budgeted, and all 43 puzzles' hands ran about 50px past the window.
 
 **The Reveal's score sits in its top bar.**
-- Shown once, after the puzzle pill, with Same final position beside it; the controls stay at the right.
+- Shown once, centred: the bar is three columns (`minmax(0, 1fr) auto minmax(0, 1fr)`) and the score is the middle one, on the bar's centre line. The site title and the puzzle's `.crumb` are the left column; Same final position (or the nothing-to-score line) and the controls are the right, right-aligned. The same 1px line sits under the bar, inside its height.
 - Its content depends on the line, never on the beat, so it never moves while the Reveal plays.
-- The bar keeps its one fixed height and never wraps: the score and the controls never shrink. When the window is too narrow the puzzle pill gives way first (an ellipsis), then the Same final position pill and the nothing-to-score line (each an ellipsis, with its full text as a title).
+- The bar keeps its one fixed height and never wraps: the score and the controls never shrink. When the window is too narrow the crumb gives way first (an ellipsis, its full text as a title), then the Same final position pill and the nothing-to-score line (each an ellipsis, with its full text as a title).
 - Why: the audit found the score under the replay, at y of about 600; a band above the boards fixed that but cost the cards 7% of their width at 1280x720.
 
 **The play screen's actions have fixed places.**

@@ -55,6 +55,15 @@ button {
   white-space: nowrap;
 }
 
+/* The puzzle's place in a top bar (HOB-003 · Turn 5, your turn): plain muted text after a thin divider, not a tag. */
+.crumb {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-size: var(--text-meta);
+  white-space: nowrap;
+}
+
 .btn {
   padding: 6px 12px;
   border: 1px solid var(--line-strong);

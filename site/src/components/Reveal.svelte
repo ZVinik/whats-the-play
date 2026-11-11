@@ -140,6 +140,7 @@
   // The hover preview of either board, drawn in the side column. It belongs to the beat it was hovered at, as Board keeps
   // its own with its node: a board that goes away under the pointer never sends the leave.
   let hovered = $state<{ beat: number; src: string } | null>(null);
+  const turn = $derived(`${puzzle.id} · Turn ${view.turn}, ${view.active === "expert" ? "your turn" : "the opponent's turn"}`);
   const preview = $derived(hovered?.beat === beat ? hovered.src : null);
   const onpreview = (src: string | null) => (hovered = src ? { beat, src } : null);
 </script>
@@ -148,15 +149,15 @@
 
 <section class="reveal" data-beat={beat}>
   <header class="topbar">
-    {@render children?.()}
-    <span class="pill puzzle">{puzzle.id} · Turn {view.turn}, {view.active === "expert" ? "your turn" : "the opponent's turn"}</span>
-    {#if result.total}
-      <h2 class="h-section score">Matched {result.matched} of {result.total}</h2>
-    {:else}
-      <p class="text-note none" title={NONE}>{NONE}</p>
-    {/if}
-    {#if result.sameEnd}<span class="pill verdict same" title={verdict}>{verdict}</span>{/if}
-    <div class="controls">
+    <div class="lead">
+      {@render children?.()}
+      <span class="crumb" title={turn}>{turn}</span>
+    </div>
+    {#if result.total}<h2 class="h-section score">Matched {result.matched} of {result.total}</h2>{/if}
+    <div class="trail">
+      {#if !result.total}<p class="text-note none" title={NONE}>{NONE}</p>{/if}
+      {#if result.sameEnd}<span class="pill verdict same" title={verdict}>{verdict}</span>{/if}
+      <div class="controls">
       <button type="button" class="btn" onclick={restart}>Restart</button>
       <button type="button" class="btn" disabled={beat === 0} onclick={back}>Back</button>
       <button type="button" class="btn" disabled={beat >= last} onclick={() => (playing = !playing)}>{playing ? "Pause" : "Play"}</button>
@@ -164,6 +165,7 @@
       <select class="btn" aria-label="Speed" bind:value={speed}>
         {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
       </select>
+      </div>
     </div>
   </header>
 
@@ -208,17 +210,35 @@
 <style>
   /* Layout rules: "The play screen's top bar has one fixed height." */
   .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--space-3) var(--space-4);
+    height: calc(var(--topbar) - 12px);
+    box-sizing: border-box;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 4px;
+  }
+  /* Layout rules: "The Reveal's score sits in its top bar." The score is the middle column, so it sits on the bar's centre line
+     whatever the two sides hold; the title and crumb are the left column, the pill and the controls the right. The score and the
+     controls are never cut. The crumb gives way first (its shrink factor dwarfs the others'), then the verdict pill and the NONE
+     line, so the bar never wraps or overflows the window and its height budget holds; each cut text carries its full text as a title. */
+  .lead,
+  .trail {
     display: flex;
     align-items: center;
     flex-wrap: nowrap;
-    gap: 6px 14px;
-    height: calc(var(--topbar) - 12px);
-    margin-bottom: 4px;
+    gap: var(--space-3) var(--space-4);
+    min-width: 0;
   }
-  /* Layout rules: "The Reveal's score sits in its top bar." The score and the controls are never cut. The puzzle's pill gives way
-     first (its shrink factor dwarfs the others'), then the verdict pill and the NONE line, so the bar never wraps or overflows the
-     window and its height budget holds; each cut text carries its full text as a title. */
-  .topbar .puzzle,
+  .trail {
+    justify-content: flex-end;
+  }
+  .lead > :global(:not(.crumb)) {
+    flex: none;
+  }
+  .topbar .crumb,
   .topbar .none,
   .topbar .verdict {
     flex: 0 1 auto;
@@ -227,7 +247,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .topbar .puzzle {
+  .topbar .crumb {
     flex-shrink: 100;
   }
   .topbar .score,
@@ -236,13 +256,13 @@
     margin: 0;
   }
   .topbar .score {
-    flex: none;
+    grid-column: 2;
+    white-space: nowrap;
   }
   .controls {
     display: flex;
     flex: none;
-    gap: 8px;
-    margin-left: auto;
+    gap: var(--space-3);
   }
   /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" The same
      two columns as Board's .arena: the boards, then the side column where play has its log. */

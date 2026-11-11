@@ -129,6 +129,17 @@ describe("Board", () => {
     );
   });
 
+  it("the puzzle is a crumb in the top bar, not a pill, and the bar has a line under it inside its height", () => {
+    render();
+    const crumb = target.querySelector(".topbar .crumb")!;
+    expect(crumb.textContent).toMatch(/^TST-001 · Turn \d+, /);
+    expect(target.querySelector(".topbar .pill")).toBeNull();
+    const rule = source.slice(source.indexOf("<style>")).match(/\.topbar\s*\{([^}]*)\}/)![1];
+    expect(rule).toMatch(/height: calc\(var\(--topbar\) - 12px\);/);
+    expect(rule).toMatch(/box-sizing: border-box;/);
+    expect(rule).toMatch(/border-bottom: 1px solid var\(--line\);/);
+  });
+
   it("the play top bar never wraps", () => {
     render();
     const styles = source.slice(source.indexOf("<style>"));
