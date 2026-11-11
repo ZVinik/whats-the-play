@@ -2,7 +2,7 @@
 
 How the site looks, and where to change it. Values (colours, sizes) live only in `site/src/tokens.css` and show on the style page, so this guide names things and never copies a value.
 
-This guide states the rules as they are now, each with a short reason where the reason stops someone undoing it. It keeps no dated rulings: how a rule came about lives in git, the plan and spec docs, and the PRs (user, 2026-11-10). Dated rulings still below came from docs/workflow.md and are rewritten into current rules as plan 5 touches them; by the end of plan 5 none are left.
+This guide states the rules as they are now, each with a short reason where the reason stops someone undoing it. It keeps no dated rulings: how a rule came about lives in git, the plan and spec docs, and the PRs. The few dated rulings still below belong to plans 5c and 5d, which rewrite them into current rules; by the end of plan 5 none are left.
 
 ## How to change a thing
 
@@ -43,8 +43,12 @@ Each token's purpose is in its comment in `tokens.css`; the style page shows its
 | Cards | `--card-hover-glow` `--card-playable-ring` `--card-bad` `--card-count-bg` `--card-count-ink` `--card-text-bg` `--card-text-edge` `--card-text-ink` `--card-mark-ink` `--card-pt-fill` `--card-hurt-fill` `--card-hit` | card states, count pill, text-only face, badges, the hit flash |
 | Type | `--font-ui` `--text-badge` `--text-caption` `--text-meta` `--text-legal` `--text-log` `--text-control` `--text-body` `--text-subhead` `--text-score` `--text-title` `--text-heading` | the UI font and the type scale |
 | Shape | `--radius-sm` `--radius-md` `--radius-lg` `--radius-xl` `--radius-pill` | corner radii, small to full |
-| Spacing | `--space-1` `--space-2` `--space-3` `--space-4` `--space-5` | gap, margin and padding. A starter scale (4, 6, 8, 12, 16px) matching today's common gaps; plan 5d sets the real one. A size that sums paddings (Board's `--w` terms) writes them as these tokens, so a padding change can't leave it stale. Stays literal, with its reason: the `2px * 4` (the back rows' paddings; the scale has no 2px step yet), the 28.4px in `.side`'s `--w` (the centre hint's line plus 0.2px of slack) and the `7rem` in `.stack-cards`' `--w` (the rail's 10px gaps, the zones' 2px gaps and 10.5px labels and room for the stack's text, tuned as one); the last two are measured heights, not paddings |
-| Board sizing | `--card-max` `--card-min` `--hand-min` `--hand-fill` `--hand-max` `--pile-min` `--pile-fill` `--pile-max` `--rail-min` `--split-pile-min` `--split-pile-fill` `--split-pile-max` `--count-w` `--side-col` `--side-col-narrow` `--topbar` `--action-box` | every board and card size: cards, hand, piles, the rail, the side column, the top bar. A clamp is three tokens (min, fill, max) so Reveal's TS reads plain numbers. Proportions of a card inside Board's `fit` (`EDGE`, `BAND`, `680 / 488`, the `0.62` hand show) stay literal: they are shapes, not sizes |
+| Spacing | `--space-1` `--space-2` `--space-3` `--space-4` `--space-5` | gap, margin and padding. A starter scale (4, 6, 8, 12, 16px) matching today's common gaps; plan 5d sets the real one. A size that sums paddings (Board's `--w` terms) writes them as these tokens, so a padding change can't leave it stale. Some terms stay literal (below) |
+| Board sizing | `--card-max` `--card-min` `--hand-min` `--hand-fill` `--hand-max` `--pile-min` `--pile-fill` `--pile-max` `--rail-min` `--split-pile-min` `--split-pile-fill` `--split-pile-max` `--count-w` `--side-col` `--side-col-narrow` `--board-max-w` `--board-max-h` `--topbar` `--action-box` | every board and card size: cards, hand, piles, the rail, the side column, the top bar. A clamp is three tokens (min, fill, max) so Reveal's TS reads plain numbers. Proportions of a card inside Board's `fit` (`EDGE`, `BAND`, `680 / 488`, the `0.62` hand show) stay literal: they are shapes, not sizes |
+
+Spacing terms that stay literal, with their reasons: the `2px * 4` (the back rows' paddings; the scale has no 2px step yet), the 28.4px in `.side`'s `--w` (the centre hint's line plus 0.2px of slack) and the `7rem` in `.stack-cards`' `--w` (the rail's 10px gaps, the zones' 2px gaps and 10.5px labels and room for the stack's text, tuned as one). The last two are measured heights, not paddings.
+
+Browser floor: Board's `.side --w` uses CSS `round()`, which needs Chrome and Edge 125+, Firefox 118+, Safari 15.4+. An older browser drops the whole declaration, and cards fall back to Card's 6rem default.
 
 Add a token by naming it for its role (not its colour), giving it a same-line purpose comment, and putting it under the right heading. The style page test fails until it has a sample there.
 
@@ -76,7 +80,7 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn sm
 
 Design rules, for anyone changing the site's look.
 
-- Every UI element is a piece in the system, or is replaced by one. A new view adds or reuses pieces and never styles its own (user, 2026-11-10). Game objects (cards, emblems, piles, lane, arrows, graph) are drawn rather than styled as controls, but take every colour and size role from tokens.
+- Every UI element is a piece in the system, or is replaced by one. A new view adds or reuses pieces and never styles its own. Game objects (cards, emblems, piles, lane, arrows, graph) are drawn rather than styled as controls, but take every colour and size role from tokens.
 - One primary action per state. On the play screen that is the phase button (pass, Attack) while there is a move, and the gold Lock in my play at the end step. Lock in now, before the end step, is a quiet `.btn`, never a second primary.
 - In the graph, You is `--tgt` (blue) and Expert is `--gold`; no other view has a You or Expert colour token yet. Different must read apart from gold. Today's Different amber (`--diff`) is still close to `--gold`; plan 5d moves it away (user, 2026-11-10). Until then never use `--gold` for a Different state, and never rely on hue alone: the verdict label tells them apart.
 - A verdict colour always comes with a text label.
@@ -88,9 +92,9 @@ Plan 5 (2026-11-10) is design only: no logic changes, nothing in `site/src/lib/`
 
 ### Layout rules
 
-Moved here from `docs/workflow.md`; the dates and reasons are the user's.
+Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "…" */` name them, and a test keeps the names matching.
 
-**Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum (user).**
+**Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum.**
 - Cards in play are as large as the window allows, and don't change size on every play. The table, your hand and the piles keep one size whatever is in play. Battlefield cards resize only when they truly must, never because of a small change (an Equipment attaching, a land tapping), on any screen size. "Sudden" means a play changing the cards' size; resizing the window may make them bigger or smaller, and should, to use the room.
 - A full land row squeezes (its piles overlap, as in Arena) instead of shrinking the cards. Creatures, Equipment and other permanents are never overlapped, so they and the window set the size, from the widest board anywhere in the puzzle.
 - Room the cards don't need is waste: judge a layout change by whether it makes cards bigger without bringing resizes back.
@@ -112,9 +116,9 @@ Moved here from `docs/workflow.md`; the dates and reasons are the user's.
 - Undo first, then the secondary group (Reset, Skip, Speed), at the right of the top bar.
 - The top bar's controls hold still between steps: when Lock in now hides at the end step, its slot stays (invisible, not focusable), so Undo, Reset, Skip and Speed do not move.
 
-**The board as it stood at the end of plan 4b-2 is the baseline (user, 2026-11-06).** The user is happy with its look and card sizing. New views (the Reveal, anything later) keep cards that big where they can, and any view that must shrink them is measured and shown to the user before it lands.
+**Cards stay as big as the play screen's.** The play screen's card size is the baseline. New views (the Reveal, anything later) keep cards that big where they can, and any view that must shrink them is measured and shown to the user before it lands.
 
-**Layout holds still too.**
+**Layout holds still.**
 - A board's size and layout never change while it is on screen, only when the window does, and card size stays as stable as possible.
 - The one exception the user chose: the Reveal's board splits into two side by side where the lines differ and merges back where they meet, with play-size cards when joined and smaller ones when split ("big when joined").
 - Two lines are compared side by side (as in the Reveal's mockup). Room no card uses (a rail of piles, empty table) is what goes first to make that fit.

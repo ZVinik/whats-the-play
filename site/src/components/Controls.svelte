@@ -39,6 +39,7 @@
       {#each Object.keys(SPEEDS) as s}<option value={s}>{s}</option>{/each}
     </select>
   </div>
+  <!-- `lock` is the visual scripts' hook (site/scripts/visual/cdp.mjs lockIn), not a style: keep it. -->
   {#if early}<button type="button" class="btn quiet lock" title="Lock in your play so far. The rest of the turn isn't played." onclick={onlock}>Lock in now</button>
   {:else}<span class="btn quiet lock-slot" aria-hidden="true">Lock in now</span>{/if}
   {#if pending}
@@ -53,7 +54,7 @@
 </div>
 
 <style>
-  /* Layout rules: "Undo first, then the secondary group (Reset, Skip, Speed), at the right of the top bar." */
+  /* Layout rules: "The play screen's actions have fixed places." Undo first, then the secondary group (Reset, Skip, Speed), at the right of the top bar. */
   .controls {
     position: relative;
     display: flex;

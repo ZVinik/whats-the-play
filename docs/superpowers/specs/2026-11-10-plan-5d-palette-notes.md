@@ -14,7 +14,7 @@ Every shared colour token becomes a `var()` of one of these, or a `color-mix()` 
 | --- | --- | --- |
 | `--gold` | brand, Expert, the primary action, focus | `--gold`, `--gold-soft` (a tint), `--step-now`, `--step-now-deep`, `--step-done` (already a mix), `--action-*` (a gradient of it) |
 | `--blue` | You, targets | `--tgt` (the Reveal's You lane uses it), `--card-playable-ring`, `--hint-ink` (tints) |
-| `--green` | Same, the affirmative button | `--ok`, `--ok-ink` (tint), `--ok-fill` (mix), `--go`, `--go-hover` |
+| `--green` | Same | `--ok`, `--ok-ink` (tint), `--ok-fill` (mix) |
 | `--different` | Different | `--diff`, `--diff-ink` (tint), `--diff-fill` (mix) |
 | `--red` | Only you, Only the expert, errors | `--miss`, `--miss-ink`, `--miss-fill`, `--alert-ink`, `--atk`, `--attack-*` |
 | `--grey-0` … `--grey-7` | page, panels, lines, text | below |

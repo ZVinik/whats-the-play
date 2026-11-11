@@ -1,3 +1,6 @@
+// The site has no @types/node, and the guide sits outside Vite's served root, so a ?raw glob is denied.
+// @ts-expect-error node:fs resolves at run time under vitest
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // Every design value lives in tokens.css; components say what a thing is (var(--miss)), never what it looks like (#d9534f).
@@ -190,5 +193,25 @@ describe("design tokens", () => {
     const css = files.find(([path]) => path.endsWith("tokens.css"))?.[1] ?? "";
     const bare = css.split("\n").filter((l) => /^\s*--[\w-]+:/.test(l) && !/\/\*.+\*\/\s*$/.test(l));
     expect(bare).toEqual([]);
+  });
+
+  // Layout comments in CSS point at the guide's bold rule names, so a rule's reasons are one search away and a renamed or deleted rule
+  // can't leave a comment pointing at nothing. A name is the bold text without a trailing "(…)" and the final ".".
+  it("every Layout rules comment names a rule in the guide", () => {
+    const name = (s: string) => s.replace(/\s*\([^()]*\)\.?$/, "").replace(/\.$/, "").trim();
+    const guide = readFileSync("../docs/design-system.md", "utf8") as string;
+    const layout = guide.slice(guide.indexOf("### Layout rules"), guide.indexOf("## Enforced by tests"));
+    const rules = [...layout.matchAll(/^\*\*(.+?)\*\*/gm)].map((m) => name(m[1]));
+    const used = files.flatMap(([, text]) => [...text.matchAll(/Layout rules: "([^"]+)"/g)].map((m) => name(m[1])));
+    expect(used.filter((n) => !rules.includes(n))).toEqual([]);
+    // Plan 5b's rules: each has at least one comment in the CSS that carries it out.
+    for (const n of [
+      "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum",
+      "The play screen's top bar has one fixed height",
+      "The play screen's actions have fixed places",
+    ]) {
+      expect(rules).toContain(n);
+      expect(used).toContain(n);
+    }
   });
 });
