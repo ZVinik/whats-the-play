@@ -36,6 +36,10 @@
   1. `compare(puzzle, walk.path)` moves from Comparison's script to Reveal's, which passes `result` to Comparison as a prop. The score is drawn in Reveal's band, so it's computed once and shown once.
   2. The band shows the zero-graded copy when `result.total === 0`.
   3. A row whose existing `row.counted` is false gets a "Not counted" tag, unless its label is already "Not graded".
+  4. A play made in different phases is one `Row` drawn as two table rows (`columns()`, `site/src/lib/reveal.ts` ~line 170). Its **earlier half** (`half && early(row, half)`) carries no verdict and no tag. Its Result cell holds today's `whereElse` line plus `Graded at {later half's stepOf} below.` Its empty side's cell reads `(in {the other half's stepOf})` instead of "—". Only the later half carries the verdict, the tag and `why`.
+  5. A tagged row whose `why` is empty gets a fixed reason: a held row (`!row.you && !row.expert`) reads `HELD_NOTHING`, and an inert trigger order (`row.you?.inert || row.expert?.inert`) reads `INERT`. The tag's `title` repeats the reason the row shows.
+
+  The copy for items 4 and 5 and the band (`COUNTS`, `NONE`, `HELD_NOTHING`, `INERT`) is in Task 1 and Task 2, and needs the user's okay before dispatch.
 
   Apart from these, nothing in `site/src/lib/` changes. The sizing TS (`px`, `rail`, `lane`, `splitWidth`, `stacks`, `FLOOR`, Board's `fit`) is unchanged, and so is Branches' geometry (`ROW`, `TOP`, `W`, `GUTTER`, `TRACK_X`, `TRACK_W`, `X`). **If a fix turns out to need any of these, stop and bring it to the controller.**
 - **Everything in the system:**
@@ -55,7 +59,7 @@
 
 1. **The height budget missing the band.** If `--score-band` isn't in the `--chrome` Board subtracts, a height-limited Reveal board runs off the window by the band's height. Task 1 pins `--chrome` in a source test. Gate A's `reveal.mjs` runs at 1280×720 and 1000×900, and the full run at the end covers all 43.
 2. **The graph's panel no longer level with the boards' tables.** The legend's band is `--chrome` today. With the band inside `--chrome`, the graph's head must use the head-and-captions height alone (`--heads`). Task 1 pins it, and the Gate A screenshots check it by eye.
-3. **A denominator you can't read off the table.** Rows that show Same but don't count are an inert trigger order, or a held row where both sides held nothing. So are Noted rows and rows after a different attack. Each one carries the "Not counted" tag (Task 2's tests), so the count of untagged Same and Different rows is the score's Y.
+3. **A denominator you can't read off the table.** `result.total` counts every counted row, Only you and Only the expert included. Rows that show Same but don't count are an inert trigger order, or a held row where both sides held nothing. So are Noted rows and rows after a different attack. Each of these carries the "Not counted" tag, and a moved play's earlier half carries no verdict. So **the rows with a verdict, no tag and a label other than Not graded number exactly `result.total`** (Task 2's tests, on a fixture with a moved play).
 4. **Long text in a row.** A trigger with many lines, or the held row's "Couldn't price: …" list, must wrap inside its cell, with no sideways scroll and no clamping. Task 2 pins the CSS. Gate B checks HOB-009 at 1000×900.
 5. **The band at 1000 wide with the Same-final-position pill.** The sentence must fit on one line beside the score and the pill. If it doesn't at 1000×900, the copy gets shorter (user's call at Gate A), not the band taller. The band's sentence also carries the full text as `title`, in case the font renders wider than expected.
 
@@ -72,8 +76,8 @@ The user ruled (2026-11-11): use 5b's saved baseline, not a re-run.
 **Files:**
 - Modify: `site/src/components/Reveal.svelte`:
   - script ~lines 52–68: import `compare`, derive `result`;
-  - markup ~lines 145–157: the band after the top bar's `</header>`; `<Comparison>` ~line 186 gets `{result}`;
-  - CSS `.topbar` ~line 187 and `.stage` ~line 216, where `--chrome` is.
+  - markup ~lines 145–157: the band after the top bar's `</header>`; `<Comparison>` ~line 195 gets `{result}`;
+  - CSS `.topbar` ~line 200, `h2` ~lines 247–253 (scoped: it applies to the band's `h2` too), and `.stage` ~line 216, where `--chrome` is.
 - Modify: `site/src/components/Comparison.svelte`:
   - props ~line 9, `result` ~line 12;
   - header ~lines 50–59: drop the `h2` score and the Same-final-position pill, keep the flags and notices, add an `h3` "Decisions" heading;
@@ -82,7 +86,9 @@ The user ruled (2026-11-11): use 5b's saved baseline, not a re-run.
 - Modify: `site/src/tokens.css`: Board sizing group ~lines 170–192, add `--score-band`.
 - Modify: `docs/design-system.md`, Layout rules ~lines 93–131.
 - Modify: `site/src/test/design.test.ts`: `SPACING_PENDING` ~line 155.
-- Test: `site/src/components/Reveal.test.ts`, `site/src/components/Comparison.test.ts`.
+- Test: `site/src/components/Reveal.test.ts`, `site/src/components/Comparison.test.ts`, `site/src/components/Comparison.lines.test.ts`.
+  - Rewritten, not duplicated: `Reveal.test.ts` ~line 430, which pins `.legend`'s height as `var(--chrome)`; it becomes the `--heads` assertion below.
+  - `Comparison.lines.test.ts` ~line 20 mounts without `result`: pass `compare(fixture, path)`, imported from the module its `vi.mock` already wraps.
 
 **Interfaces:**
 - Produces:
@@ -103,21 +109,21 @@ The user ruled (2026-11-11): use 5b's saved baseline, not a re-run.
 </div>
 ```
 
-  The copy is a proposal for the Limited reviewer and the user. It is exact unless they change it at plan review:
-  - `COUNTS = "Out of your decisions that can be graded against the expert's. Rows marked Not counted or Not graded don't count."`
-  - `NONE = "No decision on this turn could be graded against the expert's."`
+  The copy, after the Limited review; the user okays it before dispatch:
+  - `COUNTS = "Each untagged row is one decision; a play only one of you made counts as a miss. Tagged rows don't count."`
+  - `NONE = "Nothing this turn could be scored against the expert's line."`
 
 - [ ] **Step 1: Write the failing tests.** In `Reveal.test.ts`, mounted on the existing fixtures:
   - `"shows the score once, above the boards"`: exactly one element in the whole Reveal matches `/Matched \d+ of \d+/`. It is in `.score-band`, and `.score-band` comes before `.stage` in document order (`compareDocumentPosition`).
   - `"says what counts beside the score"`: `.score-band .text-note` has text `COUNTS` and `title` `COUNTS`.
-  - `"a turn with nothing graded says so instead of 0 of 0"`: the fixture whose `compare` gives `total === 0` (build one from an all-ungraded line if none exists). The band's text is `NONE`, and no text matches `/Matched 0 of 0/`.
+  - `"a turn with nothing graded says so instead of 0 of 0"`: a new fixture with `total === 0`: one decision on a node listed in `uncompared`, and an end node with no `held`, as `compare.test.ts` ~lines 75–89 builds them. The band's text is `NONE`, and no text matches `/Matched 0 of 0/`.
   - `"the band is counted in the boards' height budget"`: the source matches `/--chrome:\s*calc\(var\(--heads\) \+ var\(--score-band\)\)/`. Branches' source matches `/\.legend\s*\{[^}]*height: var\(--heads\)/`.
   - `"the Reveal's top bar never wraps"`: the `.topbar` rule has no `flex-wrap: wrap` and has `flex-wrap: nowrap`. Its puzzle pill shrinks with an ellipsis (`.text-note.one-line`-style `min-width: 0; overflow: hidden; text-overflow: ellipsis`). This is 5b's carried minor.
 
   In `Comparison.test.ts`: `"has no score of its own"`: the mounted Comparison has no `.score` element and no `/Matched/` text, and it still shows its flags and simulation notice, as the current tests already check.
 - [ ] **Step 2: Run** `npx vitest run src/components/Reveal.test.ts src/components/Comparison.test.ts`. Expected: the new tests FAIL.
 - [ ] **Step 3: Implement.**
-  - The band's CSS: `display: flex; align-items: baseline; gap: var(--space-4); height: var(--score-band); overflow: hidden;`, with the sentence `min-width: 0` so it is the one that gets cut.
+  - The band's CSS: `display: flex; align-items: baseline; gap: var(--space-4); height: var(--score-band); overflow: hidden;` and no margin. Its `h2` and `p` get `margin: 0`. The score and the pill get `flex: none`, overriding the scoped `h2` ellipsis rule, so only the sentence (`min-width: 0`) is ever cut.
   - `--score-band` starts at `2rem`, with the comment `/* the Reveal's score band above the boards: the score, what counts, and Same final position; boards take it off their height */`.
   - Comparison takes `result` as a prop and keeps everything else.
 - [ ] **Step 4: Guide.**
@@ -136,6 +142,7 @@ The user ruled (2026-11-11): use 5b's saved baseline, not a re-run.
 ## Gate A (controller): what the band costs, and the user's look
 
 - Rebuild, then run `reveal.mjs` on HOB-001, HOB-009 and HOB-003 at 1600×1000, 1280×720 and 1000×900 (two height-limited sizes and a wide control). 0 failures required.
+- `reveal.mjs` checks stability and widths, never that a board fits the window. So at each of those sizes, the controller also reads every `.reveal-board .table`'s bottom at the first stop and at a split stop (`shot.mjs`-style `Runtime.evaluate`). Each must be ≤ `innerHeight` on a stacked layout's first board and on a side-by-side layout's boards. Record the numbers.
 - Print a table per puzzle and size: split and joined card width, before (5b's Gate E JSON) and after, and the change in px and %. Expected: no change at 1600×1000 if it is width-limited; at most the band's height's share at 1280×720 and 1000×900.
 - Send the user the Step 6 shots and the table. **STOP.** The user okays the shrink and the copy, or rules: a smaller `--score-band` or shorter copy are token and copy edits. Recommend a new chat after this gate.
 
@@ -145,7 +152,10 @@ The user ruled (2026-11-11): use 5b's saved baseline, not a re-run.
 - Modify: `site/src/components/Comparison.svelte`: the decisions grid, markup ~lines 61–86 and CSS ~lines 130–175.
 - Modify: `docs/design-system.md`: Layout rules.
 - Modify: `site/src/test/design.test.ts`: `SPACING_PENDING`.
-- Test: `site/src/components/Comparison.test.ts`, `site/src/components/Comparison.lines.test.ts`. Their `.decisions .col` helpers become `.decisions tbody tr`. Every existing assertion on chip text, `.who`, `.src`, `.result` and `.why` is kept against the new cells.
+- Test: `site/src/components/Comparison.test.ts`, `site/src/components/Comparison.lines.test.ts`. Their `.decisions .col` helpers become `.decisions tbody tr`. Every existing assertion on chip text, `.who`, `.src`, `.result` and `.why` is kept against the new cells. Three tests check the deleted grid and are rewritten for the table:
+  - `Comparison.test.ts` ~line 96 (`.chip.both` spans 2 grid rows) becomes the colspan test;
+  - ~line 143 (the reason clamps) becomes the wrap test;
+  - ~line 155 (five rows) becomes the row-count test.
 
 **Interfaces:**
 - Consumes: `cols`, `said`, `half`, `early`, `whereElse`, `stepOf` and `LABEL`, all as they are today; `result` from Task 1.
@@ -153,12 +163,24 @@ The user ruled (2026-11-11): use 5b's saved baseline, not a re-run.
   - `th[scope=row].step`: `stepOf(...)`;
   - `td.you` and `td.expert`: each holds today's `.chip` (its `.who` eyebrow kept, for screen readers and the tests);
   - a Both row: one `td.both` with `colspan="2"`, holding today's `.chip.both`;
-  - `td.result`: the `.verdict` label, then `<span class="pill outline not-counted">Not counted</span>` when `!row.counted && row.status !== "ungraded"`, then the `.why` paragraph.
+  - `td.result`: the `.verdict` label, then `<span class="pill outline not-counted" title={reason}>Not counted</span>` when `!row.counted && row.status !== "ungraded"`, then the `.why` paragraph (or the fixed reason, exception 5).
+  - A moved play's earlier half (exception 4): `td.result` has no verdict and no tag, only `whereElse(row, half)` and then `Graded at {stepOf(row[other])} below.` Its empty side's cell reads `(in {stepOf(row[other])})` in `.text-note`.
+  - Fixed reasons (user okays before dispatch):
+    - `HELD_NOTHING = "Neither of you held anything up: nothing to score."`
+    - `INERT = "Every order does the same thing: nothing to score."`
+  - Rows after a different attack keep both the tag and `why`'s "Not Counted: it came after…" line. `compare`'s text is not changed.
 
 - [ ] **Step 1: Write the failing tests** in `Comparison.test.ts`:
   - `"lays decisions out as rows with Step, You, Expert and Result"`: the `thead th` texts are `["Step", "You", "Expert", "Result"]`, and the `tbody tr` count equals `columns(t).length`.
   - `"a Both row spans the You and Expert columns"`: on the existing Both fixture, `td.both.colSpan === 2`, and the row has no `td.you`.
-  - `"marks every row that doesn't count"`: tags only rows that are neither counted nor ungraded. Use the existing after-a-different-attack fixture (its `why` has "Not Counted"), and a held row where both held nothing (status `same`, `counted` false). Each has `.not-counted`; a counted Same row and an ungraded row have none. Then the untagged rows whose status is `same` or `different` number `result.total`.
+  - `"marks every row that doesn't count"`: tags only rows that are neither counted nor ungraded. Fixtures:
+    - after a different attack: port `compare.test.ts` ~lines 240–243 (node 14's combat changed, path `[1,0,2,0,0,0,0,1,0,2,0,0]`), using `structuredClone(fixture)` as `Comparison.test.ts` ~lines 114–116 does. The fixture at ~lines 74–76 only rewrites `why`, keeps `counted: true` and must not be used.
+    - a held row where both held nothing: an end node with `{ held: [] }` and the default `held_up: []` (status `same`, `counted` false). Its row shows `HELD_NOTHING`.
+    - a Noted row (you held up more).
+
+    Each has `.not-counted`. A counted Same row, an Only you row and an ungraded row have none.
+  - `"a moved play's earlier half has no verdict and points to the later one"`: on the moved-play fixture, the earlier row has no `.verdict` and no `.not-counted`. Its Result text ends `Graded at {later step} below.`, and its empty side reads `(in {later step})`.
+  - `"the rows that count add up to the score"`: on the moved-play fixture and the after-attack fixture, the rows with a `.verdict`, no `.not-counted` and a label other than "Not graded" number `result.total`.
   - `"long reasons wrap and are never clamped"`: Comparison's source has no `line-clamp`, and no `overflow-x: auto` on `.decisions`. The `.why` rule keeps `white-space: pre-line`, and cells have `overflow-wrap: anywhere`.
 - [ ] **Step 2: Run** `npx vitest run src/components/Comparison*.test.ts`. Expected: the new tests FAIL, and the old ones fail on the selector change until it's made.
 - [ ] **Step 3: Implement.**
@@ -168,7 +190,7 @@ The user ruled (2026-11-11): use 5b's saved baseline, not a re-run.
 - [ ] **Step 4: Guide.** Add the Layout rule **"Decisions read as rows."** Its points:
   - one row per decision, in turn order: Step | You | Expert | Result;
   - text wraps in its cell, never clamped or scrolled sideways;
-  - a row that doesn't count says so, so the rows that count add up to the score;
+  - a row that doesn't count says so, and a play made in different phases is graded on its later row, so the rows that count add up to the score;
   - why: the audit found five side-scrolling columns hard to scan, and the denominator hard to infer.
 
   Name the rule in the table's CSS comment.
@@ -182,7 +204,7 @@ Bundled with Task 2: one implementer, one review. They are both small and both u
 **Files:**
 - Modify: `site/src/components/Branches.svelte`:
   - legend markup ~line 98 and scroller ~line 99;
-  - CSS `.legend` ~lines 184–207, `.scroller` ~lines 210–215, `.phase` ~lines 232–238.
+  - CSS `.legend` ~lines 184–207, `.scroller` ~lines 212–218, `.phase` ~lines 236–241.
 - Modify: `docs/design-system.md`: the graph's Layout rule (as rewritten in Task 1).
 - Modify: `site/src/test/design.test.ts`: `SPACING_PENDING`.
 - Test: `site/src/components/Branches.test.ts`.
@@ -192,7 +214,8 @@ Bundled with Task 2: one implementer, one review. They are both small and both u
 - Produces:
   - `<h2 class="h-display board timeline-head">Turn timeline</h2>`, in a box of `height: var(--heads)`, where the legend was;
   - then `<div class="graph-panel panel snug">` holding the `.legend` (not scrolling) and then `.scroller` (the scrolling box, which loses `panel snug`).
-  - `scroller`, `follow` and every handler are unchanged.
+  - `scroller`, `follow` and every handler are unchanged. The hover `.tip` (`position: fixed`, ~line 290) stays outside `.graph-panel`, as it is today.
+  - The new `h2` gets `margin: 0`, so the panel starts level with the boards' tables.
 
 - [ ] **Step 1: Write the failing tests** in `Branches.test.ts`:
   - `"heads the graph Turn timeline"`: `.timeline-head` has text "Turn timeline".
@@ -210,7 +233,7 @@ Bundled with Task 2: one implementer, one review. They are both small and both u
 
 ## Gate B (controller): rows checked in chat, then the user's look
 
-- **The table in chat first** (docs/workflow.md: real two-sided lines). Play HOB-009 and HOB-001 on a line that differs from the expert's: at least one Different row, one Only row, and for HOB-009 a moved play. For each, print the rendered table from the page's DOM as Step | You | Expert | Result. Check each row against `compare`'s rows: same reasons, same labels, a tag on exactly the uncounted rows, and untagged graded rows adding up to the score.
+- **The table in chat first** (docs/workflow.md: real two-sided lines). Play HOB-009 and HOB-001 on a line that differs from the expert's: at least one Different row, one Only row, and for HOB-009 a moved play. For each, print the rendered table from the page's DOM as Step | You | Expert | Result. Check each row against `compare`'s rows: same reasons, same labels, a tag on exactly the uncounted rows, a moved play graded once on its later row, and the rows that count adding up to the score.
 - Rebuild. Run `baseline.mjs` (4 puzzles, four sizes) into `<ledger>/gateB/`, and send the user the shots. **STOP** for the user's look.
 - **The plan's one full run**, after the user's look and any fixes, before the final review: `reveal.mjs` on all 43 at 2000×1064, 1600×1000, 1280×720, 1000×900 and 2560×1440, serially (one Edge lane; 5b's `gateE/run.sh` is the pattern). 0 failures required. The play screen isn't touched, so `fit.mjs` and `stability.mjs` don't run.
 
