@@ -1994,7 +1994,7 @@ describe("Board in a Reveal's window", () => {
   // .stack-cards 192px, taller than the 177px of rail the table's chrome-reduced height left it, and an auto-height row
   // grows to its rail's content. The stack's width cap assumed a window-tall table, so it must take --chrome off too.
   it("the stack's card width takes --chrome off the window height, as the table does", () => {
-    expect(style).toMatch(/\.stack-cards\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\) - var\(--action-box\) - 8\.25rem/);
+    expect(style).toMatch(/\.stack-cards\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\) - var\(--action-box\) - \(var\(--space-2\) \+ var\(--space-3\) \+ var\(--space-2\)\) - 7rem/);
   });
   it("a split board's table is as tall as its rows, and its stack is centred between the piles", () => {
     expect(style).toMatch(/\.compact \.table\s*\{[^}]*min-height:\s*0/);

@@ -997,7 +997,8 @@
   }
   /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest row
      (--cols) and the table above your hand against both sides' rows (--rows-you, --rows-opp), all in card widths from
-     `fit`. 3.9rem is the table's padding, the centre line and both back rows' padding. --card-max only stops a huge
+     `fit`. The fixed term is the table's padding (top and bottom), the centre line's padding and its 28.4px (the hint's line plus 0.2px of
+     slack) and both back rows' padding (2px a side, 4 of them). --card-max only stops a huge
      window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so 244px at 2x). Your hand's card width (--hand) comes
      from the window alone, as in Arena, and its row (--hand-row) is the 62% of the card that shows above the table's
      edge (name, art and type line; the hover preview shows the rest), with .bottom's and .hand's padding. */
@@ -1012,7 +1013,7 @@
      which rounds. Rounding the box too keeps the card width, so every row's height, the same across a split. Play has
      no --box and a whole-pixel --width: unchanged. */
   .side {
-    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), round(var(--box, var(--width)), 1px)) / var(--cols)), calc((var(--room) - var(--chrome, 0px) - 3.9rem - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), round(var(--box, var(--width)), 1px)) / var(--cols)), calc((var(--room) - var(--chrome, 0px) - (var(--space-2) + var(--space-3) + var(--space-2) * 2 + 28.4px + var(--space-1) * 2) - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1565,10 +1566,11 @@
   /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
   /* Sized from the piles, as the rail is, so the stack fills most of the rail's width like the preview does, but no
      wider than lets two items and their text (1.56 card widths and about 3.2rem) fit the rail's middle, which is the
-     board's height (capped) less a Reveal's --chrome, the paddings and gaps, the phase button and two zones (the action box and 8.25rem, and
-     2.79 piles). Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
+     board's height (capped) less a Reveal's --chrome, the paddings and gaps, the phase button and two zones (the action box, the table's
+     and the rail's top paddings, 7rem for the rest, and 2.79 piles). The 7rem stays literal: the rail's three 10px gaps, the zones' 2px gaps and
+     10.5px labels, and room for the stack's text, tuned together. Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
   .stack-cards {
-    --w: min(calc(var(--pile) * 2.4), calc((var(--room) - var(--chrome, 0px) - var(--action-box) - 8.25rem - var(--pile) * 2.79) / 1.56));
+    --w: min(calc(var(--pile) * 2.4), calc((var(--room) - var(--chrome, 0px) - var(--action-box) - (var(--space-2) + var(--space-3) + var(--space-2)) - 7rem - var(--pile) * 2.79) / 1.56));
     --h: calc(var(--w) * 680 / 488);
     --step: calc(var(--w) * 0.165);
     position: relative;

@@ -20,7 +20,7 @@
     : t.name.startsWith("--radius-") ? "radius"
     : t.name === "--font-ui" || t.name === "--display" ? "font"
     : t.name === "--card-max" ? "width"
-    : t.group === "Board sizing" ? "size"
+    : t.group === "Board sizing" || t.group === "Spacing" ? "size"
     : /^\d+px \d+px/.test(t.value) ? "shadow"
     : "fill";
 

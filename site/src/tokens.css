@@ -162,6 +162,15 @@
   --radius-xl: 12px; /* large panels and dialogs */
   --radius-pill: 99px; /* pills and fully rounded chips */
 
+  /* Spacing */
+  /* Plan 5d sets the real scale; these match today's common gaps, so adopting them moves nothing. Gap, margin and padding use
+     them (design.test.ts counts the raw ones still left), and a size that sums paddings reads them by name. */
+  --space-1: 4px; /* the tightest gap: between a card and its badge, between small controls */
+  --space-2: 6px; /* the table's top padding, the rail's top padding and the stack's gap */
+  --space-3: 8px; /* the table's bottom padding and the row gap between small pieces */
+  --space-4: 12px; /* the gap between boxes and columns, the top bar's height less --topbar's share */
+  --space-5: 16px; /* the padding of a panel or dialog */
+
   /* Board sizing */
   /* Every board and card size lives here; Reveal's TS reads these numbers (lib/tokens.ts) and the style page's sizing panel shows
      their effect. Proportions of a card inside Board's fit (EDGE, BAND, 680 / 488, the 0.62 hand show) are shapes, not sizes, and stay literal. */

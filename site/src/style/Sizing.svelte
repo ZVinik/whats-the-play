@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { size } from "../lib/tokens";
 
   // The real play screen at each window size the sizing work is judged at (same list as scripts/visual/baseline.mjs),
   // with the card widths fit.mjs would report. Same-origin iframes are readable on the dev server only: `vite preview`
   // and the deployed site send frame-ancestors 'none', and the style page never ships.
   const SIZES = [[2000, 1064], [1600, 1000], [1280, 720], [1000, 900], [2560, 1440]];
-  const GAP = 12;
+  // The panel's gap is --space-4 (the CSS below), read from tokens.css so the frames' scale matches it.
+  const GAP = size("--space-4").n;
 
   let id = $state<string | null>(null);
   let failed = $state(false);
@@ -64,7 +66,7 @@
 </div>
 
 <style>
-  .sizing { display: flex; gap: 0.75rem; align-items: flex-start; }
+  .sizing { display: flex; gap: var(--space-4); align-items: flex-start; }
   figure { margin: 0; }
   /* A scaled iframe still takes its full w×h of layout, so the box holds the scaled size. */
   .box { overflow: hidden; border: 1px solid var(--line-strong); }

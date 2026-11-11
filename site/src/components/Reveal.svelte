@@ -4,12 +4,12 @@
   // are kept in step with Board's.
   // - GAP: .stage's and .boards' gap. SIDE: the side column (--side-col, as Board's log column in play). NARROW: the same column
   //   up to 1200px (--side-col-narrow; the legend, nowrap, needs ~210px).
-  // - rail: Board's play rail (.table's rail column and its --pile clamp, plus the 12px column gap), at a window `vh` px tall.
+  // - rail: Board's play rail (.table's rail column and its --pile clamp, plus the 12px column gap), at a board `vh` px tall (its capped height, not the window's).
   // - lane: Board's `.compact .table` lane (--lane: the wider of the stack card, 0.9 of its --pile clamp, and the count buttons,
   //   COUNT_W, plus its 8px gap).
   // - PLAY_PAD and SPLIT_PAD: the .table side padding of a play board (2 x 14px) and of a split one (2 x 6px).
   const REM = 16;
-  // A token's px at a window `vh` tall: the clamps' fill is a percent of the board's height (capped), the rest are rem or px.
+  // A token's px at a board `vh` px tall (the board's capped height, not the window's): the clamps' fill is a percent of the board's height (capped), the rest are rem or px.
   // The height is capped here, once, as Board's --room caps it in CSS: the board is never taller than --board-max-h under the bar.
   const px = (name: string, vh = 0): number => {
     const { n, unit } = size(name);
