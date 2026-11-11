@@ -421,14 +421,14 @@ describe("Reveal chrome", () => {
     expect(style).toMatch(/--chrome:/);
   });
 
-  it("the side column scrolls with the page and stretches to the boards; the legend's band is --chrome", () => {
+  it("the side column scrolls with the page and stretches to the boards; the timeline heading's band is --chrome", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
     const side = style.match(/\.side-col\s*\{[^}]*\}/)![0];
     expect(side).not.toMatch(/sticky/);
     expect(side).not.toMatch(/(?<![-\w])height:/);
     expect(side).toMatch(/align-self:\s*stretch/);
     expect(style).toMatch(/\.stage\s*\{[^}]*--chrome:/);
-    expect(branches).toMatch(/\.legend\s*\{[^}]*height:\s*var\(--chrome\)/);
+    expect(branches).toMatch(/h2\.timeline-head\s*\{[^}]*height:\s*var\(--chrome\)/);
   });
 });
 

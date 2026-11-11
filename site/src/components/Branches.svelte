@@ -95,8 +95,10 @@
   const press = (e: KeyboardEvent, to: number) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onjump(to));
 </script>
 
+<h2 class="h-display board timeline-head">Turn timeline</h2>
+<div class="graph-panel panel snug">
 <div class="legend"><span class="you">You</span><span class="expert">Expert</span><span class="joined">Both</span><span class="diff">Spell cast</span></div>
-<div class="scroller panel snug" bind:this={scroller}>
+<div class="scroller" bind:this={scroller}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <svg
     bind:this={svg}
@@ -157,6 +159,7 @@
     {/each}
   </svg>
 </div>
+</div>
 {#if tip}
   {@const r = rows[tip.row]}
   <div class="tip tooltip" style:left="{tip.left}px" style:top="{tip.top}px">
@@ -181,18 +184,32 @@
 {/if}
 
 <style>
-  /* --chrome is the band a board's head and captions take, so the panel below starts level with the board's table. */
+  /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" The heading is a board
+     heading's piece and box: --chrome is the band a board's head and captions take, so the panel below starts level with the
+     board's table and the title with "Both of you". The legend is the panel's first line; only the scroller below it scrolls. */
+  h2.timeline-head {
+    flex: none;
+    box-sizing: border-box;
+    height: var(--chrome);
+    margin: 0;
+    line-height: 1.75rem;
+  }
+  .graph-panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
   .legend {
     display: flex;
     flex: none;
-    align-items: flex-start;
-    box-sizing: border-box;
-    height: var(--chrome);
+    flex-wrap: wrap;
     justify-content: center;
-    gap: 8px;
-    padding: 0 0 6px;
-    color: var(--muted);
-    font-size: 10.5px;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-3) var(--space-2) var(--space-1);
+    color: var(--ink-soft);
+    font-size: var(--text-meta);
     white-space: nowrap;
   }
   .legend span::before {
@@ -234,8 +251,8 @@
     stroke: var(--line);
   }
   .phase {
-    fill: var(--muted);
-    font-size: 10.5px;
+    fill: var(--ink-soft);
+    font-size: var(--text-meta);
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
