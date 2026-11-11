@@ -152,7 +152,7 @@ describe("design tokens", () => {
   // lowers its file's number, and plan 5d empties the map. `em` is card geometry (it scales with the card's font), not spacing.
   const SPACING_PENDING: Record<string, number> = {
     "/src/App.svelte": 6,
-    "/src/app.css": 18,
+    "/src/app.css": 17,
     "/components/Board.svelte": 36,
     "/components/Branches.svelte": 6,
     "/components/Card.svelte": 5,

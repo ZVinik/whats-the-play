@@ -34,10 +34,6 @@
   --miss-ink: #f3a3a0; /* Only you and Only the expert verdict badge text */
   --neutral-fill: #2a2f38; /* Noted and Not graded verdict badge background (their text is --pill-ink) */
 
-  /* Actions */
-  --go: #2a7a4c; /* the affirmative button (Lock in my play) */
-  --go-hover: #319159; /* hover fill of the affirmative button */
-
   /* Tables, tooltips and captions */
   --table-head: #11151b; /* header row of a data table */
   --line-faint: #242a33; /* dividers between data-table rows */

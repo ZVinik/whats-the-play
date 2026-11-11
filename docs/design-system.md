@@ -34,7 +34,6 @@ Each token's purpose is in its comment in `tokens.css`; the style page shows its
 | Text | `--ink` `--muted` | body and secondary text |
 | Brand and action | `--display` `--gold` `--gold-soft` `--pill-bg` `--pill-ink` | heading face, brand accent, links, pills |
 | Verdicts | `--ok` `--ok-fill` `--ok-ink` `--diff` `--diff-fill` `--diff-ink` `--miss` `--miss-fill` `--miss-ink` `--neutral-fill` | one set per grading status: edge, badge fill, badge ink |
-| Actions | `--go` `--go-hover` | the affirmative button |
 | Tables, tooltips, captions | `--table-head` `--line-faint` `--tip-bg` `--ink-soft` `--caption` | data tables, the tooltip, chip causes, captions |
 | Branch graph | `--graph-both` `--graph-hover-fill` `--shadow-solid` | the joined lane, hover pill, hover preview shadow |
 | Puzzle tiles | `--tile-fill-top` `--tile-fill-bottom` `--tile-line` `--tile-shade` | the green felt of a list tile |
@@ -51,11 +50,11 @@ Add a token by naming it for its role (not its colour), giving it a same-line pu
 
 ## Pieces
 
-Global classes in `app.css`. A modifier goes on the same element (`class="btn ok"`).
+Global classes in `app.css`. A modifier goes on the same element (`class="btn small"`).
 
 | Piece | Use it for | Modifiers and states |
 |---|---|---|
-| `.btn` | any ordinary button | `.ok` affirms, `.small` for a popover header, `.quiet` text-only, `.count` a lane pile (`.diff` when its count differs); hover, disabled, focus |
+| `.btn` | any ordinary button | `.small` for a popover header, `.quiet` text-only, `.count` a lane pile (`.diff` when its count differs); hover, disabled, focus |
 | `.btn-group` | a row of related secondary buttons, after the buttons they follow (the top bar's Reset, Skip, Speed) | its `.btn`s draw quieter; the divider and gap are tokens; hover, disabled |
 | `.btn-go` | the one primary action: the phase button, end-of-turn Lock in | `.attack` red variant; hover, disabled |
 | `.pill` | a small tag | `.outline` beside a heading |

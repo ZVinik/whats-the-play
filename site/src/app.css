@@ -71,18 +71,6 @@ button {
   cursor: default;
 }
 
-/* A button that sits on a panel and affirms. */
-.btn.ok {
-  padding: 8px 16px;
-  border-color: var(--go);
-  background: var(--go);
-  font-size: var(--text-body);
-  font-weight: 700;
-}
-.btn.ok:hover:not(:disabled) {
-  background: var(--go-hover);
-}
-
 /* A smaller button, for a popover's header. */
 .btn.small {
   padding: 3px 10px;
