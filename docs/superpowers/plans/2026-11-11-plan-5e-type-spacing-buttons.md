@@ -11,7 +11,7 @@
 **Architecture:** Type and spacing follow 5d's palette pattern: a few raw base steps, and roles that point at them.
 - **Type:** base steps `--type-*` hold the only raw font sizes. The existing `--text-*` roles point at them, and new roles cover today's raw sizes in components. A guard forbids px/rem font sizes outside `tokens.css`.
 - **Spacing:** `--space-0` … `--space-6` become the designer's scale: 2, 4, 8, 12, 16, 24, 32px. Every raw value snaps to a step by one rule (below). `SPACING_PENDING` is deleted and its test becomes "no raw spacing anywhere".
-- **Buttons:** `.btn` itself becomes plain text: no border, no fill, a soft fill on hover, and the focus ring. That one change covers both screens. `.btn-go` (the primary action), `.btn.count` (lane piles) and `.btn.quiet` (underlined sub-actions) keep their looks.
+- **Buttons:** `.btn` itself becomes plain text: no border, no fill, a soft fill on hover, and the focus ring. That one change covers both screens. `.btn-go` (the primary action), `.btn.count` (lane piles) and `.btn.quiet` (Lock in now) keep their looks. No attack moves from `.btn.quiet` to a new outlined `.btn.alt` (call 9).
 
 **Tech Stack:** Svelte 5.57.2, Vite 8.3.4, TypeScript 6.0.3, Vitest 5.0.5 with jsdom. Headless Edge through `site/scripts/visual/`. No new dependencies.
 
@@ -31,6 +31,7 @@
 6. **`em` sizes stay** (card text, badges inside a card). They scale with the card, so they are geometry, like `em` spacing today. So does `calc(var(--w) * 0.12)`.
 7. **Every `.btn` goes plain**, including the confirm dialog's Go back and Cancel, the popover's Close and the board's Other actions. The roadmap asks for one change to the piece, and a boxed exception would need a second piece. Plain buttons keep a hit target of at least 24px tall (WCAG 2.5.8) through their padding.
 8. Line heights and raw radii are out of scope.
+9. **No attack is not quiet (user, 2026-11-11: "the no attack button might be too subtle").** It is the other answer to the attack question, as weighty as Attack, not a sub-action. It gets a new modifier, `.btn.alt` ("the other choice beside the primary action"): an outlined pill (`--radius-pill`, a 1px ivory hairline) with full `--board-text` ink at the control size, and a `--board-hover` fill on hover. It stays clearly second to Attack's filled red. Lock in now stays `.btn.quiet`: it is deliberately quiet, an irreversible early lock.
 
 ## Global Constraints
 
@@ -121,6 +122,8 @@
   - `.btn-group` ~89–112: its quieter-button rules go, since `.btn` is now quiet; the divider and gap stay;
   - `.btn.count` ~157: keeps its own border and radius explicitly, since `.btn` no longer gives one;
   - `.table .btn` ~173–183: no fill, a board hover.
+  - a new `.btn.alt` and its `.table .btn.alt` look (call 9), after `.btn.quiet` ~143; the `.btn.quiet` comment (~142) no longer names No attack.
+- Modify: `Board.svelte:793`, No attack: `class="sub btn quiet"` becomes `class="sub btn alt"`. Its disabled state uses `--board-disabled-ink` with the hairline dimmed to `--board-quiet-line`. Check its box (`.sub`, and the fixed-height action box ~line 1645) still fits Attack and No attack at 1000×900.
 - Uses, unchanged markup: `Controls.svelte:34–52`, `Reveal.svelte:161–165`, `Board.svelte:650, 782`.
 - Modify: `site/src/style/StylePage.svelte`: the `.btn` samples show rest, hover, focus and disabled, on page and table (the live hover note at ~line 95 already covers hover and focus).
 - Test: `site/src/test/palette.test.ts` and `site/src/test/design.test.ts`.
@@ -132,6 +135,7 @@
 - [ ] **Step 1: Write the failing tests.**
   - `design.test.ts`, "the guide keeps no dated rulings": `docs/design-system.md` has no `/\b20\d\d-\d\d-\d\d\b/` and no "plan 5e". It fails today on line 97.
   - `palette.test.ts`, "a plain button has no box": parse `app.css`'s `.btn` rule; expect `border: 0` (or none) and `background: none`. Expect its hover to set a fill role (`--raised-hover`, and `--board-hover` under `.table`). Expect `.btn.count` to declare its own border.
+  - `palette.test.ts`, "No attack is an outlined alternative": `.table .btn.alt` declares a border and `--board-text` ink, and Board's No attack button wears `alt`, not `quiet`. `--board-text` and `--board-disabled-ink` on forest are in the pairs. `StylePage.test.ts`'s piece guard then needs an `.alt` sample on the table section.
   - `palette.test.ts`: the plain button's text roles are in the contrast pairs: `--quiet-ink` on `--bg` and on `--panel`, `--disabled-ink` on both, `--board-quiet-ink` on forest. Add any pair that isn't there.
 - [ ] **Step 2: Run** them. Expected: FAIL.
 - [ ] **Step 3: Restyle** `.btn` as plain text:
@@ -142,7 +146,7 @@
 
   `select.btn` keeps its native arrow (`appearance` untouched). Under `.table`: board quiet ink, `--board-hover` fill on hover, board disabled ink. Delete the `.btn-group .btn` overrides that are now the default. Rewrite the guide's sentences and the Pieces rows as current rules.
 - [ ] **Step 4: Run** `npm run check`. Expected: PASS.
-- [ ] **Step 5: Look.** Screenshot the style page, the play top bar (HOB-001 at 1600×1000 and 1000×900, the confirm popover open) and the Reveal's controls (HOB-009 at 1600×1000), hovering one button each. Expected: the controls read as buttons, hover is visible, and the top bars are one line.
+- [ ] **Step 5: Look.** Screenshot the style page, the play top bar (HOB-001 at 1600×1000 and 1000×900, the confirm popover open) and the Reveal's controls (HOB-009 at 1600×1000), hovering one button each. Expected: the controls read as buttons, hover is visible, and the top bars are one line. Also shoot a puzzle at its declare-attackers stop (HOB-001 if it has one) at 1600×1000 and 1000×900: No attack reads as a button beside Attack, and the action box doesn't grow.
 - [ ] **Step 6: Commit** `feat(site): plan 5e plain-text buttons; the guide states current rules only`.
 
 ### Gate A: the user's look and one full layout run
