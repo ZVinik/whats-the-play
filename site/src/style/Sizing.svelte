@@ -6,7 +6,7 @@
   // with the card widths fit.mjs would report. Same-origin iframes are readable on the dev server only: `vite preview`
   // and the deployed site send frame-ancestors 'none', and the style page never ships.
   const SIZES = [[2000, 1064], [1600, 1000], [1280, 720], [1000, 900], [2560, 1440]];
-  // The panel's gap is --space-4 (the CSS below), read from tokens.css so the frames' scale matches it.
+  // The panel's gap is --space-3 (the CSS below), read from tokens.css so the frames' scale matches it.
   const GAP = size("--space-3").n;
 
   let id = $state<string | null>(null);

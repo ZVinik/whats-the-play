@@ -1395,7 +1395,7 @@
     translate: 0 calc(var(--hand) * 680 / 488 * -0.38 - 0.4rem);
   }
 
-  /* The strip holds a one-line hint (28.2px) between 6px paddings, but the hint is empty at priority, at the end and mid-run.
+  /* The strip holds a one-line hint (28.2px) between --space-1 paddings, but the hint is empty at priority, at the end and mid-run.
      Without the reserved height the two halves would jump 28px whenever an attackers or choice prompt appeared. */
   .centre {
     position: relative;
