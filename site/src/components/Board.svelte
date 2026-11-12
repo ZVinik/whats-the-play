@@ -949,7 +949,7 @@
     height: calc(var(--stack-w) * 680 / 488);
   }
   .lane-kind {
-    font-size: 11px;
+    font-size: var(--text-caption);
     line-height: 13px;
     font-weight: 600;
     text-align: center;
@@ -962,7 +962,7 @@
     line-clamp: 3;
     overflow: hidden;
     max-width: 100%;
-    font-size: 11px;
+    font-size: var(--text-caption);
     line-height: 13px;
     text-align: center;
     overflow-wrap: anywhere;
@@ -1479,7 +1479,7 @@
   }
   .label {
     color: var(--board-label);
-    font-size: 10.5px;
+    font-size: var(--text-label);
   }
   .library,
   .pile {
@@ -1504,7 +1504,7 @@
     border-radius: 99px;
     background: var(--shadow);
     color: var(--board-count-ink);
-    font-size: 11px;
+    font-size: var(--text-caption);
   }
   .pile {
     display: block;
@@ -1541,7 +1541,7 @@
     display: block;
     padding: 4px;
     color: var(--board-name-ink);
-    font-size: 10px;
+    font-size: var(--text-mark);
     text-align: left;
   }
   .zone-list {
@@ -1566,7 +1566,7 @@
     gap: 12px;
   }
   .zone-head strong {
-    font: 700 17px/1.2 var(--display);
+    font: 700 var(--text-zone)/1.2 var(--display);
   }
   .zone-cards {
     display: flex;
@@ -1619,7 +1619,7 @@
     padding: 6px 10px;
     border-radius: 8px;
     background: var(--board-shade);
-    font-size: 12px;
+    font-size: var(--text-meta);
     list-style: none;
   }
   /* A long trigger's text would wrap to a third line and grow the middle row between frames (a stacked split board at a
@@ -1656,7 +1656,7 @@
     z-index: 61;
     translate: -50% -50%;
     padding: 14px 34px 12px;
-    font-size: 2rem;
+    font-size: var(--text-banner);
     animation: pulse 1.4s ease-in-out infinite;
   }
   @keyframes pulse {

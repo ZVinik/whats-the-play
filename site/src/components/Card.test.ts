@@ -106,7 +106,7 @@ describe("Card in a compact board", () => {
 
   it("keeps a named px floor for its badges", () => {
     const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
-    expect(style).toMatch(/--mark-text:\s*11px/);
+    expect(style).toMatch(/--mark-text:\s*var\(--text-badge\)/);
     expect(style).toMatch(/\.compact\s+\.mark\s*\{[^}]*font-size:\s*var\(--mark-text\)/);
   });
 });

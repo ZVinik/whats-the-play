@@ -16,7 +16,7 @@
 
   // Which CSS property a token's sample shows it through; colours and gradients are the default.
   const kindOf = (t: TokenLine) =>
-    t.name.startsWith("--text-") ? "text"
+    t.name.startsWith("--text-") || t.group === "Type scale" ? "text"
     : t.name.startsWith("--radius-") ? "radius"
     : t.name === "--font-ui" || t.name === "--display" ? "font"
     : t.name === "--card-max" ? "width"

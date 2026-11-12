@@ -340,7 +340,7 @@
   .note {
     margin-top: 4px;
     color: var(--muted);
-    font-size: 10.5px;
+    font-size: var(--text-label);
   }
   .cols {
     display: grid;

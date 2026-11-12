@@ -50,6 +50,25 @@ describe("design tokens", () => {
     expect(bad.map(([path]) => path)).toEqual([]);
   });
 
+  // Type sizes are roles too (--text-*), which read the base steps (--type-*) in tokens.css. `em` and calc(var(--w) …) sizes are
+  // card geometry: they scale with the card, so they stay. A custom property named *-text or *-size is a size in disguise.
+  const SIZE_DECL = /(?:^|[;{\s])(?:font-size|font|--[\w-]*-(?:text|size))\s*:\s*([^;}]*)/g;
+  const rawSizes = (path: string, text: string) =>
+    [...(path.endsWith(".svelte") ? styles(comments(text)) : comments(text)).matchAll(SIZE_DECL)].filter((m) => /[\d.](px|rem)\b/.test(m[1])).length;
+
+  it("counts raw font sizes and lets em, var() and calc(var(--w)) pass", () => {
+    expect(rawSizes("x.css", ".a { font: 700 17px/1.2 var(--display); --mark-text: 11px; font-size: 0.68rem; }")).toBe(3);
+    expect(rawSizes("x.css", ".a { font: 700 2em/1.15 var(--display); font-size: var(--text-meta); font-size: calc(var(--w) * 0.12); }")).toBe(0);
+  });
+
+  it("no raw font sizes outside tokens.css", () => {
+    expect(files.filter(([path, text]) => !path.endsWith("tokens.css") && rawSizes(path, text)).map(([path]) => path)).toEqual([]);
+  });
+
+  it("only roles read the type steps", () => {
+    expect(files.filter(([path, text]) => !path.endsWith("tokens.css") && text.includes("var(--type-")).map(([path]) => path)).toEqual([]);
+  });
+
   // Colours set from code (an Element.animate keyframe) never reach a stylesheet, so a palette swap would miss them.
   it("no raw colours in scripts", () => {
     const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "$1");
