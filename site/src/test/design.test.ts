@@ -153,15 +153,7 @@ describe("design tokens", () => {
   // Spacing is a token too (--space-*), so one edit moves a gap everywhere. Counts only go down: a task that tokenises some
   // lowers its file's number, and plan 5e empties the map. `em` is card geometry (it scales with the card's font), not spacing.
   const SPACING_PENDING: Record<string, number> = {
-    "/src/App.svelte": 6,
-    "/src/app.css": 17,
     "/components/Board.svelte": 36,
-    "/components/Branches.svelte": 4,
-    "/components/Card.svelte": 5,
-    "/components/Comparison.svelte": 3,
-    "/components/Credits.svelte": 3,
-    "/components/Reveal.svelte": 7,
-    "/style/StylePage.svelte": 5,
   };
   // A file's gap, margin and padding declarations with a px or rem length anywhere in the value, calc() included.
   const SPACING_DECL = /(?:^|[;{\s])(?:gap|row-gap|column-gap|margin[\w-]*|padding[\w-]*)\s*:\s*([^;}]*)/g;

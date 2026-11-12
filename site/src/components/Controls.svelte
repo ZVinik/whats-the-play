@@ -61,7 +61,7 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2);
   }
   /* Layout rules: "The play screen's actions have fixed places." The hidden twin of Lock in now: same pieces and text inside the same divider, so same
      width, and the bar's controls do not slide when the button leaves at the end step. A span, so it is no second Lock in. */
@@ -70,7 +70,7 @@
   }
   .confirm {
     position: absolute;
-    top: calc(100% + var(--space-3));
+    top: calc(100% + var(--space-2));
     right: 0;
     z-index: 80;
     width: 22rem;
@@ -81,6 +81,6 @@
   }
   .row {
     display: flex;
-    gap: var(--space-3);
+    gap: var(--space-2);
   }
 </style>

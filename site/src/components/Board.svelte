@@ -988,7 +988,7 @@
     --pile: clamp(var(--pile-min), calc(var(--pile-fill) * (var(--room) + var(--topbar)) / 100), var(--pile-max));
     grid-template-columns: minmax(0, 1fr) max(var(--rail-min), calc(3 * var(--pile) + 16px));
     gap: 0 12px;
-    padding: var(--space-2) 14px var(--space-3);
+    padding: var(--space-1) 14px var(--space-2);
     border-radius: 14px;
     background:
       radial-gradient(ellipse 125% 95% at 50% 50%, transparent 52%, var(--board-vignette) 100%),
@@ -1018,7 +1018,7 @@
      which rounds. Rounding the box too keeps the card width, so every row's height, the same across a split. Play has
      no --box and a whole-pixel --width: unchanged. */
   .side {
-    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), round(var(--box, var(--width)), 1px)) / var(--cols)), calc((var(--room) - var(--chrome, 0px) - (var(--space-2) + var(--space-3) + var(--space-2) * 2 + 28.4px + 2px * 4) - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
+    --w: max(var(--card-min), min(var(--card-max), calc(min(var(--width), round(var(--box, var(--width)), 1px)) / var(--cols)), calc((var(--room) - var(--chrome, 0px) - (var(--space-1) + var(--space-2) + var(--space-1) * 2 + 28.4px + var(--space-0) * 4) - var(--hand-row)) / (var(--rows-you) + var(--rows-opp)))));
     --gap: calc(var(--w) * 0.14);
     --wfield: var(--w);
     display: flex;
@@ -1402,7 +1402,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: var(--space-2) 0;
+    padding: var(--space-1) 0;
     min-height: 40.2px;
   }
   .centre::before {
@@ -1451,7 +1451,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding-top: var(--space-2);
+    padding-top: var(--space-1);
   }
   /* Never taller than the room the piles leave (min-height 0), so a deep stack overhangs the piles below rather than
      moving them. min-height alone doesn't do that: the rail sits in an auto-height grid row, so the stack's own height
@@ -1590,7 +1590,7 @@
      and the rail's top paddings, 7rem for the rest, and 2.79 piles). The 7rem stays literal: the rail's three 10px gaps, the zones' 2px gaps and
      10.5px labels, and room for the stack's text, tuned together. Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
   .stack-cards {
-    --w: min(calc(var(--pile) * 2.4), calc((var(--room) - var(--chrome, 0px) - var(--action-box) - (var(--space-2) + var(--space-3) + var(--space-2)) - 7rem - var(--pile) * 2.79) / 1.56));
+    --w: min(calc(var(--pile) * 2.4), calc((var(--room) - var(--chrome, 0px) - var(--action-box) - (var(--space-1) + var(--space-2) + var(--space-1)) - 7rem - var(--pile) * 2.79) / 1.56));
     --h: calc(var(--w) * 680 / 488);
     --step: calc(var(--w) * 0.165);
     position: relative;

@@ -206,8 +206,8 @@
     flex: none;
     flex-wrap: wrap;
     justify-content: center;
-    gap: var(--space-1) var(--space-3);
-    padding: var(--space-3) var(--space-2) var(--space-1);
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-2) var(--space-2) var(--space-1);
     color: var(--ink-soft);
     font-size: var(--text-meta);
     white-space: nowrap;
@@ -217,7 +217,7 @@
     display: inline-block;
     width: 8px;
     height: 3px;
-    margin-right: 3px;
+    margin-right: var(--space-1);
     border-radius: 2px;
     background: var(--c);
     vertical-align: middle;
@@ -234,7 +234,7 @@
   .scroller {
     flex: 1;
     min-height: 0;
-    padding: 8px 0;
+    padding: var(--space-2) 0;
     overflow-y: auto;
   }
   svg {
@@ -338,13 +338,13 @@
     margin-bottom: 0;
   }
   .note {
-    margin-top: 4px;
+    margin-top: var(--space-1);
     color: var(--muted);
     font-size: var(--text-label);
   }
   .cols {
     display: grid;
     grid-template-columns: auto auto;
-    column-gap: 14px;
+    column-gap: var(--space-4);
   }
 </style>

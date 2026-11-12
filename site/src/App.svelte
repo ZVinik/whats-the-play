@@ -86,7 +86,7 @@
      list keeps its own (.list). */
   main {
     margin: 0 auto;
-    padding: 8px 20px 24px;
+    padding: var(--space-2) var(--space-5) var(--space-5);
   }
   /* Layout rules: "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum" */
   main.puzzle {
@@ -99,20 +99,20 @@
   }
   /* The title is rendered here and, on a puzzle, inside Board's or the Reveal's top bar: :global reaches it in both. */
   main :global(h1) {
-    margin: 0 12px 0 0;
+    margin: 0 var(--space-3) 0 0;
   }
   .list {
     max-width: 52rem;
-    margin: 24px auto 0;
+    margin: var(--space-5) auto 0;
   }
   .list h2 {
-    margin: 0 0 4px;
+    margin: 0 0 var(--space-1);
   }
   ul {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-    gap: 10px;
-    margin: 18px 0 0;
+    gap: var(--space-3);
+    margin: var(--space-4) 0 0;
     padding: 0;
     list-style: none;
   }

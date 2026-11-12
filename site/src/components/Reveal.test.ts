@@ -490,7 +490,7 @@ describe("Reveal, the score in the top bar", () => {
     expect(bar.querySelector(".trail")!.contains(bar.querySelector(".none"))).toBe(true);
     expect(rule(".lead")).toMatch(/grid-column:\s*1/);
     expect(rule(".trail")).toMatch(/grid-column:\s*3/);
-    expect(rule(".lead") + rule(".trail")).not.toMatch(/row-gap|gap:\s*var\(--space-3\) /);
+    expect(rule(".lead") + rule(".trail")).not.toMatch(/row-gap|gap:\s*var\(--space-2\) /);
   });
 
   it("the bar's rule keeps the height and draws the line inside it", () => {

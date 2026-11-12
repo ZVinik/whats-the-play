@@ -214,11 +214,11 @@
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-auto-flow: column;
     align-items: center;
-    gap: var(--space-3) var(--space-4);
+    gap: var(--space-2) var(--space-3);
     height: calc(var(--topbar) - 12px);
     box-sizing: border-box;
     border-bottom: 1px solid var(--line);
-    margin-bottom: 4px;
+    margin-bottom: var(--space-1);
   }
   /* Layout rules: "The Reveal's score sits in its top bar." The score is the middle column, so it sits on the bar's centre line
      whatever the two sides hold; the title and crumb are the left column, the pill and the controls the right. The score and the
@@ -230,7 +230,7 @@
     display: flex;
     align-items: center;
     flex-wrap: nowrap;
-    column-gap: var(--space-4);
+    column-gap: var(--space-3);
     min-width: 0;
   }
   .lead {
@@ -264,14 +264,14 @@
   .controls {
     display: flex;
     flex: none;
-    gap: var(--space-3);
+    gap: var(--space-2);
   }
   /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" The same
      two columns as Board's .arena: the boards, then the side column where play has its log. */
   .stage {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--side-col);
-    gap: 12px;
+    gap: var(--space-3);
     align-items: start;
     /* The head and the captions sit above a board, so its table fits the window under them: Board takes --chrome off the
        window's height (the table's min-height and the card width's height cap), so the hand row shows whole. The graph's
@@ -281,7 +281,7 @@
   .boards {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: var(--space-3);
     min-width: 0;
   }
   .boards.split:not(.stacked) {
@@ -294,9 +294,9 @@
   .board-head {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     height: 1.75rem;
-    margin-bottom: 4px;
+    margin-bottom: var(--space-1);
     overflow: hidden;
     white-space: nowrap;
   }
@@ -316,7 +316,7 @@
   /* Layout rules: "Layout holds still." Two lines, empty or not. */
   .captions {
     height: 34px;
-    margin: 0 0 4px;
+    margin: 0 0 var(--space-1);
     padding: 0;
     overflow: hidden;
     line-height: 17px;
@@ -334,7 +334,7 @@
     contain: size;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--space-3);
     min-width: 0;
   }
   /* The branch graph's box: the heading, then a panel holding the legend and the scroller; the box itself never scrolls or resizes. */

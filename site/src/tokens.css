@@ -223,13 +223,15 @@
   --radius-pill: 99px; /* pills and fully rounded chips */
 
   /* Spacing */
-  /* Plan 5e sets the real scale; these match today's common gaps, so adopting them moves nothing. Gap, margin and padding use
-     them (design.test.ts counts the raw ones still left), and a size that sums paddings reads them by name. */
-  --space-1: 4px; /* the tightest step: the secondary group's left margin and the confirm's paragraph gap */
-  --space-2: 6px; /* the table's top padding, the centre line's vertical padding and the rail's top padding (Board's size sums also read it), and the secondary group's gap */
-  --space-3: 8px; /* the table's bottom padding (Board's size sums also read it), and the top bar controls' gap and the confirm's gaps */
-  --space-4: 12px; /* the secondary group's divider padding, and the style page's sizing panel gap (its frame scale also reads it) */
-  --space-5: 16px; /* the largest step: the style page's board sample gap and padding */
+  /* Gap, margin and padding use these steps (design.test.ts counts the raw ones still left), and a size that sums paddings reads
+     them by name. A raw value goes to its nearest step. */
+  --space-0: 2px; /* the hairline step: the board's back-row paddings, card badge gaps and the thinnest chip padding */
+  --space-1: 4px; /* the tight step: small gaps between a label and its line, and a card's inner padding */
+  --space-2: 8px; /* the small step: pill and button padding, the table's bottom padding and the top bar controls' gap */
+  --space-3: 12px; /* the medium step: gaps between groups, wide pill padding and the style page's sizing panel gap (its frame scale also reads it) */
+  --space-4: 16px; /* the large step: panel padding and the gaps between blocks */
+  --space-5: 24px; /* the section step: page padding and the gaps between page sections */
+  --space-6: 32px; /* the largest step: the footer's top margin and the style page's section spacing */
 
   /* Board sizing */
   /* Every board and card size lives here; Reveal's TS reads these numbers (lib/tokens.ts) and the style page's sizing panel shows

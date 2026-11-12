@@ -7,7 +7,7 @@
   // and the deployed site send frame-ancestors 'none', and the style page never ships.
   const SIZES = [[2000, 1064], [1600, 1000], [1280, 720], [1000, 900], [2560, 1440]];
   // The panel's gap is --space-4 (the CSS below), read from tokens.css so the frames' scale matches it.
-  const GAP = size("--space-4").n;
+  const GAP = size("--space-3").n;
 
   let id = $state<string | null>(null);
   let failed = $state(false);
@@ -66,7 +66,7 @@
 </div>
 
 <style>
-  .sizing { display: flex; gap: var(--space-4); align-items: flex-start; }
+  .sizing { display: flex; gap: var(--space-3); align-items: flex-start; }
   figure { margin: 0; }
   /* A scaled iframe still takes its full w×h of layout, so the box holds the scaled size. */
   .box { overflow: hidden; border: 1px solid var(--line-strong); }

@@ -260,9 +260,9 @@
   .loading {
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: var(--space-0);
     height: 100%;
-    padding: 0.35rem;
+    padding: var(--space-1);
     border: 2px solid var(--card-text-edge);
     border-radius: inherit;
     background: var(--card-text-bg);
@@ -280,7 +280,7 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 2px;
+    gap: var(--space-0);
     overflow: hidden;
     pointer-events: none;
   }
@@ -290,7 +290,7 @@
   }
   .mark {
     max-width: 100%;
-    padding: 0 4px;
+    padding: 0 var(--space-1);
     border-radius: 8px;
     background: var(--shadow);
     color: var(--card-mark-ink);
@@ -319,7 +319,7 @@
     left: -7px;
     top: -9px;
     z-index: 2;
-    padding: 1px 6px 0;
+    padding: 0 var(--space-1) 0;
     border: 1px solid var(--board-highlight);
     border-radius: 99px;
     background: var(--card-count-bg);
