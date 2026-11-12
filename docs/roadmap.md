@@ -141,6 +141,7 @@ Plan 3 is split four ways. Each detailed plan is written just before it starts, 
 - [ ] **One extra spell costs several rows** (plan 5c's Limited review; user, 2026-11-11): on HOB-001, casting Celebrate the Mountain-king adds three Only you rows (the cast, its trigger order, the trigger's choices), so 1 of 5. Fold a one-sided spell's own trigger rows into the spell's row. A grading change.
 - [ ] **A test pins the play screen's rail and centre-line placements** (carried from plan 5b to 5c, which didn't touch the play screen): today only fit, stability and the screenshots check them.
 - [ ] **Idea: the Reveal's timeline along the bottom of the boards** (a designer's mockup, plan 5c's joint review, 2026-11-11): a horizontal scrubber with phase marks and a one-line "You cast … | Expert cast …" readout. It reverses the 2026-11-09 ruling (the graph right of the boards at every size), loses the split and merge lanes, takes height from the cards, and needs its own design first.
+- [ ] **A stack row hard to read under the preview** (plan 5e's Limited review, 2026-11-11): in 5d's mid-combat shot (docs/mockups/5d-palette/mid-combat.png), the row "Triggered ability: Bilbo… (yours)" is nearly invisible, dark on dark. Check it on a live puzzle first.
 - [ ] **A homepage with "today's puzzle":** a product decision (cadence, running out, which set) before any UI.
 
 ### From plan 4b-2's joint review (user, 2026-11-06: roadmap, not now)
