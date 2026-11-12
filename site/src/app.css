@@ -64,16 +64,19 @@ button {
   white-space: nowrap;
 }
 
+/* A button is plain text; its hover fill is the only box it ever shows. The padding keeps the hit target at 24px or more (WCAG 2.5.8). */
 .btn {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line-strong);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--raised);
+  background: none;
+  color: var(--quiet-ink);
   font-size: var(--text-control);
   cursor: pointer;
 }
 .btn:hover:not(:disabled) {
   background: var(--raised-hover);
+  color: var(--quiet-hover);
 }
 .btn:disabled {
   color: var(--disabled-ink);
@@ -85,7 +88,7 @@ button {
   padding: var(--space-1) var(--space-3);
 }
 
-/* A row of related secondary buttons, set apart from the buttons before it by a divider and drawn quieter than them. */
+/* A row of related secondary buttons, set apart from the buttons before it by a divider. */
 .btn-group {
   display: flex;
   align-items: center;
@@ -93,20 +96,6 @@ button {
   margin-left: var(--space-1);
   padding-left: var(--space-3);
   border-left: 1px solid var(--line-strong);
-}
-.btn-group .btn {
-  border-color: var(--line);
-  background: none;
-  color: var(--muted);
-}
-.btn-group select.btn {
-  background: var(--bg);
-}
-.btn-group .btn:hover:not(:disabled) {
-  background: var(--raised-hover);
-}
-.btn-group .btn:disabled {
-  color: var(--disabled-ink);
 }
 
 /* The primary action in the display face: Arena's phase button and the end-of-turn Lock in. Size and position stay with
@@ -139,11 +128,9 @@ button {
   cursor: default;
 }
 
-/* A button that is only text (No attack). Disabled, it keeps its brightness: it is a sub-action beside a dimmed one. */
+/* A button that is only underlined text (Lock in now). It takes no hover fill, so it never looks like a cheap action. */
 .btn.quiet {
-  padding: var(--space-0);
-  border: 0;
-  background: none;
+  padding: var(--space-1) var(--space-0);
   color: var(--quiet-ink);
   text-decoration: underline var(--quiet-line);
   text-underline-offset: 3px;
@@ -153,9 +140,22 @@ button {
   color: var(--quiet-hover);
 }
 
+/* An outlined alternative to the first option (the confirm dialog's Go back): an ink hairline pill. On the board see .table .btn.alt. */
+.btn.alt {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+}
+.btn.alt:disabled {
+  border-color: var(--line-strong);
+  color: var(--disabled-ink);
+}
+
 /* A pile's name over its number, in the split board's lane; its ink and hover come from the .table rules below, diff marks a count unlike the other board's. */
 .btn.count {
   padding: var(--space-0) var(--space-1);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   font-size: var(--text-caption);
   line-height: 13px;
@@ -171,17 +171,19 @@ button {
   outline-color: var(--board-focus);
 }
 .table .btn {
-  border-color: var(--board-quiet-line);
-  background: var(--board-raised);
-  color: var(--board-text);
+  background: none;
+  color: var(--board-quiet-ink);
 }
 .table .btn:hover:not(:disabled) {
   background: var(--board-hover);
+  color: var(--board-text);
 }
 .table .btn:disabled {
   color: var(--board-disabled-ink);
 }
 .table .btn.count {
+  border-color: var(--board-quiet-line);
+  background: var(--board-raised);
   color: var(--count-ink);
 }
 .table .btn.count.diff {
@@ -193,14 +195,27 @@ button {
   background: var(--count-hover);
 }
 .table .btn.quiet {
-  border: 0;
-  background: none;
   color: var(--board-quiet-ink);
   text-decoration-color: var(--board-quiet-line);
 }
 .table .btn.quiet:hover:not(:disabled) {
   background: none;
   color: var(--board-text);
+}
+/* The alternative to the primary action (No attack): an outlined pill in full ink, second to Attack's filled red. After .table .btn,
+   which it ties; disabled, ink and hairline both dim. */
+.table .btn.alt {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--board-text);
+  border-radius: var(--radius-pill);
+  color: var(--board-text);
+}
+.table .btn.alt:hover:not(:disabled) {
+  background: var(--board-hover);
+}
+.table .btn.alt:disabled {
+  border-color: var(--board-quiet-line);
+  color: var(--board-disabled-ink);
 }
 .table .pill {
   background: var(--board-raised);

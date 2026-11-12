@@ -48,7 +48,7 @@
     <div class="confirm popover" role="alertdialog" aria-label="Going back">
       {#each pending.lines as line}<p>{line}</p>{/each}
       <div class="row">
-        <button type="button" class="btn" onclick={() => { onstop(); walk = pending!.go(walk); pending = null; }}>Go back</button>
+        <button type="button" class="btn alt" onclick={() => { onstop(); walk = pending!.go(walk); pending = null; }}>Go back</button>
         <button type="button" class="btn" onclick={() => (pending = null)}>Cancel</button>
       </div>
     </div>

@@ -2,7 +2,7 @@
 
 How the site looks, and where to change it. Values (colours, sizes) live only in `site/src/tokens.css` and show on the style page, so this guide names things and never copies a value.
 
-This guide states the rules as they are now, each with a short reason where the reason stops someone undoing it. It keeps no dated rulings: how a rule came about lives in git, the plan and spec docs, and the PRs. The few dated rulings still below belong to plan 5e, which rewrites them into current rules; by the end of plan 5 none are left.
+This guide states the rules as they are now, each with a short reason where the reason stops someone undoing it. It keeps no dated rulings: how a rule came about lives in git, the plan and spec docs, and the PRs. Every ruling below is a current rule.
 
 ## How to change a thing
 
@@ -59,8 +59,8 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn sm
 
 | Piece | Use it for | Modifiers and states |
 |---|---|---|
-| `.btn` | any ordinary button | `.small` for a popover header, `.quiet` text-only, `.count` a lane pile (`.diff` when its count differs); hover, disabled, focus |
-| `.btn-group` | a row of related secondary buttons, after the buttons they follow (the top bar's Reset, Skip, Speed, and Lock in now after its own divider) | its `.btn`s draw quieter; the divider and gap are tokens; hover, disabled |
+| `.btn` | any ordinary button: plain text with no box, its soft hover fill the only box it shows; the padding keeps the hit target at least 24px tall | `.small` for a popover header, `.quiet` underlined text with no hover fill, `.alt` an outlined pill for the alternative to the first option (No attack beside Attack, the confirm dialog's Go back), `.count` a lane pile that keeps its own border and fill (`.diff` when its count differs); hover, disabled, focus. A `select.btn` keeps its native arrow |
+| `.btn-group` | a row of related secondary buttons, after the buttons they follow (the top bar's Reset, Skip, Speed, and Lock in now after its own divider) | the divider and gap are tokens; its buttons are ordinary `.btn`s |
 | `.btn-go` | the one primary action: the phase button, end-of-turn Lock in | `.attack` red variant; hover, disabled |
 | `.crumb` | the puzzle's place in a top bar (`HOB-003 · Turn 5, your turn`), after the site title | muted plain text with a divider on its left; no modifiers |
 | `.pill` | a small tag | `.outline` beside a heading |
@@ -93,8 +93,6 @@ Design rules, for anyone changing the site's look.
 - Red means an error or a card that cannot be chosen (`--card-bad`), an attack or damage (`--atk`, `--card-hurt-fill`, `--card-hit`). Crimson (`--card-bad`) leans magenta and is never an attack red; the lighter coral tints (`--attack-ring`, `--board-chevron`) stay in the attacker family. Nothing else is red.
 - Every interactive piece has a visible focus ring.
 - No raw colours, inline styles or HTML sinks in components.
-
-Plan 5 (2026-11-10) is design only: no logic changes, nothing in `site/src/lib/`. That is a rule for that plan, not for the system.
 
 ### Layout rules
 

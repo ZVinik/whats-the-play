@@ -790,7 +790,7 @@
             <button type="button" class="go-btn btn-go" disabled={!run.paused} onclick={() => advance()}>{run.paused ? `Continue${upNext ? ` to ${upNext}` : ""}` : "Playing…"}</button>
           {:else if node.kind === "attackers"}
             <button type="button" class="go-btn btn-go attack" disabled={!selected.length || !attack} onclick={() => attack && take(attack)}>Attack</button>
-            <button type="button" class="sub btn quiet" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
+            <button type="button" class="sub btn alt" disabled={!noAttack} onclick={() => noAttack && take(noAttack)}>No attack</button>
           {:else if pass}
             <button type="button" class="go-btn btn-go" onclick={() => take(pass)}>{describe(pass, node, puzzle)}</button>
           {/if}

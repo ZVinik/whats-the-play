@@ -99,6 +99,7 @@
       <button class="btn">Rest</button><button class="btn" disabled>Disabled</button>
       <button class="btn small">small</button><button class="btn small" disabled>small disabled</button>
       <button class="btn quiet">quiet</button><button class="btn quiet" disabled>quiet disabled</button>
+      <button class="btn alt">alt</button><button class="btn alt" disabled>alt disabled</button>
     </div>
 
     <h3 class="h-section">Secondary group (.btn-group)</h3>
@@ -166,6 +167,7 @@
       <div class="row">
         <button class="btn">Rest</button><button class="btn" disabled>Disabled</button>
         <button class="btn quiet">quiet</button><button class="btn quiet" disabled>quiet disabled</button>
+        <button class="btn alt">alt</button><button class="btn alt" disabled>alt disabled</button>
         <button class="btn count">Library<br />30</button><button class="btn count diff">Library<br />29</button><button class="btn count" disabled>Disabled<br />0</button>
       </div>
       <div class="row">
