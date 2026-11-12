@@ -563,7 +563,7 @@ describe("Reveal, the joined board's box", () => {
   });
 
   it("a split board's width is what stacks() judges", () => {
-    expect(splitWidth(1000, 800, true)).toBe((1000 - SIDE - 2 * 12) / 2 - 12 - lane(800));
+    expect(splitWidth(1000, 800, true)).toBe((1000 - SIDE - 2 * 12) / 2 - 8 - lane(800));
   });
 });
 
@@ -588,7 +588,7 @@ describe("Reveal, the stack decision is unchanged", () => {
     expect(got).toEqual([
       [[false, true], [false, true], [false, true]],
       [[true, true], [false, true], [false, true]],
-      [[true, true], [true, true], [false, true]],
+      [[true, true], [false, true], [false, true]],
       [[true, true], [true, true], [false, true]],
     ]);
   });

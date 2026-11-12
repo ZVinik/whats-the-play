@@ -150,18 +150,13 @@ describe("design tokens", () => {
     expect(files.filter(([, text]) => text.includes("play-max")).map(([path]) => path)).toEqual([]);
   });
 
-  // Spacing is a token too (--space-*), so one edit moves a gap everywhere. Counts only go down: a task that tokenises some
-  // lowers its file's number, and plan 5e empties the map. `em` is card geometry (it scales with the card's font), not spacing.
-  const SPACING_PENDING: Record<string, number> = {
-    "/components/Board.svelte": 36,
-  };
+  // Spacing is a token too (--space-*), so one edit moves a gap everywhere. `em` is card geometry (it scales with the card's font), not spacing.
   // A file's gap, margin and padding declarations with a px or rem length anywhere in the value, calc() included.
   const SPACING_DECL = /(?:^|[;{\s])(?:gap|row-gap|column-gap|margin[\w-]*|padding[\w-]*)\s*:\s*([^;}]*)/g;
   const rawSpacing = (path: string, text: string) =>
     [...(path.endsWith(".svelte") ? styles(comments(text)) : comments(text)).matchAll(SPACING_DECL)].filter((m) => /[\d.](px|rem)\b/.test(m[1])).length;
   const spacingCounts = () =>
     Object.fromEntries(files.flatMap(([path, text]) => (path.endsWith("tokens.css") ? [] : [[path, rawSpacing(path, text)] as const])).filter(([, n]) => n));
-  const pending = (path: string) => Object.entries(SPACING_PENDING).find(([suffix]) => path.endsWith(suffix))?.[1] ?? 0;
 
   it("counts raw spacing, calc() included, and lets em and var() pass", () => {
     expect(rawSpacing("x.css", ".a { gap: 12px; margin: 0 auto; padding: calc(var(--space-3) + 2px) 0; }")).toBe(2);
@@ -169,15 +164,14 @@ describe("design tokens", () => {
     expect(rawSpacing("x.svelte", '<p style:gap="4px"></p><style>\n.a { margin-top: 1rem }\n</style>')).toBe(1);
   });
 
-  it("raw spacing per file never exceeds SPACING_PENDING", () => {
-    expect(Object.entries(spacingCounts()).filter(([path, n]) => n > pending(path))).toEqual([]);
+  it("no raw spacing outside tokens.css", () => {
+    expect(spacingCounts()).toEqual({});
   });
 
-  it("SPACING_PENDING counts are exact", () => {
-    const counts = spacingCounts();
-    const count = (suffix: string) => Object.entries(counts).find(([path]) => path.endsWith(suffix))?.[1] ?? 0;
-    expect(Object.fromEntries(Object.keys(SPACING_PENDING).map((suffix) => [suffix, count(suffix)]))).toEqual(SPACING_PENDING);
-    expect(Object.values(SPACING_PENDING)).not.toContain(0);
+  // Reveal's stacked-or-side-by-side choice mirrors Board's paddings and gaps; reading them from the tokens keeps the two in step.
+  it("Reveal's script holds no spacing numbers", () => {
+    const script = files.find(([path]) => path.endsWith("/Reveal.svelte"))![1].split("</script>")[0];
+    for (const lit of ["= 12", "2 * 14", "2 * 6", "+ 16)", "+ 12", "+ 8"]) expect(script).not.toContain(lit);
   });
 
   // A token's name says what it is; the comment says what it is for, so a later palette change knows what it touches.

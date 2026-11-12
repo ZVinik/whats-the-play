@@ -831,11 +831,11 @@
   .topbar {
     display: flex;
     align-items: center;
-    gap: 6px 14px;
+    gap: var(--space-1) var(--space-3);
     height: calc(var(--topbar) - 12px);
     box-sizing: border-box;
     border-bottom: 1px solid var(--line);
-    margin-bottom: 4px;
+    margin-bottom: var(--space-1);
   }
   /* global: the title and the controls come from other components, which this component's scoped class can't reach. */
   .topbar > :global(:not(.notice)) {
@@ -857,7 +857,7 @@
     position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--side-col);
-    gap: 12px;
+    gap: var(--space-3);
     align-items: start;
   }
   /* Display mode has no log, so the table takes its column. */
@@ -866,14 +866,14 @@
   }
   /* A split Reveal board has no rail. A lane of fixed width at its right edge mirrors play's rail: the opponent's piles at the
      top, the stack, yours at the bottom, all from the window alone. Its width is the stack card's or the buttons' (COUNT_W),
-     whichever is wider: Reveal's TS mirrors it (`lane`) with the 8px gap and the 6px side padding. Change them together. */
+     whichever is wider: Reveal's TS mirrors it (`lane`) with the --space-2 gap and the --space-1 side padding (SPLIT_PAD). Change them together. */
   .compact .table {
     --pile: clamp(var(--split-pile-min), calc(var(--split-pile-fill) * (var(--room) + var(--topbar)) / 100), var(--split-pile-max));
     --stack-w: calc(var(--pile) * 0.9);
     --lane: max(var(--stack-w), var(--count-w));
     grid-template-columns: minmax(0, 1fr) var(--lane);
-    gap: 0 8px;
-    padding: 6px 6px 8px;
+    gap: 0 var(--space-2);
+    padding: var(--space-1) var(--space-1) var(--space-2);
     /* No slack to share: the cards are about 0.6 of play's, so the window-tall table would leave the rows (in card
        widths, from `fit`) room that played out as a gap in each half. The table is as tall as its rows, which only grow
        over the puzzle, so it still holds still. */
@@ -884,7 +884,7 @@
     flex: none;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-1);
   }
   /* The look is .btn.count; two lines, label over number, is the layout. */
   .count {
@@ -915,14 +915,14 @@
     contain: size;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-1);
   }
   .lane-stack {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-1);
     overflow-y: auto;
     scrollbar-width: thin;
   }
@@ -939,7 +939,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: var(--space-0);
   }
   .lane .stack-card {
     position: relative;
@@ -986,9 +986,9 @@
     display: grid;
     /* The piles take their size from the window, like your hand, so the rail is three of them wide. */
     --pile: clamp(var(--pile-min), calc(var(--pile-fill) * (var(--room) + var(--topbar)) / 100), var(--pile-max));
-    grid-template-columns: minmax(0, 1fr) max(var(--rail-min), calc(3 * var(--pile) + 16px));
-    gap: 0 12px;
-    padding: var(--space-1) 14px var(--space-2);
+    grid-template-columns: minmax(0, 1fr) max(var(--rail-min), calc(3 * var(--pile) + var(--space-4)));
+    gap: 0 var(--space-3);
+    padding: var(--space-1) var(--space-3) var(--space-2);
     border-radius: 14px;
     background:
       radial-gradient(ellipse 125% 95% at 50% 50%, transparent 52%, var(--board-vignette) 100%),
@@ -1001,15 +1001,15 @@
   /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest
      row (--cols) and the table above your hand against both sides' rows (--rows-you, --rows-opp), all in card widths
      from `fit`. The fixed term is the table's padding (top and bottom), the centre line's padding and its 28.4px (the
-     hint's line plus 0.2px of slack) and both back rows' padding (2px top and bottom on each of four rows, a literal:
-     the scale has no 2px step). The table's and the centre's paddings are the same tokens as these terms. --card-max
+     hint's line plus 0.2px of slack) and both back rows' padding (--space-0 above and below each, four terms). Each term names
+     the token its padding does, so a change to a padding changes its term in the same edit. --card-max
      only stops a huge window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so
      244px at 2x). Your hand's card width (--hand) comes from the window alone, as in Arena, and its row (--hand-row)
      is the 62% of the card that shows above the table's edge (name, art and type line; the hover preview shows the
      rest), with .bottom's and .hand's padding. */
   .main {
     --hand: clamp(var(--hand-min), calc(var(--hand-fill) * (var(--room) + var(--topbar)) / 100), var(--hand-max));
-    --hand-row: calc(var(--hand) * 680 / 488 * 0.62 + 0.4rem + 4px);
+    --hand-row: calc(var(--hand) * 680 / 488 * 0.62 + var(--space-2) + var(--space-1));
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -1043,12 +1043,12 @@
   .expert.side {
     flex: 1 1 calc(var(--w) * var(--rows-you) + var(--hand-row));
   }
-  /* The hand runs off the table's bottom edge, as in Arena: .bottom reaches over the table's 8px padding to that edge
+  /* The hand runs off the table's bottom edge, as in Arena: .bottom reaches over the table's --space-2 padding to that edge
      and clips what hangs below it, but nothing above, so a hovered card rises clear. */
   .expert .bottom {
     order: 3;
-    height: calc(var(--hand-row) + 8px);
-    margin-bottom: -8px;
+    height: calc(var(--hand-row) + var(--space-2));
+    margin-bottom: calc(-1 * var(--space-2));
     box-sizing: border-box;
     clip-path: inset(-100vh -100vw 0 -100vw);
   }
@@ -1271,7 +1271,7 @@
   /* Both back rows hang their cards from the row's top: yours so the band under them is clear for the facts. */
   .back {
     align-items: flex-start;
-    padding: 2px 0;
+    padding: var(--space-0) 0;
   }
   .front {
     justify-content: center;
@@ -1363,18 +1363,18 @@
   .bottom {
     display: flex;
     justify-content: center;
-    padding-top: 4px;
+    padding-top: var(--space-1);
   }
   /* The hand keeps one card size whatever it holds, so it never resizes as it empties or the board splits (the Reveal's
      half-width boards). What doesn't fit overlaps by a negative margin, as Arena fans a big hand and the opponent's backs
-     do: each card's left strip (its name) still shows and a hovered card rises whole. --m is that margin, 8px at most; the
+     do: each card's left strip (its name) still shows and a hovered card rises whole. --m is that margin, 8px at most (--space-2); the
      row is --width because 100% would be circular on this shrink-to-fit item, and --count includes the cards set apart. */
   .expert .hand {
     --w: var(--hand);
-    --m: min(8px, calc((var(--width) - 0.8rem - var(--count) * var(--hand)) / (var(--count) - 1)));
+    --m: min(8px, calc((var(--width) - var(--space-3) - var(--count) * var(--hand)) / (var(--count) - 1)));
     display: flex;
     justify-content: center;
-    padding: 0.4rem 0 0;
+    padding: var(--space-2) 0 0;
   }
   .hand .fan + .fan {
     margin-left: var(--m);
@@ -1387,12 +1387,12 @@
   }
   /* Set slightly apart, so a card from another zone never reads as one in hand. */
   .hand .fan + .apart {
-    margin-left: calc(var(--m) + 0.8rem);
+    margin-left: calc(var(--m) + var(--space-3));
   }
   /* A hovered hand card rises until all of it shows. */
   .hand .fan:hover {
     z-index: 5;
-    translate: 0 calc(var(--hand) * 680 / 488 * -0.38 - 0.4rem);
+    translate: 0 calc(var(--hand) * 680 / 488 * -0.38 - var(--space-2));
   }
 
   /* The strip holds a one-line hint (28.2px) between --space-1 paddings, but the hint is empty at priority, at the end and mid-run.
@@ -1403,7 +1403,7 @@
     flex-direction: column;
     align-items: center;
     padding: var(--space-1) 0;
-    min-height: 40.2px;
+    min-height: calc(28.2px + var(--space-1) * 2);
   }
   .centre::before {
     content: "";
@@ -1431,7 +1431,7 @@
   /* In combat the fights fill the strip's middle, so the hint moves to its right end, clear of a stepping attacker. */
   .centre.combat {
     align-items: flex-end;
-    padding-right: 1rem;
+    padding-right: var(--space-4);
   }
   /* Layout rules: "The play screen's actions have fixed places." */
   .hint {
@@ -1450,7 +1450,7 @@
   .rail {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--space-2);
     padding-top: var(--space-1);
   }
   /* Never taller than the room the piles leave (min-height 0), so a deep stack overhangs the piles below rather than
@@ -1469,13 +1469,13 @@
     position: relative;
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    gap: var(--space-2);
   }
   .zone {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: var(--space-0);
   }
   .label {
     color: var(--board-label);
@@ -1500,7 +1500,7 @@
     left: 50%;
     bottom: 4px;
     translate: -50% 0;
-    padding: 0 6px;
+    padding: 0 var(--space-1);
     border-radius: 99px;
     background: var(--shadow);
     color: var(--board-count-ink);
@@ -1539,7 +1539,7 @@
   }
   .name {
     display: block;
-    padding: 4px;
+    padding: var(--space-1);
     color: var(--board-name-ink);
     font-size: var(--text-mark);
     text-align: left;
@@ -1563,7 +1563,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 12px;
+    gap: var(--space-3);
   }
   .zone-head strong {
     font: 700 var(--text-zone)/1.2 var(--display);
@@ -1571,9 +1571,9 @@
   .zone-cards {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: var(--space-2);
     max-height: 70vh;
-    padding: 4px;
+    padding: var(--space-1);
     overflow-y: auto;
   }
 
@@ -1581,14 +1581,14 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-1);
   }
   /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
   /* Sized from the piles, as the rail is, so the stack fills most of the rail's width like the preview does, but no
      wider than lets two items and their text (1.56 card widths and about 3.2rem) fit the rail's middle, which is the
      board's height (capped) less a Reveal's --chrome, the paddings and gaps, the phase button and two zones (the action box, the table's
-     and the rail's top paddings, 7rem for the rest, and 2.79 piles). The 7rem stays literal: the rail's three 10px gaps, the zones' 2px gaps and
-     10.5px labels, and room for the stack's text, tuned together. Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
+     and the rail's top paddings, 7rem for the rest, and 2.79 piles). The 7rem stays literal: the rail's three --space-2 gaps, the zones' --space-0 gaps and
+     --text-label (11px) labels, and room for the stack's text, tuned together. Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
   .stack-cards {
     --w: min(calc(var(--pile) * 2.4), calc((var(--room) - var(--chrome, 0px) - var(--action-box) - (var(--space-1) + var(--space-2) + var(--space-1)) - 7rem - var(--pile) * 2.79) / 1.56));
     --h: calc(var(--w) * 680 / 488);
@@ -1616,7 +1616,7 @@
   }
   .stack-text {
     margin: 0;
-    padding: 6px 10px;
+    padding: var(--space-1) var(--space-2);
     border-radius: 8px;
     background: var(--board-shade);
     font-size: var(--text-meta);
@@ -1640,8 +1640,8 @@
     flex-direction: column;
     justify-content: flex-end;
     align-items: stretch;
-    gap: 6px;
-    padding-bottom: 6px;
+    gap: var(--space-2);
+    padding-bottom: var(--space-1);
     /* One height whatever it holds (Continue on three lines, Attack and No attack, Other actions, nothing), so the zones
        above it never move between frames. Its content hangs from the bottom, where the button always sat. */
     height: var(--action-box);
@@ -1655,7 +1655,7 @@
     left: 50%;
     z-index: 61;
     translate: -50% -50%;
-    padding: 14px 34px 12px;
+    padding: var(--space-3) var(--space-6) var(--space-3);
     font-size: var(--text-banner);
     animation: pulse 1.4s ease-in-out infinite;
   }
@@ -1697,27 +1697,27 @@
 
   .log {
     max-height: 80vh;
-    padding: 10px 12px;
+    padding: var(--space-2) var(--space-3);
     font-size: var(--text-log);
     overflow-y: auto;
   }
   .log h2 {
-    margin: 0 0 6px;
+    margin: 0 0 var(--space-1);
   }
   .log ol {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-1);
     margin: 0;
-    padding-left: 1.2rem;
+    padding-left: var(--space-4);
   }
   /* A phase line starts a turn step's run of events, so it reads as a heading, not an event. */
   .log li.heading {
-    margin-top: 4px;
+    margin-top: var(--space-1);
     color: var(--heading);
     font-weight: 700;
     list-style: none;
-    margin-left: -1.2rem;
+    margin-left: calc(-1 * var(--space-4));
   }
 
   /* Upright and whole in the rail's middle, between the piles, as large as that space allows: beside the board, so it
