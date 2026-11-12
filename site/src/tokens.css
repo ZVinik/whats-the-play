@@ -10,10 +10,14 @@
   --base-ivory-4: #ddd5c3; /* third step down from ivory */
   --base-warm-gray: #d8d0bf; /* warm gray for hairlines and quiet fills */
   --base-warm-gray-dark: #bfb5a0; /* darker warm gray for borders that must read on a raised fill */
+  --base-warm-gray-deep: #a39a86; /* deepest warm gray: the timeline band under the pointer */
   --base-paper: #fffcf5; /* near-white paper, for a tooltip lifted off the page */
   --base-gray-green: #595f54; /* muted text and secondary marks */
-  --base-gray-green-mid: #8a8f84; /* mid gray-green: disabled text on the board, 3.5:1 on forest */
-  --base-gray-green-light: #777c71; /* lighter gray-green: a disabled control, 3:1 on the raised fill */
+  --base-gray-green-mid: #777c71; /* mid gray-green: a disabled control's text, 3:1 on the raised fill */
+  --base-gray-green-light: #8a8f84; /* lighter gray-green: disabled text on the board, 3.5:1 on forest */
+  --base-sage: #9da8a0; /* sage: the small zone label on forest, 5:1 */
+  --base-sage-light: #aab3a9; /* lighter sage: a seat's name on forest, 5.7:1 */
+  --base-taupe: #7a6a58; /* warm brown-gray: the opponent's life disc, apart from slate */
   --base-ink-soft: #3b4037; /* softened ink for text inside a muted box */
   --base-ink: #232722; /* ink: text, headings and the Expert line */
   --base-forest: #193b32; /* the board's deep forest green */
@@ -44,7 +48,7 @@
   --raised-hover: var(--base-ivory-4); /* hover fill for buttons and popover rows */
   --line: var(--base-warm-gray); /* hairline borders and dividers */
   --line-strong: var(--base-warm-gray-dark); /* borders that must read on --raised and over the page */
-  --glass: color-mix(in srgb, var(--base-ivory) 94%, transparent); /* popover background, translucent over the board */
+  --glass: color-mix(in srgb, var(--base-ivory) 94%, transparent); /* popover background on the page, translucent over the page's panels */
   --shadow: color-mix(in srgb, var(--base-black) 80%, transparent); /* popover drop shadow, and the dark behind badge text and card edges */
 
   /* Text */
@@ -53,7 +57,10 @@
   --heading: var(--base-ink); /* headings */
   --link: var(--base-ink); /* links */
   --warn-ink: var(--base-ochre-ink); /* a warning note (.text-note.warn) */
-  --disabled-ink: var(--base-gray-green-light); /* the text of a disabled control, in place of fading it */
+  --disabled-ink: var(--base-gray-green-mid); /* the text of a disabled control, in place of fading it */
+  --quiet-ink: var(--base-gray-green); /* a text-only button on the page */
+  --quiet-line: color-mix(in srgb, var(--base-ink) 25%, transparent); /* underline of a text-only button */
+  --quiet-hover: var(--base-ink); /* a text-only button under the pointer */
 
   /* Brand and action */
   --display: "Grenze", Georgia, serif; /* headings and the wordmark (Grenze) */
@@ -65,7 +72,7 @@
   --ok: var(--base-green); /* edge for Same: the player's play matches the expert's */
   --ok-fill: var(--base-green-fill); /* Same verdict badge background */
   --ok-ink: var(--base-green-ink); /* Same verdict badge text */
-  --diff: var(--base-ochre); /* edge for Different, Only you and Only the expert, the cast-spell mark, and a pile count that differs from the other board's */
+  --diff: var(--base-ochre); /* edge for Different, Only you and Only the expert, and the page's differing marks */
   --diff-fill: var(--base-ochre-fill); /* Different, Only you and Only the expert verdict badge background */
   --diff-ink: var(--base-ochre-ink); /* Different, Only you and Only the expert verdict badge text, and a differing value in the end-position table */
   --neutral-fill: var(--base-ivory-3); /* Noted and Not graded verdict badge background (their text is --pill-ink) */
@@ -80,7 +87,8 @@
   /* Branch graph */
   --you: var(--base-slate); /* You's lane, dot and legend mark: solid */
   --expert: var(--base-ink); /* Expert's lane, dot and legend mark: dashed */
-  --cast-band: var(--base-warm-gray); /* the band behind a cast-spell row, at full opacity */
+  --cast-band: var(--base-warm-gray-dark); /* the band behind a cast-spell row and the legend mark, at full opacity; 1.7:1 on the panel */
+  --cast-band-on: var(--base-warm-gray-deep); /* the band under the pointer or the current row, a step darker */
   --graph-both: var(--base-gray-green); /* the joined lane, the current-row ring and the hover pill outline */
   --graph-hover-fill: var(--base-ink); /* hover pill fill, shown at low opacity */
   --shadow-solid: var(--base-black); /* shadow under the hover card preview, and the dark behind a card or pile */
@@ -103,9 +111,6 @@
   --attack-ring: color-mix(in srgb, var(--base-coral) 60%, transparent); /* thin red ring outside the dark one */
   --attack-ink: var(--base-ivory); /* text on the Attack button */
   --shade-soft: color-mix(in srgb, var(--base-black) 53%, transparent); /* soft dark: text shadow on Attack, the edge of a step diamond */
-  --quiet-ink: var(--base-gray-green); /* a text-only button on the page */
-  --quiet-line: color-mix(in srgb, var(--base-ink) 25%, transparent); /* underline of a text-only button */
-  --quiet-hover: var(--base-ink); /* a text-only button under the pointer */
   --count-ink: var(--base-ivory); /* text on a lane pile button */
   --count-hover: var(--board-hover); /* fill of a lane pile button under the pointer */
   --count-hover-line: color-mix(in srgb, var(--base-ivory) 50%, transparent); /* border of a lane pile button under the pointer */
@@ -134,15 +139,15 @@
   --board-quiet-ink: var(--base-ivory-4); /* a text-only button on the table, a step below ivory */
   --board-note-ink: var(--base-ivory-3); /* a muted note on the table: the text-note and the dim popover row */
   --board-quiet-line: color-mix(in srgb, var(--base-ivory) 40%, transparent); /* underline of a text-only button on the table */
-  --board-disabled-ink: var(--base-gray-green-mid); /* the text of a disabled button on the table, and of the disabled phase button */
+  --board-disabled-ink: var(--base-gray-green-light); /* the text of a disabled button on the table, and of the disabled phase button */
   --board-disabled-fill: var(--base-forest-deep); /* the fill of the disabled phase button on the table: dark and flat, apart from burgundy */
   --board-pay: var(--base-amber); /* the lands a spell will tap, and the hovered pile's ring */
   --board-mana: var(--base-amber); /* your mana pool and the mana-available count */
   --board-diff: var(--base-ochre-light); /* a pile count that differs from the other board's */
-  --board-who: color-mix(in srgb, var(--base-ivory) 66%, transparent); /* the seat's name beside its emblem */
-  --board-label: color-mix(in srgb, var(--base-ivory) 50%, transparent); /* the small zone label above a pile */
+  --board-who: var(--base-sage-light); /* the seat's name beside its emblem */
+  --board-label: var(--base-sage); /* the small zone label above a pile */
   --board-seat-you: var(--base-slate); /* your life emblem's disc */
-  --board-seat-opp: var(--base-gray-green); /* the opponent's life emblem's disc */
+  --board-seat-opp: var(--base-taupe); /* the opponent's life emblem's disc */
   --board-disc-shine: color-mix(in srgb, var(--base-white) 19%, transparent); /* highlight at the top of an emblem disc */
   --board-disc-rays: color-mix(in srgb, var(--base-white) 4%, transparent); /* sunburst rays on an emblem disc */
   --board-disc-edge: var(--base-forest-deep); /* dark outer edge of an emblem disc */
@@ -207,7 +212,7 @@
   --space-2: 6px; /* the table's top padding, the centre line's vertical padding and the rail's top padding (Board's size sums also read it), and the secondary group's gap */
   --space-3: 8px; /* the table's bottom padding (Board's size sums also read it), and the top bar controls' gap and the confirm's gaps */
   --space-4: 12px; /* the secondary group's divider padding, and the style page's sizing panel gap (its frame scale also reads it) */
-  --space-5: 16px; /* the largest step; nothing uses it yet */
+  --space-5: 16px; /* the largest step: the style page's board sample gap and padding */
 
   /* Board sizing */
   /* Every board and card size lives here; Reveal's TS reads these numbers (lib/tokens.ts) and the style page's sizing panel shows

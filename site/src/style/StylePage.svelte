@@ -61,27 +61,27 @@
           {/each}
         </ul>
       {:else}
-      <ul class="tokens">
-        {#each g.tokens as t}
-          {@const kind = kindOf(t)}
-          <li>
-            {#if kind === "width"}
-              <figure class="max-sample"><div class="frame" style:--w="var(--card-max)"><Card puzzle={p} card={card(1, "Bear")} /></div><figcaption class="text-note fine">{t.name}: {t.value}</figcaption></figure>
-            {:else if kind === "size"}
-              {#if !/(rem|px)$/.test(t.value)}<span class="text-note fine">{t.value}</span>{:else}<span class="size" style:width={`var(${t.name})`}></span>{/if}
-            {:else}
-            <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
-              style:background={kind === "fill" ? `var(${t.name})` : null}
-              style:border-radius={kind === "radius" ? `var(${t.name})` : null}
-              style:box-shadow={kind === "shadow" ? `var(${t.name})` : null}
-              style:font-size={kind === "text" ? `var(${t.name})` : null}
-              style:font-family={kind === "font" ? `var(${t.name})` : null}>{kind === "text" || kind === "font" ? "Aa" : ""}</span>
-            {/if}
-            <code class="token-name">{t.name}</code>
-            <span class="text-note fine">{t.note}</span>
-          </li>
-        {/each}
-      </ul>
+        <ul class="tokens">
+          {#each g.tokens as t}
+            {@const kind = kindOf(t)}
+            <li>
+              {#if kind === "width"}
+                <figure class="max-sample"><div class="frame" style:--w="var(--card-max)"><Card puzzle={p} card={card(1, "Bear")} /></div><figcaption class="text-note fine">{t.name}: {t.value}</figcaption></figure>
+              {:else if kind === "size"}
+                {#if !/(rem|px)$/.test(t.value)}<span class="text-note fine">{t.value}</span>{:else}<span class="size" style:width={`var(${t.name})`}></span>{/if}
+              {:else}
+              <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
+                style:background={kind === "fill" ? `var(${t.name})` : null}
+                style:border-radius={kind === "radius" ? `var(${t.name})` : null}
+                style:box-shadow={kind === "shadow" ? `var(${t.name})` : null}
+                style:font-size={kind === "text" ? `var(${t.name})` : null}
+                style:font-family={kind === "font" ? `var(${t.name})` : null}>{kind === "text" || kind === "font" ? "Aa" : ""}</span>
+              {/if}
+              <code class="token-name">{t.name}</code>
+              <span class="text-note fine">{t.note}</span>
+            </li>
+          {/each}
+        </ul>
       {/if}
       {#if g.title === "Board sizing"}
         <p class="text-note fine">The first puzzle on the list at the five check sizes, with the card widths fit.mjs would measure. Change a token above and the frames follow. Works under npm run dev only.</p>

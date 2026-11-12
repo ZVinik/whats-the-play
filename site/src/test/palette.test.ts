@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import source from "../tokens.css?raw";
 import appCss from "../app.css?raw";
 import { NAMED } from "./colours";
+import { tokenLines } from "../lib/tokens";
 import branches from "../components/Branches.svelte?raw";
 
 // Every component and stylesheet, as design.test reads them, to check that none names a base token.
@@ -14,7 +15,7 @@ const decls = new Map([...source.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(--[
 
 // Follows a role's var() chain to an opaque hex. Anything else (a gradient, color-mix, a translucent #rrggbbaa) is null, so a
 // contrast pair on it fails loudly instead of passing on a colour nobody measured.
-export function resolve(name: string): string | null {
+function resolve(name: string): string | null {
   let value = decls.get(name);
   for (let hops = 0; value && hops < 20; hops++) {
     const ref = value.match(/^var\(\s*(--[\w-]+)\s*\)$/);
@@ -32,24 +33,37 @@ const luminance = (hex: string) => {
 };
 const full = (hex: string) => (hex.length === 4 ? "#" + [...hex.slice(1)].map((c) => c + c).join("") : hex);
 
-export function contrast(a: string, b: string): number {
+function contrast(a: string, b: string): number {
   const [hi, lo] = [luminance(full(a)), luminance(full(b))].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
 
 // Pairs are of role names. A null on either side is a failure, whatever the floor.
-export function pair(fg: string, bg: string, floor: number) {
+function pair(fg: string, bg: string, floor: number) {
   const [f, b] = [resolve(fg), resolve(bg)];
   expect(f, `${fg} resolves to an opaque hex`).not.toBeNull();
   expect(b, `${bg} resolves to an opaque hex`).not.toBeNull();
   expect(contrast(f!, b!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(floor);
 }
 
-// Roles still holding a raw colour. Empty since Task 3: every role reads the base palette.
-export const PALETTE_PENDING: string[] = [];
+// CIE Lab distance: two colours a reader tells apart at a glance are 15 or more apart, whatever their hue or lightness.
+const lab = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const [x, y, z] = [f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047), f(0.2126 * r + 0.7152 * g + 0.0722 * b), f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883)];
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+};
+function apart(a: string, b: string, floor: number) {
+  const [x, y] = [resolve(a), resolve(b)];
+  expect(x, `${a} resolves to an opaque hex`).not.toBeNull();
+  expect(y, `${b} resolves to an opaque hex`).not.toBeNull();
+  const [p, q] = [lab(x!), lab(y!)];
+  expect(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]), `${a} vs ${b}`).toBeGreaterThanOrEqual(floor);
+}
 
-const RAW = new RegExp(String.raw`#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(|(?<![\w-])(${NAMED.join("|")})\b(?!-)`, "i");
+const RAW = new RegExp(String.raw`#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])(${NAMED.join("|")})\b(?!-)`, "i");
 const raw = [...decls].filter(([, v]) => RAW.test(v)).map(([n]) => n);
+const group = new Map(tokenLines(source).map((t) => [t.name, t.group]));
 
 describe("palette", () => {
   it("the base palette holds the user's seven values", () => {
@@ -58,12 +72,9 @@ describe("palette", () => {
   });
 
   it("raw colours appear only in the Base palette group", () => {
-    expect(raw.filter((n) => !n.startsWith("--base-") && !PALETTE_PENDING.includes(n))).toEqual([]);
-  });
-
-  it("PALETTE_PENDING names are exact", () => {
-    expect(PALETTE_PENDING.filter((n) => !raw.includes(n) || n.startsWith("--base-"))).toEqual([]);
-    expect(new Set(PALETTE_PENDING).size).toBe(PALETTE_PENDING.length);
+    expect(raw.length).toBeGreaterThan(20);
+    expect(raw.filter((n) => group.get(n) !== "Base palette")).toEqual([]);
+    for (const [n, g] of group) if (g === "Base palette") expect(n.startsWith("--base-"), n).toBe(true);
   });
 
   it("a base token is a plain hex, so every contrast pair can resolve it", () => {
@@ -109,8 +120,10 @@ describe("palette", () => {
     pair("--disabled-ink", "--bg", 3);
   });
 
-  it("the cast band shows", () => {
-    pair("--cast-band", "--panel", 1.15);
+  it("the cast band shows, and darkens under the pointer", () => {
+    pair("--cast-band", "--panel", 1.5);
+    pair("--cast-band-on", "--panel", 2);
+    expect(resolve("--cast-band-on")).not.toBe(resolve("--cast-band"));
     expect(ruleBody(branches, ".band")).not.toMatch(/(?<!-)opacity/);
   });
 
@@ -144,10 +157,8 @@ describe("palette", () => {
   });
 
   it("states that must look different do", () => {
-    for (const [a, b] of [["--glow", "--you"], ["--card-bad", "--atk"], ["--board-arrow", "--atk"], ["--board-pay", "--board-highlight"]]) {
-      expect(resolve(a), a).not.toBeNull();
-      expect(resolve(a), `${a} vs ${b}`).not.toBe(resolve(b));
-    }
+    for (const [a, b] of [["--glow", "--you"], ["--card-bad", "--atk"], ["--board-arrow", "--atk"], ["--board-pay", "--board-highlight"]]) apart(a, b, 15);
+    apart("--board-seat-you", "--board-seat-opp", 40);
     const mix = (role: string) => {
       const m = decls.get(role)?.match(/^color-mix\(in srgb, var\(--base-ivory\) ([\d.]+)%, transparent\)$/);
       expect(m, `${role} is ivory mixed with transparent`).not.toBeNull();
@@ -167,6 +178,8 @@ describe("palette", () => {
     pair("--board-quiet-ink", "--board-felt", 4.5);
     pair("--board-note-ink", "--board-glass", 4.5);
     pair("--board-note-ink", "--board-felt", 4.5);
+    pair("--board-label", "--board-felt", 4.5);
+    pair("--board-who", "--board-felt", 4.5);
   });
 
   it("board marks read at 3:1 on forest", () => {
@@ -191,10 +204,6 @@ describe("palette", () => {
     expect(decls.get("--board-inner-shade")).toMatch(/--base-black\) 30%/);
     expect(decls.get("--board-warmth")).toMatch(/--base-candle\) 15%/);
     expect(resolve("--base-candle")).toBe("#D9A55C");
-  });
-
-  it("PALETTE_PENDING is empty", () => {
-    expect(PALETTE_PENDING).toEqual([]);
   });
 
   it("no component names --gold or --tgt", () => {
@@ -230,6 +239,10 @@ describe("palette", () => {
     expect(appCss.indexOf("\n.btn-go:disabled {")).toBeGreaterThan(appCss.indexOf("\n.btn-go.attack {"));
     pair("--board-disabled-ink", "--board-disabled-fill", 3);
     pair("--board-disabled-ink", "--board-felt", 3);
+    // The red ring and its text-shadow belong to the live Attack button; the disabled one wears board roles only.
+    expect(rule).toMatch(/box-shadow:[^;]*0 0 0 2px var\(--board-[^;]*0 0 0 3\.5px var\(--board-/);
+    expect(rule).not.toMatch(/--attack|--action/);
+    expect(rule).toMatch(/text-shadow:\s*none/);
   });
 
   it("a disabled count and quiet button keep their own ink", () => {
@@ -238,7 +251,8 @@ describe("palette", () => {
     for (const [css, scope] of [[appCss, ""], [appCss, ".table "]] as const) {
       const disabled = at(css, new RegExp(String.raw`\n${scope.replace(".", String.raw`\.`)}\.btn:disabled\s*\{`));
       expect(disabled, `${scope}.btn:disabled`).toBeGreaterThan(-1);
-      for (const k of ["count", "quiet"]) {
+      // Counts live only in .table, so the page has no count ink or hover to keep.
+      for (const k of scope ? ["count", "quiet"] : ["quiet"]) {
         const own = at(css, new RegExp(String.raw`\n${scope.replace(".", String.raw`\.`)}\.btn\.${k}\s*\{`));
         expect(own, `${scope}.btn.${k} follows ${scope}.btn:disabled`).toBeGreaterThan(disabled);
         expect(rulesFor(`${scope}.btn.${k}`), `${scope}.btn.${k}`).toMatch(/(?<![-\w])color:/);

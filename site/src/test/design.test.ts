@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { NAMED } from "./colours";
 
-// Every design value lives in tokens.css; components say what a thing is (var(--miss)), never what it looks like (#d9534f).
+// Every design value lives in tokens.css; components say what a thing is (var(--atk)), never what it looks like (#d9534f).
 // This keeps the source honest as the design grows.
 const sources = import.meta.glob<string>("/src/**/*.{svelte,css}", { query: "?raw", import: "default", eager: true });
 const files = Object.entries(sources);
@@ -16,7 +16,7 @@ const tsSources = Object.entries(import.meta.glob<string>("/src/**/*.ts", { quer
 const comments = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, "");
 const strip = (text: string) => comments(text).replace(/<script[\s\S]*?<\/script>/g, "");
 // Hex and functional notations are colours anywhere, in styles and in scripts. Keywords are colours only in declarations, so
-// white-space and prose pass. A keyword must stand alone: not part of a token name (var(--gold)) or a hyphenated word.
+// white-space and prose pass. A keyword must stand alone: not part of a token name (var(--base-ivory)) or a hyphenated word.
 const FUNCTIONAL = /(?<![\w&])#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/;
 const KEYWORD = new RegExp(String.raw`:[^;{}]*(?<![\w-])(${NAMED.join("|")})\b(?!-)`);
 // A .svelte file's markup has directives like class:gold; only its <style> holds declarations.
@@ -24,7 +24,7 @@ const styles = (text: string) => (text.match(/<style[\s\S]*?<\/style>/g) ?? []).
 const hasRaw = (path: string, text: string) =>
   FUNCTIONAL.test(strip(text)) || KEYWORD.test(path.endsWith(".svelte") ? styles(comments(text)) : strip(text));
 // style:prop="value" and style:prop={expr} in markup set declarations the <style> scan never sees. The value is a CSS value or a JS
-// expression producing one, so its keywords are matched like a declaration's: standing alone, not inside var(--gold) or a hyphenated word.
+// expression producing one, so its keywords are matched like a declaration's: standing alone, not inside var(--base-ivory) or a hyphenated word.
 const NAMED_WORD = new RegExp(String.raw`(?<![\w-])(${NAMED.join("|")})\b(?!-)`);
 // Balanced braces, not [^}]*: a template literal's ${…} closes a brace early and would hide the rest of the expression.
 const braced = (text: string, open: number) => {

@@ -97,7 +97,7 @@
 
 <h2 class="h-display board timeline-head">Turn timeline</h2>
 <div class="graph-panel panel snug">
-<div class="legend"><span class="you">You</span><span class="expert">Expert</span><span class="joined">Both</span><span class="diff">Spell cast</span></div>
+<div class="legend"><span class="you">You</span><span class="expert">Expert</span><span class="joined">Both</span><span class="cast">Spell cast</span></div>
 <div class="scroller" bind:this={scroller}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <svg
@@ -225,7 +225,7 @@
   .you { --c: var(--you); }
   .expert { --c: var(--expert); }
   .joined, .both { --c: var(--graph-both); }
-  .diff { --c: var(--cast-band); }
+  .cast { --c: var(--cast-band); }
   /* The Expert marker is dashed like its lane, so the two lines differ by more than a colour. */
   .legend .expert::before {
     background: repeating-linear-gradient(90deg, var(--c) 0 3px, transparent 3px 5px);
@@ -301,7 +301,7 @@
     opacity: 1;
   }
   .band.on {
-    fill: var(--line-strong);
+    fill: var(--cast-band-on);
   }
   /* No browser focus box on the full-width rect. Focus sets the tip, which turns on the same pill or band the pointer does, so
      keyboard focus needs no ring of its own. */

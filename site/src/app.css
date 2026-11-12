@@ -133,7 +133,9 @@ button {
 /* After every variant, so a disabled Attack greys out too: the variants tie it on specificity. */
 .btn-go:disabled {
   background: var(--board-disabled-fill);
+  box-shadow: 0 0 0 2px var(--board-disabled-fill), 0 0 0 3.5px var(--board-quiet-line), 0 8px 22px var(--shadow-solid);
   color: var(--board-disabled-ink);
+  text-shadow: none;
   cursor: default;
 }
 
@@ -151,17 +153,12 @@ button {
   color: var(--quiet-hover);
 }
 
-/* A pile's name over its number, in the split board's lane. diff marks a count unlike the other board's. */
+/* A pile's name over its number, in the split board's lane; its ink and hover come from the .table rules below, diff marks a count unlike the other board's. */
 .btn.count {
   padding: 2px 4px;
   border-radius: var(--radius-sm);
-  color: var(--count-ink);
   font-size: var(--text-caption);
   line-height: 13px;
-}
-.btn.count:hover:not(:disabled) {
-  border-color: var(--count-hover-line);
-  background: var(--count-hover);
 }
 .btn.count:focus-visible {
   outline-offset: 1px;
