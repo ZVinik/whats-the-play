@@ -54,27 +54,35 @@
     <h2 class="h-display list">Tokens</h2>
     {#each groups as g}
       <h3 class="h-section">{g.title}</h3>
-      <ul class="tokens">
-        {#each g.tokens as t}
-          {@const kind = kindOf(t)}
-          <li>
-            {#if kind === "width"}
-              <figure class="max-sample"><div class="frame" style:--w="var(--card-max)"><Card puzzle={p} card={card(1, "Bear")} /></div><figcaption class="text-note fine">{t.name}: {t.value}</figcaption></figure>
-            {:else if kind === "size"}
-              {#if !/(rem|px)$/.test(t.value)}<span class="text-note fine">{t.value}</span>{:else}<span class="size" style:width={`var(${t.name})`}></span>{/if}
-            {:else}
-            <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
-              style:background={kind === "fill" ? `var(${t.name})` : null}
-              style:border-radius={kind === "radius" ? `var(${t.name})` : null}
-              style:box-shadow={kind === "shadow" ? `var(${t.name})` : null}
-              style:font-size={kind === "text" ? `var(${t.name})` : null}
-              style:font-family={kind === "font" ? `var(${t.name})` : null}>{kind === "text" || kind === "font" ? "Aa" : ""}</span>
-            {/if}
-            <code class="token-name">{t.name}</code>
-            <span class="text-note fine">{t.note}</span>
-          </li>
-        {/each}
-      </ul>
+      {#if g.title === "Base palette"}
+        <ul class="palette-row">
+          {#each g.tokens as t}
+            <li><span class="sample swatch" style:background={`var(${t.name})`}></span><code class="token-name">{t.name}</code><span class="text-note fine">{t.note}</span></li>
+          {/each}
+        </ul>
+      {:else}
+        <ul class="tokens">
+          {#each g.tokens as t}
+            {@const kind = kindOf(t)}
+            <li>
+              {#if kind === "width"}
+                <figure class="max-sample"><div class="frame" style:--w="var(--card-max)"><Card puzzle={p} card={card(1, "Bear")} /></div><figcaption class="text-note fine">{t.name}: {t.value}</figcaption></figure>
+              {:else if kind === "size"}
+                {#if !/(rem|px)$/.test(t.value)}<span class="text-note fine">{t.value}</span>{:else}<span class="size" style:width={`var(${t.name})`}></span>{/if}
+              {:else}
+              <span class="sample" class:swatch={kind !== "text" && kind !== "font"}
+                style:background={kind === "fill" ? `var(${t.name})` : null}
+                style:border-radius={kind === "radius" ? `var(${t.name})` : null}
+                style:box-shadow={kind === "shadow" ? `var(${t.name})` : null}
+                style:font-size={kind === "text" ? `var(${t.name})` : null}
+                style:font-family={kind === "font" ? `var(${t.name})` : null}>{kind === "text" || kind === "font" ? "Aa" : ""}</span>
+              {/if}
+              <code class="token-name">{t.name}</code>
+              <span class="text-note fine">{t.note}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
       {#if g.title === "Board sizing"}
         <p class="text-note fine">The first puzzle on the list at the five check sizes, with the card widths fit.mjs would measure. Change a token above and the frames follow. Works under npm run dev only.</p>
         <Sizing />
@@ -91,18 +99,11 @@
       <button class="btn">Rest</button><button class="btn" disabled>Disabled</button>
       <button class="btn small">small</button><button class="btn small" disabled>small disabled</button>
       <button class="btn quiet">quiet</button><button class="btn quiet" disabled>quiet disabled</button>
-      <button class="btn count">Library<br />30</button><button class="btn count diff">Library<br />29</button><button class="btn count" disabled>Disabled<br />0</button>
     </div>
 
     <h3 class="h-section">Secondary group (.btn-group)</h3>
     <div class="row">
       <div class="btn-group"><button class="btn">Reset</button><button class="btn" disabled>Skip</button><select class="btn" aria-label="Speed"><option>Normal</option></select></div>
-    </div>
-
-    <h3 class="h-section">Primary action (.btn-go)</h3>
-    <div class="row">
-      <button class="btn-go">Go</button><button class="btn-go" disabled>Disabled</button>
-      <button class="btn-go attack">Attack</button><button class="btn-go attack" disabled>Disabled</button>
     </div>
 
     <h3 class="h-section">Crumb (.crumb)</h3>
@@ -113,7 +114,6 @@
       <span class="pill">pill</span><span class="pill outline">outline</span>
       {#each statuses as s}<span class="verdict {s}">{s}</span>{/each}
       <span class="verdict noted">noted</span><span class="verdict ungraded">ungraded</span>
-      <span class="hint-pill">hint-pill</span>
     </div>
 
     <h3 class="h-section">Chips (.chip)</h3>
@@ -157,10 +157,32 @@
       </tbody>
     </table>
 
-    <h3 class="h-section">Turn steps (.ladder)</h3>
-    <ol class="ladder row">
-      <li class="done"><span>Main</span></li><li class="now"><span>Combat</span></li><li><span>End</span></li>
-    </ol>
+  </section>
+
+  <section>
+    <h2 class="h-display list">Pieces on the board</h2>
+    <p class="text-note fine">The same pieces inside the table, where the board's own roles replace the page's, and the pieces that live only there: the primary action, the pile buttons, the hint and the turn steps.</p>
+    <div class="table board-sample">
+      <div class="row">
+        <button class="btn">Rest</button><button class="btn" disabled>Disabled</button>
+        <button class="btn quiet">quiet</button><button class="btn quiet" disabled>quiet disabled</button>
+        <button class="btn count">Library<br />30</button><button class="btn count diff">Library<br />29</button><button class="btn count" disabled>Disabled<br />0</button>
+      </div>
+      <div class="row">
+        <button class="btn-go">Go</button><button class="btn-go" disabled>Disabled</button>
+        <button class="btn-go attack">Attack</button><button class="btn-go attack" disabled>Disabled</button>
+      </div>
+      <div class="row">
+        <span class="pill">pill</span><span class="pill mana">Mana: G G</span><span class="hint-pill">hint-pill</span>
+        <p class="text-note">text-note</p>
+      </div>
+      <div class="popover narrow">
+        <button class="popover-item">Item</button><button class="popover-item dim">dim item</button>
+      </div>
+      <ol class="ladder row">
+        <li class="done"><span>Main</span></li><li class="now"><span>Combat</span></li><li><span>End</span></li>
+      </ol>
+    </div>
   </section>
 
   <section>
@@ -184,9 +206,12 @@
   .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; padding: 0; list-style: none; }
   .tokens { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 12px; align-items: center; padding: 0; list-style: none; }
   .tokens li { display: contents; }
+  .palette-row { display: flex; flex-wrap: wrap; gap: var(--space-4); padding: 0; list-style: none; }
+  .palette-row li { display: flex; flex-direction: column; gap: var(--space-1); width: 9rem; }
   .sample { min-width: 2.5rem; }
   .swatch { display: inline-block; width: 2.5rem; height: 1.5rem; border: 1px solid var(--line-strong); }
   .narrow { width: 12rem; }
+  .board-sample { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5); border-radius: var(--radius-xl); background: var(--board-felt); color: var(--board-text); }
   .pad { padding: 1rem; }
   .card-sample { width: 9rem; margin: 0; }
   .frame { position: relative; height: 12.5rem; }

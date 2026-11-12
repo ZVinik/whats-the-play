@@ -65,9 +65,9 @@
   }
   /* Classes, not presentation attributes: those don't reliably take var(). */
   .head {
-    fill: var(--board-arrow);
+    fill: var(--board-target-arrow);
   }
   .shaft {
-    stroke: var(--board-arrow);
+    stroke: var(--board-target-arrow);
   }
 </style>

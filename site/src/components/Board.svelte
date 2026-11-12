@@ -973,7 +973,9 @@
     }
   }
 
-  /* The playmat: slate lit warm at the centre, darker toward a vignette, with a faint line where the halves meet. */
+  /* The playmat: flat forest, darker toward a vignette, lit warm on the battlefield's midline (.centre::after), with a faint line where the halves meet.
+     isolation keeps that glow's z-index -1 inside the table, behind the cards and above the felt. It sits here, not on .main: .main holds the choice, Lock in and the hand's
+     hover, which must stay above the arrows (a sibling of .main). */
   /* The table fills the board's height (capped) whatever it holds, so the battlefield's cards resizing never moves the
      table's edges, your hand or the piles. It only grows when the cards are at their smallest and still don't fit.
      --room is the window under --topbar, capped at --board-max-h. */
@@ -989,12 +991,11 @@
     padding: var(--space-2) 14px var(--space-3);
     border-radius: 14px;
     background:
-      radial-gradient(ellipse 50% 34% at 46% 50%, var(--board-warmth), transparent 72%),
       radial-gradient(ellipse 125% 95% at 50% 50%, transparent 52%, var(--board-vignette) 100%),
-      repeating-linear-gradient(118deg, var(--board-grain-light) 0 1px, transparent 1px 7px),
-      repeating-linear-gradient(28deg, var(--board-grain-dark) 0 2px, transparent 2px 11px),
       var(--board-felt);
-    box-shadow: inset 0 0 0 1px var(--board-rim), inset 0 0 90px var(--shadow), 0 18px 50px var(--shadow-solid);
+    color: var(--board-text);
+    isolation: isolate;
+    box-shadow: inset 0 0 0 1px var(--board-rim), inset 0 0 60px var(--board-inner-shade), 0 1px 2px var(--board-drop), 0 6px 18px var(--board-drop);
     user-select: none;
   }
   /* The battlefield's card width (--w) is the largest that fits both the board's width (--width) against its widest
@@ -1130,7 +1131,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0 0.5em;
-    color: var(--board-amber);
+    color: var(--board-mana);
     font-weight: 700;
   }
   /* The opponent's hand: a fan of backs 0.7 card widths wide hanging from the table's top edge, only their lower
@@ -1191,10 +1192,10 @@
       radial-gradient(circle at 50% 50%, var(--seat) 0%, var(--board-disc-edge) 74%);
     box-shadow:
       0 0 0 2px var(--board-emblem-dark),
-      0 0 0 4px var(--gold),
+      0 0 0 4px var(--board-highlight),
       0 0 0 5px var(--board-emblem-halo),
       inset 0 0 0 5px var(--board-well),
-      inset 0 0 0 6px color-mix(in srgb, var(--gold) 33.33%, transparent),
+      inset 0 0 0 6px color-mix(in srgb, var(--board-highlight) 33.33%, transparent),
       0 8px 20px var(--shadow);
     transition: box-shadow 0.2s, filter 0.2s;
   }
@@ -1214,7 +1215,7 @@
     text-align: center;
   }
   .life.tgt .disc {
-    box-shadow: 0 0 0 2px var(--board-tgt-dark), 0 0 0 4px var(--tgt), 0 0 26px 4px var(--tgt), inset 0 0 0 5px var(--board-well);
+    box-shadow: 0 0 0 2px var(--board-tgt-dark), 0 0 0 4px var(--glow), 0 0 26px 4px var(--glow), inset 0 0 0 5px var(--board-well);
   }
   .life.selected .disc {
     box-shadow: 0 0 0 2px var(--board-atk-dark), 0 0 0 4px var(--atk), 0 0 26px 4px var(--atk), inset 0 0 0 5px var(--board-well);
@@ -1411,7 +1412,21 @@
     right: 0;
     top: 50%;
     height: 1px;
-    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--gold) 35%, transparent) 20%, color-mix(in srgb, var(--gold) 35%, transparent) 80%, transparent);
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--board-highlight) 35%, transparent) 20%, color-mix(in srgb, var(--board-highlight) 35%, transparent) 80%, transparent);
+  }
+  /* The warm glow is centred on the battlefield's midline and sized from the battlefield (--width is .main's), never the table, so it
+     doesn't drift with the rail. z-index -1 puts it behind every card inside .table's isolated stack. */
+  .centre::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: -1;
+    width: var(--width);
+    height: calc((var(--room) - var(--chrome, 0px)) * 0.68);
+    translate: -50% -50%;
+    background: radial-gradient(closest-side, var(--board-warmth), transparent);
+    pointer-events: none;
   }
   /* In combat the fights fill the strip's middle, so the hint moves to its right end, clear of a stepping attacker. */
   .centre.combat {
@@ -1501,7 +1516,7 @@
     overflow: hidden;
   }
   .pile.tgt {
-    box-shadow: 0 0 0 2px var(--tgt), 0 0 16px var(--tgt);
+    box-shadow: 0 0 0 2px var(--glow), 0 0 16px var(--glow);
   }
   .pile.empty {
     background: transparent;
@@ -1509,7 +1524,7 @@
     border: 1px dashed var(--board-pile-empty);
   }
   .pile:hover:not(:disabled) {
-    box-shadow: 0 0 0 2px var(--board-amber);
+    box-shadow: 0 0 0 2px var(--board-pay);
   }
   /* The count sits on the art; the card's bottom strip stays clear. */
   .pile .n {
@@ -1591,7 +1606,7 @@
     height: var(--h);
     border-radius: 4.5% / 3.2%;
     background: var(--board-stack-back);
-    box-shadow: 0 0 0 2px var(--board-stack-ring), 0 0 30px color-mix(in srgb, var(--tgt) 53.33%, transparent);
+    box-shadow: 0 0 0 2px var(--board-stack-ring), 0 0 30px color-mix(in srgb, var(--board-highlight) 53.33%, transparent);
     overflow: hidden;
   }
   .stack-card img {
@@ -1699,7 +1714,7 @@
   /* A phase line starts a turn step's run of events, so it reads as a heading, not an event. */
   .log li.heading {
     margin-top: 4px;
-    color: var(--gold-soft);
+    color: var(--heading);
     font-weight: 700;
     list-style: none;
     margin-left: -1.2rem;

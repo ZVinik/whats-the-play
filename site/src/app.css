@@ -11,7 +11,7 @@
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 * {
@@ -32,7 +32,7 @@ body {
 }
 
 a {
-  color: var(--gold-soft);
+  color: var(--link);
 }
 
 button {
@@ -41,7 +41,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--gold);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -76,7 +76,7 @@ button {
   background: var(--raised-hover);
 }
 .btn:disabled {
-  opacity: 0.45;
+  color: var(--disabled-ink);
   cursor: default;
 }
 
@@ -106,34 +106,37 @@ button {
   background: var(--raised-hover);
 }
 .btn-group .btn:disabled {
-  opacity: 0.4;
+  color: var(--disabled-ink);
 }
 
 /* The primary action in the display face: Arena's phase button and the end-of-turn Lock in. Size and position stay with
-   each use. attack is the red variant. */
+   each use. attack is the red variant. Disabled, it swaps to a dark flat fill and a gray ink (board roles, no filter or opacity), so the ink is a measured pair. */
 .btn-go {
   padding: 10px 14px 8px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: linear-gradient(var(--action-top), var(--action-mid) 55%, var(--action-bottom));
+  background: var(--action);
   box-shadow: 0 0 0 2px var(--action-edge), 0 0 0 3.5px var(--action-ring), 0 8px 22px var(--shadow-solid);
   color: var(--action-ink);
   font: 700 1.45rem/1.05 var(--display);
-  text-shadow: 0 1px 0 var(--action-shine);
   cursor: pointer;
 }
 .btn-go:hover:not(:disabled) {
   filter: brightness(1.08);
 }
-.btn-go:disabled {
-  filter: grayscale(1) brightness(0.6);
-  cursor: default;
-}
 .btn-go.attack {
-  background: linear-gradient(var(--attack-top), var(--attack-mid) 55%, var(--attack-bottom));
+  background: var(--attack);
   box-shadow: 0 0 0 2px var(--attack-edge), 0 0 0 3.5px var(--attack-ring), 0 8px 22px var(--shadow-solid);
   color: var(--attack-ink);
   text-shadow: 0 1px 2px var(--shade-soft);
+}
+/* After every variant, so a disabled Attack greys out too: the variants tie it on specificity. */
+.btn-go:disabled {
+  background: var(--board-disabled-fill);
+  box-shadow: 0 0 0 2px var(--board-disabled-fill), 0 0 0 3.5px var(--board-quiet-line), 0 8px 22px var(--shadow-solid);
+  color: var(--board-disabled-ink);
+  text-shadow: none;
+  cursor: default;
 }
 
 /* A button that is only text (No attack). Disabled, it keeps its brightness: it is a sub-action beside a dimmed one. */
@@ -149,31 +152,75 @@ button {
   background: none;
   color: var(--quiet-hover);
 }
-.btn.quiet:disabled {
-  opacity: 1;
-}
 
-/* A pile's name over its number, in the split board's lane. diff marks a count unlike the other board's. */
+/* A pile's name over its number, in the split board's lane; its ink and hover come from the .table rules below, diff marks a count unlike the other board's. */
 .btn.count {
   padding: 2px 4px;
   border-radius: var(--radius-sm);
-  color: var(--count-ink);
   font-size: var(--text-caption);
   line-height: 13px;
-}
-.btn.count:hover:not(:disabled) {
-  border-color: var(--count-hover-line);
-  background: var(--count-hover);
 }
 .btn.count:focus-visible {
   outline-offset: 1px;
 }
-.btn.count:disabled {
-  opacity: 1;
+
+/* Page pieces that land on the board get the board's roles: the page's ivory fills and ink would be unreadable on forest.
+   Scoped to .table, so the same pieces keep their page look elsewhere. These come after the page rules and are as specific
+   as the rules they answer; a disabled count or quiet button keeps its own ink because its rule follows .btn:disabled. */
+.table :focus-visible {
+  outline-color: var(--board-focus);
 }
-.btn.count.diff {
-  border-color: var(--diff);
-  color: var(--diff);
+.table .btn {
+  border-color: var(--board-quiet-line);
+  background: var(--board-raised);
+  color: var(--board-text);
+}
+.table .btn:hover:not(:disabled) {
+  background: var(--board-hover);
+}
+.table .btn:disabled {
+  color: var(--board-disabled-ink);
+}
+.table .btn.count {
+  color: var(--count-ink);
+}
+.table .btn.count.diff {
+  border-color: var(--board-diff);
+  color: var(--board-diff);
+}
+.table .btn.count:hover:not(:disabled) {
+  border-color: var(--count-hover-line);
+  background: var(--count-hover);
+}
+.table .btn.quiet {
+  border: 0;
+  background: none;
+  color: var(--board-quiet-ink);
+  text-decoration-color: var(--board-quiet-line);
+}
+.table .btn.quiet:hover:not(:disabled) {
+  background: none;
+  color: var(--board-text);
+}
+.table .pill {
+  background: var(--board-raised);
+  color: var(--board-text);
+}
+.table .pill.mana {
+  color: var(--board-mana);
+}
+.table .popover {
+  border-color: var(--board-quiet-line);
+  background: var(--board-glass);
+}
+.table .popover-item:hover:not(:disabled) {
+  background: var(--board-hover);
+}
+.table .popover-item.dim {
+  color: var(--board-note-ink);
+}
+.table .text-note {
+  color: var(--board-note-ink);
 }
 
 /* A pill with an outline, for a tag that sits beside a heading. */
@@ -182,8 +229,8 @@ button {
   color: var(--muted);
 }
 
-/* Dark popovers: card menus, other actions, the confirm dialog, zone lists. A .btn inside keeps its own look; every
-   other button is a row (.popover-item). */
+/* Popovers: card menus, other actions, the confirm dialog, zone lists, choices. Ivory on the page; on the board a .table rule
+   makes them dark. A .btn inside keeps its own look; every other button is a row (.popover-item). */
 .popover {
   display: flex;
   flex-direction: column;
@@ -233,7 +280,6 @@ button {
 }
 .chip.none {
   color: var(--muted);
-  border-style: dashed;
 }
 .chip.same {
   border-left-color: var(--ok);
@@ -243,7 +289,7 @@ button {
 }
 .chip.only_you,
 .chip.only_expert {
-  border-left-color: var(--miss);
+  border-left-color: var(--diff);
 }
 
 /* The hint over the board's midline: what the player is being asked. */
@@ -270,7 +316,7 @@ button {
 }
 .ladder > .now span {
   border-radius: var(--radius-pill);
-  background: linear-gradient(var(--step-now), var(--step-now-deep));
+  background: var(--step-now);
   color: var(--step-now-ink);
   font: 700 1.1em/1.2 var(--display);
 }
@@ -304,8 +350,8 @@ button {
 }
 .verdict.only_you,
 .verdict.only_expert {
-  background: var(--miss-fill);
-  color: var(--miss-ink);
+  background: var(--diff-fill);
+  color: var(--diff-ink);
 }
 .verdict.noted,
 .verdict.ungraded {
@@ -319,7 +365,7 @@ button {
   color: var(--muted);
 }
 .text-note.warn {
-  color: var(--diff);
+  color: var(--warn-ink);
   font-weight: 700;
 }
 .text-note.alert {
@@ -357,16 +403,16 @@ button {
   font: 700 var(--text-heading)/1.1 var(--display);
 }
 .h-display.board {
-  color: var(--gold);
+  color: var(--heading);
   font: 700 var(--text-subhead)/1.2 var(--display);
 }
 .h-display.soft {
-  color: var(--gold-soft);
+  color: var(--heading);
 }
 
 /* A heading in the UI face. small labels a column; score is the result headline. */
 .h-section {
-  color: var(--gold-soft);
+  color: var(--heading);
   font-size: var(--text-body);
   font-weight: 700;
 }
@@ -415,21 +461,20 @@ button {
   background: var(--tip-bg);
 }
 
-/* A link to a puzzle on the list: green felt. */
+/* A link to a puzzle on the list: a light panel, since dark tiles on ivory made grey dots at the gaps' crossings. */
 .tile {
   display: block;
   padding: 18px 12px;
-  border: 1px solid var(--tile-line);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-xl);
-  background: radial-gradient(ellipse at 50% 40%, var(--tile-fill-top), var(--tile-fill-bottom));
+  background: var(--panel);
   color: var(--ink);
   font-weight: 700;
   text-align: center;
   text-decoration: none;
-  box-shadow: inset 0 0 30px var(--tile-shade);
 }
 .tile:hover {
-  border-color: var(--gold);
+  border-color: var(--tile-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {

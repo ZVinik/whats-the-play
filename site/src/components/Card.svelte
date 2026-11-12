@@ -198,26 +198,26 @@
     cursor: pointer;
   }
   .clickable:hover button.face:not(:disabled) {
-    box-shadow: 0 0 0 2px var(--board-amber), 0 0 16px var(--card-hover-glow);
+    box-shadow: 0 0 0 2px var(--board-highlight), 0 0 16px var(--card-hover-glow);
   }
-  /* Arena's playable edge. A shadow only, so no box moves; it must beat the hover rule above, and the gold pay preview
+  /* Arena's playable edge. A shadow only, so no box moves; it must beat the hover rule above, and the amber pay preview
      (Board never sets playable while gold applies) wins by that. */
   .playable.clickable:hover button.face:not(:disabled),
   .playable .face {
-    box-shadow: 0 0 0 1px var(--card-playable-ring), 0 0 9px 1px color-mix(in srgb, var(--tgt) 40%, transparent);
+    box-shadow: 0 0 0 1px var(--card-playable-ring), 0 0 9px 1px color-mix(in srgb, var(--glow) 40%, transparent);
   }
   .tgt .face {
-    box-shadow: 0 0 0 2px var(--tgt), 0 0 18px var(--tgt);
+    box-shadow: 0 0 0 2px var(--glow), 0 0 18px var(--glow);
   }
   .gold .face {
-    box-shadow: 0 0 0 2px var(--gold), 0 0 12px color-mix(in srgb, var(--gold) 53.33%, transparent);
+    box-shadow: 0 0 0 2px var(--board-pay), 0 0 12px color-mix(in srgb, var(--board-pay) 53.33%, transparent);
   }
   /* Only a thin ring, no blur: a blur would haze the deeper copies' artist lines. */
   .copy.lit {
-    box-shadow: 0 0 0 2px var(--gold);
+    box-shadow: 0 0 0 2px var(--board-highlight);
   }
   .count.glowing {
-    background: var(--gold);
+    background: var(--board-highlight);
     color: var(--card-count-bg);
   }
   .bad .face,
@@ -320,7 +320,7 @@
     top: -9px;
     z-index: 2;
     padding: 1px 6px 0;
-    border: 1px solid var(--gold);
+    border: 1px solid var(--board-highlight);
     border-radius: 99px;
     background: var(--card-count-bg);
     box-shadow: 0 2px 6px var(--shadow);

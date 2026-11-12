@@ -2,8 +2,9 @@
 // @ts-expect-error node:fs resolves at run time under vitest
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { NAMED } from "./colours";
 
-// Every design value lives in tokens.css; components say what a thing is (var(--miss)), never what it looks like (#d9534f).
+// Every design value lives in tokens.css; components say what a thing is (var(--atk)), never what it looks like (#d9534f).
 // This keeps the source honest as the design grows.
 const sources = import.meta.glob<string>("/src/**/*.{svelte,css}", { query: "?raw", import: "default", eager: true });
 const files = Object.entries(sources);
@@ -14,28 +15,8 @@ const tsSources = Object.entries(import.meta.glob<string>("/src/**/*.ts", { quer
 
 const comments = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, "");
 const strip = (text: string) => comments(text).replace(/<script[\s\S]*?<\/script>/g, "");
-// Every CSS named colour except transparent and currentColor, which carry no hue of their own.
-const NAMED = [
-  "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond", "blue",
-  "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue", "cornsilk",
-  "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki", "darkmagenta",
-  "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen", "darkslateblue", "darkslategray",
-  "darkslategrey", "darkturquoise", "darkviolet", "deeppink", "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick",
-  "floralwhite", "forestgreen", "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow",
-  "grey", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender", "lavenderblush", "lawngreen",
-  "lemonchiffon", "lightblue", "lightcoral", "lightcyan", "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey",
-  "lightpink", "lightsalmon", "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue",
-  "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine", "mediumblue", "mediumorchid",
-  "mediumpurple", "mediumseagreen", "mediumslateblue", "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue",
-  "mintcream", "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange", "orangered",
-  "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred", "papayawhip", "peachpuff", "peru", "pink",
-  "plum", "powderblue", "purple", "rebeccapurple", "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown",
-  "seagreen", "seashell", "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen",
-  "steelblue", "tan", "teal", "thistle", "tomato", "turquoise", "violet", "wheat", "white", "whitesmoke", "yellow",
-  "yellowgreen",
-];
 // Hex and functional notations are colours anywhere, in styles and in scripts. Keywords are colours only in declarations, so
-// white-space and prose pass. A keyword must stand alone: not part of a token name (var(--gold)) or a hyphenated word.
+// white-space and prose pass. A keyword must stand alone: not part of a token name (var(--base-ivory)) or a hyphenated word.
 const FUNCTIONAL = /(?<![\w&])#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/;
 const KEYWORD = new RegExp(String.raw`:[^;{}]*(?<![\w-])(${NAMED.join("|")})\b(?!-)`);
 // A .svelte file's markup has directives like class:gold; only its <style> holds declarations.
@@ -43,7 +24,7 @@ const styles = (text: string) => (text.match(/<style[\s\S]*?<\/style>/g) ?? []).
 const hasRaw = (path: string, text: string) =>
   FUNCTIONAL.test(strip(text)) || KEYWORD.test(path.endsWith(".svelte") ? styles(comments(text)) : strip(text));
 // style:prop="value" and style:prop={expr} in markup set declarations the <style> scan never sees. The value is a CSS value or a JS
-// expression producing one, so its keywords are matched like a declaration's: standing alone, not inside var(--gold) or a hyphenated word.
+// expression producing one, so its keywords are matched like a declaration's: standing alone, not inside var(--base-ivory) or a hyphenated word.
 const NAMED_WORD = new RegExp(String.raw`(?<![\w-])(${NAMED.join("|")})\b(?!-)`);
 // Balanced braces, not [^}]*: a template literal's ${…} closes a brace early and would hide the rest of the expression.
 const braced = (text: string, open: number) => {
@@ -151,7 +132,7 @@ describe("design tokens", () => {
   });
 
   // Spacing is a token too (--space-*), so one edit moves a gap everywhere. Counts only go down: a task that tokenises some
-  // lowers its file's number, and plan 5d empties the map. `em` is card geometry (it scales with the card's font), not spacing.
+  // lowers its file's number, and plan 5e empties the map. `em` is card geometry (it scales with the card's font), not spacing.
   const SPACING_PENDING: Record<string, number> = {
     "/src/App.svelte": 6,
     "/src/app.css": 17,

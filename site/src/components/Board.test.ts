@@ -2057,3 +2057,39 @@ describe("the Reveal holds still", () => {
     expect(style).toMatch(/\.middle\s*\{[^}]*contain:\s*size;/);
   });
 });
+
+// The table is flat forest with lighting laid over it, and its text and focus are the board's own roles, not the page's.
+// isolation goes on .table, not .main: .main holds the choice (z 60), Lock in (z 61) and the hand's hover, which must stay
+// above the arrows (z 40, a sibling of .main) and an isolated .main would trap them under it.
+describe("the table's look", () => {
+  const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+  const body = (sel: string) => style.match(new RegExp(String.raw`(?:^|\})\s*${sel}\s*\{([^}]*)\}`, "m"))?.[1] ?? "";
+
+  it("the table is flat, isolated and its text is the board's", () => {
+    const table = body(String.raw`\.table`);
+    expect(table).toMatch(/color:\s*var\(--board-text\)/);
+    expect(table).toMatch(/isolation:\s*isolate/);
+    expect(table).not.toMatch(/repeating-linear-gradient|--board-warmth/);
+    expect(table.match(/var\(--board-felt\)/g)).toHaveLength(1);
+    expect(table).toMatch(/radial-gradient\([^)]*var\(--board-vignette\)/);
+    expect(body(String.raw`\.main`)).not.toMatch(/isolation/);
+  });
+
+  it("the table's shadow is soft and made of board roles", () => {
+    const table = body(String.raw`\.table`);
+    expect(table).toMatch(/inset 0 0 60px var\(--board-inner-shade\)/);
+    expect(table).toMatch(/0 1px 2px var\(--board-drop\), 0 6px 18px var\(--board-drop\)/);
+    expect(table).not.toMatch(/--shadow/);
+  });
+
+  it("the centre glow sits on the battlefield's midline", () => {
+    const glow = body(String.raw`\.centre::after`);
+    expect(glow).toMatch(/radial-gradient\(closest-side, var\(--board-warmth\), transparent\)/);
+    expect(glow).toMatch(/height:\s*calc\(\(var\(--room\) - var\(--chrome, 0px\)\) \* 0\.68\)/);
+    expect(glow).toMatch(/z-index:\s*-1/);
+    expect(glow).toMatch(/pointer-events:\s*none/);
+    expect(glow).toMatch(/width:\s*var\(--width\)/);
+    const rules = style.replace(/\/\*[\s\S]*?\*\//g, "").match(/[^{}]*\{[^}]*--board-warmth[^}]*\}/g)!;
+    expect(rules.every((rule) => /^\s*\.centre/.test(rule))).toBe(true);
+  });
+});

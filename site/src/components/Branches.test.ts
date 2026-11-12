@@ -427,4 +427,10 @@ describe("Branches, the heading and legend", () => {
       expect(rule(sel)).not.toMatch(/10\.5px|--muted/);
     }
   });
+
+  it("Expert's lane is dashed and You's solid", () => {
+    expect(rule(".lane.expert")).toMatch(/stroke-dasharray/);
+    expect(rule(".lane")).not.toMatch(/stroke-dasharray/);
+    expect(rule(".legend .expert::before")).toMatch(/repeating-linear-gradient/);
+  });
 });
