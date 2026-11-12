@@ -35,7 +35,7 @@
   --base-amber: #ffd27a; /* mana amber: lands a spell will tap and the mana pool */
   --base-red: #b5452f; /* red for the Attack button with ivory text */
   --base-red-bright: #ff5a3c; /* bright attacker red: glow, chevron and hit flash */
-  --base-coral: #ff7a52; /* coral for attack arrows, apart from the attacker red */
+  --base-coral: #ff7a52; /* coral: the lighter attack tints (ring, chevron top, alert ink) */
   --base-crimson: #e45892; /* crimson magenta, 3.5:1 on forest: a card that cannot be chosen */
   --base-black: #000; /* black, the shadows' only colour */
   --base-candle: #d9a55c; /* candle: the warm light on the board's midline, never a meaning */
@@ -168,7 +168,7 @@
   --board-name-ink: var(--base-ivory-4); /* a card name in a pile list */
   --board-stack-back: var(--base-ink); /* a stack card's backing until its image loads */
   --board-stack-ring: var(--board-highlight); /* the ring round a spell on the stack: ivory, so blue only means you can act */
-  --board-arrow: var(--base-coral); /* the attack arrow and its head (not --atk: kept apart from the attacker red) */
+  --board-target-arrow: var(--glow); /* the targeting arrow and its head: the target blue, like the target ring */
 
   /* Cards: a card face is a game object, drawn as a card rather than a control */
   --card-hover-glow: color-mix(in srgb, var(--base-ivory) 60%, transparent); /* soft ivory glow round a clickable card under the pointer */

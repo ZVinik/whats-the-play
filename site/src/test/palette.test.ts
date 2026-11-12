@@ -157,7 +157,7 @@ describe("palette", () => {
   });
 
   it("states that must look different do", () => {
-    for (const [a, b] of [["--glow", "--you"], ["--card-bad", "--atk"], ["--board-arrow", "--atk"], ["--board-pay", "--board-highlight"]]) apart(a, b, 15);
+    for (const [a, b] of [["--glow", "--you"], ["--card-bad", "--atk"], ["--board-pay", "--board-highlight"]]) apart(a, b, 15);
     apart("--board-seat-you", "--board-seat-opp", 40);
     const mix = (role: string) => {
       const m = decls.get(role)?.match(/^color-mix\(in srgb, var\(--base-ivory\) ([\d.]+)%, transparent\)$/);
@@ -182,8 +182,12 @@ describe("palette", () => {
     pair("--board-who", "--board-felt", 4.5);
   });
 
+  it("the targeting arrow is the target blue", () => {
+    expect(resolve("--board-target-arrow")).toBe(resolve("--glow"));
+  });
+
   it("board marks read at 3:1 on forest", () => {
-    for (const fg of ["--glow", "--atk", "--board-arrow", "--card-bad", "--board-pay", "--board-highlight", "--action-ring", "--board-focus"]) pair(fg, "--board-felt", 3);
+    for (const fg of ["--glow", "--atk", "--board-target-arrow", "--card-bad", "--board-pay", "--board-highlight", "--action-ring", "--board-focus"]) pair(fg, "--board-felt", 3);
   });
 
   it("a puzzle tile is a light panel with readable ink and a forest hover", () => {
