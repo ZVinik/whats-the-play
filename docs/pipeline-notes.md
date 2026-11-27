@@ -27,6 +27,9 @@ Rules and measured facts the pipeline relies on that aren't obvious from the cod
 
 Re-check these on each new set (FRA first) before trusting them there.
 
+- **Where the files live (2026-11-27).** 17Lands moved its public data from the S3 bucket `17lands-public` (now 403 for every key) to `data.17landscapes.com`, same paths; the user approved the host. `www.17lands.com/api/public_datasets` lists every file with its URL, and is where to look if downloads start failing again. `cards.csv` and `abilities.csv` exist there but aren't in that list. A host-wide 403 shows up as "hasn't published replay data", so check the list before believing it. As of that date FRA has draft and game data but no replays.
+- **Scryfall contact.** `wtp fetch` adds the owner's contact to Scryfall's User-Agent from the `WTP_SCRYFALL_CONTACT` environment variable, set once per computer (Windows: `setx WTP_SCRYFALL_CONTACT <address>`, then a new terminal). Unset, the User-Agent is just `WhatsThePlay/0.1`. It is kept out of the repo so the address isn't published with the code.
+
 - **Order.** Per-turn lists are in game-log order: `cards_drawn` 99.5% (the first card is the draw step's), `creatures_cast` 98%, instants 99.4%, `non_creatures_cast` 99.7%. The killed lists are likely in order too, but unproven.
 - **Draws and the library.** `opening_hand` always lists 7 cards, even after a mulligan, so bottomed cards are unknown. Opponent turns have only a draw count (`cards_drawn_or_tutored`). A land fetched onto the battlefield (Wood Elves) isn't recorded as a tutor, so the library count also uses cards observed in play.
 - **Cast lists and names.** The three cast lists never share a card. A cast Adventure is named by its adventure half and logged as an instant or sorcery. Each face of a multi-face card has its own row in `cards.csv`.

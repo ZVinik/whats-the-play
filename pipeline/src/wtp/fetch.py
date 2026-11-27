@@ -1,10 +1,11 @@
-"""Downloads from 17Lands' public S3 bucket and Scryfall's bulk data.
+"""Downloads from 17Lands' public data host and Scryfall's bulk data.
 
 Card data comes only from Scryfall's bulk files, never per-card API calls, and every Scryfall
 request carries the User-Agent and Accept headers their API terms require (CLAUDE.md). Files land
 in data/raw/ under the names `paths` gives, which is how the rest of the pipeline finds them."""
 
 import json
+import os
 import shutil
 import urllib.error
 import urllib.request
@@ -17,15 +18,22 @@ from wtp import paths
 Opener = Callable[[str, dict[str, str]], IO[bytes]]
 
 USER_AGENT = "WhatsThePlay/0.1"
-# Scryfall asks for an identifiable User-Agent, so theirs carries a contact (the owner's
-# choice, 2026-10-25); nobody else gets it.
-SCRYFALL_HEADERS = {"User-Agent": f"{USER_AGENT} (zjvinik@gmail.com)", "Accept": "application/json"}
 LANDS_HEADERS = {"User-Agent": USER_AGENT}
 
-_S3 = "https://17lands-public.s3.amazonaws.com/analysis_data"
-REPLAY_URL = _S3 + "/replay_data/replay_data_public.{set_code}.PremierDraft.csv.gz"
-CARDS_URL = _S3 + "/cards/cards.csv"
-ABILITIES_URL = _S3 + "/cards/abilities.csv"
+
+def scryfall_headers() -> dict[str, str]:
+    # Scryfall asks for an identifiable User-Agent, so theirs carries the owner's contact (their
+    # choice, 2026-10-25); nobody else gets it. It comes from the environment, never the repo.
+    contact = os.environ.get("WTP_SCRYFALL_CONTACT")
+    agent = f"{USER_AGENT} ({contact})" if contact else USER_AGENT
+    return {"User-Agent": agent, "Accept": "application/json"}
+
+
+# The host www.17lands.com/api/public_datasets links to; their old S3 bucket now denies everything.
+_LANDS = "https://data.17landscapes.com/analysis_data"
+REPLAY_URL = _LANDS + "/replay_data/replay_data_public.{set_code}.PremierDraft.csv.gz"
+CARDS_URL = _LANDS + "/cards/cards.csv"
+ABILITIES_URL = _LANDS + "/cards/abilities.csv"
 SCRYFALL_BULK_INDEX = "https://api.scryfall.com/bulk-data"
 
 
@@ -86,10 +94,11 @@ def fetch_scryfall(
     target = paths.oracle_file(data_dir)
     if target.exists() and not force:
         return target
-    with opener(SCRYFALL_BULK_INDEX, SCRYFALL_HEADERS) as f:
+    headers = scryfall_headers()
+    with opener(SCRYFALL_BULK_INDEX, headers) as f:
         index = json.load(f)
     (entry,) = [e for e in index["data"] if e.get("type") == "oracle_cards"]
     url = entry["jsonl_download_uri"]
     if not url.startswith("https://"):
         raise ValueError(f"unexpected Scryfall download URL: {url!r}")
-    return _download(url, target, SCRYFALL_HEADERS, opener)
+    return _download(url, target, headers, opener)
