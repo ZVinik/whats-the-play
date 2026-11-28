@@ -139,7 +139,7 @@ def stub_run(monkeypatch, line=None, verified: dict | Exception = PINNED_GRAPH, 
             return rebuilt(sum(1 for c in log if c[0] == "rebuild"), turns)
         return {n: Rebuilt(None, rebuilt_position(), 1, 5, 40) for n in turns}
 
-    def fake_line(helper, position, rec, lk, seed, max_nodes, settle=None):
+    def fake_line(helper, position, rec, lk, seed, max_nodes, settle=None, **_):
         log.append(("line", position["turn"], rec.lands, seed, max_nodes))
         if line:
             return line(sum(1 for c in log if c[0] == "line"))
@@ -183,7 +183,7 @@ def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monk
         "nodes", "root_options", "seconds", "gaps", "histories", "history_turns", "history_steps",
         "uncompared", "history_kills", "trigger_pruned", "detail", "differs", "kills",
         "held_up", "held_unpriced", "held_detail", "history_detail", "timing",
-        "timing_conflicts", "order_narrowed",
+        "timing_conflicts", "order_narrowed", "choice_overrides", "color_given",
     }  # fmt: skip
     assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
         "pinned", 5, [0, 1], 3, 2,
@@ -240,10 +240,10 @@ def test_expert_lines_rows_carry_detail_differs_and_kills(tmp_path, monkeypatch)
     monkeypatch.setattr("wtp.cli.settle_outcomes", lambda *a: (END, KILLS))
     verdicts = iter([settled, plain])
 
-    def line(helper, position, rec, lk, seed, max_nodes, settle):
+    def line(helper, position, rec, lk, seed, max_nodes, settle, **_):
         v = next(verdicts)
         if v is settled:
-            settle(frozenset({END}))
+            settle(position, frozenset({END}))
         return v
 
     monkeypatch.setattr("wtp.cli.expert_line", line)
@@ -262,8 +262,8 @@ def test_later_turns_pin_is_rechecked_on_a_fresh_helper(tmp_path, monkeypatch):
         log.append(("settle", n, position["turn"], outcomes, seed, max_steps))
         return next(answers)
 
-    def line(helper, position, rec, lk, seed, max_nodes, settle):
-        outcome, kills = settle(frozenset({END}))
+    def line(helper, position, rec, lk, seed, max_nodes, settle, **_):
+        outcome, kills = settle(position, frozenset({END}))
         return Verdict("pinned", outcome, (0,), {}, 1, 1, PINNED_GRAPH, (), False, "later_turns",
                        (), kills)  # fmt: skip
 
@@ -1241,8 +1241,8 @@ def test_counter_fallback_pin_is_rechecked(tmp_path, monkeypatch):
         log.append(("settle", n))
         return next(answers)
 
-    def line(helper, position, rec, lk, seed, max_nodes, settle):
-        outcome, kills = settle(frozenset({END}))
+    def line(helper, position, rec, lk, seed, max_nodes, settle, **_):
+        outcome, kills = settle(position, frozenset({END}))
         return Verdict("pinned", outcome, (0,), {}, 1, 1, PINNED_GRAPH, (), False,
                        "counter_fallback:several", (), kills)  # fmt: skip
 
@@ -1258,3 +1258,51 @@ def test_puzzles_ask_the_helper_for_steps(tmp_path, monkeypatch):
     builds: list = []
     puzzle_run(monkeypatch, tmp_path, puzzle_rows("g1"), builds=builds)
     assert builds[0][1]["steps"] is True
+
+
+GIVEN = [{"card": 60, "color": "Green", "recorded": False}]
+CHOICE = {"color": "Green"}
+
+
+def test_a_given_color_reaches_the_row_and_the_check(tmp_path, monkeypatch):
+    # The color's own start, the override and `color_given` come from the verdict; the fresh-helper
+    # check asks for the same graph, so it carries the override too.
+    data = expert_lines_data(tmp_path, games=1)
+    stub_run(monkeypatch)
+    green = rebuilt_position() | {"color": "Green"}
+
+    def line(helper, position, rec, lk, seed, max_nodes, settle=None, **_):
+        return Verdict("pinned", END, (0, 1), {}, 3, 2, PINNED_GRAPH, color_given=tuple(GIVEN),
+                       choice_overrides=CHOICE, position=green)  # fmt: skip
+
+    asked = []
+
+    def build(position, seed, max_nodes, **kw):
+        asked.append((position, kw["choice_overrides"]))
+        return {k: v for k, v in PINNED_GRAPH.items() if k not in ("id", "ok")}
+
+    monkeypatch.setattr("wtp.cli.expert_line", line)
+    monkeypatch.setattr("wtp.cli.build_graph", build)
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert row["reason"] == "pinned"
+    assert (row["position"], row["color_given"], row["choice_overrides"]) == (green, GIVEN, CHOICE)
+    assert asked == [(green, CHOICE)]
+
+
+def test_puzzles_carry_the_given_color_and_its_override(tmp_path, monkeypatch):
+    builds: list = []
+    row = synthetic_row() | {"color_given": GIVEN, "choice_overrides": CHOICE}
+    _, out = puzzle_run(monkeypatch, tmp_path, [row], builds=builds)
+    assert json.loads((out / "TST-001.json").read_text())["color_given"] == GIVEN
+    assert builds[0][1]["choice_overrides"] == CHOICE
+    # A file from before the color was given reads as none.
+    (tmp_path / "old").mkdir()
+    _, out = puzzle_run(monkeypatch, tmp_path / "old", [synthetic_row()], builds=builds)
+    assert json.loads((out / "TST-001.json").read_text())["color_given"] == []
+    assert builds[1][1]["choice_overrides"] is None
+
+
+def test_held_up_passes_the_color_override(tmp_path, monkeypatch):
+    replies = {(0, 0): ok([]), (2,): ok([], fp="f3")}
+    held_run(monkeypatch, tmp_path, replies, [synthetic_row() | {"choice_overrides": CHOICE}])
+    assert [f.get("choice_overrides") for _, f in HeldHelper.requests] == [CHOICE, CHOICE]

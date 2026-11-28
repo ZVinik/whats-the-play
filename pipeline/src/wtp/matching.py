@@ -506,6 +506,22 @@ def card_names(view: dict) -> dict[int, str]:
     }
 
 
+def chosen_colors(view: dict) -> dict[int, str]:
+    """Each battlefield card's chosen color (a land that said "choose a color" as it entered)."""
+    return {
+        c["id"]: c["chosen_colors"][0]
+        for side in (view["expert"], view["opponent"])
+        for c in side["battlefield"]
+        if c.get("chosen_colors")
+    }
+
+
+def varying_colors(views: list[dict]) -> list[int]:
+    """The cards whose chosen color isn't the same in every one of `views`."""
+    chosen = [chosen_colors(v) for v in views]
+    return sorted(i for i in set().union(*chosen) if len({c.get(i) for c in chosen}) > 1)
+
+
 def blocks_consistent(label: dict, names: dict[int, str], rec: Recorded) -> bool:
     blocks = {int(k): v for k, v in label["blocks"].items() if v}
     # One blocker can block several attackers; 17Lands lists it once.

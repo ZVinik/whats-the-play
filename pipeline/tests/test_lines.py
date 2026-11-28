@@ -30,6 +30,7 @@ from test_matching import OWL as OWL_CAST
 from wtp.forge import HelperError
 from wtp.lines import MAX_HYPOTHESES, expert_line
 from wtp.matching import outcome
+from wtp.oracle import OracleCard
 
 POSITION = {"stub": True}
 BLOCKED = {"5": [21]}
@@ -390,7 +391,7 @@ def two_counter_outcomes() -> Helper:
 def test_settled_ambiguity_is_pinned_with_detail(lk):
     asked = []
 
-    def settle(outcomes):
+    def settle(position, outcomes):
         asked.append(outcomes)
         return outcome(COUNTERED, lk), ("killed:no_match@user4:oppo_life",)
 
@@ -405,7 +406,7 @@ def test_settled_ambiguity_is_pinned_with_detail(lk):
 
 def test_unsettled_ambiguity_keeps_the_reason(lk):
     v = expert_line(
-        two_counter_outcomes(), POSITION, ATTACKED, lk, 7, 100, lambda o: ("several", ())
+        two_counter_outcomes(), POSITION, ATTACKED, lk, 7, 100, lambda p, o: ("several", ())
     )
     assert (v.reason, v.outcome, v.detail, v.differs) == (
         "ambiguous", None, "later_turns:several", ("counters",),
@@ -419,7 +420,7 @@ def test_without_settle_ambiguous_is_unchanged(lk):
     )  # fmt: skip
     pinned = expert_line(
         Helper(attacks(AI_END), {(0, 0): blocks("fpA", BLOCKED)}, attacks(REAL_END)),
-        POSITION, ATTACKED, lk, 7, 100, lambda o: pytest.fail("settled a pinned turn"),
+        POSITION, ATTACKED, lk, 7, 100, lambda p, o: pytest.fail("settled a pinned turn"),
     )  # fmt: skip
     assert (pinned.reason, pinned.detail, pinned.differs) == ("pinned", None, None)
 
@@ -479,7 +480,7 @@ def test_settled_ambiguity_is_narrowed_too(lk):
         {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", BLOCKED)},
         attacks(AI_END, COUNTERED),
     )
-    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100, lambda o: (outcome(COUNTERED, lk), ()))
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100, lambda p, o: (outcome(COUNTERED, lk), ()))
     assert h.overrides()[-1] == v.block_overrides == {"fpB": {"blocks": BLOCKED}}
 
 
@@ -527,7 +528,7 @@ def two_target_graph() -> dict:
     return done(g)
 
 
-def run_unsettled(lk, graph: dict, settle=lambda o: ("several", ())):
+def run_unsettled(lk, graph: dict, settle=lambda p, o: ("several", ())):
     return expert_line(Helper(graph), POSITION, rec(counter_end("Hawk")), lk, 7, 100, settle)
 
 
@@ -557,7 +558,7 @@ def test_fallback_needs_counters_only(lk):
     "answer", [("none", ()), ("several", ("killed:no_match@user4:oppo_life",))]
 )
 def test_fallback_needs_several_and_no_kills(lk, answer):
-    v = run_unsettled(lk, counter_target_graph(), lambda o: answer)
+    v = run_unsettled(lk, counter_target_graph(), lambda p, o: answer)
     assert (v.reason, v.outcome, v.detail) == ("ambiguous", None, f"later_turns:{answer[0]}")
 
 
@@ -629,7 +630,7 @@ def test_later_turns_counts_the_settled_outcome(lk):
     settled = outcome(TAPPED_END, lk)
     v = expert_line(
         bear_either_time(), POSITION, rec(UNTAPPED_END, creatures=("Bear",)), lk, 7, 100,
-        lambda o: (settled, ()),
+        lambda p, o: (settled, ()),
     )  # fmt: skip
     assert (v.detail, v.path, v.timing) == ("later_turns", (1, 0, 0), ((1, ("main2",)),))
 
@@ -644,7 +645,7 @@ def test_counter_fallback_counts_every_outcome(lk):
         g.opt(step, cast(2, "Bear"), g.end(counter_end(on)))
     v = expert_line(
         Helper(done(g)), POSITION, rec(counter_end("Hawk"), creatures=("Bear",)), lk, 7, 100,
-        lambda o: ("several", ()),
+        lambda p, o: ("several", ()),
     )  # fmt: skip
     assert (v.detail, v.path) == ("counter_fallback:several", (0, 0))
     assert v.timing == ((1, ("main1", "main2")),)
@@ -678,3 +679,172 @@ def test_order_narrowed_is_listed(lk):
     assert (v.timing, v.timing_conflicts, v.order_narrowed) == (((0, ("main1",)),), (), (0,))
     unordered = expert_line(owl_turn(False), POSITION, replace(owl_rec(), log=None), lk, 7, 100)
     assert (unordered.timing, unordered.order_narrowed) == (((0, ("main1", "main2")),), ())
+
+
+# Room of Refuge's "choose a color": the pipeline gives the expert the color their recorded line
+# needs (history.Rebuilt.color_roots for a Room in play, choice_overrides for one played this turn).
+def _spell(cost: str) -> OracleCard:
+    return OracleCard("Tst Spell", cost, "Creature", "", (), "normal", ("Tst Spell",))
+
+
+# Black is scarcer than Green here, so the realistic order is Black, Green.
+def _land(subtype: str) -> OracleCard:
+    return OracleCard(subtype, "", f"Basic Land — {subtype}", "", (), "normal", (subtype,))
+
+
+DECK = [_spell("{G}")] * 6 + [_spell("{B}")] * 3 + [_land("Forest")] * 9 + [_land("Swamp")]
+
+
+def room(color: str | None = None) -> dict:
+    return {**card(60, "Forest"), **({"chosen_colors": [color]} if color else {})}
+
+
+def room_graph(end: dict = START, colors: tuple[str, ...] = ()) -> dict:
+    """One pass to `end`; with `colors`, the choice of one of them comes first (kind `color`)."""
+    g = Graph()
+    if colors:
+        g.nodes[0]["kind"] = "color"
+        for c in colors:
+            g.opt(0, {"color": c}, g.end(end))
+        return done(g)
+    g.opt(0, PASS, g.end(end))
+    return done(g)
+
+
+MISSED = view(hand=START["expert"]["hand"], life=17)  # not the record's end
+
+
+def in_play(color: str) -> dict:
+    return {
+        "color": color,
+        "expert": {"battlefield": [room(color)]},
+        "opponent": {"battlefield": []},
+    }
+
+
+class RoomHelper:
+    """`graph` answers a request from the position's color or the request's override."""
+
+    def __init__(self, ai: dict, by_color: dict[str, dict], real: dict | None = None):
+        self.ai, self.by_color, self.real = ai, by_color, real
+        self.asked: list[tuple[str, dict]] = []
+
+    def request(self, cmd: str, **fields) -> dict:
+        self.asked.append((cmd, fields))
+        if cmd == "blocks":
+            return blocks("fpA", {}, BLOCKED)
+        color = (fields.get("choice_overrides") or {}).get("color") or fields["position"].get(
+            "color"
+        )
+        if "block_overrides" in fields and self.real is not None:
+            return self.real
+        return self.by_color[color] if color else self.ai
+
+
+def room_roots(*colors: str) -> tuple[tuple[str, dict], ...]:
+    return tuple((c, in_play(c)) for c in colors)
+
+
+def test_room_in_play_first_color_that_fits_wins(lk):
+    h = RoomHelper(room_graph(), {"Black": room_graph(MISSED), "Green": room_graph()})
+    v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Black", "Green"))
+    assert (v.reason, v.position) == ("pinned", in_play("Green"))
+    assert v.color_given == ({"card": 60, "color": "Green", "recorded": True},)
+    assert v.choice_overrides == {}
+
+
+def test_room_in_play_several_fit_takes_realistic(lk):
+    h = RoomHelper(room_graph(), {"Black": room_graph(), "Green": room_graph()})
+    v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Black", "Green"))
+    assert (v.reason, v.position) == ("pinned", in_play("Black"))
+    assert v.color_given == ({"card": 60, "color": "Black", "recorded": False},)
+
+
+def test_room_in_play_none_fit_keeps_the_first_reason(lk):
+    h = RoomHelper(room_graph(), {"Black": room_graph(MISSED), "Green": room_graph(UNTAPPED_END)})
+    v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Black", "Green"))
+    assert (v.reason, v.position, v.color_given) == ("no_match", None, ())
+
+
+def test_room_in_play_one_color_left_is_recorded(lk):
+    h = RoomHelper(room_graph(), {"Green": room_graph()})
+    v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Green"))
+    assert v.color_given == ({"card": 60, "color": "Green", "recorded": True},)
+
+
+def test_room_in_play_settles_each_color_at_its_own_position(lk):
+    # A settled turn replays from the position that was tried, not from the first color's.
+    asked = []
+
+    def settle(position, outcomes):
+        asked.append(position["color"])
+        return outcome(COUNTERED, lk), ()
+
+    g = Graph()
+    g.opt(0, PASS, g.end(AI_END))
+    g.opt(0, PASS, g.end(COUNTERED))
+    h = RoomHelper(done(g), {"Black": done(g), "Green": done(g)})
+    v = expert_line(
+        h, POSITION, rec(AI_END), lk, 7, 100, settle, color_roots=room_roots("Black", "Green")
+    )
+    assert (v.reason, v.detail, v.position) == ("pinned", "later_turns", in_play("Black"))
+    assert asked == ["Black", "Green"]
+
+
+def played_room(color: str) -> dict:
+    return view(hand=START["expert"]["hand"], bf=(FOREST, FOREST2, HAWK, room(color)))
+
+
+def room_turn(fits: str | None = None, colors=("Black", "Green")) -> RoomHelper:
+    """A turn playing a Room from hand: unoverridden, the choice of a color; overridden, a pass to
+    the board with that color's Room. `fits` is the one color whose end is the record's."""
+    ends = {c: room_graph(played_room(c) if c == fits else MISSED) for c in colors}
+    return RoomHelper(room_graph(colors=colors), ends)
+
+
+def test_room_on_puzzle_turn_tries_colors_in_order(lk):
+    h = room_turn("Green")
+    v = expert_line(h, POSITION, rec(played_room("Green")), lk, 7, 100, deck=DECK)
+    assert v.reason == "pinned"
+    assert [f.get("choice_overrides") for c, f in h.asked if c == "graph"] == [
+        None, {"color": "Black"}, {"color": "Green"},
+    ]  # fmt: skip
+    assert v.choice_overrides == {"color": "Green"}
+    # Guessed, since the first color to fit was kept without asking about the rest.
+    assert v.color_given == ({"card": 60, "color": "Green", "recorded": False},)
+
+
+def test_room_on_puzzle_turn_stops_at_the_first_fit(lk):
+    h = room_turn("Black")
+    v = expert_line(h, POSITION, rec(played_room("Black")), lk, 7, 100, deck=DECK)
+    assert v.choice_overrides == {"color": "Black"}
+    assert [f.get("choice_overrides") for c, f in h.asked if c == "graph"] == [
+        None,
+        {"color": "Black"},
+    ]
+
+
+def test_room_on_puzzle_turn_none_fit_keeps_the_first_reason(lk):
+    v = expert_line(room_turn(None), POSITION, rec(played_room("Green")), lk, 7, 100, deck=DECK)
+    assert (v.reason, v.choice_overrides, v.color_given) == ("no_match", {}, ())
+
+
+def test_room_on_puzzle_turn_override_rides_every_request(lk):
+    # An attacking turn: the blocks request and every graph after the first carry the color.
+    h = RoomHelper(room_graph(colors=("Black", "Green")), {}, attacks(REAL_END))
+    h.by_color = {c: attacks(AI_END) for c in ("Black", "Green")}
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100, deck=DECK)
+    assert v.reason == "pinned" and v.choice_overrides == {"color": "Black"}
+    later = [(c, f) for c, f in h.asked][1:]
+    assert {c for c, _ in later} == {"graph", "blocks"}
+    assert all(f["choice_overrides"] == {"color": "Black"} for _, f in later)
+
+
+def test_room_on_puzzle_turn_color_branches_are_one_outcome(lk):
+    # Boards that differ only in the Room's chosen color are one Outcome, not an ambiguity.
+    g = Graph()
+    g.opt(0, PASS, g.end(played_room("Black")))
+    g.opt(0, PASS, g.end(played_room("Green")))
+    h = RoomHelper(room_graph(colors=("Black", "Green")), {"Black": done(g), "Green": done(g)})
+    v = expert_line(h, POSITION, rec(played_room("Black")), lk, 7, 100, deck=DECK)
+    assert v.reason == "pinned"

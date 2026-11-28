@@ -23,6 +23,7 @@ is removed only by a `KILLS` reason, and `_choose` accepts the removal only when
 field is one the hypotheses' difference can change (`_RELEVANT`)."""
 
 import copy
+import json
 import random
 import re
 from collections import Counter
@@ -43,6 +44,7 @@ from wtp.matching import (
     _activated,
     _is_land,
     card_names,
+    chosen_colors,
     end_failure,
     end_matches,
     fired_progress,
@@ -53,9 +55,11 @@ from wtp.matching import (
     outcome_differs,
     pruned_field,
     recorded_turn,
+    varying_colors,
 )
 from wtp.oracle import (
     OracleCard,
+    color_order,
     grants_mana_ability,
     is_nonland_mana_source,
     makes_mana_on_trigger,
@@ -193,6 +197,9 @@ def replay_turn(
 
 
 MAX_HISTORIES = 8
+# Roots that differ only by the color a land chose count once toward MAX_HISTORIES, since the
+# record's later turns tell the colors apart cheaply; all roots together are capped here.
+MAX_COLOR_VARIANTS = 25
 # The reasons that drop one history as inconsistent with the record. Any other reason means a
 # history was never compared, so the rebuild ends there.
 KILLS = frozenset({"no_match", "trigger_unfired", "library_mismatch", "reveal_mismatch"})
@@ -227,6 +234,10 @@ class Rebuilt:
     # For a requested turn with several roots: "later_turns" if the later turns' record chose one,
     # else "later_turns:<why>" for why they could not.
     detail: str | None = None
+    # When the kept roots differ only by the color a land chose (Room of Refuge) and the record
+    # leaves several colors: each remaining color with its position, most realistic first, and
+    # `position` is the first's. `lines.expert_line` keeps the first color the expert's line fits.
+    color_roots: tuple[tuple[str, dict], ...] = ()
 
 
 def _named(cards: list[dict], lk: Lookups) -> Counter[str]:
@@ -494,6 +505,7 @@ def _differs(a: dict, b: dict) -> frozenset[str]:
             "tapped": per("battlefield", lambda c: bool(c.get("tapped"))),
             "graveyard": per("graveyard"),
             "exile": per("exile"),
+            "chosen_color": per("battlefield", lambda c: c.get("chosen_colors", [])),
         }
 
     x, y = aspects(a), aspects(b)
@@ -561,6 +573,8 @@ _RELEVANT: dict[str, frozenset[str]] = {
     "other": frozenset(),
 }
 _RELEVANT["exile"] = _RELEVANT["graveyard"]
+# The chosen color sets what the land's mana can pay for, as `mana` does.
+_RELEVANT["chosen_color"] = _RELEVANT["mana"]
 
 
 def _choose(fits: list[Fit], aspects: Callable[[int, int], frozenset[str]]) -> int | str:
@@ -605,6 +619,81 @@ def _roots(
             2
         ].append(i)
     return roots
+
+
+def _uncolored(x: Any) -> Any:
+    if isinstance(x, dict):
+        return {k: _uncolored(v) for k, v in x.items() if k != "chosen_colors"}
+    return [_uncolored(v) for v in x] if isinstance(x, list) else x
+
+
+def _groups(roots: dict[str, tuple[dict, dict, list[int]]]) -> list[list[int]]:
+    """Indices of `roots` grouped by their view without chosen colors: roots in a group differ only
+    by the color a land chose, which the cap on histories counts once. Roots with equal views
+    never share a group (their fingerprints differ for a reason the view doesn't show), so only a
+    color tells roots apart within one."""
+    by: dict[str, list[tuple[set[str], list[int]]]] = {}
+    for i, (_, view, _) in enumerate(roots.values()):
+        slots = by.setdefault(json.dumps(_uncolored(view), sort_keys=True), [])
+        full = json.dumps(view, sort_keys=True)
+        if (slot := next((s for s in slots if full not in s[0]), None)) is None:
+            slots.append(slot := (set(), []))
+        slot[0].add(full)
+        slot[1].append(i)
+    return [ids for slots in by.values() for _, ids in slots]
+
+
+def _too_many(roots: dict[str, tuple[dict, dict, list[int]]]) -> tuple[str, ...] | None:
+    """The aspects the first two histories differ in when there are too many roots, else None."""
+    groups = _groups(roots)
+    if len(roots) <= MAX_COLOR_VARIANTS and len(groups) <= MAX_HISTORIES:
+        return None
+    views = [v for _, v, _ in roots.values()]
+    reps = [views[g[0]] for g in groups]
+    return tuple(sorted(_differs(*(reps if len(reps) > 1 else views)[:2])))
+
+
+def deck_cards(game: Game, lk: Lookups) -> list[OracleCard]:
+    """The expert's deck, a card for each copy."""
+    return [o for name, k in game.meta.deck.items() if (o := lk.oracle.get(name)) for _ in range(k)]
+
+
+def seen_cards(game: Game, n: int, lk: Lookups) -> list[OracleCard]:
+    """The opponent's cards the record shows up to user turn `n`: what they cast and played, and
+    each turn's board. A card on the board turn after turn is one card, so the board counts by its
+    largest turn, and casts add up."""
+    cast, board = Counter[int](), Counter[int]()
+    for (side, m), t in game.turns.items():
+        if turn_order(game.meta, side, m) > turn_order(game.meta, "user", n):
+            continue
+        cast.update(t.oppo_instants_sorceries_cast)
+        if side == "oppo":
+            cast.update(t.lands_played + t.creatures_cast + t.non_creatures_cast)
+        board |= Counter(
+            t.eot_oppo_lands_in_play
+            + t.eot_oppo_creatures_in_play
+            + t.eot_oppo_non_creatures_in_play
+        )
+    return [o for i, k in (cast | board).items() if (o := lk.oracle_of(i)) for _ in range(k)]
+
+
+def _color_roots(
+    game: Game, n: int, roots: list[tuple[dict, dict]], alive: list[int], lk: Lookups
+) -> tuple[tuple[str, dict], ...]:
+    """When the (position, view) `roots` differ by the color a land chose: the colors of the
+    `alive` ones, each with the first position that has it, in `color_order` of the Room's
+    player's deck, or for the opponent's Room the cards of theirs seen. Empty when no color
+    varied, even if the record has since left one root."""
+    chosen = [chosen_colors(v) for _, v in roots]
+    varying = varying_colors([v for _, v in roots])
+    if not varying or any(varying[0] not in c for c in chosen):
+        return ()
+    first: dict[str, dict] = {}
+    for i in alive:
+        first.setdefault(chosen[i][varying[0]], roots[i][0])
+    mine = any(c["id"] == varying[0] for c in roots[0][1]["expert"]["battlefield"])
+    cards = deck_cards(game, lk) if mine else seen_cards(game, n, lk)
+    return tuple((color, first[color]) for color in color_order(first, cards))
 
 
 def _game_over(side: Side, n: int) -> str:
@@ -673,7 +762,7 @@ def play_turn(
     roots = _roots(helper, positions, seed, allow, no_mana)
     if isinstance(roots, str):
         return Played([], [], roots, 0)
-    if len(roots) > MAX_HISTORIES:
+    if _too_many(roots) is not None:
         return Played([], [], "too_many_histories", 0)
     return _replay_roots(helper, roots, game, side, n, lk, seed, max_steps, allow, no_mana, export)
 
@@ -1137,15 +1226,8 @@ def rebuild_game(
             dead = Rebuilt(f"{roots}@{side}{n}", None, 0, played, steps)
             break
         views = [v for _, v, _ in roots.values()]
-        if len(roots) > MAX_HISTORIES:
-            dead = Rebuilt(
-                "too_many_histories",
-                None,
-                len(roots),
-                played,
-                steps,
-                tuple(sorted(_differs(*views[:2]))),
-            )
+        if (too_many := _too_many(roots)) is not None:
+            dead = Rebuilt("too_many_histories", None, len(roots), played, steps, too_many)
             break
         if not roots:
             dead = Rebuilt(f"{reasons[0]}@{side}{n}", None, 0, played, steps)
@@ -1155,8 +1237,21 @@ def rebuild_game(
             chosen: int | str = 0
             found: tuple[str, ...] = ()
             differs = tuple(sorted(_differs(*views[:2]))) if len(roots) > 1 else None
-            if len(roots) > 1:
-                members = [(p, v, [exports[kept[j][0]] for j in js]) for p, v, js in roots.values()]
+            entries = list(roots.values())
+            groups = _groups(roots)
+
+            def exported(js: list[int], exports=exports, kept=kept) -> list[dict]:
+                return [exports[kept[j][0]] for j in js]
+
+            if len(groups) > 1:
+                members = [
+                    (
+                        entries[g[0]][0],
+                        entries[g[0]][1],
+                        exported([j for i in g for j in entries[i][2]]),
+                    )
+                    for g in groups
+                ]
                 chosen, found = settle_roots(helper, game, n, members, lk, seed, max_steps)
             detail = None if len(roots) == 1 else "later_turns"
             if isinstance(chosen, str):
@@ -1165,7 +1260,29 @@ def rebuild_game(
                     f"later_turns:{chosen}",
                 )
             else:
-                start = list(roots.values())[chosen][0]
+                everyone = [entries[i] for i in groups[chosen]]
+                alive = everyone
+                if len(alive) > 1:
+                    # The kept history's colors: the later turns kill the ones the record rules out.
+                    fits = [
+                        fits_later(
+                            helper, game, exported(js), "user", n, 1 + HORIZON, lk, seed,
+                            max_steps, tap_opponent=True,
+                        )
+                        for _, _, js in alive
+                    ]  # fmt: skip
+                    found += tuple(str(k) for f in fits for k in f.kills)
+                    alive = [
+                        a for a, f in zip(alive, fits, strict=True) if f.fits is not False
+                    ] or alive
+                color_roots = _color_roots(
+                    game,
+                    n,
+                    [(p, v) for p, v, _ in everyone],
+                    [everyone.index(a) for a in alive],
+                    lk,
+                )
+                start = color_roots[0][1] if color_roots else alive[0][0]
                 # A discard the expert's cards can't explain was revealed into the opponent's
                 # hand, and no export hides it again before the puzzle shows it.
                 if _identities(t.cards_discarded, lk) - _explained(
@@ -1173,7 +1290,7 @@ def rebuild_game(
                 ):
                     r = Rebuilt("discard_unattributed", None, 1, played, steps)
                 else:
-                    r = Rebuilt(None, start, 1, played, steps)
+                    r = Rebuilt(None, start, 1, played, steps, color_roots=color_roots)
             out[n] = replace(r, differs=differs, kills=(*kills, *found), detail=detail)
             if n == todo[-1]:
                 break

@@ -1751,3 +1751,132 @@ def _perm(name: str, text: str) -> OracleCard:
 )
 def test_their_turn_gain_reads_whole_trigger_conditions(text, gain):
     assert history._their_turn_gain(_perm("Noggle Robber", text)) is gain
+
+
+COLORS = ("White", "Blue", "Black", "Red", "Green")
+
+
+def _room(color: str):
+    def change(q: dict) -> None:
+        q["expert"]["battlefield"].append({"id": 900, "name": "Forest", "chosen_colors": [color]})
+
+    return change
+
+
+def _both(*changes):
+    def change(q: dict) -> None:
+        for c in changes:
+            c(q)
+
+    return change
+
+
+def color_run(lk, tmp_path, monkeypatch, fits, colors=COLORS, bears=(0,)):
+    """User turn 2's rebuild over one end of user turn 1 per (counters on a Bear, Room color),
+    with `fits_later` answering from that pair, and the (counters, color) of each call. The Room
+    is a Forest named like a land the record has, with a chosen color."""
+    calls = []
+
+    def fake(helper, game, exports, side, n, horizon, lk, seed, max_steps, tap_opponent=False):
+        bf = exports[0]["expert"]["battlefield"]
+        key = (bf[0]["counters"].get("P1P1", 0), bf[1]["chosen_colors"][0])
+        calls.append(key)
+        return fits(*key)
+
+    monkeypatch.setattr(history, "fits_later", fake)
+    cols = {f"{s}_turn_{n}_eot_user_creatures_in_play": "10" for s, n in QUIET}
+    cols |= {f"{s}_turn_{n}_eot_user_lands_in_play": "1" for s, n in QUIET}
+    forge = Forge(on_turn(1, *[_both(_bear(k), _room(c)) for k in bears for c in colors]))
+    r = rebuild_game(forge, quiet_game(tmp_path, **cols), [2], lk, 5, 100)[2]
+    return r, calls
+
+
+def test_color_only_roots_count_once(lk, tmp_path, monkeypatch):
+    # Ten roots, two of them distinct: the colors are one history for the cap on histories.
+    killed = Kill("no_match", "user", 2, "oppo_life", False)
+    r, calls = color_run(
+        lk,
+        tmp_path,
+        monkeypatch,
+        lambda b, c: _fit() if not b else _fit(False, [killed]),
+        bears=(0, 1),
+    )
+    assert (r.reason, r.detail) == (None, "later_turns")
+    assert sorted(c for c, _ in r.color_roots) == sorted(COLORS)
+    # The two groups, then the kept group's colors one by one.
+    assert len(calls) == 2 + len(COLORS)
+
+
+def test_more_roots_than_the_color_cap_are_too_many(lk, tmp_path, monkeypatch):
+    # Six distinct histories pass the cap on histories, but 30 roots are past MAX_COLOR_VARIANTS.
+    r, _ = color_run(lk, tmp_path, monkeypatch, lambda b, c: _fit(), bears=range(6))
+    assert (r.reason, r.histories, r.position) == ("too_many_histories", 30, None)
+    assert history.MAX_COLOR_VARIANTS == 25 and r.differs == ("counters",)
+
+
+def test_later_turns_still_narrow_the_color(lk, tmp_path, monkeypatch):
+    killed = Kill("no_match", "user", 2, "oppo_life", False)
+    r, calls = color_run(
+        lk, tmp_path, monkeypatch, lambda b, c: _fit() if c == "Green" else _fit(False, [killed])
+    )
+    assert r.reason is None and r.position is not None
+    assert [c for c, _ in r.color_roots] == ["Green"]
+    assert r.color_roots[0][1] == r.position
+    assert r.position["expert"]["battlefield"][1]["chosen_colors"] == ["Green"]
+    # One group, so no settle_roots; each color is asked on its own.
+    assert calls == [(0, c) for c in COLORS]
+    assert r.kills == (str(killed),) * 4
+
+
+def test_color_roots_in_color_order(lk, tmp_path, monkeypatch):
+    asked = []
+
+    def order(colors, cards):
+        asked.append((set(colors), Counter(c.name for c in cards)))
+        return sorted(colors, reverse=True)
+
+    monkeypatch.setattr(history, "color_order", order)
+    r, _ = color_run(
+        lk, tmp_path, monkeypatch, lambda b, c: _fit(), colors=("Blue", "Red", "Green")
+    )
+    assert r.reason is None  # three colors survive, and that isn't an ambiguous history
+    assert [c for c, _ in r.color_roots] == ["Red", "Green", "Blue"]
+    assert r.position == r.color_roots[0][1] and r.histories == 1
+    # The expert's Room: their deck, every copy.
+    assert asked == [({"Blue", "Red", "Green"}, Counter(Forest=9, Bear=4, Hawk=2, Swamp=3))]
+
+
+def test_a_room_that_never_varied_has_no_color_roots(lk, tmp_path, monkeypatch):
+    r, _ = color_run(lk, tmp_path, monkeypatch, lambda b, c: _fit(), colors=("Green",))
+    assert (r.reason, r.color_roots) == (None, ())
+
+
+def test_an_opponents_room_uses_the_cards_seen_of_theirs(lk, tmp_path):
+    life = {f"{t}_eot_{who}_life": "20.0" for t in ("oppo_turn_1", "user_turn_2", "oppo_turn_2")
+            for who in ("user", "oppo")}  # fmt: skip
+    g = game(
+        tmp_path,
+        **life,
+        oppo_turn_1_lands_played="2",
+        oppo_turn_1_creatures_cast="10",
+        oppo_turn_1_oppo_instants_sorceries_cast="15",
+        oppo_turn_1_eot_oppo_lands_in_play="2|2",
+        oppo_turn_1_eot_oppo_creatures_in_play="10",
+        user_turn_2_eot_oppo_lands_in_play="2|2",
+        user_turn_2_eot_oppo_creatures_in_play="10",
+        # After puzzle turn 2: not yet seen.
+        oppo_turn_2_creatures_cast="11",
+        oppo_turn_2_eot_oppo_creatures_in_play="10|11",
+    )
+    names = Counter(c.name for c in history.seen_cards(g, 2, lk))
+    assert names == Counter(Swamp=2, Bear=1, Tapper=1)
+
+
+def test_roots_group_only_when_a_color_tells_them_apart():
+    def root(color: str | None) -> tuple[dict, dict, list[int]]:
+        land = {"id": 1, "name": "Forest", **({"chosen_colors": [color]} if color else {})}
+        return {}, {"expert": {"battlefield": [land]}, "opponent": {"battlefield": []}}, []
+
+    roots = {"a": root("Green"), "b": root("Black"), "c": root("Green"), "d": root(None)}
+    # The second Green has a view the first one's group already holds: its own group.
+    assert history._groups(roots) == [[0, 1, 3], [2]]

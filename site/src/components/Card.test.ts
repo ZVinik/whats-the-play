@@ -164,3 +164,32 @@ describe("Card loading frame", () => {
     r.done();
   });
 });
+
+// A Room's color is given, never graded: the pipeline names the color the expert's line needs, and says whether the
+// record showed it (docs/puzzle-format.md, color_given).
+describe("Card's chosen color", () => {
+  const marks = (given: Puzzle["color_given"], inPlay = true) => {
+    const p = puzzle([node(0, "end", view())], { cards: { Room: info("Room") }, color_given: given });
+    const target = document.body.appendChild(document.createElement("div"));
+    const app = mount(Card, { target, props: { puzzle: p, card: card(7, "Room"), inPlay } });
+    flushSync();
+    const out = [...target.querySelectorAll(".mark")].map((m) => m.textContent);
+    unmount(app);
+    target.remove();
+    return out;
+  };
+
+  it("shows a recorded chosen color", () => {
+    expect(marks([{ card: 7, color: "Green", recorded: true }])).toEqual(["Chosen color: Green"]);
+  });
+
+  it("shows a guessed chosen color", () => {
+    expect(marks([{ card: 7, color: "Black", recorded: false }])).toEqual(["Chosen color: Black (not recorded)"]);
+  });
+
+  it("shows nothing for another card, a file without it, or a card not in play", () => {
+    expect(marks([{ card: 8, color: "Black", recorded: true }])).toEqual([]);
+    expect(marks(undefined)).toEqual([]);
+    expect(marks([{ card: 7, color: "Green", recorded: true }], false)).toEqual([]);
+  });
+});

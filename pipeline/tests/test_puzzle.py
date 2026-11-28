@@ -111,6 +111,7 @@ def test_puzzle_has_no_17lands_ids():
         "expert_path",
         "uncompared",
         "timing",
+        "color_given",
         "held_up",
         "held_detail",
         "held_unpriced",

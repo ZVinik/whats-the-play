@@ -8,6 +8,8 @@ wasn't, which is the one thing the spec forbids."""
 import gzip
 import json
 import re
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -142,6 +144,41 @@ def enters_tapped(card: OracleCard) -> Literal["always", "never", "conditional"]
     if any("unless" in s or re.search(r"\bif\b", s) for s in sentences):
         return "conditional"
     return "always"
+
+
+_COLORS = {"W": "White", "U": "Blue", "B": "Black", "R": "Red", "G": "Green"}
+_BASIC_TYPES = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
+
+
+def color_order(colors: Iterable[str], cards: Iterable[OracleCard]) -> list[str]:
+    """`colors` from the one a player most likely chose to the least, for a land that lets them
+    pick (Room of Refuge): the pipeline tries them in this order and keeps the first under which
+    the expert's recorded line fits, so only the order of the rest ever shows.
+
+    A color's score is demand / (sources + 1): its mana symbols among the nonland `cards` (hybrid
+    counts for each color) over the lands among them that make it, so a splash with one source
+    outranks a main color with nine. Colors nothing in the deck needs go last, the Room itself is
+    no source (it makes only the chosen color), and ties go to more demand, then WUBRG."""
+    demand, sources = Counter[str](), Counter[str]()
+    for c in cards:
+        if "Land" in c.type_line:
+            made = {_BASIC_TYPES[t] for t in c.type_line.split() if t in _BASIC_TYPES}
+            for _, effect in _activated(c):
+                if _is_mana_ability(effect):
+                    made |= {s for s in _SYMBOL.findall(effect) if s in _COLORS}
+                    if "any color" in effect:
+                        made |= set(_COLORS)
+            sources.update(made)
+        else:
+            for symbol in _SYMBOL.findall(c.mana_cost):
+                demand.update({p for p in symbol.split("/") if p in _COLORS})
+    wanted = {k for k, name in _COLORS.items() if name in set(colors)}
+    scored = [
+        (-demand[k] / (sources[k] + 1) if demand[k] else 1, -demand[k], i, _COLORS[k])
+        for i, k in enumerate(_COLORS)
+        if k in wanted
+    ]
+    return [name for *_, name in sorted(scored)]
 
 
 def has_free_activated_ability(card: OracleCard, *, ignore_tap_abilities: bool) -> bool:

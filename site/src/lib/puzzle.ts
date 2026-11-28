@@ -124,6 +124,7 @@ export type Puzzle = {
   held_detail: string;
   held_unpriced: string[];
   guessed?: string[]; // what the expert's end board guesses; "counter_target" (not a Decision's `guessed`)
+  color_given?: { card: number; color: string; recorded: boolean }[]; // a land's "choose a color" the pipeline set for the expert's line; never graded
   timing?: Record<string, string[]>; // expert_path position (as a string) of a cast or activation -> the slots it fits, in turn order
   cards: Record<string, CardInfo>;
   nodes: PuzzleNode[];

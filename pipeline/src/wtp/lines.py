@@ -9,8 +9,8 @@ of that leaves exactly one outcome (spec, Puzzle selection 3). The pinned graph 
 recorded blocks only at the expert's own declaration: every other one gets the AI's, because the
 real opponent never faced those boards (the site labels them simulated)."""
 
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from wtp.filters import Lookups
@@ -22,11 +22,14 @@ from wtp.matching import (
     Recorded,
     blocks_consistent,
     card_names,
+    chosen_colors,
     match_lines,
     outcome_differs,
     path_plays,
     play_slots,
+    varying_colors,
 )
+from wtp.oracle import OracleCard, color_order
 
 # Each hypothesis is one more graph; past this many the turn costs more than it is likely worth.
 MAX_HYPOTHESES = 16
@@ -74,11 +77,19 @@ class Verdict:
     timing: tuple[tuple[int, tuple[str, ...]], ...] = ()
     timing_conflicts: tuple[int, ...] = ()
     order_narrowed: tuple[int, ...] = ()
+    # A land's "choose a color" is given, never graded: `color_given` lists each such land on the
+    # pinned board with the color the expert's line needs and whether the record settled it
+    # (exactly one color fit), else it is the most realistic of those that fit. For a land in
+    # play the start `position` is the color's own; for one played this turn `choice_overrides`
+    # names the color the graph, `blocks` and the verification must all be asked with.
+    position: dict | None = None
+    choice_overrides: dict = field(default_factory=dict)
+    color_given: tuple[dict, ...] = ()
 
 
-# Decides between a turn's Outcomes from the turns after it: the settled Outcome or why not, and
-# the kills that decided it.
-Settle = Callable[[frozenset[Outcome]], tuple[Outcome | str, tuple[str, ...]]]
+# Decides between a turn's Outcomes from the turns after it, replaying from `position` (the color
+# roots' start that was tried): the settled Outcome or why not, and the kills that decided it.
+Settle = Callable[[dict, frozenset[Outcome]], tuple[Outcome | str, tuple[str, ...]]]
 
 
 # Before the main phase the puzzle has no position to show; in these steps the helper stops only
@@ -130,7 +141,16 @@ def _uncompared(graph: dict, path: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(out)
 
 
-def _graph(helper: Helper, position: dict, seed: int, max_nodes: int, **overrides: Any) -> dict:
+def _graph(
+    helper: Helper,
+    position: dict,
+    seed: int,
+    max_nodes: int,
+    choice: dict | None = None,
+    **overrides: Any,
+) -> dict:
+    if choice:
+        overrides["choice_overrides"] = choice
     return helper.request("graph", position=position, seed=seed, max_nodes=max_nodes, **overrides)
 
 
@@ -178,6 +198,7 @@ def _narrow(
     block_key: dict[tuple[int, ...], str],
     rec: Recorded,
     lk: Lookups,
+    choice: dict | None,
 ) -> tuple[dict, dict] | Verdict:
     """Rebuild the graph with the recorded blocks at the pinned line's declaration only. Option
     indices depend on the position alone and nothing before the checkpoint sees an override, so
@@ -189,7 +210,7 @@ def _narrow(
     one = {key: hyp[key]}
     if hyp == one:
         return graph, hyp
-    g = _graph(helper, position, seed, max_nodes, block_overrides=one)
+    g = _graph(helper, position, seed, max_nodes, choice, block_overrides=one)
     if stop := _stopped(g):
         return stop
     kept = match_lines(g, rec, lk).lines
@@ -258,6 +279,34 @@ def _with_timing(
     )
 
 
+def _offered_colors(graph: dict) -> set[str]:
+    return {
+        o["label"]["color"] for n in graph["nodes"] if n["kind"] == "color" for o in n["options"]
+    }
+
+
+def _given_in_play(color_roots: tuple[tuple[str, dict], ...], color: str, recorded: bool) -> tuple:
+    """The land whose color the roots differ by, else every land holding `color`."""
+    views = [p for _, p in color_roots]
+    ids = varying_colors(views)[:1] or [i for i, c in chosen_colors(views[0]).items() if c == color]
+    return tuple({"card": i, "color": color, "recorded": recorded} for i in ids)
+
+
+def _given_played(v: Verdict) -> tuple[dict, ...]:
+    """The lands that took a color along the pinned path. Never recorded: only the first color
+    that fit was kept, so the others weren't asked."""
+    nodes = {n["id"]: n for n in v.graph["nodes"]}
+    node = nodes[v.graph["root"]]
+    before = chosen_colors(node["state"])
+    for index in v.path:
+        node = nodes[next(o["child"] for o in node["options"] if o["index"] == index)]
+    return tuple(
+        {"card": i, "color": c, "recorded": False}
+        for i, c in chosen_colors(node["state"]).items()
+        if before.get(i) != c
+    )
+
+
 def expert_line(
     helper: Helper,
     position: dict,
@@ -266,14 +315,53 @@ def expert_line(
     seed: int,
     max_nodes: int,
     settle: Settle | None = None,
+    color_roots: tuple[tuple[str, dict], ...] = (),
+    deck: Iterable[OracleCard] = (),
+) -> Verdict:
+    """The expert's line from `position`. The color a land chose is never graded, so it is chosen
+    here: of the colors the record leaves, the first (in `color_order`) under which the expert's
+    real line fits. A land in play has `color_roots` (history.Rebuilt), each color's start, and all
+    are tried so the verdict can say whether exactly one fit; one played this turn offers its
+    colors in the graph, and each is tried as an override until one fits, with `deck` for the
+    order. No color fitting leaves the first's reason."""
+    if not color_roots:
+        return _turn(helper, position, rec, lk, seed, max_nodes, settle, tuple(deck))
+    runs = [(c, p, _turn(helper, p, rec, lk, seed, max_nodes, settle, ())) for c, p in color_roots]
+    fits = [(c, p, v) for c, p, v in runs if v.reason == "pinned"]
+    if not fits:
+        return runs[0][2]
+    color, start, v = fits[0]
+    return replace(
+        v, position=start, color_given=_given_in_play(color_roots, color, len(fits) == 1)
+    )
+
+
+def _turn(
+    helper: Helper,
+    position: dict,
+    rec: Recorded,
+    lk: Lookups,
+    seed: int,
+    max_nodes: int,
+    settle: Settle | None,
+    deck: tuple[OracleCard, ...],
+    choice: dict | None = None,
 ) -> Verdict:
     # A record that can't be replayed (an activation that may have been a trigger) could pin a
     # wrong line, since the end board can't tell them apart; no graph is worth building for it.
     if rec.rejected:
         return _verdict(rec.rejected, {"nodes": [], "root_options": 0})
-    ai = _graph(helper, position, seed, max_nodes)
+    ai = _graph(helper, position, seed, max_nodes, choice)
     if stop := _stopped(ai):
         return stop
+    if choice is None and (offered := _offered_colors(ai)):
+        tried = []
+        for color in color_order(offered, deck):
+            v = _turn(helper, position, rec, lk, seed, max_nodes, settle, deck, {"color": color})
+            if v.reason == "pinned":
+                return replace(v, choice_overrides={"color": color}, color_given=_given_played(v))
+            tried.append(v)
+        return tried[0]
     if any(n.get("phase") in _BEFORE_MAIN for n in ai["nodes"]):
         return _verdict("upkeep_decision", ai)
     first = match_lines(ai, rec, lk)
@@ -293,7 +381,10 @@ def expert_line(
         options: dict[str, list[dict]] = {}
         for cp in first.checkpoints:
             try:
-                reply = helper.request("blocks", position=position, seed=seed, path=list(cp))
+                reply = helper.request(
+                    "blocks", position=position, seed=seed, path=list(cp),
+                    **({"choice_overrides": choice} if choice else {}),
+                )  # fmt: skip
             except HelperError as e:
                 # A dead helper is the batch's problem (it restarts it), not this turn's verdict.
                 if e.code == "helper_died":
@@ -316,7 +407,7 @@ def expert_line(
         # tests every choice for every line in `n` graphs instead of their product.
         for k in range(n):
             hyp = {fp: a[k] if k < len(a) else a[0] for fp, a in options.items()}
-            g = _graph(helper, position, seed, max_nodes, block_overrides=hyp)
+            g = _graph(helper, position, seed, max_nodes, choice, block_overrides=hyp)
             if stop := _stopped(g):
                 return stop
             m = match_lines(g, rec, lk)
@@ -332,7 +423,7 @@ def expert_line(
         differs = tuple(sorted(outcome_differs(*outcomes[:2])))
         if settle is None:
             return _verdict("ambiguous", ai, pruned=pruned, differs=differs)
-        settled, kills = settle(frozenset(outcomes))
+        settled, kills = settle(position, frozenset(outcomes))
         if (
             settled == "several"
             and not kills
@@ -341,7 +432,9 @@ def expert_line(
             # The record can't say which creature got the counter, and the lines parting there
             # differ in nothing else: pin the first, show the counter target without grading it.
             ln, g, hyp = found[0]
-            narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+            narrowed = _narrow(
+                helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice
+            )
             if isinstance(narrowed, Verdict):
                 return narrowed
             g, hyp = narrowed
@@ -355,14 +448,16 @@ def expert_line(
                 "ambiguous", ai, pruned=pruned, detail=detail, differs=differs, kills=kills
             )
         ln, g, hyp = next(f for f in found if f[0].outcome == settled)
-        narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+        narrowed = _narrow(
+            helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice
+        )
         if isinstance(narrowed, Verdict):
             return narrowed
         g, hyp = narrowed
         v = _verdict("pinned", g, ln, hyp, pruned, "later_turns", differs, kills)
         return _with_timing(v, counted, frozenset({settled}), rec, lk)
     ln, g, hyp = found[0]
-    narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+    narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice)
     if isinstance(narrowed, Verdict):
         return narrowed
     g, hyp = narrowed

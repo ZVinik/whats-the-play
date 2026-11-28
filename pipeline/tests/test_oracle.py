@@ -3,6 +3,7 @@ from conftest import ORACLE_CARDS, write_oracle_jsonl
 from wtp.oracle import (
     OracleCard,
     OracleDb,
+    color_order,
     enters_tapped,
     has_free_activated_ability,
     has_vigilance,
@@ -198,3 +199,44 @@ def test_face_mana_costs_per_face_else_the_entrys(tmp_path):
     db = OracleDb.from_jsonl_gz(write_oracle_jsonl(tmp_path / "o.jsonl.gz", cards))
     assert db.get("Hero").face_mana_costs == ("{1}{G}", "{G}")  # type: ignore[union-attr]
     assert db.get("Plain").face_mana_costs == ("{2}",)  # type: ignore[union-attr]
+
+
+def _spell(cost: str) -> OracleCard:
+    return OracleCard("Tst Spell", cost, "Creature", "", (), "normal", ("Tst Spell",))
+
+
+def _land(subtype: str, text: str = "") -> OracleCard:
+    type_line = f"Basic Land \u2014 {subtype}" if subtype else "Land"
+    return OracleCard(f"Tst {subtype or 'Land'}", "", type_line, text, (), "normal", ("Tst",))
+
+
+def test_color_order_prefers_the_splash():
+    # Green is cast more but has nine sources; the lone Swamp makes Black the scarcer color.
+    cards = [_spell("{G}")] * 14 + [_spell("{B}")] * 3 + [_land("Forest")] * 9 + [_land("Swamp")]
+    assert color_order({"Green", "Black"}, cards) == ["Black", "Green"]
+
+
+def test_color_order_no_demand_last():
+    cards = [_spell("{1}{G}"), _spell("{U}{U}"), _land("Forest")]
+    assert color_order({"White", "Green", "Blue"}, cards) == ["Blue", "Green", "White"]
+    assert color_order({"Red", "White"}, [_land("Forest")]) == ["White", "Red"]
+
+
+def test_color_order_ties_more_demand_then_wubrg():
+    # Red 2/(1+1) and Blue 4/(3+1) tie at 1, so the larger demand wins; equal demand goes to WUBRG.
+    cards = [_spell("{R}")] * 2 + [_spell("{U}")] * 4 + [_land("Mountain")] + [_land("Island")] * 3
+    assert color_order({"Red", "Blue"}, cards) == ["Blue", "Red"]
+    assert color_order({"Red", "White", "Black"}, [_spell("{R}{W}{B}")]) == [
+        "White",
+        "Black",
+        "Red",
+    ]
+
+
+def test_color_order_counts_hybrid_for_both_and_other_lands_as_sources():
+    cards = [_spell("{G/U}{G/U}"), _land("", "{T}: Add {U} or {B}.")]
+    # Both colors have demand 2; Blue has a source, Green none.
+    assert color_order({"Blue", "Green"}, cards) == ["Green", "Blue"]
+    # The Room itself makes no fixed color, so it never counts as a source.
+    room = _land("", "As this land enters, choose a color.\n{T}: Add one mana of the chosen color.")
+    assert color_order({"Blue", "Green"}, [*cards, room]) == ["Green", "Blue"]
