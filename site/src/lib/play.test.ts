@@ -395,6 +395,14 @@ describe("logLines", () => {
     return p;
   };
 
+  it("names a prepared creature's spell cast with its creature", () => {
+    const p = puzzle([
+      node(0, "priority", view({ expert: { battlefield: [card(8, "Tst Prepper", { prepared: true })] } }), [[0, { action: "cast", card: 8, face: "Tst Suture" }, 1]]),
+      node(1, "priority", view({ stack: [item("Tst Suture")], expert: { battlefield: [card(8, "Tst Prepper")] } })),
+    ]);
+    expect(text(p, [0])).toEqual(["You cast Tst Suture, from Tst Prepper"]);
+  });
+
   it("logs a cast with two target choices once, naming both targets", () => {
     for (const withStep of [true, false]) expect(text(twoTargets(withStep), [0, 0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg and you"]);
     expect(text(twoTargets(false), [0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg"]);

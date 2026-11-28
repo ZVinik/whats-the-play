@@ -16,6 +16,7 @@ export type ViewCard = {
   abilities?: string[]; // kept only on cards with no CardInfo entry
   sampled?: boolean;
   on_adventure?: boolean;
+  prepared?: boolean; // a battlefield creature whose spell is castable from it (label: `card` the creature, `face` the spell)
   until_leaves?: number;
 };
 

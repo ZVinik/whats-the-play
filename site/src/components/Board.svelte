@@ -385,13 +385,22 @@
   // A card on an adventure is there always, castable or not (user, 2026-11-09: in a real puzzle a card on an adventure vanished when the mana ran
   // short, so it never read as a card you could cast); the view says it is on an adventure, so no option is needed.
   const offered = (c: ViewCard) => !busy && node.kind === "priority" && castOptions(puzzle, node, c.id).length > 0;
-  const beside = $derived(
-    (["exile", "graveyard", "library"] as const).flatMap((zone) =>
+  // A prepared creature's spell is cast from the creature, so the strip shows it as the spell's own card (named by the
+  // option's `face`, so its image is the spell's) while the creature stays on the battlefield; a creature in hand never has one.
+  const spells = $derived(
+    view.expert.battlefield.flatMap((c) => {
+      const face = c.prepared && offered(c) ? castOptions(puzzle, node, c.id).find((o) => o.label.face)?.label.face : undefined;
+      return face ? [{ c: { ...c, name: face, prepared: false }, tag: "Prepared spell" }] : [];
+    }),
+  );
+  const beside = $derived([
+    ...(["exile", "graveyard", "library"] as const).flatMap((zone) =>
       view.expert[zone]
         .filter((c) => c.on_adventure || offered(c))
         .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}` })),
     ),
-  );
+    ...spells,
+  ]);
   const exileTag = (c: ViewCard) =>
     c.on_adventure ? "on an adventure" : c.until_leaves != null ? `until ${cardName(view, c.until_leaves)} leaves` : undefined;
 

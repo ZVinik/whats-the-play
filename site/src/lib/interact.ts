@@ -129,3 +129,11 @@ export function imageFor(p: Puzzle, card: ViewCard): { src: string; large: strin
   const [src, large] = [info.faces[i], info.large[i]];
   return src?.startsWith(SCRYFALL) && large?.startsWith(SCRYFALL) ? { src, large } : null;
 }
+
+// A prepared creature's spell is the second face of its card, in oracle order (the creature is first). Hovering the
+// creature previews that face, since the board already shows the creature itself.
+export function spellFace(p: Puzzle, card: ViewCard): { src: string; large: string } | null {
+  const info = card.prepared && card.name ? p.cards[card.name] : undefined;
+  const [src, large] = [info?.faces[1], info?.large[1]];
+  return src?.startsWith(SCRYFALL) && large?.startsWith(SCRYFALL) ? { src, large } : null;
+}

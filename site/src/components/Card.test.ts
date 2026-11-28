@@ -193,3 +193,43 @@ describe("Card's chosen color", () => {
     expect(marks([{ card: 7, color: "Green", recorded: true }], false)).toEqual([]);
   });
 });
+
+// A prepared creature carries its spell: the view says so with `prepared`, and the spell's face is the second face of its card.
+describe("Card prepared", () => {
+  const prep = { ...info("Tst Prepper"), names: ["Tst Prepper", "Tst Suture"], faces: ["https://cards.scryfall.io/normal/front/a.jpg", "https://cards.scryfall.io/normal/front/b.jpg"], large: ["https://cards.scryfall.io/large/front/a.jpg", "https://cards.scryfall.io/large/front/b.jpg"] };
+  const show = (extra: Parameters<typeof card>[2], onhover?: (large: string | null) => void) => {
+    const p = puzzle([node(0, "end", view())], { cards: { "Tst Prepper": prep } });
+    const target = document.body.appendChild(document.createElement("div"));
+    const app = mount(Card, { target, props: { puzzle: p, card: card(7, "Tst Prepper", extra), inPlay: true, onhover } });
+    flushSync();
+    return { target, done: () => (unmount(app), target.remove()) };
+  };
+
+  it("tags a prepared creature", () => {
+    const r = show({ prepared: true });
+    expect([...r.target.querySelectorAll(".mark")].map((m) => m.textContent)).toContain("Prepared");
+    r.done();
+  });
+
+  it("tags nothing on a creature that is not prepared", () => {
+    const r = show({});
+    expect(r.target.textContent).not.toContain("Prepared");
+    r.done();
+  });
+
+  it("hovering a prepared creature shows its spell face", () => {
+    const seen: (string | null)[] = [];
+    const r = show({ prepared: true }, (l) => seen.push(l));
+    r.target.querySelector(".card")!.dispatchEvent(new MouseEvent("mouseenter"));
+    expect(seen).toEqual(["https://cards.scryfall.io/large/front/b.jpg"]);
+    r.done();
+  });
+
+  it("hovering an unprepared creature shows its own face", () => {
+    const seen: (string | null)[] = [];
+    const r = show({}, (l) => seen.push(l));
+    r.target.querySelector(".card")!.dispatchEvent(new MouseEvent("mouseenter"));
+    expect(seen).toEqual(["https://cards.scryfall.io/large/front/a.jpg"]);
+    r.done();
+  });
+});

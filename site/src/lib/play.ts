@@ -207,7 +207,10 @@ function castLine(nodes: PuzzleNode[], path: number[], i: number, seatless: bool
   const chain = path.slice(from, i + 1).map((x, j) => optionAt(nodes[from + j], x));
   if (o?.label.action !== "cast" || chain.some((c) => c?.steps?.[0]?.kind === "cast")) return [];
   const [ids, v] = o.targets ? [o.targets, nodes[from].state] : [chain.slice(1).flatMap((c) => (c?.label.targets as (number | string)[] | undefined) ?? []), nodes[i].state];
-  return [`You cast ${o.label.face ?? find(nodes[from].state, o.label.card!)?.card.name}${onTargets(ids.map((id) => nameIn(seatless, id, v, nodes[from].state, nodes[i].state)))}`];
+  const caster = find(nodes[from].state, o.label.card!)?.card;
+  // A prepared creature's spell is cast from the creature (the label's `card`), so the log names both; an Adventure's face needs no host.
+  const cast = o.label.face ? `${o.label.face}${caster?.prepared ? `, from ${caster.name}` : ""}` : caster?.name;
+  return [`You cast ${cast}${onTargets(ids.map((id) => nameIn(seatless, id, v, nodes[from].state, nodes[i].state)))}`];
 }
 
 // An edge with no steps (a choice, a payment) keeps the log 4a built from its two nodes. An attack's triggers go on the
