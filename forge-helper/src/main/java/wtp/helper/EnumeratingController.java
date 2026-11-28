@@ -389,7 +389,7 @@ public class EnumeratingController extends RefusingController {
             return o;
         }
         o.addProperty("action", sa.isLandAbility() ? "play_land" : sa.isSpell() ? "cast" : "activate");
-        o.addProperty("card", sa.getHostCard().getId());
+        o.addProperty("card", Labels.castHost(sa));
         // 17Lands names a cast by the face cast (an Adventure's creature or its adventure), and the pipeline
         // matches casts on this.
         if (sa.isSpell()) o.addProperty("face", playName(sa));

@@ -336,6 +336,9 @@ With `"token":true`, `name` is a Forge token script (file name without `.txt` un
 `forge-gui/res/tokenscripts`, e.g. `c_a_treasure_sac`); the view shows the token's in-game name.
 `"back_face":true` loads a battlefield card on its back face (a transformed or modal double-faced card);
 `"on_adventure":true` puts an exiled card on an adventure, so its creature half can be cast from exile.
+`"prepared":true` on a known battlefield card makes it prepared (FRA: its controller may cast a copy of its linked spell),
+rebuilt by Forge's own AlterAttribute; it is `bad_request` on a hidden card or outside the battlefield. A card with no
+prepared flag loads unprepared even if it would enter prepared.
 `life` (both players) and every card `id` are required; life must be above 0 (Forge drops a dead player). A malformed request gets `bad_request`. `library` is listed top first. `hand_count` and
 `library_count` append that many `Wastes` placeholders after the listed cards. The expert is still player 0,
 whoever is active.
@@ -374,7 +377,8 @@ not empty, false or 0), and every other field GameState writes in `extra`, in it
 listed, with no counts. The opponent's hand and library are all `hidden`, even a card the view named there
 (a bounce), and so is every card the run had as hidden; a hidden card loses only its `name` and flags, keeping its
 state (a tap, an `ExiledWith` link in `extra`). `sampled` cards keep their flag, and an exiled card waiting to
-return when its host leaves gets `until_leaves`. The name and any `Id:` in each card
+return when its host leaves gets `until_leaves`, and a prepared creature `prepared` (its exiled spell copy and the
+effect that lets it be cast are left out: they are the flag). The name and any `Id:` in each card
 string are checked against the Forge card it is read for, so a misaligned string fails loudly. Tokens are exported
 by token script, since GameState's own token text keeps no abilities (a Treasure couldn't be sacrificed).
 
@@ -384,10 +388,10 @@ State GameState doesn't save is refused as `export_unsupported:<what>`, `detail`
 `return_ability` for one with a return trigger, as Lagrella's, `duration:<D>` for another duration, `command`
 for another kind of command, as an effect's, `host`, `link` or `hidden` for a waiting card the reload couldn't
 find or would load as a placeholder, `stale_host` for a waiting card whose host has left the battlefield
-without running its return), `change_controller` (a command for when it changes control), `command_list` (a
+without running its return; the command prepare registers, spent or not, is not refused: a reload makes its own), `change_controller` (a command for when it changes control), `command_list` (a
 command in another of Forge's lists, `detail` naming it: an "until it untaps", a face-up rule), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
 `command_zone` (an emblem, a dungeon or a lasting effect card, `detail` its name; an Adventure's permission is
-carried as `on_adventure`), `plotted` (GameState doesn't write it), `next_untap` (a battlefield card that is
+carried as `on_adventure`, a prepared creature's effect as `prepared`), `plotted` (GameState doesn't write it), `next_untap` (a battlefield card that is
 exerted or "doesn't untap during your next untap step"; GameState saves neither), `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
 copy), `card_text` (a card GameState skips) and `game_over`. The export is then checked by reloading it as
 the next turn's UNTAP start and comparing fingerprints, phase and active left out, with the export's hiding
@@ -419,6 +423,8 @@ and the card IDs or players it holds as `remembered`, `imprinted` and `chosen_ca
 merge key and the export round trip all see them. A card on
 an Adventure in exile has `"on_adventure":true`, and the effect that lets its creature be cast is left out of
 `command`: casting the adventure and loading an `on_adventure` card make that permission with different wording.
+A prepared creature has `"prepared":true`, and its exiled spell copy and the effect that lets it be cast are left out of
+`exile` and `command`; the copy's cast is labelled with the creature's id and the spell's name as `face`.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
 can't block this turn", as `{"id","name","text":[...],"affects":[...]}` (`text` the effect's rules text,
 `affects` the card IDs or `"expert"`/`"opponent"` it applies to). `stack` is top first (`stack[0]` resolves next, as Forge pushes with `addFirst`). A stack object's `targets` are card IDs

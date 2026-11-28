@@ -9,6 +9,7 @@ import forge.game.Game;
 import forge.game.GameObject;
 import forge.game.card.Card;
 import forge.game.player.Player;
+import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -43,6 +44,15 @@ final class Labels {
         JsonObject o = new JsonObject();
         o.add(key, value);
         return o;
+    }
+
+    /**
+     * The card a play is labelled with: a prepared creature's spell is cast from an exiled copy, which no later view
+     * shows, so the label names the creature (as the view's prepared flag does).
+     */
+    static int castHost(SpellAbility sa) {
+        Card creature = View.preparedCreature(sa.getHostCard());
+        return (creature == null ? sa.getHostCard() : creature).getId();
     }
 
     JsonPrimitive entity(GameObject o) {
