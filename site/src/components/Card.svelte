@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { CARD_BACK, imageFor, spellFace } from "../lib/interact";
+  import { CARD_BACK, imageFor } from "../lib/interact";
   import { keep, still } from "../lib/motion";
   import type { Puzzle, ViewCard } from "../lib/puzzle";
   import { counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
@@ -110,7 +110,7 @@
   data-name={card.name}
   role="presentation"
   onmouseenter={() => {
-    onhover?.(spellFace(puzzle, card)?.large ?? image?.large ?? null);
+    onhover?.(image?.large ?? null);
     onaim?.(true);
   }}
   onmouseleave={() => {

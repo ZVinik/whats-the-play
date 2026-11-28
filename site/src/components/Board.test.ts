@@ -379,7 +379,7 @@ describe("Board", () => {
     // Prepare: the spell is cast from the creature on the battlefield (the label names the creature, `face` the spell),
     // so the strip shows the spell's face tagged, and a creature in hand offers only itself.
     describe("a prepared creature's spell", () => {
-      const prepper = { ...info("Tst Prepper"), names: ["Tst Prepper", "Tst Suture"], faces: ["https://cards.scryfall.io/normal/front/a.jpg", "https://cards.scryfall.io/normal/front/b.jpg"], large: ["https://cards.scryfall.io/large/front/a.jpg", "https://cards.scryfall.io/large/front/b.jpg"] };
+      const prepper = { ...info("Tst Prepper"), names: ["Tst Prepper", "Tst Suture"] };
       const prepared = (state: Parameters<typeof view>[0], options: Parameters<typeof node>[3], after = state) =>
         puzzle([node(0, "priority", view(state), options), node(1, "priority", view(after))], { cards: { "Tst Prepper": prepper } });
       const spell: Parameters<typeof node>[3] = [[0, { action: "cast", card: 32, face: "Tst Suture" }, 1]];
@@ -387,7 +387,9 @@ describe("Board", () => {
       it("offers the spell from the creature, tagged, and a click takes the cast", () => {
         const r = render([], prepared({ expert: { battlefield: [card(32, "Tst Prepper", { prepared: true })] } }, spell));
         expect(beside(32)!.textContent).toContain("Prepared spell");
-        expect(beside(32)!.querySelector("img")!.getAttribute("alt")).toBe("Tst Suture");
+        const img = beside(32)!.querySelector("img")!;
+        expect(img.getAttribute("alt")).toBe("Tst Suture");
+        expect(img.getAttribute("src")).toBe("https://cards.scryfall.io/normal/front/Tst Prepper.jpg");
         click(beside(32)!.querySelector("button"));
         expect(r.walk.path).toEqual([0]);
       });

@@ -194,9 +194,10 @@ describe("Card's chosen color", () => {
   });
 });
 
-// A prepared creature carries its spell: the view says so with `prepared`, and the spell's face is the second face of its card.
+// A prepared creature carries its spell: the view says so with `prepared`. A prepare card is printed as one card, so its
+// `cards` entry has both names and one image (like an Adventure), which shows the creature and its spell together.
 describe("Card prepared", () => {
-  const prep = { ...info("Tst Prepper"), names: ["Tst Prepper", "Tst Suture"], faces: ["https://cards.scryfall.io/normal/front/a.jpg", "https://cards.scryfall.io/normal/front/b.jpg"], large: ["https://cards.scryfall.io/large/front/a.jpg", "https://cards.scryfall.io/large/front/b.jpg"] };
+  const prep = { ...info("Tst Prepper"), names: ["Tst Prepper", "Tst Suture"] };
   const show = (extra: Parameters<typeof card>[2], onhover?: (large: string | null) => void) => {
     const p = puzzle([node(0, "end", view())], { cards: { "Tst Prepper": prep } });
     const target = document.body.appendChild(document.createElement("div"));
@@ -217,19 +218,12 @@ describe("Card prepared", () => {
     r.done();
   });
 
-  it("hovering a prepared creature shows its spell face", () => {
+  it("hovering a prepared creature shows the whole printed card, spell included", () => {
     const seen: (string | null)[] = [];
     const r = show({ prepared: true }, (l) => seen.push(l));
     r.target.querySelector(".card")!.dispatchEvent(new MouseEvent("mouseenter"));
-    expect(seen).toEqual(["https://cards.scryfall.io/large/front/b.jpg"]);
+    expect(seen).toEqual(["https://cards.scryfall.io/large/front/Tst Prepper.jpg"]);
     r.done();
   });
 
-  it("hovering an unprepared creature shows its own face", () => {
-    const seen: (string | null)[] = [];
-    const r = show({}, (l) => seen.push(l));
-    r.target.querySelector(".card")!.dispatchEvent(new MouseEvent("mouseenter"));
-    expect(seen).toEqual(["https://cards.scryfall.io/large/front/a.jpg"]);
-    r.done();
-  });
 });
