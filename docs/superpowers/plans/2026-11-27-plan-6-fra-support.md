@@ -6,7 +6,7 @@
 
 **Architecture:**
 - **Prepare is handled the way Adventures are.** Forge makes three linked objects when a creature becomes prepared (vendor `AlterAttributeEffect.java` ~lines 65–89): a copy of the card in exile in its `PreparedSpell` state (a token, `CopyPermanentEffect.java` ~line 310), a command-zone effect that lets its controller cast that copy and unprepares the creature when they do, and a leaves-play lambda `() -> gameCard.setPrepared(null)` (~line 87). Unpreparing (`Card.setPrepared(null)`, ~line 6567) removes the copy and the effect but not the lambda, which stays until the creature leaves (`runLeavesPlayCommands`, ~line 3598). `GameState` writes none of it. The helper's view hides the effect and the copy and marks the creature `"prepared": true`; the export accepts these objects only in that shape; `Games.load` re-prepares a flagged creature with Forge's own ability. A cast of the copy is labelled with the creature's ID and the spell's face, so the pipeline matches it by face and the site offers it from the creature.
-- **Room of Refuge's color is given, never a choice, and guessed realistically when the record doesn't settle it (user, 2026-11-27 and 2026-11-28).** Its two replacement effects (enters tapped; as it enters, choose a color) are ordered tap-first: order doesn't matter (user, 2026-11-28). Only that kind of choice, an "as it enters, choose a color" replacement, becomes a `color` decision in the helper; every other color choice keeps today's behaviour. The history rebuild enumerates it and the record prunes the colors that couldn't have paid for what the expert cast, so every remaining color fits the expert's real line. Of those, the pipeline takes the **realistic color**: the one with the most mana symbols among the expert's deck's nonland cards, ties in WUBRG order. The site shows it as recorded when only one color fit, and "(not recorded)" otherwise. A Room in play from an earlier turn carries the color in its saved `|ChosenColor:` (vendor `GameState.java` ~line 350); a Room played on the puzzle turn gets it through `choice_overrides`, beside `block_overrides`, so the player is never asked.
+- **Room of Refuge's color is given, never a choice, and guessed realistically when the record doesn't settle it (user, 2026-11-27 and 2026-11-28).** Its two replacement effects (enters tapped; as it enters, choose a color) are ordered tap-first: order doesn't matter (user, 2026-11-28). Only that kind of choice, an "as it enters, choose a color" replacement, becomes a `color` decision in the helper; every other color choice keeps today's behaviour. The history rebuild enumerates it and the record prunes the colors that couldn't have paid for what the expert cast, so every remaining color fits the expert's real line. Of those, the pipeline keeps the first, in realistic order (demand per source: the color the deck is short on, usually the splash), under which the expert can cast everything they really cast on the puzzle turn (user, 2026-11-28). The site shows it as recorded when only one color fit, and "(not recorded)" otherwise. Task 2 states the rule. A Room in play from an earlier turn carries the color in its saved `|ChosenColor:` (vendor `GameState.java` ~line 350); a Room played on the puzzle turn gets it through `choice_overrides`, beside `block_overrides`, so the player is never asked.
 
 **Tech Stack:** Java 21 (helper, JUnit 5, Maven), Python 3 (pipeline, pytest), Svelte 5 + TypeScript (site, vitest).
 
@@ -29,7 +29,7 @@
 ## Global Constraints
 
 - Tests first, with small synthetic fixtures (set code `TST` on the Python side); tests never read `data/`. Java tests load real Forge scripts by card name, as existing tests do. No set code in source.
-- Anything random takes an explicit seed. The realistic color is deterministic, not random.
+- Anything random takes an explicit seed. The color order is deterministic, not random.
 - Comments explain why, never restate the code. No new dependency.
 - Helper tasks read [forge-helper/NOTES.md](../../../forge-helper/NOTES.md) before searching Forge source, and append findings headed "Plan 6 Task N findings" before reporting.
 - Forge internals the helper recognises (a lambda's class name, its captured fields) are pinned with the Forge version, as `changeZoneUntilCommand` is, with a test that fails if the shape changes.
@@ -47,7 +47,7 @@
 2. **A creature that cast its spell, then is prepared again** (Paradox Shaper, Stingerquill Voxmancer, Woodwork Prodigy at upkeep): it carries two prepare lambdas, and the export must accept them. Test in Task 3.
 3. **A prepared creature leaves and comes back**: it is a new object, unprepared unless it enters prepared again. Test in Task 3.
 4. **Two creatures share one spell** (three `Seed Suture` creatures): a recorded cast names the right creature by its spell ID; two prepared creatures *of the same name* are one play, never `ambiguous_activation`. Test in Task 4.
-5. **A Room of Refuge in play from an earlier turn, color not recorded**: the puzzle starts with the realistic color, marked not recorded, and the history cap isn't spent on color variants. Test in Task 2.
+5. **A Room of Refuge in play from an earlier turn, color not recorded**: the puzzle starts with the first color, in realistic order, under which the expert's line fits, marked not recorded when more than one fit, and the history cap isn't spent on color variants. Tests in Task 2.
 
 ---
 
@@ -61,16 +61,16 @@
 ### Task 1: Room of Refuge in the helper
 
 **Files:**
-- Modify: `forge-helper/src/main/java/wtp/helper/RefusingController.java:54-56` (`chooseSingleReplacementEffect`); `:248-251` (`chooseColor`) unchanged
-- Modify: `forge-helper/src/main/java/wtp/helper/EnumeratingController.java` (a `chooseColor` override beside `chooseSomeType`, ~line 971; constructors ~lines 148–170 take the override)
+- Modify: `forge-helper/src/main/java/wtp/helper/RefusingController.java:54-56` (`chooseSingleReplacementEffect`); `:248-251` (`chooseColor`, payment) and `:260-261` (`chooseColors`, the refusing default) unchanged
+- Modify: `forge-helper/src/main/java/wtp/helper/EnumeratingController.java` (a `chooseColors` override beside `chooseSomeType`, ~line 971; constructors ~lines 148–170 take the override)
 - Modify: `forge-helper/src/main/java/wtp/helper/Main.java:198-208` (parse `choice_overrides` beside `blockOverrides`), `TurnRunner.java:496-520`, `GraphBuilder.java:41-71,150` (thread it as `blockOverrides` is, on every request that replays a path: `graph`, `step`, `walk`, `blocks`, `export`)
 - Modify: `forge-helper/README.md` (protocol: `choice_overrides`), `forge-helper/NOTES.md`
 - Test: `forge-helper/src/test/java/wtp/helper/ReplacementOrderTest.java` (new)
 
 **Interfaces:**
-- Produces: a decision of kind `"color"`, only for an "as it enters, choose a color" replacement of the entering card, its options labelled `{"color": "<White|Blue|Black|Red|Green>"}` in WUBRG order. Request field `"choice_overrides": {"color": "<Color>"}`: every such decision in that request offers only that color (absent: all five). `static Map<String, String> Main.choiceOverrides(JsonObject req)`.
+- Produces: a decision of kind `"color"`, only for an "as it enters, choose a color" replacement, its options labelled `{"color": "<White|Blue|Black|Red|Green>"}` in WUBRG order. Request field `"choice_overrides": {"color": "<Color>"}`: every such decision in that request offers only that color (absent: all five). `static Map<String, String> Main.choiceOverrides(JsonObject req)`.
 
-- [ ] **Step 1: Write the failing tests** in `ReplacementOrderTest`, with `ReplayTest.step` / `walk` on a position with Room of Refuge in the expert's hand and a Forest on the battlefield:
+- [ ] **Step 1: Write the failing tests** in `ReplacementOrderTest`, with `ReplayTest.step` / `walk` on a position with Room of Refuge (script `cardsfolder/upcoming/room_of_refuge.txt`) in the expert's hand and a Forest on the battlefield:
 
 ```java
 @Test public void roomOfRefugeOffersFiveColorsAndEntersTapped()
@@ -79,9 +79,9 @@
 @Test public void colorOverrideLeavesOneOption()
     // "choice_overrides": {"color": "Green"}: the color decision has one option, Green
 @Test public void overrideDoesNotTouchPayment()
-    // with the override set, paying {G} or {R} from "any color" mana still works (the mono-color return comes first)
+    // with the override set, paying {G} or {R} from "any color" mana still works (chooseColor, untouched)
 @Test public void otherColorChoicesStillRefuse()
-    // a spell that says "choose a color" (not an enters replacement) still throws Unsupported("chooseColor")
+    // a spell that says "choose a color" (not an enters replacement) still throws Unsupported("chooseColors")
 @Test public void twoNonTapReplacersStillRefuse()
     // two replacers, neither the entering card's own enters-tapped: Unsupported("chooseSingleReplacementEffect")
 @Test public void badChoiceOverrideIsABadRequest()
@@ -90,53 +90,63 @@
 
 - [ ] **Step 2: Run to verify they fail.** `-Dtest=ReplacementOrderTest`. Expected: FAIL, `chooseSingleReplacementEffect` thrown.
 - [ ] **Step 3: Implement.**
-  - `chooseSingleReplacementEffect`: when exactly one replacer is the entering card's own enters-tapped and every replacer shares that host, return it; otherwise keep throwing. A private `static boolean isOwnEntersTapped(ReplacementEffect re)` that reads the parsed ability (`ApiType.Tap`, `Defined$ Self`, `ETB$ True`, host == the moved card), never the SVar's text.
-  - `EnumeratingController.chooseColor`: keep `colors.isMonoColor()` returning first. Enumerate only when `sa` is a `ChooseColor` ability run as its host's enters replacement (`ETBReplacement`); anything else goes to `RefusingController.chooseColor` as today. Narrow to the override's color when set; an override color not offered throws `Unsupported("color_override")`.
+  - `chooseSingleReplacementEffect`: when exactly one replacer is the entering card's own enters-tapped and every replacer shares that host, return it; otherwise keep throwing. A private `static boolean isOwnEntersTapped(ReplacementEffect re)` reads the parsed ability (`ApiType.Tap`, `Defined$ Self`, `ETB$ True`, host == the moved card), never the SVar's text.
+  - `EnumeratingController.chooseColors(String, SpellAbility, int min, int max, ColorSet options)` (Room's choice arrives here: vendor `ChooseColorEffect.java:89`): enumerate only when `min == max == 1` and `sa.getReplacementEffect()` (set at `ReplacementHandler.java:314`) is a `Moved` replacement with `Destination$ Battlefield` whose host is `sa.getHostCard()`; return `ColorSet.fromNames(color)`. Anything else goes to `super.chooseColors` (refuses, as today). Narrow to the override's color when set; an override color not offered throws `Unsupported("color_override")`. `chooseColor` (singular, mana payment) is not touched.
 - [ ] **Step 4: Run to verify they pass**, then the whole helper suite; rebuild the jar. Expected: all pass.
 - [ ] **Step 5: HOB check.** Expected: identical.
 - [ ] **Step 6: Commit.** `git commit -m "feat(helper): Room of Refuge's replacement order and its color decision"`.
 
-### Task 2: The realistic color (pipeline and site)
+### Task 2: Room of Refuge's color, given (pipeline and site)
+
+**The rule (user, 2026-11-28):** the color must let the expert cast every spell they really cast on the puzzle turn. Of the colors the record leaves, try them in realistic order and keep the first under which the expert's real line fits. **Realistic order** ranks colors by demand ÷ (sources + 1): demand is that color's mana symbols among the player's nonland cards (hybrid counts for both), sources are their basics of that type plus other lands that make it (the Room itself not counted); colors with no demand go last unless all have none; ties go to more demand, then WUBRG. The cards are the expert's deck, or for an opponent's Room the opponent's cards seen in the game. Recorded = exactly one color passed; otherwise the color shown is the one kept, marked not recorded. Never a reason to reject.
 
 **Files:**
-- Modify: `pipeline/src/wtp/history.py` (`_differs` ~line 479: a `chosen_color` aspect; the cap at ~line 1140, `MAX_HISTORIES` ~line 195; the requested-turn exit ~lines 1153–1166; `Rebuilt` ~line 213)
-- Modify: `pipeline/src/wtp/lines.py` (`_graph` ~line 133, `expert_line` ~line 261, the `blocks` request ~line 289, the hypotheses loop ~lines 305–318)
-- Modify: `site/src/lib/puzzle.ts`, `site/src/components/Card.svelte`, `docs/puzzle-format.md`, `docs/pipeline-notes.md` (User rulings: the color ruling)
-- Test: `pipeline/tests/test_history.py`, `pipeline/tests/test_lines.py` (with `pipeline/tests/fake_helper.py`), `site/src/components/Card.test.ts`
+- Modify: `pipeline/src/wtp/oracle.py` (`color_order`, beside `enters_tapped` ~line 134)
+- Modify: `pipeline/src/wtp/history.py` (`_differs` ~line 479: a `chosen_color` aspect; the cap at ~line 1140, `MAX_HISTORIES` ~line 195; the requested-turn exit and `settle_roots` call ~lines 1153–1166; `Rebuilt` ~line 213)
+- Modify: `pipeline/src/wtp/lines.py` (`_graph` ~line 133, `expert_line` ~line 261, the `blocks` request ~line 289, the hypotheses loop ~lines 305–318, the outcomes check ~line 331)
+- Modify: `site/src/lib/puzzle.ts`, `site/src/components/Card.svelte`, `docs/puzzle-format.md`, `docs/pipeline-notes.md` (User rulings: the rule above)
+- Test: `pipeline/tests/test_oracle.py`, `pipeline/tests/test_history.py`, `pipeline/tests/test_lines.py` (with `pipeline/tests/fake_helper.py`), `site/src/components/Card.test.ts`
 
 **Interfaces:**
 - Consumes: Task 1's `color` decision, its label, and `choice_overrides`.
 - Produces:
-  - `def realistic_color(colors: Iterable[str], deck: dict[str, int], lk: Lookups) -> str` in `lines.py`: of `colors`, the one with the most mana symbols of that color across the deck's nonland cards (hybrid counts for both), ties in WUBRG order.
+  - `def color_order(colors: Iterable[str], cards: Iterable[OracleCard]) -> list[str]` in `oracle.py` (`cards` repeated by count; lands among them are the sources).
   - `MAX_COLOR_VARIANTS = 25` in `history.py`: roots that differ only by `chosen_color` count once toward `MAX_HISTORIES`; all roots together are capped at this, past which `too_many_histories`.
-  - `Rebuilt.colors_left: tuple[str, ...] = ()`: at the requested turn, the chosen colors of the roots that differ only by `chosen_color`.
-  - Row field and puzzle-file field `color_given: {"card": <view id>, "color": "<Color>", "recorded": bool} | None`, one per Room (a list when there are several).
+  - `Rebuilt.color_roots: tuple[tuple[str, dict], ...] = ()`: at the requested turn, when the kept roots differ only by a Room's color, each remaining color with its position, in `color_order`; `Rebuilt.position` is the first.
+  - Row field and puzzle-file field `color_given: list[{"card": <view id>, "color": "<Color>", "recorded": bool}]` (empty when no Room).
 
 - [ ] **Step 1: Write the failing tests.**
 
 ```python
-# test_lines.py
-def test_realistic_color_most_symbols():
-    # deck: 3 x {1}{B}{B} creature, 2 x {R} spell, 17 lands -> realistic_color({"Red", "Black"}, ...) == "Black"
-def test_realistic_color_tie_is_wubrg():
-    # one {W} and one {G} card -> realistic_color({"Green", "White"}, ...) == "White"
-def test_room_played_on_puzzle_turn_uses_override():
-    # fake helper: the expert's line has a color decision whose options all fit the record
-    # -> the final graph is built with choice_overrides {"color": realistic}, row color_given recorded False
-def test_room_played_on_puzzle_turn_one_fitting_color_is_recorded():
-    # only Green's branch matches the record -> color_given {"color": "Green", "recorded": True}
-def test_blocks_request_carries_choice_overrides():
-    # the blocks request on an attacking turn sends the same choice_overrides as the graph
+# test_oracle.py
+def test_color_order_prefers_the_splash():
+    # 14 G symbols with 9 Forest, 3 B symbols with 1 Swamp -> color_order({"Green", "Black"}, cards) == ["Black", "Green"]
+def test_color_order_no_demand_last():
+    # no W symbols -> White after every color with demand
+def test_color_order_ties_more_demand_then_wubrg(): ...
 
 # test_history.py
-def test_color_only_roots_count_once():               # Review Focus 5
+def test_color_only_roots_count_once():                # Review Focus 5
     # 5 roots differing only by a Room's chosen_colors plus a 2-way counter ambiguity:
     # not too_many_histories (2 distinct, 10 roots <= 25)
-def test_color_only_roots_at_requested_turn_pick_realistic():
-    # 3 such roots survive to the puzzle turn -> not ambiguous_history; the kept root is the realistic color's;
-    # colors_left holds all three; color_given recorded False
-def test_one_surviving_color_is_recorded():
-    # later casts killed all but Green -> color_given {"color": "Green", "recorded": True}
+def test_later_turns_still_narrow_the_color():
+    # roots grouped without chosen_colors go to settle_roots; a later turn where the Room taps for Green
+    # leaves only Green's roots -> color_roots == (("Green", ...),)
+def test_color_roots_in_color_order():
+    # 3 colors survive to the puzzle turn -> not ambiguous_history; color_roots ordered by color_order
+
+# test_lines.py
+def test_room_in_play_first_color_that_fits_wins():
+    # fake helper: color_roots Black, Green; the expert's line matches only under Green -> pinned on Green's position,
+    # color_given [{"color": "Green", "recorded": True}]
+def test_room_in_play_several_fit_takes_realistic():
+    # both fit -> Black, recorded False
+def test_room_on_puzzle_turn_color_branches_are_one_outcome():
+    # outcomes differing only by chosen_colors are merged before the ambiguity check (lines.py ~331): not ambiguous
+def test_room_on_puzzle_turn_tries_colors_in_order():
+    # graphs built with choice_overrides in color_order, stopping at the first whose line matches;
+    # the blocks request and every hypothesis graph carry the same override
+def test_opponents_room_uses_seen_cards(): ...
 ```
 
 ```ts
@@ -145,17 +155,17 @@ it("shows a recorded chosen color", ...)    // "Chosen color: Green"
 it("shows a guessed chosen color", ...)     // "Chosen color: Black (not recorded)"
 ```
 
-- [ ] **Step 2: Run to verify they fail.** `.venv/Scripts/python -m pytest pipeline/tests/test_lines.py pipeline/tests/test_history.py -k color -v`; `cd site && npx vitest run src/components/Card.test.ts`. Expected: FAIL (`realistic_color` not defined).
+- [ ] **Step 2: Run to verify they fail.** `.venv/Scripts/python -m pytest pipeline/tests/test_oracle.py pipeline/tests/test_lines.py pipeline/tests/test_history.py -k color -v`; `cd site && npx vitest run src/components/Card.test.ts`. Expected: FAIL (`color_order` not defined).
 - [ ] **Step 3: Implement.**
-  - `_differs` gains `chosen_color` (battlefield cards' `chosen_colors`). The cap counts roots by their view with `chosen_colors` removed, plus the `MAX_COLOR_VARIANTS` cap on all roots.
-  - At the requested turn, roots that differ only by `chosen_color` are not `ambiguous_history` and don't go to `settle_roots`: keep the root whose Room has the realistic color, set `colors_left`.
-  - For a Room played on the puzzle turn: the colors of the color options on the matched lines are the fitting colors; build the final graph with `choice_overrides` for the realistic one, and send the same override on the `blocks` request and every hypothesis graph.
+  - `_differs` gains `chosen_color` (battlefield cards' `chosen_colors`). The cap counts roots by their view with `chosen_colors` removed, plus `MAX_COLOR_VARIANTS` on all roots.
+  - At the requested turn, group roots by their view without `chosen_colors`; `settle_roots` runs on the groups when there is more than one, as today. Within the kept group, the roots the later turns kill are dropped; the rest become `color_roots` in `color_order`.
+  - `expert_line`: for a Room in play, run the turn on each of `color_roots` in order and keep the first whose expert line fits; if none fits, the first's reason stands. For a Room played on the puzzle turn, merge outcomes that differ only by `chosen_colors`, then build with `choice_overrides` in `color_order`, keeping the first that fits, its override sent on the `blocks` request and every hypothesis graph.
   - Thread `color_given` row → puzzle file → `Card.svelte`, on that land as the existing card notes are.
-  - pipeline-notes, User rulings: "Room of Refuge's color is given: the record's color when only one fits, otherwise the realistic color (most mana symbols in the deck, ties WUBRG), shown as not recorded; never a reason to reject (user, 2026-11-28)."
+  - pipeline-notes, User rulings: the rule above, dated 2026-11-28.
 - [ ] **Step 4: Run to verify they pass**, then the full pipeline and site suites. Expected: all pass.
-- [ ] **Step 5: Room turns** (controller): `expert-lines --set FRA --seed 1 --jobs 6 --turns room-turns.json --out <ledger>/room-rows.jsonl`. Expected: no `chooseSingleReplacementEffect` row and no `too_many_histories` from color variants; report each reason's count, and how many `color_given` are recorded.
+- [ ] **Step 5: Room turns** (controller): `expert-lines --set FRA --seed 1 --jobs 6 --turns room-turns.json --out <ledger>/room-rows.jsonl`. Expected: no `chooseSingleReplacementEffect` or `chooseColors` row and no `too_many_histories` from color variants; report each reason's count, how many `color_given` are recorded, and the slowest Room turn's seconds.
 - [ ] **Step 6: HOB check.** Expected: identical.
-- [ ] **Step 7: Commit.** `git commit -m "feat: Room of Refuge's color given, realistic when not recorded"`.
+- [ ] **Step 7: Commit.** `git commit -m "feat: Room of Refuge's color given: the expert's line first, then the realistic color"`.
 
 ### Task 3: Prepare in the helper
 
@@ -198,10 +208,13 @@ it("shows a guessed chosen color", ...)     // "Chosen color: Black (not recorde
 @Test public void preparedOnAHiddenCardIsABadRequest()  // Position rejects prepared on a hidden card
 @Test public void prowessTriggersOnTheCopy()            // Pompous Battlemage: casting its spell triggers prowess
 @Test public void viciousVerseGivesHaste()              // Whiplash Wordsmith: its spell lets it attack that turn
-@Test public void infiniteCourseworkUnprepares()       // the Aura unprepares: export ok, no leftover copy or effect, no cast offered
+@Test public void infiniteCourseworkUnprepares()       // the Aura on the opponent's prepared creature: tapped, unprepared, export ok,
+                                                       // no leftover copy or effect, a reload doesn't re-prepare it
 @Test public void arenaPreparesByActivation()          // Hexhaven Dueling Arena's {4},{T}: the target becomes prepared; export/reload keeps it
+@Test public void arenaAfterCombatPreparesAnAttacker() // its {2},{T}: offered in main 2 only, targets only a creature that attacked this turn
 @Test public void codieCopiesThePreparedSpell()        // Codie, Ravenous Codex: casting a prepared spell makes a copy;
-                                                       // the cast is labelled once (the creature's), the copy is a trigger, not a second cast
+                                                       // the cast is labelled once (the creature's), the copy is a trigger, not a second cast;
+                                                       // the copy's "may choose new targets" is enumerated as a decision, or the line is Unsupported by name
 ```
 
 - [ ] **Step 2: Run to verify they fail.** `-Dtest=PrepareTest`. Expected: FAIL (`leaves_play: Vigorbloom Vanguard: command`).
@@ -301,3 +314,11 @@ it("hovering a prepared creature shows its spell face", ...)  // image from card
 - Minors folded in: the color shown is the deck's, not WUBRG's first (`realistic_color`); a real twice-prepared test; the spell never offered from the hand; prowess on the copy; Vicious Verse's haste; same-name creatures as one play; Arc of Fortune and other library-touching spells through the sampled path.
 - Codie, Ravenous Codex (rare), Infinite Coursework (a common Aura that unprepares) and Hexhaven Dueling Arena (a land that prepares by activation) are all in FRA: one Task 3 test each.
 - Not folded: a scan of FRA for untap effects or chosen-color readers, no longer needed now that a color is never rejected.
+
+## Re-reviews (2026-11-28)
+
+**User's ruling:** a Room's color must let the expert cast everything they really cast on the puzzle turn; among the colors that do, the realistic one (demand per source, the Limited re-review's rule, replacing "most symbols"); an opponent's Room uses their seen cards. Task 2 states the rule.
+
+**Technical re-review (ready after fixes; 1 blocker, 5 minors):** Room's choice reaches `chooseColors` (plural), not `chooseColor`: the override moved there, detected by `sa.getReplacementEffect()` (Task 1). Folded in: color branches merged before the ambiguity check, colors tried in order; later-turn evidence kept by grouping roots without color before `settle_roots`; an opponent's Room; `color_order` in `oracle.py`, which both pipeline modules import.
+
+**Limited re-review (ready after fixes; minors):** the realistic-color rule as above; Codie's copy's new targets, Infinite Coursework on the opponent's creature, Hexhaven Dueling Arena's {2},{T} after combat (Task 3 tests).
