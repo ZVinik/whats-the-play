@@ -44,7 +44,13 @@ final class Export {
     };
 
     static JsonObject run(Position p, long seed, List<Integer> path, Map<String, List<String>> allow, String noMana) {
-        TurnRunner.Outcome o = allow == null ? TurnRunner.run(p, seed, path) : TurnRunner.replay(p, seed, path, allow, noMana);
+        return run(p, seed, path, allow, noMana, Map.of());
+    }
+
+    static JsonObject run(Position p, long seed, List<Integer> path, Map<String, List<String>> allow, String noMana,
+            Map<String, String> choices) {
+        TurnRunner.Outcome o = allow == null ? TurnRunner.run(p, seed, path, Map.of(), false, false, choices)
+                : TurnRunner.replay(p, seed, path, allow, noMana, choices);
         if (o instanceof TurnRunner.Rejected rj) throw new Main.Failure("rejected", rj.reason());
         if (!(o instanceof TurnRunner.AtEnd end)) {
             throw new Main.Failure("not_at_end", o instanceof TurnRunner.AtChoice c ? "stopped at a " + c.choice().kind()

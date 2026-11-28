@@ -255,6 +255,12 @@ to blocker IDs, the IDs of that position's view) are declared instead of the AI'
 unblocked. Blocks Forge doesn't allow there reject the run with reason `bad_block_override`. `blocks`, `graph`
 and `step` (without `allow`) all take `block_overrides`; replay mode (`allow`) takes none.
 
+### Choice overrides
+
+`choice_overrides` is `{"color":"White|Blue|Black|Red|Green"}` and fixes every `color` decision of the request to
+that color, which then is one option and so no node. Any other key or value is `bad_request`; a color the
+decision doesn't offer rejects as `color_override`. `blocks`, `graph`, `step` (both modes) and `export` take it.
+
 The `block_key` is the `fingerprint` with `tapped` removed from the active player's (the expert's) lands that
 are not creatures. Which of those lands the expert left untapped can't change how the real opponent blocked,
 since the opponent can't respond this turn, so paying a spell with either of two different lands reaches the
@@ -303,6 +309,10 @@ which no graph node shows, since the expert gets no priority between that step s
   effect isn't cast. Priority offers an activated ability that only its alternate cost can pay (Crystal
   Shard's "{3}, {T} or {U}, {T}" with one Island). A cast made by an effect
   (Discover, "you may cast it") that offers several faces or casts still rejects as `getAbilityToPlay`.
+- `color`, label `{"color":"White|Blue|Black|Red|Green"}`: the color an "as it enters, choose a color" replacement
+  asks for (Room of Refuge, which also enters tapped: its two replacements need no order), in WUBRG order.
+  Other color choices (a spell's, a trigger's) reject as `chooseColors`; "any color" mana in a payment is not
+  this choice. See Choice overrides.
 - `trigger_order`, label `{"order":[{"card":id,"text":trigger text}, ...]}`: the order of the expert's
   simultaneous triggers, one option per permutation. Identical triggers (same text, alike host cards) are one option.
 - `type`, label `{"type":name}`: a named type, options sorted. For creature types: every type in the type line

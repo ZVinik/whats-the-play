@@ -513,9 +513,17 @@ public final class TurnRunner {
     /** {@code recordSteps}: also record the run's steps (StepLog), which only the graph command asks for. */
     static Outcome run(Position p, long seed, List<Integer> prefix, Map<String, JsonObject> blockOverrides, boolean stopAtBlocks,
             boolean recordSteps) {
+        return run(p, seed, prefix, blockOverrides, stopAtBlocks, recordSteps, Map.of());
+    }
+
+    /** {@code choices}: the request's {@code choice_overrides} (Main.choiceOverrides), applied to the expert's decisions. */
+    static Outcome run(Position p, long seed, List<Integer> prefix, Map<String, JsonObject> blockOverrides, boolean stopAtBlocks,
+            boolean recordSteps, Map<String, String> choices) {
         Games.Loaded l = Games.load(p, seed);
         Chooser chooser = new Chooser(prefix);
-        l.expert().dangerouslySetController(new EnumeratingController(l, chooser));
+        EnumeratingController expert = new EnumeratingController(l, chooser);
+        expert.choices = choices;
+        l.expert().dangerouslySetController(expert);
         l.opponent().dangerouslySetController(new Combat.Opponent(l, seed, blockOverrides, stopAtBlocks ? chooser : null));
         return drive(l, chooser, seed, prefix.size(), recordSteps);
     }
@@ -526,11 +534,19 @@ public final class TurnRunner {
      * {@code noMana} ("expert", "opponent" or null) is the player any mana payment of whose rejects the run.
      */
     static Outcome replay(Position p, long seed, List<Integer> prefix, Map<String, List<String>> allow, String noMana) {
+        return replay(p, seed, prefix, allow, noMana, Map.of());
+    }
+
+    static Outcome replay(Position p, long seed, List<Integer> prefix, Map<String, List<String>> allow, String noMana,
+            Map<String, String> choices) {
         Games.Loaded l = Games.load(p, seed);
         Chooser chooser = new Chooser(prefix);
-        l.expert().dangerouslySetController(new EnumeratingController(l, l.expert(), chooser, allow.get("expert"), "expert".equals(noMana)));
-        l.opponent().dangerouslySetController(
-                new EnumeratingController(l, l.opponent(), chooser, allow.get("opponent"), "opponent".equals(noMana)));
+        EnumeratingController expert = new EnumeratingController(l, l.expert(), chooser, allow.get("expert"), "expert".equals(noMana));
+        EnumeratingController opponent = new EnumeratingController(l, l.opponent(), chooser, allow.get("opponent"), "opponent".equals(noMana));
+        expert.choices = choices;
+        opponent.choices = choices;
+        l.expert().dangerouslySetController(expert);
+        l.opponent().dangerouslySetController(opponent);
         return drive(l, chooser, seed, prefix.size());
     }
 

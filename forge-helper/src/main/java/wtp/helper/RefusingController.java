@@ -7,6 +7,7 @@ import forge.card.ColorSet;
 import forge.card.ICardFace;
 import forge.card.mana.ManaCost;
 import forge.card.mana.ManaCostShard;
+import forge.game.ability.ApiType;
 import forge.game.ability.effects.RollDiceEffect;
 import forge.game.card.Card;
 import forge.game.card.CardCollection;
@@ -24,6 +25,7 @@ import forge.game.PlanarDice;
 import forge.game.player.Player;
 import forge.game.player.PlayerActionConfirmMode;
 import forge.game.replacement.ReplacementEffect;
+import forge.game.replacement.ReplacementType;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.spellability.TargetChoices;
@@ -48,12 +50,26 @@ abstract class RefusingController extends PlayerControllerAi {
 
     /**
      * Forge asks these for every replacement event and cost reduction, usually with one candidate; the order
-     * of several is a real choice that isn't enumerated yet.
+     * of several is a real choice that isn't enumerated yet. The one exception is a card's own "enters tapped"
+     * beside its other enters replacement (Room of Refuge): tapping first changes nothing the other one reads,
+     * so the order is no choice. Another card's replacer in the mix is not known to commute, so it still refuses.
      */
     @Override
     public ReplacementEffect chooseSingleReplacementEffect(List<ReplacementEffect> possibleReplacers) {
-        if (possibleReplacers.size() > 1) throw new Unsupported("chooseSingleReplacementEffect");
-        return possibleReplacers.get(0);
+        if (possibleReplacers.size() == 1) return possibleReplacers.get(0);
+        List<ReplacementEffect> tapped = possibleReplacers.stream().filter(RefusingController::isOwnEntersTapped).toList();
+        if (tapped.size() != 1 || possibleReplacers.stream().anyMatch(r -> r.getHostCard() != tapped.get(0).getHostCard())) {
+            throw new Unsupported("chooseSingleReplacementEffect");
+        }
+        return tapped.get(0);
+    }
+
+    /** Read off the parsed ability, not the SVar's text: a card's own {@code Tap Defined$ Self ETB$ True} on a Moved replacement. */
+    private static boolean isOwnEntersTapped(ReplacementEffect re) {
+        SpellAbility sa = re.ensureAbility();
+        return re.getMode() == ReplacementType.Moved && sa != null && sa.getApi() == ApiType.Tap
+                && "Card.Self".equals(re.getParam("ValidCard")) && "Self".equals(sa.getParam("Defined"))
+                && "True".equals(sa.getParam("ETB"));
     }
 
     @Override

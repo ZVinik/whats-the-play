@@ -84,7 +84,7 @@ public class GraphTest extends ForgeTest {
 
     @Test
     public void unsupportedStopsTheBuild() {
-        JsonObject g = build("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Thriving Heath\"},"
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":8,\"name\":\"Root Maze\"},{\"id\":9,\"name\":\"Root Maze\"}],\"hand\":[{\"id\":1,\"name\":\"Forest\"},"
                 + "{\"id\":2,\"name\":\"Forest\"}]}}", 5000);
         assertEquals(g.get("status").getAsString(), "unsupported");
         assertEquals(g.get("reason").getAsString(), "chooseSingleReplacementEffect");

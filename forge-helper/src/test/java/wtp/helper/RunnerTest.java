@@ -117,7 +117,7 @@ public class RunnerTest extends ForgeTest {
 
     @Test
     public void unsupportedChoiceRejects() {
-        TurnRunner.Outcome o = run("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Thriving Heath\"}]}}", 0);
+        TurnRunner.Outcome o = run("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":8,\"name\":\"Root Maze\"},{\"id\":9,\"name\":\"Root Maze\"}],\"hand\":[{\"id\":1,\"name\":\"Forest\"}]}}", 0);
         assertEquals(o, new TurnRunner.Rejected("chooseSingleReplacementEffect"));
     }
 

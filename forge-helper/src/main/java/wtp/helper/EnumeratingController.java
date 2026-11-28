@@ -16,6 +16,8 @@ import com.google.gson.JsonPrimitive;
 import forge.ai.AiCostDecision;
 import forge.ai.ComputerUtilAbility;
 import forge.ai.ComputerUtilMana;
+import forge.card.ColorSet;
+import forge.card.MagicColor;
 import forge.card.mana.ManaCost;
 import forge.card.mana.ManaCostShard;
 import forge.game.card.Card;
@@ -47,6 +49,8 @@ import forge.game.keyword.Keyword;
 import forge.game.mana.ManaConversionMatrix;
 import forge.game.mana.ManaCostBeingPaid;
 import forge.game.phase.PhaseType;
+import forge.game.replacement.ReplacementEffect;
+import forge.game.replacement.ReplacementType;
 import forge.game.player.DelayedReveal;
 import forge.game.player.Player;
 import forge.game.player.PlayerActionConfirmMode;
@@ -76,6 +80,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.Set;
 import java.util.TreeSet;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 
 /**
@@ -144,6 +149,9 @@ public class EnumeratingController extends RefusingController {
 
     /** The run's step recorder, if one was asked for: state-based actions have run by each priority, so its pending damage and deaths are due. */
     TurnRunner.StepLog steps;
+
+    /** The request's {@code choice_overrides} (Main.choiceOverrides); set by TurnRunner like {@code steps}. */
+    Map<String, String> choices = Map.of();
 
     public EnumeratingController(Game game, Player expert, Chooser chooser) {
         this(game, expert, expert, chooser, null, Set.of(), false);
@@ -964,6 +972,28 @@ public class EnumeratingController extends RefusingController {
             int n = cost.getAbilityAmount(ability);
             return valid.size() < n ? null : PaymentDecision.card(pickSubset("cost", new ArrayList<>(valid), n, n));
         }
+    }
+
+    /**
+     * Room of Refuge's "as it enters, choose a color" arrives here, as a replacement hosted by the entering card;
+     * any other color choice (a spell's, a trigger's) is not enumerated and refuses in the base class. A
+     * {@code choice_overrides} color narrows the options, which is how the pipeline pins the color a card's later
+     * play shows. Mana payment's {@code chooseColor} is separate and untouched.
+     */
+    @Override
+    public ColorSet chooseColors(String message, SpellAbility sa, int min, int max, ColorSet options) {
+        ReplacementEffect re = sa.getReplacementEffect();
+        if (min != 1 || max != 1 || re == null || re.getMode() != ReplacementType.Moved
+                || !"Battlefield".equals(re.getParam("Destination")) || re.getHostCard() != sa.getHostCard()) {
+            return super.chooseColors(message, sa, min, max, options);
+        }
+        List<MagicColor.Color> offered = options.stream().toList();
+        String only = choices.get("color");
+        if (only != null) {
+            offered = offered.stream().filter(c -> c.getName().equalsIgnoreCase(only)).toList();
+            if (offered.isEmpty()) throw new Unsupported("color_override");
+        }
+        return ColorSet.fromNames(pick("color", offered, c -> label("color", new JsonPrimitive(StringUtils.capitalize(c.getName())))).getName());
     }
 
     /** Which creature types are distinct options, and when the one standing for unshown types rejects: CreatureTypes. */
