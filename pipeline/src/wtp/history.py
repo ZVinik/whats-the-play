@@ -119,6 +119,7 @@ def replay_turn(
     max_steps: int,
     no_mana: str | None = None,
     held_up: bool = False,
+    choice: dict | None = None,
 ) -> TurnReplay:
     if rec.rejected:
         return TurnReplay(rec.rejected, (), 0)
@@ -147,6 +148,7 @@ def replay_turn(
                 allow=allow,
                 **_no_mana(no_mana),
                 **({"held_up": True} if held_up else {}),
+                **_choice(choice),
             )
         except HelperError as e:
             # A dead helper is the batch's problem (it restarts it), not this turn's verdict.
@@ -449,6 +451,12 @@ def _no_mana(player: str | None) -> dict:
     return {} if player is None else {"no_mana": player}
 
 
+def _choice(choice: dict | None) -> dict:
+    # The color a pinned puzzle turn was built with: a replay without it meets the decision the
+    # pinned graph never had.
+    return {} if not choice else {"choice_overrides": choice}
+
+
 def _root(
     helper: Helper, p: dict, seed: int, allow: dict | None, no_mana: str | None
 ) -> dict | str:
@@ -463,12 +471,19 @@ def _root(
 
 
 def _export(
-    helper: Helper, p: dict, seed: int, path: tuple[int, ...], allow: dict, no_mana: str | None
+    helper: Helper,
+    p: dict,
+    seed: int,
+    path: tuple[int, ...],
+    allow: dict,
+    no_mana: str | None,
+    choice: dict | None = None,
 ) -> dict | str:
     try:
         r = helper.request(
-            "export", position=p, seed=seed, path=list(path), allow=allow, **_no_mana(no_mana)
-        )
+            "export", position=p, seed=seed, path=list(path), allow=allow, **_no_mana(no_mana),
+            **_choice(choice),
+        )  # fmt: skip
     except HelperError as e:
         if e.code == "helper_died":
             raise
@@ -685,6 +700,8 @@ def _color_roots(
     player's deck, or for the opponent's Room the cards of theirs seen. Empty when no color
     varied, even if the record has since left one root."""
     chosen = [chosen_colors(v) for _, v in roots]
+    # Only the first land whose color varies is the Room: a second one's colors ride along with
+    # whichever root had the first's color first. Two such lands in one history is not expected.
     varying = varying_colors([v for _, v in roots])
     if not varying or any(varying[0] not in c for c in chosen):
         return ()
@@ -858,6 +875,7 @@ def settle_outcomes(
     lk: Lookups,
     seed: int,
     max_steps: int,
+    choice: dict | None = None,
 ) -> tuple[Outcome | str, tuple[str, ...]]:
     """Which of an ambiguous puzzle turn's `outcomes` the later turns' record leaves standing, or
     why none does, and every kill the evidence made.
@@ -868,7 +886,9 @@ def settle_outcomes(
     about the turn, and a survivor the graph never found can't be the puzzle's line: both reject.
     More Outcomes than `MAX_HISTORIES` reject without replaying, as `rebuild_game` caps roots."""
     allow = allow_lists(game, "user", n, lk)
-    replayed = replay_turn(helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps)
+    replayed = replay_turn(
+        helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps, choice=choice
+    )
     if replayed.reason is not None:
         return f"{replayed.reason}@user{n}", ()
     groups: dict[Outcome, list[tuple[tuple[int, ...], dict]]] = {}
@@ -887,7 +907,7 @@ def settle_outcomes(
     for ends in groups.values():
         exports = []
         for path, _ in ends:
-            x = _export(helper, position, seed, path, allow, None)
+            x = _export(helper, position, seed, path, allow, None, choice)
             if isinstance(x, str):
                 return f"{x}@user{n}", ()
             exports.append(x)
@@ -1095,6 +1115,7 @@ def settle_mana(
     lk: Lookups,
     seed: int,
     max_steps: int,
+    choice: dict | None = None,
 ) -> Held:
     """What the expert held up at the end of puzzle turn `n`, as the plays they kept castable.
 
@@ -1108,8 +1129,9 @@ def settle_mana(
     allow = allow_lists(game, "user", n, lk)
     # Pricing every play at every end is slow, so only this replay asks for it.
     replayed = replay_turn(
-        helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps, held_up=True
-    )
+        helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps, held_up=True,
+        choice=choice,
+    )  # fmt: skip
     if replayed.reason is not None:
         return Held(None, (), f"ungraded:{replayed.reason}@user{n}")
     kept = [end for _, _, end in replayed.ends if outcome(end["state"], lk) == pinned]

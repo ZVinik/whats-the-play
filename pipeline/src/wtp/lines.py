@@ -88,8 +88,9 @@ class Verdict:
 
 
 # Decides between a turn's Outcomes from the turns after it, replaying from `position` (the color
-# roots' start that was tried): the settled Outcome or why not, and the kills that decided it.
-Settle = Callable[[dict, frozenset[Outcome]], tuple[Outcome | str, tuple[str, ...]]]
+# roots' start that was tried) and, when a color was fixed, with it as `choice=`: the settled
+# Outcome or why not, and the kills that decided it.
+Settle = Callable[..., tuple[Outcome | str, tuple[str, ...]]]
 
 
 # Before the main phase the puzzle has no position to show; in these steps the helper stops only
@@ -352,8 +353,8 @@ def _turn(
     if rec.rejected:
         return _verdict(rec.rejected, {"nodes": [], "root_options": 0})
     ai = _graph(helper, position, seed, max_nodes, choice)
-    if stop := _stopped(ai):
-        return stop
+    # Before the size stop: a land in hand multiplies the unoverridden graph by its colors, and an
+    # overridden one has no such decision, so a color is never why a turn is rejected.
     if choice is None and (offered := _offered_colors(ai)):
         tried = []
         for color in color_order(offered, deck):
@@ -362,6 +363,8 @@ def _turn(
                 return replace(v, choice_overrides={"color": color}, color_given=_given_played(v))
             tried.append(v)
         return tried[0]
+    if stop := _stopped(ai):
+        return stop
     if any(n.get("phase") in _BEFORE_MAIN for n in ai["nodes"]):
         return _verdict("upkeep_decision", ai)
     first = match_lines(ai, rec, lk)
@@ -423,7 +426,9 @@ def _turn(
         differs = tuple(sorted(outcome_differs(*outcomes[:2])))
         if settle is None:
             return _verdict("ambiguous", ai, pruned=pruned, differs=differs)
-        settled, kills = settle(position, frozenset(outcomes))
+        settled, kills = settle(
+            position, frozenset(outcomes), **({"choice": choice} if choice else {})
+        )
         if (
             settled == "several"
             and not kills

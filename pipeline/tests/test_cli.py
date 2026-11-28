@@ -159,7 +159,7 @@ def stub_run(monkeypatch, line=None, verified: dict | Exception = PINNED_GRAPH, 
     monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
     monkeypatch.setattr("wtp.cli.expert_line", fake_line)
     monkeypatch.setattr("wtp.cli.build_graph", fake_build)
-    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: Held(None, (), "ungraded:several"))
+    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a, **k: Held(None, (), "ungraded:several"))
     return log
 
 
@@ -1283,7 +1283,13 @@ def test_a_given_color_reaches_the_row_and_the_check(tmp_path, monkeypatch):
 
     monkeypatch.setattr("wtp.cli.expert_line", line)
     monkeypatch.setattr("wtp.cli.build_graph", build)
+    priced = []
+    monkeypatch.setattr(
+        "wtp.cli.settle_mana",
+        lambda *a, **k: (priced.append(k), Held(None, (), "ungraded:several"))[1],
+    )
     (row,), _ = run_expert_lines(data, "--simple-only")
+    assert priced == [{"choice": CHOICE}]
     assert row["reason"] == "pinned"
     assert (row["position"], row["color_given"], row["choice_overrides"]) == (green, GIVEN, CHOICE)
     assert asked == [(green, CHOICE)]

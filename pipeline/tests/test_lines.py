@@ -848,3 +848,33 @@ def test_room_on_puzzle_turn_color_branches_are_one_outcome(lk):
     h = RoomHelper(room_graph(colors=("Black", "Green")), {"Black": done(g), "Green": done(g)})
     v = expert_line(h, POSITION, rec(played_room("Black")), lk, 7, 100, deck=DECK)
     assert v.reason == "pinned"
+
+
+def test_room_on_puzzle_turn_too_large_unoverridden_graph_still_tries_the_colors(lk):
+    # A Room in hand multiplies the graph by its colors, so it can overflow the node budget where
+    # the one-color graphs fit: the size stop must not end the turn before they are tried.
+    big = room_graph(colors=("Black", "Green")) | {"status": "too_large", "reason": None}
+    h = RoomHelper(big, {"Black": room_graph(MISSED), "Green": room_graph(played_room("Green"))})
+    v = expert_line(h, POSITION, rec(played_room("Green")), lk, 7, 100, deck=DECK)
+    assert (v.reason, v.choice_overrides) == ("pinned", {"color": "Green"})
+
+
+def test_too_large_without_a_color_decision_is_still_too_large(lk):
+    h = RoomHelper(room_graph() | {"status": "too_large", "reason": None}, {})
+    assert expert_line(h, POSITION, rec(START), lk, 7, 100, deck=DECK).reason == "too_large"
+
+
+def test_settle_is_told_the_fixed_color(lk):
+    asked = []
+
+    def settle(position, outcomes, choice=None):
+        asked.append(choice)
+        return outcome(COUNTERED, lk), ()
+
+    # Two outcomes (counters differ), so the turn settles; Black fits first.
+    two = Graph()
+    two.opt(0, PASS, two.end(AI_END))
+    two.opt(0, PASS, two.end(COUNTERED))
+    h = RoomHelper(room_graph(colors=("Black", "Green")), {"Black": done(two), "Green": done(two)})
+    expert_line(h, POSITION, rec(AI_END), lk, 7, 100, settle, deck=DECK)
+    assert asked == [{"color": "Black"}]

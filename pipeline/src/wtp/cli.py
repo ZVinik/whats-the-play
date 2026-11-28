@@ -183,9 +183,13 @@ def _expert_turn(
     if gaps:
         return row | {"reason": gaps[0]}
     settled: list[tuple[dict, frozenset, tuple]] = []
+    # The stubs of the fresh-helper checks ask for the color only when one was fixed.
+    asked = lambda c: {"choice": c} if c else {}  # noqa: E731
 
-    def settle(at: dict, outcomes: frozenset) -> tuple:
-        result = settle_outcomes(helper, game, n, at, outcomes, lk, args.seed, args.max_steps)
+    def settle(at: dict, outcomes: frozenset, choice: dict | None = None) -> tuple:
+        result = settle_outcomes(
+            helper, game, n, at, outcomes, lk, args.seed, args.max_steps, **asked(choice)
+        )
         settled.append((at, outcomes, result))
         return result
 
@@ -222,7 +226,8 @@ def _expert_turn(
                 _, outcomes, result = next(s for s in reversed(settled) if s[0] is position)
                 with ForgeHelper() as fresh:
                     args_ = (fresh, game, n, position, outcomes, lk, args.seed, args.max_steps)
-                    reason = "pinned" if settle_outcomes(*args_) == result else "nondeterministic"
+                    redone = settle_outcomes(*args_, **asked(v.choice_overrides))
+                    reason = "pinned" if redone == result else "nondeterministic"
             if reason == "pinned" and r.detail == "later_turns":
                 # The rebuild settled the history by replaying later turns, which the checks above
                 # don't cover.
@@ -237,8 +242,9 @@ def _expert_turn(
             if reason == "pinned" and (pinned := v.outcome):
                 try:
                     mana = settle_mana(
-                        helper, game, n, position, pinned, lk, args.seed, args.max_steps
-                    )
+                        helper, game, n, position, pinned, lk, args.seed, args.max_steps,
+                        **asked(v.choice_overrides),
+                    )  # fmt: skip
                 except HelperError as e:
                     # The game's long-lived helper died, so `_play_game` must see a bare
                     # `helper_died` to restart it; the fresh-helper checks keep `verify:`.
@@ -254,7 +260,8 @@ def _expert_turn(
                     # determined set goes unnoticed.
                     with ForgeHelper() as fresh:
                         args_ = (fresh, game, n, position, pinned, lk, args.seed, args.max_steps)
-                        reason = "pinned" if settle_mana(*args_) == mana else "nondeterministic"
+                        redone = settle_mana(*args_, **asked(v.choice_overrides))
+                        reason = "pinned" if redone == mana else "nondeterministic"
         except HelperError as e:
             reason = f"verify:{e.code}"
     return row | {

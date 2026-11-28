@@ -1880,3 +1880,50 @@ def test_roots_group_only_when_a_color_tells_them_apart():
     roots = {"a": root("Green"), "b": root("Black"), "c": root("Green"), "d": root(None)}
     # The second Green has a view the first one's group already holds: its own group.
     assert history._groups(roots) == [[0, 1, 3], [2]]
+
+
+class Recorder:
+    def __init__(self):
+        self.asked: list[tuple[str, dict]] = []
+
+    def request(self, cmd: str, **fields) -> dict:
+        self.asked.append((cmd, fields))
+        if cmd == "export":
+            return {"position": {}}
+        return {"kind": "rejected", "reason": "stop"}
+
+
+def test_the_fixed_color_rides_the_settling_replays(lk, tmp_path):
+    g = game(tmp_path, user_turn_2_eot_user_life="20.0", user_turn_2_eot_oppo_life="20.0")
+    color = {"color": "Green"}
+    pinned = outcome(START, lk)
+    for run in (
+        lambda h, c: history.settle_outcomes(h, g, 2, {}, frozenset({pinned}), lk, 7, 10, c),
+        lambda h, c: history.settle_mana(h, g, 2, {}, pinned, lk, 7, 10, c),
+    ):
+        h = Recorder()
+        run(h, color)
+        assert [f["choice_overrides"] for _, f in h.asked] == [color]
+        h = Recorder()
+        run(h, None)
+        assert all("choice_overrides" not in f for _, f in h.asked)
+    h = Recorder()
+    history._export(h, {}, 7, (0,), ALLOW, None, color)
+    assert h.asked[0][1]["choice_overrides"] == color
+
+
+def test_only_the_first_varying_land_is_the_room(lk, tmp_path):
+    def root(a: str, b: str) -> tuple[dict, dict]:
+        bf = [
+            {"id": 1, "name": "Forest", "chosen_colors": [a]},
+            {"id": 2, "name": "Forest", "chosen_colors": [b]},
+        ]
+        view = {"expert": {"battlefield": bf}, "opponent": {"battlefield": []}}
+        return {"start": (a, b)}, view
+
+    roots = [root("Green", "White"), root("Black", "White"), root("Black", "Blue")]
+    found = history._color_roots(quiet_game(tmp_path), 2, roots, [0, 1, 2], lk)
+    # Land 1 decides the colors, and each color keeps the first start that has it.
+    assert sorted((c, p["start"]) for c, p in found) == [
+        ("Black", ("Black", "White")), ("Green", ("Green", "White")),
+    ]  # fmt: skip
