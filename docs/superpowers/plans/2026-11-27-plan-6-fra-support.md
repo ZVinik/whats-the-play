@@ -5,12 +5,12 @@
 **Goal:** Turn Reality Fracture (FRA) from 4 pinned turns in 500 into a set the site can use, by supporting the prepare mechanic and the land Room of Refuge, then measuring what's left.
 
 **Architecture:**
-- **Prepare is handled the way Adventures are.** Forge makes three linked objects when a creature becomes prepared (vendor `AlterAttributeEffect.java` ~lines 65–89): a copy of the card in exile in its `PreparedSpell` state, a command-zone effect that lets its controller cast that copy (and unprepares the creature when they do), and a leaves-play command that unprepares it. `GameState` writes none of it. The helper's view hides the effect and the copy and marks the creature `"prepared": true`; the export accepts the three objects only in that shape; `Games.load` re-prepares a flagged creature with Forge's own ability. A cast of the copy is labelled with the creature's ID and the spell's face, so the pipeline matches it by face and the site offers it from the creature.
-- **Room of Refuge's color is given, never a choice (user, 2026-11-27).** Its two replacement effects (enters tapped; as it enters, choose a color) are ordered tap-first, since order doesn't matter (user, 2026-11-28). The color is a `color` decision in the helper, pruned by the record during the history rebuild; `GameState` already saves it (`|ChosenColor:`, vendor `GameState.java` ~line 350). Where the record leaves more than one color, the land enters tapped, so the color usually changes nothing in the puzzle: the pipeline builds the puzzle turn once per remaining color (`choice_overrides`, beside `block_overrides`) and keeps the turn when every build offers the same plays and the same held-up plays, using the first remaining color in WUBRG order and showing it as not recorded. Only a color that changes the puzzle is rejected (`color_unproven`).
+- **Prepare is handled the way Adventures are.** Forge makes three linked objects when a creature becomes prepared (vendor `AlterAttributeEffect.java` ~lines 65–89): a copy of the card in exile in its `PreparedSpell` state (a token, `CopyPermanentEffect.java` ~line 310), a command-zone effect that lets its controller cast that copy and unprepares the creature when they do, and a leaves-play lambda `() -> gameCard.setPrepared(null)` (~line 87). Unpreparing (`Card.setPrepared(null)`, ~line 6567) removes the copy and the effect but not the lambda, which stays until the creature leaves (`runLeavesPlayCommands`, ~line 3598). `GameState` writes none of it. The helper's view hides the effect and the copy and marks the creature `"prepared": true`; the export accepts these objects only in that shape; `Games.load` re-prepares a flagged creature with Forge's own ability. A cast of the copy is labelled with the creature's ID and the spell's face, so the pipeline matches it by face and the site offers it from the creature.
+- **Room of Refuge's color is given, never a choice, and guessed realistically when the record doesn't settle it (user, 2026-11-27 and 2026-11-28).** Its two replacement effects (enters tapped; as it enters, choose a color) are ordered tap-first: order doesn't matter (user, 2026-11-28). Only that kind of choice, an "as it enters, choose a color" replacement, becomes a `color` decision in the helper; every other color choice keeps today's behaviour. The history rebuild enumerates it and the record prunes the colors that couldn't have paid for what the expert cast, so every remaining color fits the expert's real line. Of those, the pipeline takes the **realistic color**: the one with the most mana symbols among the expert's deck's nonland cards, ties in WUBRG order. The site shows it as recorded when only one color fit, and "(not recorded)" otherwise. A Room in play from an earlier turn carries the color in its saved `|ChosenColor:` (vendor `GameState.java` ~line 350); a Room played on the puzzle turn gets it through `choice_overrides`, beside `block_overrides`, so the player is never asked.
 
 **Tech Stack:** Java 21 (helper, JUnit 5, Maven), Python 3 (pipeline, pytest), Svelte 5 + TypeScript (site, vitest).
 
-**Spec:** the project [design](../specs/2026-10-23-whats-the-play-design.md), sections Puzzle selection and Comparison; docs/pipeline-notes.md, "Card mechanics (user rules)": never reject a mechanic wholesale, match by face, trust only verified layouts.
+**Spec:** the project [design](../specs/2026-10-23-whats-the-play-design.md), sections Puzzle selection and Comparison; docs/pipeline-notes.md, "Card mechanics (user rules)": never reject a mechanic wholesale, match by face, trust only verified layouts; "User rulings on puzzle selection": held-up plays.
 
 **Baseline (2026-11-27, main at 1f2a23d):** `expert-lines --set FRA --sample 500 --seed 1 --jobs 6`, 657 s wall, rows in `data/expert-lines/FRA.jsonl`. Pinned 4 (HOB's 500: 190). Forge knows all 296 FRA cards; FRA has 20,133 candidates (8,096 simple).
 
@@ -24,26 +24,30 @@
 
 **17Lands facts this plan relies on (measured 2026-11-27, first 20,000 FRA games):** each prepare spell has its own `cards.csv` row, one ID per creature (three `Seed Suture` IDs for three creatures). A cast of the copy is in the caster's `*_instants_sorceries_cast` list under the spell's ID (~33,000 casts; the creature on the battlefield or cast that turn in 96%). The ability log has 33 prepare texts, including `CARDNAME enters prepared.` and each "becomes prepared" trigger.
 
+**Plan reviews (2026-11-28):** technical: not ready, 6 blockers; Limited: ready after fixes, 3 blockers. All folded in below; the user's ruling on Room's color (guess, never reject) replaced the per-color comparison both reviews faulted. Findings and where each went: [Changes from the reviews](#changes-from-the-reviews-2026-11-28).
+
 ## Global Constraints
 
 - Tests first, with small synthetic fixtures (set code `TST` on the Python side); tests never read `data/`. Java tests load real Forge scripts by card name, as existing tests do. No set code in source.
-- Anything random takes an explicit seed. The color pick is deterministic (WUBRG order), not random.
+- Anything random takes an explicit seed. The realistic color is deterministic, not random.
 - Comments explain why, never restate the code. No new dependency.
 - Helper tasks read [forge-helper/NOTES.md](../../../forge-helper/NOTES.md) before searching Forge source, and append findings headed "Plan 6 Task N findings" before reporting.
+- Forge internals the helper recognises (a lambda's class name, its captured fields) are pinned with the Forge version, as `changeZoneUntilCommand` is, with a test that fails if the shape changes.
 - HOB rows never change: HOB has no prepare card and no Room of Refuge. Tasks 1–3 each end with the HOB check below; any difference stops the task.
 - **HOB check** (controller): `expert-lines --set HOB --sample 50 --seed 1 --jobs 6` with `--out` outside `data/`, compared with the same run on main's jar, rows identical ignoring `seconds` (docs/workflow.md, "Proving a refactor changes nothing").
 - Full FRA samples only at the gate; between tasks, `--turns` files from Task 0 with `--out` to the ledger.
+- Helper tests: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test [-Dtest=Name]`; rebuild the jar with `package -DskipTests` before any pipeline run. Pipeline: `.venv/Scripts/python -m pytest pipeline/tests -q`. Site: `cd site && npx vitest run`.
 - Site renders puzzle content as text only. Card faces only from `cards.scryfall.io`, never cropped. Puzzle format stays `"format": 1`; new fields are additive and documented in docs/puzzle-format.md.
 - Files are LF: `cli._write_lf` for JSON, `write_bytes` or `newline="\n"` otherwise.
 - Implementers and per-task reviewers on Sonnet; plan reviews, the Limited review and the final review on Opus.
 
 ## Review Focus
 
-1. **A prepared creature leaves and comes back** (flicker, bounce and recast): it must not stay prepared unless it enters prepared again. Test in Task 3.
-2. **Two creatures share one spell** (three `Seed Suture` creatures): a recorded cast names the right creature by its spell ID, and the copy cast from one never matches the other. Test in Task 4.
-3. **A prepared creature is prepared again before it casts** (Paradox Shaper's upkeep "if it isn't prepared"): a second prepare is a no-op, never a second copy. Test in Task 3.
-4. **Room of Refuge with an untap effect on the puzzle turn**: the color now matters this turn, so per-color builds differ and the turn is `color_unproven`, never shown with a guessed color. Test in Task 2.
-5. **A position reloaded twice** (export, load, export, load): the view is identical each time, the copy's and the effect's IDs included only as the view shows them. Test in Task 3.
+1. **A prepared instant is held up** (Ancestral Craving, Enroot, Molten Tide): the expert leaves mana for it, so it must be among the held-up plays, priced, never dropped (pipeline-notes' held-up ruling). Test in Task 4.
+2. **A creature that cast its spell, then is prepared again** (Paradox Shaper, Stingerquill Voxmancer, Woodwork Prodigy at upkeep): it carries two prepare lambdas, and the export must accept them. Test in Task 3.
+3. **A prepared creature leaves and comes back**: it is a new object, unprepared unless it enters prepared again. Test in Task 3.
+4. **Two creatures share one spell** (three `Seed Suture` creatures): a recorded cast names the right creature by its spell ID; two prepared creatures *of the same name* are one play, never `ambiguous_activation`. Test in Task 4.
+5. **A Room of Refuge in play from an earlier turn, color not recorded**: the puzzle starts with the realistic color, marked not recorded, and the history cap isn't spent on color variants. Test in Task 2.
 
 ---
 
@@ -52,98 +56,112 @@
 - [ ] **Step 1:** copy `data/expert-lines/FRA.jsonl` to `.superpowers/sdd/2026-11-27-plan-6-fra-support/baseline-FRA.jsonl`.
 - [ ] **Step 2:** write two `--turns` files there from the baseline: `prepare-turns.json` (rows with `layout:prepare` or `export_unsupported:leaves_play`) and `room-turns.json` (rows with `unsupported:chooseSingleReplacementEffect`).
 - [ ] **Step 3:** re-check on FRA, with scratch scripts that are not committed, the facts docs/pipeline-notes.md marks "Re-check these on each new set": per-turn list order (`cards_drawn`, the three cast lists) and the ability log's order within a turn (plan 4b-1 Gate A's measure). Add each result under its note, marked "FRA (2026-11-28)". A fact that fails on FRA stops the plan for the user.
-- [ ] **Step 4:** commit the docs change: `git commit -m "docs(pipeline-notes): 17Lands facts re-checked on FRA"`.
+- [ ] **Step 4:** commit: `git commit -m "docs(pipeline-notes): 17Lands facts re-checked on FRA"`.
 
-### Task 1: Room of Refuge's replacement order and color decision (helper)
+### Task 1: Room of Refuge in the helper
 
 **Files:**
-- Modify: `forge-helper/src/main/java/wtp/helper/RefusingController.java:54-56` (`chooseSingleReplacementEffect`)
+- Modify: `forge-helper/src/main/java/wtp/helper/RefusingController.java:54-56` (`chooseSingleReplacementEffect`); `:248-251` (`chooseColor`) unchanged
 - Modify: `forge-helper/src/main/java/wtp/helper/EnumeratingController.java` (a `chooseColor` override beside `chooseSomeType`, ~line 971; constructors ~lines 148–170 take the override)
-- Modify: `forge-helper/src/main/java/wtp/helper/Main.java:198-208` (parse `choice_overrides` beside `blockOverrides`), `TurnRunner.java:496-520` and `GraphBuilder.java:41-71,150` (thread it as `blockOverrides` is)
-- Modify: `forge-helper/README.md` (protocol: `choice_overrides`)
+- Modify: `forge-helper/src/main/java/wtp/helper/Main.java:198-208` (parse `choice_overrides` beside `blockOverrides`), `TurnRunner.java:496-520`, `GraphBuilder.java:41-71,150` (thread it as `blockOverrides` is, on every request that replays a path: `graph`, `step`, `walk`, `blocks`, `export`)
+- Modify: `forge-helper/README.md` (protocol: `choice_overrides`), `forge-helper/NOTES.md`
 - Test: `forge-helper/src/test/java/wtp/helper/ReplacementOrderTest.java` (new)
 
 **Interfaces:**
-- Produces: a decision of kind `"color"` whose options are labelled `{"color": "<White|Blue|Black|Red|Green>"}`; request field `"choice_overrides": {"color": "<Color>"}` on `graph`, `step` and `walk` requests, which makes every `color` decision in that request offer only that color (absent: all). `static Map<String, String> Main.choiceOverrides(JsonObject req)`.
+- Produces: a decision of kind `"color"`, only for an "as it enters, choose a color" replacement of the entering card, its options labelled `{"color": "<White|Blue|Black|Red|Green>"}` in WUBRG order. Request field `"choice_overrides": {"color": "<Color>"}`: every such decision in that request offers only that color (absent: all five). `static Map<String, String> Main.choiceOverrides(JsonObject req)`.
 
-- [ ] **Step 1: Write the failing tests** in `ReplacementOrderTest`, using `ReplayTest.step` / `walk` on a position with Room of Refuge in the expert's hand and a Forest on the battlefield:
+- [ ] **Step 1: Write the failing tests** in `ReplacementOrderTest`, with `ReplayTest.step` / `walk` on a position with Room of Refuge in the expert's hand and a Forest on the battlefield:
 
 ```java
 @Test public void roomOfRefugeOffersFiveColorsAndEntersTapped()
-    // play the land: the next decision is kind "color" with 5 options;
-    // after each option the land is on the battlefield, tapped, with chosen_colors == [that color]
+    // play the land: next decision kind "color", options White, Blue, Black, Red, Green;
+    // after each, the land is on the battlefield, tapped, chosen_colors == [that color]
 @Test public void colorOverrideLeavesOneOption()
-    // same position, request with "choice_overrides": {"color": "Green"}: the color decision has 1 option, Green
+    // "choice_overrides": {"color": "Green"}: the color decision has one option, Green
+@Test public void overrideDoesNotTouchPayment()
+    // with the override set, paying {G} or {R} from "any color" mana still works (the mono-color return comes first)
+@Test public void otherColorChoicesStillRefuse()
+    // a spell that says "choose a color" (not an enters replacement) still throws Unsupported("chooseColor")
 @Test public void twoNonTapReplacersStillRefuse()
-    // chooseSingleReplacementEffect with two replacers, neither the entering card's own enters-tapped:
-    // throws Unsupported("chooseSingleReplacementEffect")
+    // two replacers, neither the entering card's own enters-tapped: Unsupported("chooseSingleReplacementEffect")
 @Test public void badChoiceOverrideIsABadRequest()
-    // "choice_overrides": {"color": 3} -> BadRequest, as blockOverrides rejects a non-object
+    // "choice_overrides": {"color": 3} -> BadRequest
 ```
 
-- [ ] **Step 2: Run to verify they fail.** `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test -Dtest=ReplacementOrderTest`. Expected: FAIL, `chooseSingleReplacementEffect` thrown.
-- [ ] **Step 3: Implement.** In `chooseSingleReplacementEffect(List<ReplacementEffect>)`: when exactly one replacer is the entering card's own enters-tapped (`ReplaceWith` an SVar whose ability is `DB$ Tap | Defined$ Self | ETB$ True`, on the same host as every other replacer), return it; otherwise keep throwing. A private `static boolean isOwnEntersTapped(ReplacementEffect re)`. In `EnumeratingController.chooseColor(String, SpellAbility, ColorSet)`: the offered colors in WUBRG order, narrowed to the override's color when set (an override color not offered throws `Unsupported("color_override")`), picked with `pick("color", …, c -> label("color", new JsonPrimitive(name)))`.
-- [ ] **Step 4: Run to verify they pass**, then the whole helper suite: `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test`, and rebuild the jar (`package -DskipTests`) before any pipeline run. Expected: all pass.
-- [ ] **Step 5: HOB check** (controller, Global Constraints). Expected: identical.
-- [ ] **Step 6: Commit.** `git commit -m "feat(helper): Room of Refuge's replacement order and a color decision"`.
+- [ ] **Step 2: Run to verify they fail.** `-Dtest=ReplacementOrderTest`. Expected: FAIL, `chooseSingleReplacementEffect` thrown.
+- [ ] **Step 3: Implement.**
+  - `chooseSingleReplacementEffect`: when exactly one replacer is the entering card's own enters-tapped and every replacer shares that host, return it; otherwise keep throwing. A private `static boolean isOwnEntersTapped(ReplacementEffect re)` that reads the parsed ability (`ApiType.Tap`, `Defined$ Self`, `ETB$ True`, host == the moved card), never the SVar's text.
+  - `EnumeratingController.chooseColor`: keep `colors.isMonoColor()` returning first. Enumerate only when `sa` is a `ChooseColor` ability run as its host's enters replacement (`ETBReplacement`); anything else goes to `RefusingController.chooseColor` as today. Narrow to the override's color when set; an override color not offered throws `Unsupported("color_override")`.
+- [ ] **Step 4: Run to verify they pass**, then the whole helper suite; rebuild the jar. Expected: all pass.
+- [ ] **Step 5: HOB check.** Expected: identical.
+- [ ] **Step 6: Commit.** `git commit -m "feat(helper): Room of Refuge's replacement order and its color decision"`.
 
-### Task 2: The color given (pipeline)
+### Task 2: The realistic color (pipeline and site)
 
 **Files:**
-- Modify: `pipeline/src/wtp/history.py` (`_differs` ~line 479: a `chosen_color` aspect; the ambiguity exit ~lines 1155–1166)
-- Modify: `pipeline/src/wtp/lines.py` (`_graph` ~line 133, `expert_line` ~line 261)
-- Modify: `site/src/lib/puzzle.ts`, `site/src/components/Card.svelte`, `docs/puzzle-format.md`
+- Modify: `pipeline/src/wtp/history.py` (`_differs` ~line 479: a `chosen_color` aspect; the cap at ~line 1140, `MAX_HISTORIES` ~line 195; the requested-turn exit ~lines 1153–1166; `Rebuilt` ~line 213)
+- Modify: `pipeline/src/wtp/lines.py` (`_graph` ~line 133, `expert_line` ~line 261, the `blocks` request ~line 289, the hypotheses loop ~lines 305–318)
+- Modify: `site/src/lib/puzzle.ts`, `site/src/components/Card.svelte`, `docs/puzzle-format.md`, `docs/pipeline-notes.md` (User rulings: the color ruling)
 - Test: `pipeline/tests/test_history.py`, `pipeline/tests/test_lines.py` (with `pipeline/tests/fake_helper.py`), `site/src/components/Card.test.ts`
 
 **Interfaces:**
-- Consumes: Task 1's `color` decision and `choice_overrides`.
-- Produces: `def given_color(builds: dict[str, tuple[frozenset[str], frozenset]]) -> str | None` in `lines.py`: from each remaining color to (the play names on every edge of its graph, its held-up groups), the first color in WUBRG order if all builds are equal, else `None`. Row field `color_given: {"color": "<Color>", "recorded": bool} | None`. Puzzle-file field `color_given` on the puzzle, same shape. New reject reason `color_unproven`. `history.Rebuilt` (~line 213) gains `colors_left: tuple[str, ...] = ()`: the chosen colors of the roots that differed only by `chosen_color`, WUBRG order, the kept root's first.
+- Consumes: Task 1's `color` decision, its label, and `choice_overrides`.
+- Produces:
+  - `def realistic_color(colors: Iterable[str], deck: dict[str, int], lk: Lookups) -> str` in `lines.py`: of `colors`, the one with the most mana symbols of that color across the deck's nonland cards (hybrid counts for both), ties in WUBRG order.
+  - `MAX_COLOR_VARIANTS = 25` in `history.py`: roots that differ only by `chosen_color` count once toward `MAX_HISTORIES`; all roots together are capped at this, past which `too_many_histories`.
+  - `Rebuilt.colors_left: tuple[str, ...] = ()`: at the requested turn, the chosen colors of the roots that differ only by `chosen_color`.
+  - Row field and puzzle-file field `color_given: {"card": <view id>, "color": "<Color>", "recorded": bool} | None`, one per Room (a list when there are several).
 
 - [ ] **Step 1: Write the failing tests.**
 
 ```python
 # test_lines.py
-def test_given_color_same_builds_takes_wubrg_first():
-    same = (frozenset({"Grizzly Bears"}), frozenset())
-    assert given_color({"Green": same, "Black": same}) == "Black"
-
-def test_given_color_different_plays_is_none():
-    assert given_color({"Green": (frozenset({"A"}), frozenset()),
-                        "Black": (frozenset({"B"}), frozenset())}) is None
-
-def test_given_color_different_held_up_is_none(): ...  # same plays, held-up groups differ -> None
-
-def test_one_fitting_color_is_recorded():
-    # fake helper: the pinned line's end check fits only Green
-    # -> row color_given == {"color": "Green", "recorded": True}, the final graph built with choice_overrides {"color": "Green"}
-
-def test_untap_effect_makes_color_unproven():  # Review Focus 4
-    # fake helper: two fitting colors whose builds offer different plays -> reason "color_unproven"
+def test_realistic_color_most_symbols():
+    # deck: 3 x {1}{B}{B} creature, 2 x {R} spell, 17 lands -> realistic_color({"Red", "Black"}, ...) == "Black"
+def test_realistic_color_tie_is_wubrg():
+    # one {W} and one {G} card -> realistic_color({"Green", "White"}, ...) == "White"
+def test_room_played_on_puzzle_turn_uses_override():
+    # fake helper: the expert's line has a color decision whose options all fit the record
+    # -> the final graph is built with choice_overrides {"color": realistic}, row color_given recorded False
+def test_room_played_on_puzzle_turn_one_fitting_color_is_recorded():
+    # only Green's branch matches the record -> color_given {"color": "Green", "recorded": True}
+def test_blocks_request_carries_choice_overrides():
+    # the blocks request on an attacking turn sends the same choice_overrides as the graph
 
 # test_history.py
-def test_histories_differing_only_by_chosen_color_are_kept():
-    # two roots whose views differ only in a land's chosen_colors -> _differs == {"chosen_color"};
-    # not ambiguous_history: the rebuilt position carries the colors left for lines.py to try
+def test_color_only_roots_count_once():               # Review Focus 5
+    # 5 roots differing only by a Room's chosen_colors plus a 2-way counter ambiguity:
+    # not too_many_histories (2 distinct, 10 roots <= 25)
+def test_color_only_roots_at_requested_turn_pick_realistic():
+    # 3 such roots survive to the puzzle turn -> not ambiguous_history; the kept root is the realistic color's;
+    # colors_left holds all three; color_given recorded False
+def test_one_surviving_color_is_recorded():
+    # later casts killed all but Green -> color_given {"color": "Green", "recorded": True}
 ```
 
 ```ts
 // Card.test.ts
-it("shows a given color and whether it was recorded", ...)
-// "Chosen color: Green" when recorded; "Chosen color: Green (not recorded)" when not
+it("shows a recorded chosen color", ...)    // "Chosen color: Green"
+it("shows a guessed chosen color", ...)     // "Chosen color: Black (not recorded)"
 ```
 
-- [ ] **Step 2: Run to verify they fail.** `.venv/Scripts/python -m pytest pipeline/tests/test_lines.py pipeline/tests/test_history.py -k "color" -v` and `cd site && npx vitest run src/components/Card.test.ts`. Expected: FAIL (`given_color` not defined; no chosen-color note).
-- [ ] **Step 3: Implement.** `_differs` gains `chosen_color` (per battlefield card, `chosen_colors`). At the ambiguity exit, roots that differ only by `chosen_color` are not `ambiguous_history`: keep the first root and set `colors_left`. In `expert_line`, when the pinned turn has a `color` decision on the expert's line or remaining colors from the history, build the graph once per remaining color with `choice_overrides`, call `given_color`, and either rebuild with the chosen override or reject `color_unproven`. `recorded` is true when only one color remained. Thread `color_given` row → puzzle file → `Card.svelte` (on that land, as the existing card notes are).
-- [ ] **Step 4: Run to verify they pass**, then the full suites: `.venv/Scripts/python -m pytest pipeline/tests -q` and `cd site && npx vitest run`. Expected: all pass.
-- [ ] **Step 5: Room turns** (controller): `expert-lines --set FRA --seed 1 --jobs 6 --turns room-turns.json --out <ledger>/room-rows.jsonl`. Expected: no `chooseSingleReplacementEffect` row; report each reason's count and how many `color_given` rows are `recorded`.
+- [ ] **Step 2: Run to verify they fail.** `.venv/Scripts/python -m pytest pipeline/tests/test_lines.py pipeline/tests/test_history.py -k color -v`; `cd site && npx vitest run src/components/Card.test.ts`. Expected: FAIL (`realistic_color` not defined).
+- [ ] **Step 3: Implement.**
+  - `_differs` gains `chosen_color` (battlefield cards' `chosen_colors`). The cap counts roots by their view with `chosen_colors` removed, plus the `MAX_COLOR_VARIANTS` cap on all roots.
+  - At the requested turn, roots that differ only by `chosen_color` are not `ambiguous_history` and don't go to `settle_roots`: keep the root whose Room has the realistic color, set `colors_left`.
+  - For a Room played on the puzzle turn: the colors of the color options on the matched lines are the fitting colors; build the final graph with `choice_overrides` for the realistic one, and send the same override on the `blocks` request and every hypothesis graph.
+  - Thread `color_given` row → puzzle file → `Card.svelte`, on that land as the existing card notes are.
+  - pipeline-notes, User rulings: "Room of Refuge's color is given: the record's color when only one fits, otherwise the realistic color (most mana symbols in the deck, ties WUBRG), shown as not recorded; never a reason to reject (user, 2026-11-28)."
+- [ ] **Step 4: Run to verify they pass**, then the full pipeline and site suites. Expected: all pass.
+- [ ] **Step 5: Room turns** (controller): `expert-lines --set FRA --seed 1 --jobs 6 --turns room-turns.json --out <ledger>/room-rows.jsonl`. Expected: no `chooseSingleReplacementEffect` row and no `too_many_histories` from color variants; report each reason's count, and how many `color_given` are recorded.
 - [ ] **Step 6: HOB check.** Expected: identical.
-- [ ] **Step 7: Commit.** `git commit -m "feat: Room of Refuge's color given from the record"`.
+- [ ] **Step 7: Commit.** `git commit -m "feat: Room of Refuge's color given, realistic when not recorded"`.
 
 ### Task 3: Prepare in the helper
 
 **Files:**
 - Modify: `forge-helper/src/main/java/wtp/helper/View.java:87-148` (beside `isAdventurePermission` / `onAdventure`)
-- Modify: `forge-helper/src/main/java/wtp/helper/Export.java:77-135` (command-zone loop ~line 130), `:144-167` (`untilLeavesUnsupported`), the exile export (~lines 241–301)
+- Modify: `forge-helper/src/main/java/wtp/helper/Export.java:77-135` (command-zone loop ~line 130), `:144-167` (`untilLeavesUnsupported`), `:215-301` (the zone strings paired with cards by index, ~lines 241–242)
 - Modify: `forge-helper/src/main/java/wtp/helper/Games.java:70-130` (`load`, `flag`)
 - Modify: `forge-helper/src/main/java/wtp/helper/Position.java:54-101` (`CardPos.prepared`, validated as `untilLeaves` is)
 - Modify: `forge-helper/src/main/java/wtp/helper/Labels.java` (the copy's cast label)
@@ -151,29 +169,49 @@ it("shows a given color and whether it was recorded", ...)
 - Test: `forge-helper/src/test/java/wtp/helper/PrepareTest.java` (new)
 
 **Interfaces:**
-- Produces: view and position field `"prepared": true` on a battlefield card; `static boolean View.isPreparedEffect(Card e)`; the copy's cast label carries `"card": <creature's view id>` and `"face": "<spell face name>"`.
+- Produces: view and position field `"prepared": true` on a battlefield card; `static boolean View.isPreparedEffect(Card e)`; `static boolean Export.isPrepareCommand(GameCommand gc, Card c)`; the copy's cast label carries `"card": <creature's view id>` and `"face": "<spell face name>"`.
 
-- [ ] **Step 1: Write the failing tests** in `PrepareTest`, with Vigorbloom Vanguard (enters prepared; its spell is Seed Suture) cast from the expert's hand:
+- [ ] **Step 1: Write the failing tests** in `PrepareTest`, with Vigorbloom Vanguard (enters prepared; spell Seed Suture) cast from the expert's hand unless noted:
 
 ```java
 @Test public void entersPreparedIsShownOnTheCreatureOnly()
-    // after it resolves: battlefield card has prepared == true; no command-zone card and no exile card in the view
+    // after it resolves: prepared == true on the creature; no command-zone card and no exile card in the view
 @Test public void exportReloadKeepsPreparedAndTheCast()
-    // export then load: same View.fingerprint; the root offers a cast labelled face "Seed Suture", card = the creature's id
+    // export then load: same View.fingerprint; the root offers a cast with face "Seed Suture", card = the creature's id
 @Test public void castingTheSpellUnprepares()
-    // take that cast: the creature's prepared is gone, Seed Suture resolved
-@Test public void leavingUnprepares()          // Review Focus 1: bounce it, recast it: prepared only from entering again
-@Test public void preparingTwiceIsANoOp()      // Review Focus 3: Paradox Shaper at upkeep while prepared: still one cast option
-@Test public void twoReloadsAreIdentical()     // Review Focus 5: export, load, export, load: equal fingerprints
-@Test public void otherLeavesPlayCommandStillRefused()
-    // a leaves-play command that isn't prepare's -> export_unsupported:leaves_play, as today
-@Test public void otherCommandZoneEffectStillRefused()
-    // a command-zone effect that isn't a prepared creature's -> export_unsupported:command_zone
+    // take that cast: prepared gone, Seed Suture resolved
+@Test public void castOnOneTurnExportedTheNext()
+    // cast the spell, pass to the next turn, export: ok (the spent lambda is accepted), reloaded creature not prepared
+@Test public void preparedAgainCarriesTwoLambdas()      // Review Focus 2
+    // Paradox Shaper: cast its spell, next upkeep it becomes prepared again: export ok, reload prepared, one cast offered
+@Test public void preparingWhilePreparedIsANoOp()
+    // run AlterAttribute Prepared directly on a prepared creature: still one copy, one effect, one cast option
+@Test public void leavingUnprepares()                   // Review Focus 3
+    // bounce it and recast it: prepared only because it entered prepared again; no leftover copy or effect
+@Test public void twoReloadsAreIdentical()
+    // export, load, export, load: equal fingerprints
+@Test public void prepareLambdaShapeIsPinned()
+    // isPrepareCommand recognises AlterAttributeEffect's lambda by class-name prefix and its captured card;
+    // fails loudly if Forge's shape changes
+@Test public void otherLeavesPlayCommandStillRefused()  // a non-prepare leaves-play command -> leaves_play
+@Test public void otherCommandZoneEffectStillRefused()  // a non-prepare command-zone effect -> command_zone
+@Test public void preparedOnAHiddenCardIsABadRequest()  // Position rejects prepared on a hidden card
+@Test public void prowessTriggersOnTheCopy()            // Pompous Battlemage: casting its spell triggers prowess
+@Test public void viciousVerseGivesHaste()              // Whiplash Wordsmith: its spell lets it attack that turn
+@Test public void infiniteCourseworkUnprepares()       // the Aura unprepares: export ok, no leftover copy or effect, no cast offered
+@Test public void arenaPreparesByActivation()          // Hexhaven Dueling Arena's {4},{T}: the target becomes prepared; export/reload keeps it
+@Test public void codieCopiesThePreparedSpell()        // Codie, Ravenous Codex: casting a prepared spell makes a copy;
+                                                       // the cast is labelled once (the creature's), the copy is a trigger, not a second cast
 ```
 
-- [ ] **Step 2: Run to verify they fail.** `vendor/maven/bin/mvn -q -f forge-helper/pom.xml test -Dtest=PrepareTest`. Expected: FAIL (`leaves_play: Vigorbloom Vanguard: command`).
-- [ ] **Step 3: Implement.** `View.isPreparedEffect(Card e)`: an effect whose `getEffectSource()` is a battlefield card with `getPrepared() == e`, remembering one exiled card in `PreparedSpell` state; the view skips it and that exiled card, and marks the source `prepared`. Export: `untilLeavesUnsupported` allows one extra leaves-play command when `c.isPrepared()`, recognised by its enclosing method in `AlterAttributeEffect` (pinned with the Forge version, as `changeZoneUntilCommand` is); the command-zone loop accepts `isPreparedEffect`; the copy is left out of exported exile. Load: `flag` collects `prepared` cards as it does `untilLeaves`; after it, each is re-prepared by running `DB$ AlterAttribute | Defined$ Self | Attributes$ Prepared` with the card as host. Labels: a cast whose host is a remembered copy names the creature.
-- [ ] **Step 4: Run to verify they pass**, then the whole helper suite, and rebuild the jar. Expected: all pass.
+- [ ] **Step 2: Run to verify they fail.** `-Dtest=PrepareTest`. Expected: FAIL (`leaves_play: Vigorbloom Vanguard: command`).
+- [ ] **Step 3: Implement.**
+  - `View.isPreparedEffect(Card e)`: an effect whose `getEffectSource()` is a battlefield card with `getPrepared() == e`, remembering one exiled card in `PreparedSpell` state. The view skips it and that exiled card, and marks the source `prepared`.
+  - `Export.isPrepareCommand(GameCommand gc, Card c)`: class name starts with `forge.game.ability.effects.AlterAttributeEffect$$Lambda` and its captured card (`arg$1`) is `c`. `untilLeavesUnsupported` skips any number of these, prepared or not: a spent one does nothing, and a reload re-prepare adds its own.
+  - The command-zone loop accepts `isPreparedEffect`. The copy (a token) is removed from both the zone's cards and GameState's card strings at the same index, after the length check and before `card()`.
+  - Load: `flag` collects `prepared` cards as it does `untilLeaves`. After it, each is re-prepared: build `DB$ AlterAttribute | Defined$ Self | Attributes$ Prepared` with the card as host, `sa.setActivatingPlayer(c.getController())`, resolve with `AbilityUtils.resolve`, then assert `c.isPrepared()` (an `IllegalStateException` otherwise: a card with no `PreparedSpell` state is skipped silently by Forge).
+  - Labels: a cast whose host is a remembered copy names the creature.
+- [ ] **Step 4: Run to verify they pass**, then the whole helper suite; rebuild the jar. Expected: all pass.
 - [ ] **Step 5: HOB check.** Expected: identical.
 - [ ] **Step 6: Commit.** `git commit -m "feat(helper): prepared creatures export, reload and cast their spell"`.
 
@@ -181,35 +219,33 @@ it("shows a given color and whether it was recorded", ...)
 
 **Files:**
 - Modify: `pipeline/src/wtp/position.py:23` (`VERIFIED_LAYOUTS`), `:145-146`
-- Modify: `pipeline/src/wtp/matching.py` (face matching ~lines 6–7, `_spell_texts` ~line 282) only if a test fails
+- Modify: `pipeline/src/wtp/matching.py` (face matching ~lines 6–7, `_spell_texts` ~line 282) only where a test fails
+- Modify: `pipeline/src/wtp/history.py` (held-up, ~lines 1022–1038) only where a test fails
 - Modify: `docs/pipeline-notes.md` (Card mechanics: prepare)
-- Test: `pipeline/tests/test_matching.py`, `pipeline/tests/test_position.py`
+- Test: `pipeline/tests/test_matching.py`, `pipeline/tests/test_position.py`, `pipeline/tests/test_history.py`
 
 **Interfaces:**
 - Consumes: Task 3's cast label (`card`, `face`).
 - Produces: `VERIFIED_LAYOUTS == frozenset({"adventure", "prepare"})`.
 
-- [ ] **Step 1: Write the failing tests** (`TST` oracle entries: a creature `Tst Prepper // Tst Suture` with layout `prepare`, a second creature `Tst Other // Tst Suture`):
+- [ ] **Step 1: Write the failing tests** (`TST` oracle entries: `Tst Prepper // Tst Suture` and `Tst Other // Tst Suture`, layout `prepare`, separate spell IDs; `Tst Hasty // Tst Trick`, its spell an instant):
 
 ```python
-def test_prepare_layout_is_verified():          # test_position.py
-    assert "prepare" in VERIFIED_LAYOUTS        # and no layout:prepare gap for a Tst Prepper position
-
-def test_copy_cast_matches_its_spell_face():     # test_matching.py
-    # record: Tst Suture's spell ID in user_instants_sorceries_cast; line casts face "Tst Suture" from Tst Prepper -> match
-
-def test_copy_cast_is_not_the_creature():
-    # record lists the creature cast only; a line casting the copy does not match
-
-def test_shared_spell_names_the_right_creature():  # Review Focus 2
-    # Tst Prepper's spell ID recorded; the line casting Tst Other's copy does not match, Tst Prepper's does
+def test_prepare_layout_is_verified():           # test_position.py: no layout:prepare gap for a Tst Prepper position
+def test_copy_cast_matches_its_spell_face():      # spell ID in user_instants_sorceries_cast; line casts face "Tst Suture" -> match
+def test_copy_cast_is_not_the_creature():         # record lists only the creature cast; the copy-cast line doesn't match
+def test_shared_spell_names_the_right_creature(): # Review Focus 4: Tst Prepper's spell ID recorded; Tst Other's copy cast doesn't match
+def test_same_name_creatures_are_one_play():      # two prepared Tst Preppers, one cast recorded: both lines fit as one play, not ambiguous_activation
+def test_prepared_instant_is_held_up():           # Review Focus 1 (test_history.py): Tst Hasty prepared, mana left for Tst Trick
+                                                  # -> Tst Trick among held_up plays, priced
+def test_held_up_instant_cast_next_turn_is_proven():  # the opponent's-turn record has Tst Trick's spell ID -> proven
 ```
 
-- [ ] **Step 2: Run to verify they fail.** `.venv/Scripts/python -m pytest pipeline/tests/test_position.py pipeline/tests/test_matching.py -k prepare -v`. Expected: FAIL at least on `VERIFIED_LAYOUTS`; a matching failure shows where `matching.py` must change.
-- [ ] **Step 3: Implement** the smallest change that passes: add `"prepare"` with a comment naming these tests; in `matching.py`, only what a failing test requires (the spell's ID resolves to its creature through `cards.csv`'s per-creature rows).
-- [ ] **Step 4: Run to verify they pass**, then `.venv/Scripts/python -m pytest pipeline/tests -q`. Expected: all pass.
+- [ ] **Step 2: Run to verify they fail.** `.venv/Scripts/python -m pytest pipeline/tests -k "prepare or prepared or copy_cast or shared_spell or same_name" -v`. Expected: FAIL at least on `VERIFIED_LAYOUTS`; each other failure names where the code must change.
+- [ ] **Step 3: Implement** the smallest change that passes: add `"prepare"` with a comment naming these tests; elsewhere only what a failing test requires.
+- [ ] **Step 4: Run to verify they pass**, then the full pipeline suite. Expected: all pass.
 - [ ] **Step 5: Prepare turns** (controller): `--turns prepare-turns.json --out <ledger>/prepare-rows.jsonl`. Expected: no `layout:prepare` row and no `leaves_play` row naming a prepare creature; report each reason's count.
-- [ ] **Step 6: pipeline-notes** gets the prepare entry (17Lands' per-creature spell IDs, where the copy cast is listed, the logged texts). **Commit:** `git commit -m "feat(pipeline): prepare verified; the copy cast matched by face"`.
+- [ ] **Step 6: pipeline-notes** gets the prepare entry (17Lands' per-creature spell IDs, where the copy cast is listed, the logged texts; Arc of Fortune and the spells that draw, surveil, rummage, mill or search: their later decisions take the existing sampled path, `uncompared`). **Commit:** `git commit -m "feat(pipeline): prepare verified; the copy cast matched by face"`.
 
 ### Task 5: Prepare on the site
 
@@ -226,23 +262,42 @@ def test_shared_spell_names_the_right_creature():  # Review Focus 2
 - [ ] **Step 1: Write the failing tests.**
 
 ```ts
-it("tags a prepared creature", ...)                   // Card: text "Prepared"
+it("tags a prepared creature", ...)                    // Card: text "Prepared"
 it("offers a prepared creature's spell from the creature", ...)
    // Board: castable strip lists "Tst Suture" tagged "Prepared spell"; clicking it takes the cast edge
+it("never offers the spell from the hand", ...)        // a prepare creature in hand: only the creature is castable
 it("drops the tag after the spell is cast", ...)
-it("names the copy cast with its creature", ...)      // events: "Tst Suture, from Tst Prepper"
+it("names the copy cast with its creature", ...)       // events: "Tst Suture, from Tst Prepper"
 it("hovering a prepared creature shows its spell face", ...)  // image from cards.scryfall.io, the spell's face
 ```
 
 - [ ] **Step 2: Run to verify they fail.** `cd site && npx vitest run src/components/Board.test.ts src/components/Card.test.ts src/lib/events.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement** with the Adventure pattern at `Board.svelte` ~line 391 (`c.on_adventure || offered(c)`), the tag text as in the tests; document `prepared` in docs/puzzle-format.md.
+- [ ] **Step 3: Implement** with the Adventure pattern at `Board.svelte` ~line 391 (`c.on_adventure || offered(c)`), the texts as in the tests; document `prepared` in docs/puzzle-format.md.
 - [ ] **Step 4: Run to verify they pass**, then `npx vitest run`. Expected: all pass. Unit tests only; screenshots wait for the gate (docs/workflow.md).
 - [ ] **Step 5: Commit.** `git commit -m "feat(site): prepared creatures and their spells"`.
 
 ### Gate: FRA again (controller; stop for the user)
 
 - [ ] **Step 1:** `expert-lines --set FRA --sample 500 --seed 1 --jobs 6` to `data/expert-lines/FRA.jsonl`. Expect up to ~1.5 h now that most turns reach Forge.
-- [ ] **Step 2:** report pinned against 4, every reason against the baseline, `color_unproven`, and `color_given` recorded / not recorded.
+- [ ] **Step 2:** report pinned against 4, every reason against the baseline, and `color_given` recorded / not recorded.
 - [ ] **Step 3:** for the 10 most common `no_match` details, re-run one turn each and name the cause. These seed the next plan; none is fixed here.
-- [ ] **Step 4:** `puzzles` and `grade` on the pinned rows; pick 5 puzzles with a prepare card or Room of Refuge for the user to play and the Limited specialist to review. Screenshots of those 5 at the four standard sizes.
+- [ ] **Step 4:** `puzzles` and `grade` on the pinned rows; pick 5 puzzles with a prepare card or Room of Refuge (at least one held-up prepared instant and one guessed color, if any pinned) for the user to play and the Limited specialist to review. Screenshots of those 5 at the four standard sizes.
 - [ ] **Step 5:** roadmap: plan 6's row with the numbers; prepare struck from "layouts to verify". Final whole-branch review (Opus), then the PR, rulings and deferred minors as its comment (docs/workflow.md step 6).
+
+## Changes from the reviews (2026-11-28)
+
+**User's rulings:** Room's replacement order doesn't matter; casting a prepared spell is graded; an unrecorded Room color is guessed realistically, never a reason to reject (replacing `color_unproven` and the per-color builds).
+
+**Technical review (6 blockers, 5 minors):**
+- Prepare's leaves-play command is a lambda, which has no enclosing method: recognised by class-name prefix and captured card (Task 3, `isPrepareCommand`, pinned by a test).
+- A creature that cast its spell keeps the spent lambda, and one prepared again has two: any number accepted (Task 3, two tests).
+- A color override would catch mana payment and every other color choice: only enters-replacement color choices are enumerated; the mono-color return stays first (Task 1, two tests).
+- A Room already in play can't be varied by an override; per-color comparison too weak; color variants exhaust the cap: replaced by the ruling, plus `MAX_COLOR_VARIANTS` and color-only roots counting once (Task 2).
+- Minors folded in: `blocks` and hypotheses carry the override; where a puzzle-turn Room's colors come from; the re-prepare needs an activating player and an `isPrepared` check; the copy is dropped from both index-paired lists; the enters-tapped check reads the parsed ability, not SVar text.
+
+**Limited review (3 blockers, 8 minors):**
+- The Room-in-play and weak-comparison blockers: as above.
+- Prepared instants are held-up plays (Review Focus 1, Task 4 tests).
+- Minors folded in: the color shown is the deck's, not WUBRG's first (`realistic_color`); a real twice-prepared test; the spell never offered from the hand; prowess on the copy; Vicious Verse's haste; same-name creatures as one play; Arc of Fortune and other library-touching spells through the sampled path.
+- Codie, Ravenous Codex (rare), Infinite Coursework (a common Aura that unprepares) and Hexhaven Dueling Arena (a land that prepares by activation) are all in FRA: one Task 3 test each.
+- Not folded: a scan of FRA for untap effects or chosen-color readers, no longer needed now that a color is never rejected.
