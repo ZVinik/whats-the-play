@@ -20,7 +20,9 @@ from wtp.oracle import _REMINDER
 from wtp.replay import Game, Ids, turn_order
 
 # A layout joins only when a test pins its Forge side and real data confirms its 17Lands naming.
-VERIFIED_LAYOUTS = frozenset({"adventure"})
+# Prepare is pinned by test_matching's copy-cast tests (17Lands lists the copy's cast under the
+# spell's own per-creature card ID) and test_history's held-up pair; the helper side by PrepareTest.
+VERIFIED_LAYOUTS = frozenset({"adventure", "prepare"})
 # Text on a card the expert can use this turn that reads a graveyard or the opponent's hidden hand
 # and library. Only the opponent's library: the expert's own is rebuilt. Keywords that spend the
 # graveyard are named because their reminder text is dropped.

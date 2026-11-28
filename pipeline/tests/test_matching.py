@@ -1047,3 +1047,66 @@ def test_log_order_prunes_with_short_name(lk, tmp_path):
               S(PASS, [firing(name)])])  # fmt: skip
     r = replace(rec(END, creatures=(name,), triggers=r.triggers), log=r.log)
     assert slots(g, r, lk) == {CREATURE: {"main1"}}
+
+
+# Prepare. A prepared creature's spell copy is cast under the creature's id with the spell's name
+# as its face; 17Lands lists that cast in the instants-and-sorceries list under the spell's own
+# card ID (one per creature), which names the spell, not the creature.
+PREPPER = card(7, "Tst Prepper", power=2, prepared=True)
+SPENT = card(7, "Tst Prepper", power=2)
+PREPPED = view(bf=(FOREST, FOREST2, HAWK, PREPPER))
+SPENT_END = view(bf=(FOREST, FOREST2, HAWK, SPENT))
+
+
+def _copy_record(tmp_path, lk, end: dict, **cols: str) -> Recorded:
+    quiet = {"user_turn_3_lands_played": "", "user_turn_3_creatures_cast": "",
+             "user_turn_3_creatures_attacked": ""}  # fmt: skip
+    row = qualifying_row(**quiet | cols)
+    (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    return replace(recorded_turn(game, 3, lk), end=end_state(end))
+
+
+def test_copy_cast_matches_its_spell_face(lk, tmp_path):
+    g = Graph(PREPPED)
+    g.opt(0, PASS, g.end(PREPPED))
+    g.opt(g.opt(0, cast(7, "Tst Suture"), g.node(state=PREPPED)), PASS, g.end(SPENT_END))
+    r = _copy_record(tmp_path, lk, SPENT_END, user_turn_3_user_instants_sorceries_cast="97")
+    assert [line.path for line in match_lines(g.dict(), r, lk).lines] == [(1, 0)]
+
+
+def test_copy_cast_is_not_the_creature(lk, tmp_path):
+    # The creature's own cast is the only record: a line that also casts the copy goes beyond it.
+    start = view(hand=[card(7, "Tst Prepper", power=2)])
+    g = Graph(start)
+    cast_it = g.opt(0, cast(7, "Tst Prepper"), g.node(state=PREPPED))
+    g.opt(cast_it, PASS, g.end(PREPPED))
+    g.opt(g.opt(cast_it, cast(7, "Tst Suture"), g.node(state=PREPPED)), PASS, g.end(SPENT_END))
+    r = _copy_record(tmp_path, lk, PREPPED, user_turn_3_creatures_cast="96")
+    assert [line.path for line in match_lines(g.dict(), r, lk).lines] == [(0, 0)]
+
+
+def test_shared_spell_names_the_right_creature(lk, tmp_path):
+    # Two creatures' spells are both "Tst Suture", so the name can't tell them apart; the recorded
+    # creature on the end board does.
+    other = card(8, "Tst Other", power=2, prepared=True)
+    g = Graph(view(bf=(FOREST, FOREST2, HAWK, other)))
+    spent = view(bf=(FOREST, FOREST2, HAWK, card(8, "Tst Other", power=2)))
+    g.opt(g.opt(0, cast(8, "Tst Suture"), g.node()), PASS, g.end(spent))
+    cols = {"user_turn_3_user_instants_sorceries_cast": "97"}
+    assert match_lines(g.dict(), _copy_record(tmp_path, lk, SPENT_END, **cols), lk).lines == ()
+    assert match_lines(g.dict(), _copy_record(tmp_path, lk, spent, **cols), lk).lines != ()
+
+
+def test_same_name_creatures_are_one_play(lk, tmp_path):
+    twin = card(8, "Tst Prepper", power=2, prepared=True)
+    both = view(bf=(FOREST, FOREST2, HAWK, PREPPER, twin))
+    g = Graph(both)
+    ends = [
+        view(bf=(FOREST, FOREST2, HAWK, SPENT, twin)),
+        view(bf=(FOREST, FOREST2, HAWK, PREPPER, {**SPENT, "id": 8})),
+    ]
+    for caster, end in zip((7, 8), ends, strict=True):
+        g.opt(g.opt(0, cast(caster, "Tst Suture"), g.node(state=both)), PASS, g.end(end))
+    cols = {"user_turn_3_user_instants_sorceries_cast": "97"}
+    r = _copy_record(tmp_path, lk, ends[0], **cols)
+    assert len(match_lines(g.dict(), r, lk).lines) == 1 and r.rejected is None

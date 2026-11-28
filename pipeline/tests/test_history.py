@@ -1927,3 +1927,27 @@ def test_only_the_first_varying_land_is_the_room(lk, tmp_path):
     assert sorted((c, p["start"]) for c, p in found) == [
         ("Black", ("Black", "White")), ("Green", ("Green", "White")),
     ]  # fmt: skip
+
+
+# Prepare: a prepared instant's spell is cast from its creature, so the helper prices it by the
+# spell's name. A cast of it is recorded under the spell's own card ID, and the creature (not the
+# spell) is what the end holds.
+HASTY = {"user_turn_3_eot_user_creatures_in_play": "10|100",
+         "oppo_turn_3_eot_user_creatures_in_play": "10|100"}  # fmt: skip
+TRICK = held(play("Tst Trick"))
+
+
+def test_prepared_instant_is_held_up(lk, tmp_path):
+    result = settle_held(
+        lk, tmp_path, {"Swamp": TRICK, "Forest": TRICK}, hand=(), board=(card(504, "Tst Hasty"),),
+        **NO_CAST, **HASTY,
+    )  # fmt: skip
+    assert result == history.Held(("Tst Trick",), (), "determined")
+
+
+def test_held_up_instant_cast_next_turn_is_proven(lk, tmp_path):
+    result = settle_held(
+        lk, tmp_path, {"Swamp": TRICK, "Forest": NOTHING}, hand=(), board=(card(504, "Tst Hasty"),),
+        **HASTY | {"oppo_turn_3_user_instants_sorceries_cast": "101"},
+    )  # fmt: skip
+    assert result == history.Held(("Tst Trick",), (), "proven")

@@ -130,6 +130,11 @@ def test_rebuilt_gaps(lk, tmp_path, overrides, position, gaps):
     assert rebuilt_gaps(game(tmp_path, **overrides), 3, position, lk) == gaps
 
 
+def test_prepare_layout_is_verified(lk, tmp_path):
+    g = game(tmp_path, {**DECK, "Tst Prepper": 1}, user_turn_3_user_instants_sorceries_cast="97")
+    assert rebuilt_gaps(g, 3, rebuilt(hand=("Tst Prepper",)), lk) == ()
+
+
 @pytest.mark.parametrize(
     ("card", "gaps"),
     [

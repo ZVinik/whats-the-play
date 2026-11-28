@@ -362,6 +362,21 @@ ORACLE_CARDS: list[dict] = [
      "card_faces": [{"name": "Tstkin, Warden", "mana_cost": "{1}{W}", "oracle_text": "Vigilance"},
                     {"name": "Errand of Tstkin", "mana_cost": "{W}",
                      "oracle_text": "Draw a card."}]},
+    # Prepare: the spell face is cast from a copy while its creature is prepared. Two creatures can
+    # share a spell's name (FRA's Seed Suture), each with its own 17Lands card ID.
+    {"name": "Tst Prepper // Tst Suture", "layout": "prepare",
+     "type_line": "Creature — Elf // Sorcery", "keywords": [],
+     "card_faces": [{"name": "Tst Prepper", "mana_cost": "{1}{G}", "oracle_text": "Reach"},
+                    {"name": "Tst Suture", "mana_cost": "{G}", "oracle_text": "You gain 2 life."}]},
+    {"name": "Tst Other // Tst Suture", "layout": "prepare",
+     "type_line": "Creature — Elf // Sorcery", "keywords": [],
+     "card_faces": [{"name": "Tst Other", "mana_cost": "{1}{G}", "oracle_text": "Reach"},
+                    {"name": "Tst Suture", "mana_cost": "{G}", "oracle_text": "You gain 2 life."}]},
+    {"name": "Tst Hasty // Tst Trick", "layout": "prepare",
+     "type_line": "Creature — Elf // Instant", "keywords": [],
+     "card_faces": [{"name": "Tst Hasty", "mana_cost": "{1}{G}", "oracle_text": "Reach"},
+                    {"name": "Tst Trick", "mana_cost": "{G}",
+                     "oracle_text": "Tst Trick deals 1 damage to any target."}]},
 ]  # fmt: skip
 
 
@@ -530,6 +545,12 @@ LOOKUP_CARDS = [
     (93, "TST", "Scaled Bolt", "common", "Instant", 3),
     (94, "TST", "Untapper", "common", "Creature - Elf", 3),
     (95, "TST", "Tstbo, Luckwearer", "rare", "Legendary Creature - Human", 2),
+    (96, "TST", "Tst Prepper", "common", "Creature - Elf", 2),
+    (97, "TST", "Tst Suture", "common", "Sorcery", 1),  # Tst Prepper's own row
+    (98, "TST", "Tst Other", "common", "Creature - Elf", 2),
+    (99, "TST", "Tst Suture", "common", "Sorcery", 1),  # Tst Other's row: same name, own ID
+    (100, "TST", "Tst Hasty", "common", "Creature - Elf", 2),
+    (101, "TST", "Tst Trick", "common", "Instant", 1),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
