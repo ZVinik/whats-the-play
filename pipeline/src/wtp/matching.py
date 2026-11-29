@@ -230,8 +230,13 @@ _TRIGGER = re.compile(rf"{_CHAPTER.pattern}|(?:[^—]*— )?(?:when|whenever|at)
 _SUB_ABILITY = re.compile(rf"^{_CHAPTER.pattern}|\bwhen you do\b")
 # Lines with a mode list, a "you may" clause or an intervening "if": measured over 1,500 games of
 # each of two sets, 17Lands logged none of their tails (docs/pipeline-notes.md, plan 6 Task 13), so
-# their tails are no evidence. Every other shape logged some tails and keeps them.
-_NO_TAILS = re.compile(r"\bchoose\b|, you may\b|^(?:[^—]*— )?(?:when|whenever|at)\b[^,]*, if\b")
+# their tails are no evidence. Every other shape logged some tails and keeps them. An intervening
+# "if" after a comma inside the condition is missed, which only keeps tails (they can only reject).
+_NO_TAILS = re.compile(
+    r"\bchoose (?:one|two|three|up to|any number)\b"
+    r"|, you may\b"
+    r"|^(?:[^—]*— )?(?:when|whenever|at)\b[^,]*, if\b"
+)
 
 
 def _activated(whole: str) -> set[str]:

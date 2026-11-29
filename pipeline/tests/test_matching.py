@@ -1169,3 +1169,8 @@ def test_modal_may_and_intervening_if_lines_keep_no_tails(lk):
     (sculptor,) = _abilities("Tst Sculptor", lk)[1]
     assert sculptor.startswith("whenever you activate a loyalty ability, if ")
     assert _abilities("Tst Seer", lk)[1] == {"when ~ enters, surveil 1.", "surveil 1."}
+
+
+def test_a_non_modal_choose_keeps_its_tails(lk):
+    # Only a mode list ("choose one —") was measured tail-free; "choose a color" is a plain line.
+    assert _abilities("Tst Painter", lk)[1] == {"when ~ enters, choose a color.", "choose a color."}

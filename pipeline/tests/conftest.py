@@ -395,6 +395,8 @@ ORACLE_CARDS: list[dict] = [
      "keywords": []},
     {"name": "Tst Maybe", "mana_cost": "{1}{R}", "type_line": "Creature — Human",
      "oracle_text": "When this creature enters, you may surveil 1.", "keywords": []},
+    {"name": "Tst Painter", "mana_cost": "{1}{R}", "type_line": "Creature — Human",
+     "oracle_text": "When this creature enters, choose a color.", "keywords": []},
     {"name": "Tst Hasty // Tst Trick", "layout": "prepare",
      "type_line": "Creature — Elf // Instant", "keywords": [],
      "card_faces": [{"name": "Tst Hasty", "mana_cost": "{1}{G}", "oracle_text": "Reach"},
@@ -580,6 +582,7 @@ LOOKUP_CARDS = [
     (105, "TST", "Tst Reflex", "common", "Creature - Human", 2),
     (106, "TST", "Tst Chooser", "common", "Creature - Human", 2),
     (107, "TST", "Tst Maybe", "common", "Creature - Human", 2),
+    (108, "TST", "Tst Painter", "common", "Creature - Human", 2),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
