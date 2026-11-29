@@ -289,6 +289,14 @@ it("hovering a prepared creature shows its spell face", ...)  // image from card
 - [ ] **Step 4: Run to verify they pass**, then `npx vitest run`. Expected: all pass. Unit tests only; screenshots wait for the gate (docs/workflow.md).
 - [ ] **Step 5: Commit.** `git commit -m "feat(site): prepared creatures and their spells"`.
 
+### Task 6: A search that finds nothing ends, in the graph too (added 2026-11-28, user)
+
+Found before the gate: 19 of the prepare-turns run's 36 `too_large` turns (and 8 `hidden_zone`) had a basic landcycler in the expert's hand. "Cancel the search?" after an empty pick was a node in graph mode, and "no" re-asks the same search, an endless chain. Replay mode already answered yes (ce12f18).
+
+- `EnumeratingController.confirmAction` (~line 533): answer the cancel-search prompt yes in both modes.
+- Tests: `RunnerTest.searchThatFindsNothingEnds`, `GraphTest.landcyclingGraphCompletes` (Hexhaven Battalion).
+- Measure: the cycler turns from the prepare-turns run; HOB check (its one cycler turn may change, for the better).
+
 ### Gate: FRA again (controller; stop for the user)
 
 - [ ] **Step 1:** `expert-lines --set FRA --sample 500 --seed 1 --jobs 6` to `data/expert-lines/FRA.jsonl`. Expect up to ~1.5 h now that most turns reach Forge.

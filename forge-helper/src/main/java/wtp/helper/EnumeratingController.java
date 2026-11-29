@@ -532,11 +532,12 @@ public class EnumeratingController extends RefusingController {
     @Override
     public boolean confirmAction(SpellAbility sa, PlayerActionConfirmMode mode, String message, List<String> options,
             Card cardToShow, Map<String, Object> params) {
-        // Replay mode answers "cancel the search?" (ChangeZoneEffect asks it when a search picks nothing) with
-        // yes, never a node. Yes ends the search with the cards picked so far; no only re-asks the identical
-        // search, whose outcomes this ask already covers, so branching on it is an endless cycle of same-view
-        // decisions that no memo can cut safely (history.replay_turn's memo leaves resolutions alone).
-        if (allow != null && mode == PlayerActionConfirmMode.ChangeZoneGeneral && isCancelSearch(message)) {
+        // "Cancel the search?" (ChangeZoneEffect asks it when a search picks nothing) is answered yes, never a
+        // node. Yes ends the search with the cards picked so far; no only re-asks the identical search, whose
+        // outcomes this ask already covers, so branching on it is an endless cycle of same-view decisions that
+        // no memo can cut safely: the graph merges only settled kinds, and history.replay_turn's memo leaves
+        // resolutions alone. In the graph that cycle made every basic landcycler's turn too_large.
+        if (mode == PlayerActionConfirmMode.ChangeZoneGeneral && isCancelSearch(message)) {
             return true;
         }
         return yesNo();
