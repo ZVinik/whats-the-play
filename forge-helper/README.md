@@ -106,7 +106,8 @@ Commands:
 `"allow":{"expert":[names],"opponent":[names]}` (both lists required) rebuilds a recorded turn: both players'
 decisions are enumerated on one path, in the order Forge asks them. Each list is a multiset of play names,
 one entry per play the record allows: a cast's `face`, a land's name, or the name of the card an activated
-ability belongs to. A player is offered `pass` plus only the plays whose name still has an unused entry, and
+ability belongs to, a token's without Forge's ` Token` suffix (17Lands logs Jace Token's abilities as Jace's; held-up
+plays name a token the same way). A player is offered `pass` plus only the plays whose name still has an unused entry, and
 making a play uses one. Unseen cards (`hidden`) are never offered, and a search never finds one in a library:
 a `Wastes` placeholder is a basic land any basic-land search would take, leaving a card with no name in
 public. The caller names the card the record shows arriving instead; with none named, the search finds
@@ -339,6 +340,10 @@ With `"token":true`, `name` is a Forge token script (file name without `.txt` un
 `"prepared":true` on a known battlefield card makes it prepared (FRA: its controller may cast a copy of its linked spell),
 rebuilt by Forge's own AlterAttribute; it is `bad_request` on a hidden card or outside the battlefield. A card with no
 prepared flag loads unprepared even if it would enter prepared.
+`"empower":"Jace"` on a known battlefield token marks an Empower token (FRA's Jace): it loads from its generic script
+(`u_empower`), then is given the type and the name `<type> Token`, as EmpowerEffect does, so a later empower finds it.
+Export writes the flag for a token an Empower ability made. It is `bad_request` on a hidden card, a nontoken, or outside
+the battlefield.
 `life` (both players) and every card `id` are required; life must be above 0 (Forge drops a dead player). A malformed request gets `bad_request`. `library` is listed top first. `hand_count` and
 `library_count` append that many `Wastes` placeholders after the listed cards. The expert is still player 0,
 whoever is active.

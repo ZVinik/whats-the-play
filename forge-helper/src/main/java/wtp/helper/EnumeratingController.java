@@ -245,7 +245,10 @@ public class EnumeratingController extends RefusingController {
      */
     static String playName(SpellAbility sa) {
         Card host = sa.getHostCard();
-        return sa.isSpell() || sa.isLandAbility() ? host.getState(sa.getCardStateName()).getName() : host.getName();
+        if (sa.isSpell() || sa.isLandAbility()) return host.getState(sa.getCardStateName()).getName();
+        // Forge names a token "<name> Token" where 17Lands, whose names the allow-list holds, logs "<name>"
+        // (matching.view_name drops the same suffix): an Empower Jace's abilities were otherwise never offered.
+        return host.isToken() ? host.getName().replaceFirst(" Token$", "") : host.getName();
     }
 
     /**

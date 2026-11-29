@@ -297,6 +297,19 @@ Found before the gate: 19 of the prepare-turns run's 36 `too_large` turns (and 8
 - Tests: `RunnerTest.searchThatFindsNothingEnds`, `GraphTest.landcyclingGraphCompletes` (Hexhaven Battalion).
 - Measure: the cycler turns from the prepare-turns run; HOB check (its one cycler turn may change, for the better).
 
+### Task 7: Empower Jace's abilities replay, and its token reloads (added 2026-11-29, user)
+
+The gate's no_match step: 126 of 200 no_match rows fail on a logged Jace activation. Replay mode offered a play only
+by allow-list name, which for an ability was the host's name, "Jace Token", while 17Lands logs "Jace". The export
+also reloaded the token from its generic script as "Token" without the Jace type (export_mismatch).
+
+- [ ] EmpowerTest: replay offers Jace's ability by its logged name; an exported Jace reloads as Jace Token with its
+  loyalty; a reloaded Jace empowered again keeps one token (LOYALTY 4). Each fails first.
+- [ ] playName drops a token's " Token" (held-up names follow: HeldUpTest's Food); Position `empower` flag, written by
+  Export from the token's Empower ability and rebuilt in Games.load.
+- [ ] Re-run only the gate rows whose game, up to the row's turn, logs a token's activation or an empower, and splice
+  them into data/expert-lines/FRA.jsonl (in any other game the fix is a no-op); report the funnel against the gate's.
+
 ### Gate: FRA again (controller; stop for the user)
 
 - [ ] **Step 1:** `expert-lines --set FRA --sample 500 --seed 1 --jobs 6` to `data/expert-lines/FRA.jsonl`. Expect up to ~1.5 h now that most turns reach Forge.

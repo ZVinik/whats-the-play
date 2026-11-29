@@ -66,7 +66,8 @@ public record Position(int turn, String active, String phase, PlayerPos expert, 
             boolean sampled,
             boolean untilLeaves,
             boolean prepared,
-            String extra) {
+            String extra,
+            String empower) {
         public CardPos {
             counters = counters == null ? Map.of() : counters;
         }
@@ -110,6 +111,10 @@ public record Position(int turn, String active, String phase, PlayerPos expert, 
             }
             // Only a known creature can be re-prepared: a hidden one has no spell to copy.
             for (CardPos c : pp.battlefield) if (c.prepared && c.hidden) throw new BadRequest("prepared needs a known card: card " + c.id);
+            for (List<CardPos> zone : List.of(pp.hand, pp.graveyard, pp.exile, pp.library)) {
+                for (CardPos c : zone) if (c.empower != null) throw new BadRequest("empower outside the battlefield: card " + c.id);
+            }
+            for (CardPos c : pp.battlefield) if (c.empower != null && (c.hidden || !c.token)) throw new BadRequest("empower needs a known token: card " + c.id);
         }
         for (CardPos c : p.allCards()) {
             // A ';' would split the card in two and a newline end the state line, so either would inject state.

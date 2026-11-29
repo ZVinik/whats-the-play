@@ -9,6 +9,7 @@ import forge.GameCommand;
 import forge.StaticData;
 import forge.game.Game;
 import forge.game.GameState;
+import forge.game.ability.ApiType;
 import forge.game.ability.SpellAbilityEffect;
 import forge.game.card.Card;
 import forge.game.card.CardZoneTable;
@@ -333,6 +334,8 @@ final class Export {
             }
         }
         if (c.isToken() && !hidden) o.addProperty("token", true);
+        SpellAbility spawn = c.getTokenSpawningAbility();
+        if (c.isToken() && !hidden && spawn != null && spawn.getApi() == ApiType.Empower) o.addProperty("empower", spawn.getParam("Type"));
         if (sampled && !hidden) o.addProperty("sampled", true);
         if (extra.length() > 0) o.addProperty("extra", extra.toString());
         return o;

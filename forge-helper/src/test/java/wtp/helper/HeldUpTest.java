@@ -205,8 +205,8 @@ public class HeldUpTest extends ForgeTest {
 
     @Test
     public void aFoodSacrificesItselfAndATreasureMayPayForIt() {
-        assertEquals(names(held(a("Forest", "Forest", "T:c_a_food_sac"), NONE, NONE)), List.of("Food Token"));
-        assertEquals(names(held(a("Forest", "T:c_a_food_sac", "T:c_a_treasure_sac"), NONE, NONE)), List.of("Food Token"));
+        assertEquals(names(held(a("Forest", "Forest", "T:c_a_food_sac"), NONE, NONE)), List.of("Food"));
+        assertEquals(names(held(a("Forest", "T:c_a_food_sac", "T:c_a_treasure_sac"), NONE, NONE)), List.of("Food"));
         assertEquals(held(a("Forest", "T:c_a_food_sac"), NONE, NONE), List.of());
     }
 
