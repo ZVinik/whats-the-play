@@ -1978,6 +1978,29 @@ def test_a_kill_must_be_attributable_whichever_placement_is_real(
     assert (r.reason, r.detail) == (reason, detail)
 
 
+def test_roots_whose_colors_and_placements_vary_together_group_by_what_they_show():
+    def root(color: str, hidden: int = 0, known: int = 0) -> tuple[dict, dict, list[int]]:
+        land = {"id": 1, "name": "Forest", "chosen_colors": [color]}
+        grave = [{"id": 90 + k, "hidden": True} for k in range(hidden)]
+        grave += [{"id": 80 + k, "name": "Hawk"} for k in range(known)]
+        expert = {"battlefield": [land], "graveyard": grave}
+        return {}, {"expert": expert, "opponent": {"battlefield": []}}, []
+
+    roots = {
+        "a": root("Green"),
+        "b": root("Black"),
+        "c": root("Green", hidden=1),
+        "d": root("Black", hidden=1),
+        # The same view as "a": its own group, as with colors alone.
+        "e": root("Green"),
+        # A known graveyard card is a fact, never an unseen placement.
+        "f": root("Green", known=1),
+    }
+    assert history._groups(roots) == [[0, 1, 2, 3], [4], [5]]
+    # Without placements only colors group: the hidden card tells "c" and "d" from "a" and "b".
+    assert history._groups(roots, placed=False) == [[0, 1], [4], [2, 3], [5]]
+
+
 class Recorder:
     def __init__(self):
         self.asked: list[tuple[str, dict]] = []

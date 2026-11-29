@@ -141,6 +141,9 @@ def test_rebuilt_gaps(lk, tmp_path, overrides, position, gaps):
         # A draw beyond the recorded ones takes the library top the pick decided.
         (rebuilt(hand=("Owl",)), ("hidden_zone",)),
         (rebuilt(hand=("Mill Spell",)), ("hidden_zone",)),
+        # Keywords whose reminder text, dropped before the read, is what draws or takes the top.
+        (rebuilt(hand=("Manifester",)), ("hidden_zone",)),
+        (rebuilt(hand=("Cycler",)), ("hidden_zone",)),
         (rebuilt(hand=("Bear",), graveyard=(None,)), ()),
     ],
 )
@@ -148,6 +151,15 @@ def test_a_picked_rebuild_hides_what_the_pick_decided(lk, tmp_path, position, ga
     assert rebuilt_gaps(game(tmp_path), 3, position, lk, picked=True) == gaps
     # Unpicked, the replayed graveyard and the sampled library are the rebuild's to show.
     assert rebuilt_gaps(game(tmp_path), 3, position, lk) == ()
+
+
+def test_a_picked_rebuild_may_have_put_the_flashback_card_in_the_graveyard(lk, tmp_path):
+    # The pick may have put the missing Echo Bolt into a graveyard the position shows no hidden
+    # card in, so a picked rebuild reads it where an unpicked one, whose graveyard is real, doesn't.
+    extra: dict[str, str] = {"deck_Echo Bolt": "1"}
+    g = game(tmp_path, DECK, **extra)
+    assert rebuilt_gaps(g, 3, rebuilt(), lk, picked=True) == ("hidden_zone",)
+    assert rebuilt_gaps(g, 3, rebuilt(), lk) == ()
 
 
 def test_prepare_layout_is_verified(lk, tmp_path):

@@ -177,6 +177,11 @@ ORACLE_CARDS: list[dict] = [
                     "to your hand.", "keywords": []},
     {"name": "Mill Spell", "mana_cost": "{U}", "type_line": "Sorcery",
      "oracle_text": "Target player mills two cards.", "keywords": []},
+    {"name": "Manifester", "mana_cost": "{2}{U}", "type_line": "Creature — Wizard",
+     "oracle_text": "When this creature enters, manifest dread.", "keywords": []},
+    {"name": "Cycler", "mana_cost": "{1}{U}", "type_line": "Creature — Bird",
+     "oracle_text": "Flying\nCycling {2} ({2}, Discard this card: Draw a card.)",
+     "keywords": ["Flying", "Cycling"]},
     {"name": "Plunder", "mana_cost": "{1}{U}", "type_line": "Sorcery",
      "oracle_text": "Draw a card. If this spell was cast from a graveyard, draw two cards "
                     "instead.\nFlashback {3}{U} (You may cast this card from your graveyard for "

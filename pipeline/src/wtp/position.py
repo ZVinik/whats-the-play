@@ -84,9 +84,14 @@ _FROM_GRAVEYARD = re.compile(rf"graveyard|{_GRAVEYARD_KEYWORDS}", re.I)
 _ACTS_FROM_GRAVEYARD = re.compile(_GRAVEYARD_KEYWORDS, re.I)
 # A trigger of a card in a graveyard (`acts_from_graveyard`, with the two above).
 _IN_GRAVEYARD = re.compile(r"\bthis card is in (?:your|a) graveyard", re.I)
-# What takes cards from a library's top, or reads it: under a pick, that top is the pick's.
+# What takes cards from a library's top, or reads it: under a pick, that top is the pick's. The
+# keywords are named because their reminder text (dropped) is what draws or looks: manifest and
+# seek take a card, learn rummages (draws), hideaway and clash look at the top, cycling and blitz
+# draw. Not investigate, amass or proliferate: they never touch a library.
 _READS_LIBRARY = re.compile(
-    r"\b(?:draws?|mills?|surveils?|scry|explores?|connives?|discover|cascade|library)\b", re.I
+    r"\b(?:draws?|mills?|surveils?|scry|explores?|connives?|discover|cascade|library|manifest"
+    r"|seek|learn|hideaway|clash|\w*cycling|blitz)\b",
+    re.I,
 )
 # The TurnSummary fields that hold card IDs. Ability IDs share the number space, so reading those
 # fields too would name unrelated cards.
@@ -228,7 +233,8 @@ def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups, picked: bool)
             and any(_reads_graveyard(t) for t in usable)
         )
         or (
-            any(c.get("hidden") for c in e["graveyard"])
+            # A pick may have put the missing card in the graveyard without showing a hidden one.
+            (picked or any(c.get("hidden") for c in e["graveyard"]))
             and any(_FROM_GRAVEYARD.search(_REMINDER.sub("", _text(c, lk))) for c in missing)
         )
     ):

@@ -691,6 +691,8 @@ def _groups(roots: dict[str, tuple[dict, dict, list[int]]], placed: bool = True)
 
 def _too_many(roots: dict[str, tuple[dict, dict, list[int]]]) -> tuple[str, ...] | None:
     """The aspects the first two histories differ in when there are too many roots, else None."""
+    # Groups are counted before refusing: a pick's placements are one history, so many placements
+    # of one unseen card don't make a game too_many.
     groups = _groups(roots)
     if len(roots) <= MAX_COLOR_VARIANTS and len(groups) <= MAX_HISTORIES:
         return None
