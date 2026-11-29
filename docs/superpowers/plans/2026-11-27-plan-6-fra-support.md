@@ -303,11 +303,11 @@ The gate's no_match step: 126 of 200 no_match rows fail on a logged Jace activat
 by allow-list name, which for an ability was the host's name, "Jace Token", while 17Lands logs "Jace". The export
 also reloaded the token from its generic script as "Token" without the Jace type (export_mismatch).
 
-- [ ] EmpowerTest: replay offers Jace's ability by its logged name; an exported Jace reloads as Jace Token with its
+- [x] EmpowerTest: replay offers Jace's ability by its logged name; an exported Jace reloads as Jace Token with its
   loyalty; a reloaded Jace empowered again keeps one token (LOYALTY 4). Each fails first.
-- [ ] playName drops a token's " Token" (held-up names follow: HeldUpTest's Food); Position `empower` flag, written by
+- [x] playName drops a token's " Token" (held-up names follow: HeldUpTest's Food); Position `empower` flag, written by
   Export from the token's Empower ability and rebuilt in Games.load.
-- [ ] Re-run only the gate rows whose game, up to the row's turn, logs a token's activation or an empower, and splice
+- [x] Re-run only the gate rows whose game, up to the row's turn, logs a token's activation or an empower, and splice
   them into data/expert-lines/FRA.jsonl (in any other game the fix is a no-op); report the funnel against the gate's.
 
 ### Gate: FRA again (controller; stop for the user)
