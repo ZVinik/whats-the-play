@@ -223,6 +223,8 @@ def build_puzzle(row: dict, graph: dict, oracle: OracleDb, puzzle_id: str) -> di
             if (row.get("detail") or "").startswith("counter_fallback")
             else {}
         ),
+        # Defender maps the record leaves open (lines.py `attack_at`), absent when it leaves one.
+        **({"attack_at": row["attack_at"]} if row.get("attack_at") else {}),
         "cards": cards,
         **root,
         "nodes": nodes,

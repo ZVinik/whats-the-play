@@ -477,3 +477,9 @@ def test_no_steps_no_fields():
     puzzle = build()
     assert puzzle["format"] == 2
     assert not {"steps", "root_start", "root_steps"} & set(_keys(puzzle))
+
+
+def test_attack_at_is_copied_from_the_row_only_when_present():
+    maps = [{"12": 9, "13": "player"}, {"12": "player", "13": 9}]
+    assert build(synthetic_row() | {"attack_at": maps})["attack_at"] == maps
+    assert "attack_at" not in build()

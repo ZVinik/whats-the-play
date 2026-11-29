@@ -1329,3 +1329,16 @@ def test_held_up_passes_the_color_override(tmp_path, monkeypatch):
     replies = {(0, 0): ok([]), (2,): ok([], fp="f3")}
     held_run(monkeypatch, tmp_path, replies, [synthetic_row() | {"choice_overrides": CHOICE}])
     assert [f.get("choice_overrides") for _, f in HeldHelper.requests] == [CHOICE, CHOICE]
+
+
+def test_attack_at_reaches_the_row_only_when_the_record_leaves_two_maps(tmp_path, monkeypatch):
+    maps = ({"5": 9, "6": "player"}, {"5": "player", "6": 9})
+    data = expert_lines_data(tmp_path, games=1)
+    stub_run(monkeypatch, line=lambda k: Verdict("pinned", END, (0, 1), {}, 3, 2, PINNED_GRAPH,
+                                                 attack_at=maps))  # fmt: skip
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert row["attack_at"] == [dict(m) for m in maps]
+    plain = expert_lines_data(tmp_path / "plain", games=1)
+    stub_run(monkeypatch)
+    (row,), _ = run_expert_lines(plain, "--simple-only")
+    assert "attack_at" not in row  # every other row stays byte-identical

@@ -85,6 +85,11 @@ class Verdict:
     position: dict | None = None
     choice_overrides: dict = field(default_factory=dict)
     color_given: tuple[dict, ...] = ()
+    # The defender maps that fit the record, `{attacker ID: planeswalker ID | "player"}` in the
+    # pinned graph's IDs, one per option of the attack node whose map some line on the pinned
+    # Outcome has; empty when the record leaves one map (17Lands records the attackers, not what
+    # they attacked).
+    attack_at: tuple[dict, ...] = ()
 
 
 # Decides between a turn's Outcomes from the turns after it, replaying from `position` (the color
@@ -233,15 +238,21 @@ def _narrow(
     rec: Recorded,
     lk: Lookups,
     choice: dict | None,
+    others: Iterable[tuple[Line, dict]] = (),
 ) -> tuple[dict, dict] | Verdict:
-    """Rebuild the graph with the recorded blocks at the pinned line's declaration only. Option
-    indices depend on the position alone and nothing before the checkpoint sees an override, so
-    the path survives; the match checks it anyway. `uncompared` may change, since a merged node's
-    view comes from the first path found."""
+    """Rebuild the graph with the recorded blocks at the pinned line's declaration only, and at
+    that of each `others` line (the first line of every other accepted defender map): a solver
+    who picks an equally correct defender still meets the recorded blocks. Option indices depend
+    on the position alone and nothing before the checkpoint sees an override, so the path
+    survives; the match checks it anyway. `uncompared` may change, since a merged node's view
+    comes from the first path found."""
     if not hyp:
         return graph, hyp
     key = block_key[line.checkpoint or ()]
     one = {key: hyp[key]}
+    for ln, h in others:
+        k = block_key[ln.checkpoint or ()]
+        one.setdefault(k, h[k])
     if hyp == one:
         return graph, hyp
     g = _graph(helper, position, seed, max_nodes, choice, block_overrides=one)
@@ -251,6 +262,61 @@ def _narrow(
     if any(ln.path == line.path and ln.outcome == line.outcome for ln in kept):
         return g, one
     return _verdict("blocks_rebuild", g)
+
+
+def _attack_option(nodes: dict, graph: dict, path: tuple[int, ...]) -> tuple[dict, dict] | None:
+    """The attack node on `path` and the option the path takes there."""
+    node = nodes[graph["root"]]
+    for index in path:
+        o = next(o for o in node["options"] if o["index"] == index)
+        if "attackers" in o["label"]:
+            return node, o
+        node = nodes[o["child"]]
+    return None
+
+
+def _at_map(names: dict[int, str], label: dict) -> tuple:
+    """An attack as (attacker name, defender) pairs, the defender a planeswalker's ID or 0 for
+    the player: same-name attackers are interchangeable, so which goes where is no difference."""
+    at = label.get("at", {})
+    return tuple(sorted((names[a], at.get(str(a), 0)) for a in label["attackers"]))
+
+
+def _attack_maps(
+    found: list[tuple[Line, dict, dict]], outcomes: frozenset[Outcome], rec: Recorded
+) -> dict[tuple, tuple[Line, dict]]:
+    """Each defender map of the lines ending on `outcomes`, with the first line carrying it and
+    its overrides; callers put the pinned line first. Lines that differ in the map alone share an
+    Outcome (`match_lines` keeps them apart by checkpoint), so the record's fit is read off the
+    lines: no map is evidence on its own."""
+    maps: dict[tuple, tuple[Line, dict]] = {}
+    nodes: dict[int, dict] = {}
+    for ln, g, hyp in found if rec.attackers else ():
+        if ln.outcome in outcomes:
+            index = nodes.setdefault(id(g), {n["id"]: n for n in g["nodes"]})
+            if hit := _attack_option(index, g, ln.path):
+                maps.setdefault(_at_map(card_names(hit[0]["state"]), hit[1]["label"]), (ln, hyp))
+    return maps
+
+
+def _with_attack_at(v: Verdict, maps: dict[tuple, tuple[Line, dict]]) -> Verdict:
+    """`v` with each option of its attack node whose map fits the record, in that graph's IDs."""
+    if len(maps) < 2:
+        return v
+    nodes = {n["id"]: n for n in v.graph["nodes"]}
+    node = _attack_option(nodes, v.graph, v.path)[0]  # type: ignore[index]
+    names = card_names(node["state"])
+    return replace(
+        v,
+        attack_at=tuple(
+            {
+                str(a): o["label"].get("at", {}).get(str(a), "player")
+                for a in o["label"]["attackers"]
+            }
+            for o in node["options"]
+            if "attackers" in o["label"] and _at_map(names, o["label"]) in maps
+        ),
+    )
 
 
 def _counter_target(found: list[tuple[Line, dict, dict]], outcomes: list[Outcome]) -> int | None:
@@ -470,13 +536,16 @@ def _turn(
             # The record can't say which creature got the counter, and the lines parting there
             # differ in nothing else: pin the first, show the counter target without grading it.
             ln, g, hyp = found[0]
+            maps = _attack_maps(found, frozenset(outcomes), rec)
             narrowed = _narrow(
-                helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice
-            )
+                helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice,
+                maps.values(),
+            )  # fmt: skip
             if isinstance(narrowed, Verdict):
                 return narrowed
             g, hyp = narrowed
             v = _verdict("pinned", g, ln, hyp, pruned, "counter_fallback:several", differs, kills)
+            v = _with_attack_at(v, maps)
             v = replace(v, uncompared=tuple(sorted({*v.uncompared, at})))
             # The outcomes differ only in where the counter went and all fit the record.
             return _with_timing(v, counted, frozenset(outcomes), rec, lk)
@@ -488,21 +557,25 @@ def _turn(
         ln, g, hyp = next(f for f in found if f[0].outcome == settled)
         if _other_x_fits(g, ln, rec, lk):
             return _verdict("ambiguous_x", ai, pruned=pruned, differs=differs, kills=kills)
+        maps = _attack_maps([(ln, g, hyp), *found], frozenset({settled}), rec)
         narrowed = _narrow(
-            helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice
-        )
+            helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice,
+            maps.values(),
+        )  # fmt: skip
         if isinstance(narrowed, Verdict):
             return narrowed
         g, hyp = narrowed
         v = _verdict("pinned", g, ln, hyp, pruned, "later_turns", differs, kills)
-        return _with_timing(v, counted, frozenset({settled}), rec, lk)
+        return _with_timing(_with_attack_at(v, maps), counted, frozenset({settled}), rec, lk)
     ln, g, hyp = found[0]
     if _other_x_fits(g, ln, rec, lk):
         return _verdict("ambiguous_x", ai, pruned=pruned)
-    narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice)
+    maps = _attack_maps(found, frozenset(outcomes), rec)
+    narrowed = _narrow(
+        helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice, maps.values()
+    )
     if isinstance(narrowed, Verdict):
         return narrowed
     g, hyp = narrowed
-    return _with_timing(
-        _verdict("pinned", g, ln, hyp, pruned), counted, frozenset(outcomes), rec, lk
-    )
+    v = _with_attack_at(_verdict("pinned", g, ln, hyp, pruned), maps)
+    return _with_timing(v, counted, frozenset(outcomes), rec, lk)

@@ -8,6 +8,7 @@ from test_matching import (
     FOREST2,
     GAIN,
     HAWK,
+    OPPO_BEAR,
     PASS,
     START,
     TAPPED_END,
@@ -947,3 +948,128 @@ def test_a_flashback_discard_and_a_cleanup_discard_use_two_different_cards(lk):
                 g.opt(mid, {"cards": [second["id"]]}, g.end(_without(hand, gone)))
     m = match_lines(g.dict(), rec(_without(hand, (1, 2))), lk)
     assert [line.outcome.end.user_hand for line in m.lines] == [("Hawk",)]
+
+
+# Plan 6 Task 15: attacks at a planeswalker. 17Lands records the attackers, not their defenders, so
+# the defenders that fit the record are every map whose line ends on the pinned Outcome.
+CAT, DOG, JACE = (
+    card(5, "Cat", power=2),
+    card(6, "Dog", power=2),
+    card(9, "Jace", counters={"LOYALTY": 2}),
+)
+
+
+def at(attacker: int, *others: int, jace: tuple[int, ...] = ()) -> dict:
+    """An attack by `attacker` and `others` where those in `jace` go at Jace (the helper's `at`)."""
+    label = attack(attacker, *others)
+    return label | ({"at": {str(i): JACE["id"] for i in jace}} if jace else {})
+
+
+def jace_turn(ends: list[tuple[dict, dict]], bf=(FOREST, FOREST2, CAT, DOG), obf=(JACE,)) -> tuple:
+    """A graph with one attack option and one end per entry of `ends` (label, end board), the
+    blocks replies for their checkpoints, and the start board."""
+    start = view(bf=bf, obf=obf)
+    g = Graph(start, phase="COMBAT_DECLARE_ATTACKERS")
+    g.nodes[0]["kind"] = "attackers"
+    for label, end in ends:
+        x = g.opt(0, label, g.node(phase="COMBAT_DECLARE_ATTACKERS", state=start))
+        g.opt(x, PASS, g.end(end))
+    replies = {(i, 0): blocks(f"fp{i}", {}) for i in range(len(ends))}
+    return done(g), replies
+
+
+def two_cats_end(olife: int, jace: bool) -> dict:
+    return view(bf=(FOREST, FOREST2, CAT, DOG), obf=(JACE,) if jace else (), olife=olife)
+
+
+def test_attacks_that_fit_the_record_either_way_are_all_accepted(lk):
+    # Jace at 2, two 2/2s, the opponent down 2 and Jace gone: one attacker at Jace, either one.
+    # Both at Jace leaves the opponent at 20, both at the opponent leaves Jace alive: neither fits.
+    one = two_cats_end(18, False)
+    g, replies = jace_turn(
+        [
+            (at(5, 6), two_cats_end(16, True)),
+            (at(5, 6, jace=(5,)), one),
+            (at(5, 6, jace=(6,)), one),
+            (at(5, 6, jace=(5, 6)), two_cats_end(20, False)),
+        ]
+    )  # fmt: skip
+    h = Helper(g, replies, g)
+    v = expert_line(h, POSITION, rec(one, attackers=("Cat", "Dog")), lk, 7, 100)
+    assert (v.reason, v.path) == ("pinned", (1, 0))
+    assert v.attack_at == ({"5": 9, "6": "player"}, {"5": "player", "6": 9})
+
+
+def test_interchangeable_attackers_make_one_map_and_no_attack_at(lk):
+    twin = card(6, "Cat", power=2)
+    one = view(bf=(FOREST, FOREST2, CAT, twin), obf=(), olife=18)
+    g, replies = jace_turn(
+        [(at(5, 6), view(bf=(FOREST, FOREST2, CAT, twin), olife=16)), (at(5, 6, jace=(5,)), one)],
+        bf=(FOREST, FOREST2, CAT, twin),
+    )  # fmt: skip
+    v = expert_line(Helper(g, replies, g), POSITION, rec(one, attackers=("Cat", "Cat")), lk, 7, 100)
+    assert (v.reason, v.path, v.attack_at) == ("pinned", (1, 0), ())
+
+
+def test_a_plain_attack_with_no_planeswalker_has_no_attack_at(lk):
+    h = Helper(attacks(AI_END), {(0, 0): blocks("fpA", BLOCKED)}, attacks(REAL_END))
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).attack_at == ()
+
+
+def test_a_planeswalker_the_record_proves_untouched_is_one_map(lk):
+    # Life down 4 with Jace alive: only the plain attack fits.
+    plain = two_cats_end(16, True)
+    g, replies = jace_turn([(at(5, 6), plain), (at(5, 6, jace=(5,)), two_cats_end(18, False))])
+    v = expert_line(
+        Helper(g, replies, g), POSITION, rec(plain, attackers=("Cat", "Dog")), lk, 7, 100
+    )
+    assert (v.reason, v.path, v.attack_at) == ("pinned", (0, 0), ())
+
+
+def test_loyalty_differing_ends_are_separate_outcomes_not_accepted_maps(lk):
+    # The record shows the board's names and life, not loyalty (a trampler's spare damage): lines
+    # that end with different loyalty stay two Outcomes, so the turn is ambiguous as ever.
+    hurt = view(
+        bf=(FOREST, FOREST2, CAT, DOG), obf=(card(9, "Jace", counters={"LOYALTY": 1}),), olife=18
+    )
+    g, replies = jace_turn(
+        [(at(5, 6, jace=(5,)), two_cats_end(18, True)), (at(5, 6, jace=(6,)), hurt)]
+    )  # fmt: skip
+    v = expert_line(
+        Helper(g, replies, g), POSITION, rec(hurt, attackers=("Cat", "Dog")), lk, 7, 100
+    )
+    assert (v.reason, v.differs, v.attack_at) == ("ambiguous", ("counters",), ())
+
+
+def test_two_planeswalkers_are_told_apart_by_id(lk):
+    # One 2/2 kills either Jace and the record shows one Jace gone, so which one is two maps.
+    jace2 = card(10, "Jace", counters={"LOYALTY": 2})
+    left = view(bf=(FOREST, FOREST2, CAT, DOG), obf=(jace2,), olife=18)
+    right = view(bf=(FOREST, FOREST2, CAT, DOG), obf=(JACE,), olife=18)
+    g, replies = jace_turn(
+        [
+            ({"attackers": [5, 6], "at": {"5": 9}}, left),
+            ({"attackers": [5, 6], "at": {"5": 10}}, right),
+        ],
+        obf=(JACE, jace2),
+    )  # fmt: skip
+    v = expert_line(
+        Helper(g, replies, g), POSITION, rec(left, attackers=("Cat", "Dog")), lk, 7, 100
+    )
+    assert v.attack_at == ({"5": 9, "6": "player"}, {"5": 10, "6": "player"})
+
+
+def test_every_accepted_maps_recorded_blocks_survive_the_rebuild(lk):
+    # A blocked non-trampler deals Jace nothing, so at Jace or at the player is one Outcome; each
+    # map has its own block declaration, and a solver who picks the other still meets real blocks.
+    blocked = view(bf=(FOREST, FOREST2, CAT, DOG), obf=(JACE, OPPO_BEAR))
+    g, replies = jace_turn(
+        [(attack(5), blocked), (at(5, jace=(5,)), blocked)], obf=(JACE, OPPO_BEAR)
+    )  # fmt: skip
+    replies = {cp: blocks(f"fp{cp[0]}", BLOCKED) | {"state": blocked} for cp in replies}
+    h = Helper(g, replies, g)
+    r = rec(blocked, attackers=("Cat",), blocked=("Cat",), blocking=("Bear",))
+    v = expert_line(h, POSITION, r, lk, 7, 100)
+    assert v.reason == "pinned"
+    assert v.attack_at == ({"5": "player"}, {"5": 9})
+    assert v.block_overrides == {"fp0": {"blocks": BLOCKED}, "fp1": {"blocks": BLOCKED}}

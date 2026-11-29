@@ -36,6 +36,9 @@ SPELLS_MIN = 2  # this many maximal cast sets adds a grade
 MAX_GRADE = 5
 CONTESTED_WEIGHT = 2  # grades added by an attack into blockers that could kill or trade
 RACING_WEIGHT = 1  # grades added by an attack that gives up a blocker
+# Placeholder equal to RACING_WEIGHT, awaiting the user's calibration: grades added by an attack
+# whose defender is a choice (an option has `at`) when nothing else is contested.
+PLANESWALKER_WEIGHT = RACING_WEIGHT
 
 _ZONES = ("hand", "battlefield", "graveyard", "exile", "library")
 # Kinds whose options name cards but are compared another way: the site compares a cast by name
@@ -47,6 +50,7 @@ _SET_FIELDS = ("cards", "targets")  # unordered; `top`, `bottom` and `order` are
 
 WHY_CONTESTED = "an attack into blockers that could kill or trade"
 WHY_RACING = "attack or hold back to block"
+WHY_PLANESWALKER = "an attack that could go at a planeswalker"
 WHY_CHOSEN = "a choice of target or card"
 WHY_ONE_PLAY = "one play uses all the mana"
 
@@ -182,7 +186,7 @@ def _is_creature(card: dict, oc: OracleCard | None) -> bool:
 
 
 def _attack_kind(node: dict, oracle: OracleDb) -> str | None:
-    """ "contested", "racing" or None: whether attacking is a choice at this node."""
+    """ "contested", "racing", "planeswalker" or None: whether attacking is a choice here."""
     view = node["state"]
     ids = {i for o in node["options"] for i in o["label"].get("attackers", ())}
     attackers = [c for c in view["expert"].get("battlefield", ()) if c["id"] in ids]
@@ -216,7 +220,12 @@ def _attack_kind(node: dict, oracle: OracleDb) -> str | None:
     )
     if threat and any("vigilance" not in _keywords(a) for a in attackers):
         return "racing"
-    return None
+    return "planeswalker" if any("at" in o["label"] for o in node["options"]) else None
+
+
+def _defender(index: dict, at: dict, attacker: int) -> str:
+    d = at.get(str(attacker))
+    return index[d][2]["name"] if d in index else ""
 
 
 def _item(node: dict, option: dict, attack: str | None, oracle: OracleDb):
@@ -232,7 +241,16 @@ def _item(node: dict, option: dict, attack: str | None, oracle: OracleDb):
             card = index.get(label["card"])
             return ("activate", card[2].get("name", "") if card else "", label.get("ability", ""))
         case "attackers", _:
-            names = sorted(index[i][2]["name"] for i in label.get("attackers", ()) if i in index)
+            at = label.get("at")
+            # With `at` the item names each attacker's defender (the player is ""), so the same
+            # attackers at another defender are another plan; without it, names alone as before.
+            names = sorted(
+                index[i][2]["name"]
+                if at is None
+                else (index[i][2]["name"], _defender(index, at, i))
+                for i in label.get("attackers", ())
+                if i in index
+            )
             return ("attack", tuple(names)) if names and attack else None
         case "discard", _ if node.get("phase") == "CLEANUP":
             return None  # discarding to hand size is forced, not a play
@@ -483,11 +501,12 @@ def grade_puzzle(puzzle: dict, oracle: OracleDb) -> Grade:
     root = plans(puzzle["root"])
     n_plans, spells = len(root), _maximal(root)
     contested, racing = "contested" in attack.values(), "racing" in attack.values()
+    walker = "planeswalker" in attack.values()
     chosen = any(
         n["kind"] in _CHOOSING and len({repr(x) for x in items[i]}) >= 2 for i, n in nodes.items()
     )
     why = [f"{n_plans} plans"]
-    if n_plans <= ONE_MAX_PLANS and not (contested or racing or chosen):
+    if n_plans <= ONE_MAX_PLANS and not (contested or racing or walker or chosen):
         return Grade(1, tuple(why), n_plans)
     if not contested and _one_play(puzzle, nodes, items, puzzle["root"], oracle):
         return Grade(1, (*why, WHY_ONE_PLAY), n_plans)
@@ -495,9 +514,9 @@ def grade_puzzle(puzzle: dict, oracle: OracleDb) -> Grade:
     if spells >= SPELLS_MIN:
         grade += 1
         why.append(f"{spells} different spells to cast")
-    if contested or racing:
-        grade += CONTESTED_WEIGHT if contested else RACING_WEIGHT
-        why.append(WHY_CONTESTED if contested else WHY_RACING)
+    if contested or racing or walker:
+        grade += CONTESTED_WEIGHT if contested else RACING_WEIGHT if racing else PLANESWALKER_WEIGHT
+        why.append(WHY_CONTESTED if contested else WHY_RACING if racing else WHY_PLANESWALKER)
     if chosen:
         grade += 1
         why.append(WHY_CHOSEN)

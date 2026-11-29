@@ -286,6 +286,7 @@ def _expert_turn(
         "held_detail": v.held_detail,
         "nodes": v.nodes,
         "root_options": v.root_options,
+        **({"attack_at": list(v.attack_at)} if v.attack_at else {}),
     }
 
 
