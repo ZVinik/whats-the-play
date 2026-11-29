@@ -28,7 +28,7 @@ from test_matching import (
 )
 from test_matching import OWL as OWL_CAST
 from wtp.forge import HelperError
-from wtp.lines import MAX_HYPOTHESES, expert_line
+from wtp.lines import MAX_HYPOTHESES, expert_line, label_ids
 from wtp.matching import outcome
 from wtp.oracle import OracleCard
 
@@ -878,3 +878,8 @@ def test_settle_is_told_the_fixed_color(lk):
     h = RoomHelper(room_graph(colors=("Black", "Green")), {"Black": done(two), "Green": done(two)})
     expert_line(h, POSITION, rec(AI_END), lk, 7, 100, settle, deck=DECK)
     assert asked == [{"color": "Black"}]
+
+
+def test_label_ids_reads_an_attack_at_a_planeswalker():
+    label = {"attackers": [4, 5], "at": {"4": 9}}
+    assert label_ids(label) == {4, 5, 9}

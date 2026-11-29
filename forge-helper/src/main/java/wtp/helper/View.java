@@ -77,6 +77,8 @@ public final class View {
                 JsonArray blockers = new JsonArray();
                 c.getBlockers(attacker).forEach(b -> blockers.add(b.getId()));
                 a.add("blockers", blockers);
+                // Only a planeswalker: "at Jace" and "at the player" are different positions, but unchanged without one.
+                if (c.getDefenderByAttacker(attacker) instanceof Card pw) a.addProperty("at", pw.getId());
                 combat.add(a);
             }
         }
@@ -562,6 +564,11 @@ public final class View {
             List<JsonElement> blockers = new ArrayList<>();
             e.getAsJsonObject().getAsJsonArray("blockers").forEach(b -> blockers.add(strip(byId.get(b.getAsInt()), byId)));
             a.add("blockers", sorted(blockers));
+            // A planeswalker that left combat is on no battlefield; its attackers stay "at" it and deal nothing.
+            if (e.getAsJsonObject().has("at")) {
+                JsonObject pw = byId.get(e.getAsJsonObject().get("at").getAsInt());
+                a.add("at", pw == null ? new JsonPrimitive("gone") : strip(pw, byId));
+            }
             combat.add(a);
         });
         canon.add("combat", sorted(combat));

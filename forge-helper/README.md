@@ -275,8 +275,12 @@ which no graph node shows, since the expert gets no priority between that step s
 
 ### Combat choices
 
-- `attackers`, label `{"attackers":[ids]}`: every set of attackers Forge accepts, all at the opponent. If
-  the opponent controls a planeswalker or battle the run rejects with `attack_target`.
+- `attackers`, label `{"attackers":[ids]}`: every set of attackers Forge accepts, all at the opponent. With a
+  planeswalker or battle among the defenders, replay mode (an `allow` list) also enumerates where each attacker
+  goes: the label adds `"at":{"<attackerId>":<planeswalkerId>}`, listing only attackers not at the player (so a
+  board without planeswalkers labels as before), and a `combat` entry of the view carries `at` the same way. The
+  product of per-attacker choices over `MAX_OPTIONS` rejects `too_many_options`. Graph mode still rejects
+  `attack_target`: no puzzle answer names a defender.
 - `damage`, label `{"assign":{"<blockerId>":n, ...}}`, plus the defending player (`"opponent":n` on the
   expert's turn) for a trampler: every split of
   an attacker's damage among its blockers. Forge 2.0.15 plays the current rules, with no damage assignment

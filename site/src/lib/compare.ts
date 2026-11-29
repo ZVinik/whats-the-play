@@ -33,7 +33,7 @@ export type Row = {
 // Mirrors the pipeline's lines.label_ids, so a guessed card is judged here by the rule that fills `uncompared`.
 const ID_FIELDS = ["card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "order"];
 
-function labelIds(label: Label): Set<number> {
+export function labelIds(label: Label): Set<number> {
   const l = label as Record<string, any>;
   const ids = new Set<number>();
   const walk = (v: unknown): void => {
@@ -42,10 +42,10 @@ function labelIds(label: Label): Set<number> {
     else if (v && typeof v === "object") walk((v as { card?: unknown }).card);
   };
   ID_FIELDS.forEach((k) => walk(l[k]));
-  for (const k of ["assign", "blocks"])
+  for (const k of ["assign", "blocks", "at"])
     for (const [key, v] of Object.entries(l[k] ?? {})) {
       if (/^\d+$/.test(key)) ids.add(Number(key));
-      if (k === "blocks") walk(v);
+      if (k !== "assign") walk(v);
     }
   return ids;
 }

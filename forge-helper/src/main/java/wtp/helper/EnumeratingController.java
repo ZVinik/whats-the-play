@@ -668,26 +668,68 @@ public class EnumeratingController extends RefusingController {
      * Every set of attackers Forge's own validation accepts, so creatures that must attack are in every one.
      * That is {@code CombatUtil.validateAttackers}, read off {@code AttackConstraints} without declaring each
      * set: declaring a set means an {@code addAttacker} per creature, each refreshing the whole GameView, plus a
-     * fresh {@code getLegalAttackers}, so the cost per set grows with the board. All attack the other player:
-     * phase-1 puzzles have no planeswalkers or battles, so where to attack isn't enumerated. The combat is cleared before asking, so a stop here shows no attackers.
+     * fresh {@code getLegalAttackers}, so the cost per set grows with the board. With one defender they all attack
+     * it. A planeswalker defender (an Empower token) adds a choice per attacker, enumerated in replay mode only:
+     * graph mode keeps refusing it, so no puzzle answer names a defender and the site needs no attack-target view.
+     * The combat is cleared before asking, so a stop here shows no attackers.
      */
     @Override
     public void declareAttackers(Player attacker, Combat combat) {
-        if (combat.getDefenders().size() != 1) throw new Unsupported("attack_target");
-        GameEntity defender = combat.getDefenders().getFirst();
-        List<Card> able = new ArrayList<>();
-        for (Card c : player.getCreaturesInPlay()) if (CombatUtil.canAttack(c, defender)) able.add(c);
-        List<List<Card>> legal = new ArrayList<>();
+        List<GameEntity> defenders = new ArrayList<>(combat.getDefenders());
+        if (defenders.size() != 1 && allow == null) throw new Unsupported("attack_target");
+        List<List<Map.Entry<Card, GameEntity>>> legal = new ArrayList<>();
         AttackConstraints k = combat.getAttackConstraints();
         int best = k.getLegalAttackers().getRight();
-        for (List<Card> s : subsets(able, 0, able.size())) {
-            Map<Card, GameEntity> attack = new LinkedHashMap<>();
-            s.forEach(c -> attack.put(c, defender));
+        for (Map<Card, GameEntity> attack : attacks(defenders)) {
             int v = k.countViolations(attack);
-            if (v != -1 && v <= best) legal.add(s);
+            if (v != -1 && v <= best) legal.add(new ArrayList<>(attack.entrySet()));
         }
         combat.clearAttackers();
-        pick("attackers", legal, s -> label("attackers", labels.entities(s))).forEach(c -> combat.addAttacker(c, defender));
+        pick("attackers", legal, s -> {
+            JsonObject l = label("attackers", labels.entities(s.stream().map(Map.Entry::getKey).toList()));
+            JsonObject at = new JsonObject();
+            s.stream().filter(e -> e.getValue() instanceof Card).forEach(e -> at.add(String.valueOf(e.getKey().getId()), labels.entity(e.getValue())));
+            if (at.size() > 0) l.add("at", at); // absent at the player, so a board without planeswalkers labels as before
+            return l;
+        }).forEach(e -> combat.addAttacker(e.getKey(), e.getValue()));
+    }
+
+    /** Each way to send attackers at the defenders; a fresh map each, since the constraint check reads the whole map. */
+    private List<Map<Card, GameEntity>> attacks(List<GameEntity> defenders) {
+        List<Card> mine = new ArrayList<>(player.getCreaturesInPlay());
+        List<Map<Card, GameEntity>> out = new ArrayList<>();
+        if (defenders.size() == 1) {
+            for (List<Card> s : subsets(mine.stream().filter(c -> CombatUtil.canAttack(c, defenders.get(0))).toList(), 0, mine.size())) {
+                Map<Card, GameEntity> m = new LinkedHashMap<>();
+                s.forEach(c -> m.put(c, defenders.get(0)));
+                out.add(m);
+            }
+            return out;
+        }
+        // Each attacker stays home or picks one defender: the product is not a subset count, so cap it before building.
+        long count = 1;
+        List<List<GameEntity>> where = new ArrayList<>();
+        for (Card c : mine) {
+            List<GameEntity> can = defenders.stream().filter(d -> CombatUtil.canAttack(c, d)).toList();
+            where.add(can);
+            count *= can.size() + 1;
+            if (count > MAX_OPTIONS) throw new Unsupported("too_many_options");
+        }
+        spread(mine, where, 0, new LinkedHashMap<>(), out);
+        return out;
+    }
+
+    private static void spread(List<Card> mine, List<List<GameEntity>> where, int i, Map<Card, GameEntity> cur, List<Map<Card, GameEntity>> out) {
+        if (i == mine.size()) {
+            out.add(new LinkedHashMap<>(cur));
+            return;
+        }
+        spread(mine, where, i + 1, cur, out);
+        for (GameEntity d : where.get(i)) {
+            cur.put(mine.get(i), d);
+            spread(mine, where, i + 1, cur, out);
+            cur.remove(mine.get(i));
+        }
     }
 
     /**

@@ -115,11 +115,11 @@ def label_ids(label: dict) -> set[int]:
 
     for k in _ID_FIELDS:
         walk(label.get(k))
-    for k in ("assign", "blocks"):
+    for k in ("assign", "blocks", "at"):
         for key, v in label.get(k, {}).items():
             if key.isdigit():
                 ids.add(int(key))
-            if k == "blocks":
+            if k != "assign":  # `at` and `blocks` map an attacker to IDs
                 walk(v)
     return ids
 

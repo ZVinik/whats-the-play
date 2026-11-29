@@ -25,7 +25,7 @@ import java.util.Set;
 final class Labels {
     /** Label fields whose integers are card IDs; Decision 5 compares labels with those replaced. */
     private static final Set<String> CARD_FIELDS =
-            Set.of("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "assign", "order");
+            Set.of("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "at", "assign", "order");
 
     /** Card lists that are sets, not sequences: {Bears A, Giant} and {Giant, Bears B} are one attack. */
     private static final Set<String> UNORDERED = Set.of("attackers");
@@ -85,10 +85,12 @@ final class Labels {
                 o.add(e.getKey(), a);
             } else if (e.getValue().isJsonObject()) {
                 // A damage split, card ID (or the defending player) to amount: which of two identical blockers takes what is no difference.
+                // `at` maps an attacker to the planeswalker it attacks: both are cards, so both are ID-free.
                 List<String> parts = new ArrayList<>();
                 e.getValue().getAsJsonObject().entrySet().forEach(x -> parts.add(
                         cardKey(PLAYERS.contains(x.getKey()) ? new JsonPrimitive(x.getKey())
-                                : new JsonPrimitive(Integer.parseInt(x.getKey())), placed) + "=" + x.getValue()));
+                                : new JsonPrimitive(Integer.parseInt(x.getKey())), placed) + "="
+                        + (e.getKey().equals("at") ? cardKey(x.getValue(), placed) : x.getValue())));
                 parts.sort(null);
                 JsonArray a = new JsonArray();
                 parts.forEach(a::add);
