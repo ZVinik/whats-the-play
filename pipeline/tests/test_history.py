@@ -335,7 +335,7 @@ def test_logged_text_that_is_also_a_trigger_rejects_the_turn(lk, tmp_path):
         )
         return recorded_turn(g, 3, lk)
 
-    r = logged("78", "311")  # Counter Elf: its ability and its trigger read the same
+    r = logged("78", "311")  # Counter Elf: its ability and its reflexive trigger read the same
     assert r.rejected == "ambiguous_activation"
     stub = Stub({})
     assert replay(stub, r, lk) == TurnReplay("ambiguous_activation", (), 0)

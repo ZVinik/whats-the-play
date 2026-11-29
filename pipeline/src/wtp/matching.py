@@ -225,6 +225,14 @@ def normalise_face(text: str, face: str, o: OracleCard | None) -> str:
 _CHAPTER = re.compile(r"[ivx]+(?:, [ivx]+)* — ")
 _TRIGGER = re.compile(rf"{_CHAPTER.pattern}|(?:[^—]*— )?(?:when|whenever|at)\b")
 
+# 17Lands logs a saga chapter's effect and a reflexive "when you do" effect as their own abilities,
+# without the trigger's condition: the tail alone is the text.
+_SUB_ABILITY = re.compile(rf"^{_CHAPTER.pattern}|\bwhen you do\b")
+# Lines with a mode list, a "you may" clause or an intervening "if": measured over 1,500 games of
+# each of two sets, 17Lands logged none of their tails (docs/pipeline-notes.md, plan 6 Task 13), so
+# their tails are no evidence. Every other shape logged some tails and keeps them.
+_NO_TAILS = re.compile(r"\bchoose\b|, you may\b|^(?:[^—]*— )?(?:when|whenever|at)\b[^,]*, if\b")
+
 
 def _activated(whole: str) -> set[str]:
     """The texts 17Lands may log for a non-mana activated ability line, empty for any other."""
@@ -236,7 +244,8 @@ def _activated(whole: str) -> set[str]:
 
 def _trigger_lines(name: str, lk: Lookups) -> list[tuple[str, set[str]]]:
     """Each trigger line of the card, normalised, with the texts 17Lands may log for it: the whole
-    line and every tail after a comma, which covers its effect however long the condition is."""
+    line and every tail after a comma, which covers its effect however long the condition is
+    (no tails for the shapes `_NO_TAILS` names)."""
     o = lk.oracle.get(name)
     out = []
     for line in o.oracle_text.splitlines() if o else ():
@@ -244,6 +253,8 @@ def _trigger_lines(name: str, lk: Lookups) -> list[tuple[str, set[str]]]:
         if not _activated(whole) and _TRIGGER.match(whole):
             chapter = _CHAPTER.match(whole)
             tails = _tails(whole) | (_tails(whole[chapter.end() :]) if chapter else set())
+            if _NO_TAILS.search(whole) and not _SUB_ABILITY.search(whole):
+                tails = {whole}
             out.append((whole, tails))
     return out
 
@@ -254,8 +265,8 @@ def _abilities(name: str, lk: Lookups) -> tuple[set[str], set[str]]:
     Each non-mana activated ability is kept as its whole line and as its effect, since 17Lands
     logs either. Mana abilities are payment, never an option, so they never count.
 
-    Each trigger is kept as its whole line and as every tail after a comma. Extra tails can only
-    reject a turn, never keep one."""
+    Each trigger is kept as its whole line and as its comma tails, except for the shapes
+    `_NO_TAILS` names. Extra tails can only reject a turn, never keep one."""
     o = lk.oracle.get(name)
     lines = (normalise_face(line, name, o) for line in o.oracle_text.splitlines()) if o else ()
     activated = set().union(*map(_activated, lines))
@@ -309,7 +320,13 @@ def _cards_of(game: Game, side: Side, n: int, player: Side) -> set[int]:
 
 
 def _player_names(game: Game, side: Side, n: int, player: Side, lk: Lookups) -> list[str]:
-    return sorted({m for i in _cards_of(game, side, n, player) if (m := lk.cards.name(i))})
+    """Names of `player`'s known cards, and of the tokens those cards can create: a token that
+    died the turn it was made is on no list, but its abilities are still logged."""
+    names = {m for i in _cards_of(game, side, n, player) if (m := lk.cards.name(i))}
+    for m in list(names):
+        if o := lk.oracle.get(m):
+            names.update(o.token_parts)
+    return sorted(names)
 
 
 def _classified(
@@ -363,9 +380,19 @@ def logged_triggers(
 def _ambiguous(game: Game, side: Side, n: int, player: Side, lk: Lookups) -> bool:
     """Whether a logged activation's text is also one of the player's triggers. Counting it would
     force an activation the trigger may have stood for, and EndState can't catch the
-    difference (it has no counters)."""
+    difference (it has no counters).
+
+    Only a trigger's whole text and its sub-ability tails count (ruling R8). A planeswalker's
+    "Surveil 1." collides with every "When ~ enters, surveil 1.", but that trigger logs its whole
+    text under its own ID, so the tail is the activation. Such tails still count as trigger
+    evidence in `_classified`, where an activation reading wins first."""
     names = _player_names(game, side, n, player, lk)
-    triggers = set().union(*(_abilities(m, lk)[1] for m in names))
+    triggers = {
+        t
+        for m in names
+        for whole, texts in _trigger_lines(m, lk)
+        for t in (texts if _SUB_ABILITY.search(whole) else {whole})
+    }
     return any(a in triggers for a, _ in logged_activations(game, side, n, player, lk))
 
 

@@ -46,3 +46,18 @@ Re-check these on each new set (FRA first) before trusting them there.
 - **Forge naming.** Forge names unnamed tokens "<Type> Token"; 17Lands names them "<Type>". `matching.view_name` strips the suffix.
 - **Short names of legendaries.** A legendary's own text may call it by a short name ("Bilbo" for Bilbo, Luckwearer). `matching.normalise` reads that short name as the card itself (`~`): the part before the earliest separator, and the first word, minus "The", possessives and stop-words; the full name is tried first and matching is case-sensitive. 26 HOB legendaries use one, all meaning the card itself. Without it a logged trigger such as Bilbo's loot matched no card.
 - **Forge's Bard's Company was a 4/3 in 2.0.15, and is patched.** Forge 2.0.15's script `bards_company.txt` has `PT:4/3`; the printed card is 2/3, so Forge plays it as a 4/3 everywhere, simulation included (HOB-005, 009, 018, 027, 031). It is Forge issue #12150, fixed upstream in commit 2f90918a90 (2026-10-06), after our pinned release forge-2.0.15 (2026-09-28); no release since. Plan 4b-1 Task 7 applies that official fix on top of the pin (`forge-helper/patches/2f90918a90-card-scripts.patch`). Other script-versus-Scryfall P/T mismatches are unchecked. The site badges a changed P/T only on the battlefield (anthems apply nowhere else), except a printed `*` P/T.
+
+**Trigger tails in the ability log (plan 6 Task 13, ruling R8; measured 2026-11-29 over the first 1,500 games of each set).** A "tail-only" log is a logged ability text that equals a comma tail of one of the player's trigger lines but no whole trigger line or activation, and isn't a cast spell's own text. Counts per shape of the trigger line the tail came from:
+
+| Shape | HOB | FRA | Tails kept |
+|---|---|---|---|
+| saga chapter | 2,060 | 0 | yes |
+| reflexive ("when you do") | 162 | 280 | yes |
+| plain ("when/whenever/at ..., effect") | 227 | 0 | yes as trigger evidence, but not as ambiguity (below) |
+| "then" in the effect | 3 | 0 | yes |
+| ability word prefix | 0 | 10 | yes |
+| modal ("choose") | 0 | 0 | no |
+| intervening "if" | 0 | 0 | no |
+| "you may" | 0 | 0 | no |
+
+Tail-only coverage after: 100% on both sets (every tail-only log in the table is still recognised; before it was also 100%, by definition), and trigger logs recognised are unchanged (HOB 16,932, FRA 17,213 of the first 1,500 games' player-turns), because only shapes with zero tail-only logs lost their tails. Jace's logged "Surveil 1." and "Draw a card." are activations, so they are excluded from these counts. What changed is `_ambiguous`: it now counts a trigger's whole text plus the tails of saga chapters and reflexive lines only, since 17Lands logs those sub-abilities as the tail alone. Plain-line tails (227 on HOB, mostly "Draw a card.", "Amass ...", "Recruit.") stay trigger evidence but no longer make an activation ambiguous: a plain trigger logs its whole text under its own ID. Player-turns where an activation text equalled a trigger text: HOB 3 before and after, FRA 605 before, 0 after (nearly all Jace).

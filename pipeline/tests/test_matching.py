@@ -11,6 +11,7 @@ from wtp.matching import (
     Progress,
     Recorded,
     _abilities,
+    _player_names,
     card_short_names,
     end_failure,
     end_matches,
@@ -1110,3 +1111,61 @@ def test_same_name_creatures_are_one_play(lk, tmp_path):
     cols = {"user_turn_3_user_instants_sorceries_cast": "97"}
     r = _copy_record(tmp_path, lk, ends[0], **cols)
     assert len(match_lines(g.dict(), r, lk).lines) == 1 and r.rejected is None
+
+
+# Tst Empower's token dies to its own -1 the turn it is made, so no end-of-turn list names it.
+EMPOWER = {"user_turn_3_user_instants_sorceries_cast": "102"}
+
+
+def test_a_dead_tokens_ability_is_attributed_through_the_card_that_made_it(lk, tmp_path):
+    assert _logged(tmp_path, lk, "323", **EMPOWER) == [("surveil 1.", ["Tst Walker"])]
+    # Without the empowering card the text has no owner, as it had before.
+    assert _logged(tmp_path, lk, "323") == []
+
+
+def test_a_card_without_token_parts_adds_no_names(lk, tmp_path):
+    row = qualifying_row(user_turn_3_user_instants_sorceries_cast="63")
+    (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    assert "Tst Walker" not in _player_names(game, "user", 3, "user", lk)
+
+
+def _both(tmp_path, lk, abilities: str, **columns: str):
+    row = qualifying_row(user_turn_3_user_abilities=abilities, **EMPOWER, **columns)
+    (game,) = iter_games(write_replay(tmp_path / "g.csv.gz", [row]))
+    return recorded_turn(game, 3, lk)
+
+
+def test_a_plain_triggers_tail_is_no_ambiguity(lk, tmp_path):
+    # Ruling R8: the walker's "Surveil 1." is its own activation; the enters-trigger logs its
+    # whole text, so a logged tail is not evidence of it.
+    r = _both(tmp_path, lk, "323", user_turn_3_creatures_cast="103")
+    assert (r.rejected, r.activations, r.triggers) == (None, ("surveil 1.",), ())
+
+
+def test_an_intervening_if_triggers_tail_is_no_ambiguity(lk, tmp_path):
+    r = _both(tmp_path, lk, "316", user_turn_3_creatures_cast="104")
+    assert (r.rejected, r.activations) == (None, ("draw a card.",))
+
+
+def test_a_reflexive_tail_and_a_chapter_still_make_an_activation_ambiguous(lk, tmp_path):
+    # 17Lands logs these sub-abilities as the tail alone, so the tail may be the trigger.
+    assert _both(tmp_path, lk, "325", user_turn_3_creatures_cast="105").rejected
+    assert _both(tmp_path, lk, "317", user_turn_3_non_creatures_cast="61").rejected
+
+
+def test_a_dying_walker_and_a_surveil_trigger_both_classify(lk, tmp_path):
+    r = _both(tmp_path, lk, "323|324", user_turn_3_creatures_cast="103")
+    assert (r.rejected, r.activations, r.triggers) == (
+        None,
+        ("surveil 1.",),
+        ("when ~ enters, surveil 1.",),
+    )
+
+
+def test_modal_may_and_intervening_if_lines_keep_no_tails(lk):
+    # Measured (pipeline-notes, plan 6 Task 13): 17Lands logged none of their tails.
+    assert _abilities("Tst Chooser", lk)[1] == {"whenever ~ attacks, choose one —"}
+    assert _abilities("Tst Maybe", lk)[1] == {"when ~ enters, you may surveil 1."}
+    (sculptor,) = _abilities("Tst Sculptor", lk)[1]
+    assert sculptor.startswith("whenever you activate a loyalty ability, if ")
+    assert _abilities("Tst Seer", lk)[1] == {"when ~ enters, surveil 1.", "surveil 1."}

@@ -240,3 +240,16 @@ def test_color_order_counts_hybrid_for_both_and_other_lands_as_sources():
     # The Room itself makes no fixed color, so it never counts as a source.
     room = _land("", "As this land enters, choose a color.\n{T}: Add one mana of the chosen color.")
     assert color_order({"Blue", "Green"}, [*cards, room]) == ["Green", "Blue"]
+
+
+def test_card_keeps_its_token_parts(tmp_path):
+    # Only `token` components: a meld or combo partner is a card, not something the card creates.
+    cards = [
+        {"name": "Maker", "type_line": "Sorcery", "oracle_text": "", "all_parts": [
+            {"component": "combo_piece", "name": "Maker"},
+            {"component": "token", "name": "Spirit"}, {"component": "token", "name": "Walker"}]},
+        {"name": "Plain", "type_line": "Sorcery", "oracle_text": ""},
+    ]  # fmt: skip
+    db = OracleDb.from_jsonl_gz(write_oracle_jsonl(tmp_path / "o.jsonl.gz", cards))
+    assert (maker := db.get("Maker")) and maker.token_parts == ("Spirit", "Walker")
+    assert (plain := db.get("Plain")) and plain.token_parts == ()

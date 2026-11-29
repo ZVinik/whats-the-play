@@ -34,6 +34,10 @@ class OracleCard:
     face_toughness: tuple[str | None, ...] = ()
     # Per face, unlike `mana_cost` (the front face's, which the tapped-out filters read).
     face_mana_costs: tuple[str, ...] = ()
+    # Names of the tokens the card can create (Scryfall's all_parts, component "token"). A token
+    # that leaves the battlefield the turn it is made (a planeswalker at 0 loyalty) is on no
+    # end-of-turn list, so its logged abilities find their owner through the card that made it.
+    token_parts: tuple[str, ...] = ()
 
 
 def _images(entry: dict, faces: list[dict], size: str) -> tuple[str, ...]:
@@ -61,6 +65,9 @@ def _card(entry: dict) -> OracleCard:
         face_power=tuple(f.get("power") for f in faces),
         face_toughness=tuple(f.get("toughness") for f in faces),
         face_mana_costs=tuple(f.get("mana_cost", "") for f in faces),
+        token_parts=tuple(
+            p["name"] for p in entry.get("all_parts", ()) if p.get("component") == "token"
+        ),
     )
 
 
