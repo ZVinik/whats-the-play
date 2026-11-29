@@ -29,8 +29,15 @@ from test_matching import (
 )
 from test_matching import OWL as OWL_CAST
 from wtp.forge import HelperError
-from wtp.lines import MAX_HYPOTHESES, expert_line, label_ids
-from wtp.matching import match_lines, outcome
+from wtp.lines import (
+    MAX_HYPOTHESES,
+    _at_map,
+    _attack_option,
+    _with_attack_at,
+    expert_line,
+    label_ids,
+)
+from wtp.matching import card_names, match_lines, outcome
 from wtp.oracle import OracleCard
 
 POSITION = {"stub": True}
@@ -1073,3 +1080,15 @@ def test_every_accepted_maps_recorded_blocks_survive_the_rebuild(lk):
     assert v.reason == "pinned"
     assert v.attack_at == ({"5": "player"}, {"5": 9})
     assert v.block_overrides == {"fp0": {"blocks": BLOCKED}, "fp1": {"blocks": BLOCKED}}
+
+
+def test_a_map_with_no_option_at_the_pinned_node_writes_no_attack_at(lk):
+    # A map carried by a line whose earlier play led to another attack node has no option here:
+    # it must not count toward the two, or a one-entry attack_at would claim the record is open.
+    one = two_cats_end(18, False)
+    g, replies = jace_turn([(at(5, 6, jace=(5,)), one), (at(5, 6), two_cats_end(16, True))])
+    v = expert_line(Helper(g, replies, g), POSITION, rec(one, attackers=("Cat", "Dog")), lk, 7, 100)
+    nodes = {n["id"]: n for n in v.graph["nodes"]}
+    node, o = _attack_option(nodes, v.graph, v.path)  # type: ignore[misc]
+    own = _at_map(card_names(node["state"]), o["label"])
+    assert _with_attack_at(v, {own: None, (("Elsewhere", 0),): None}).attack_at == ()  # type: ignore[arg-type]

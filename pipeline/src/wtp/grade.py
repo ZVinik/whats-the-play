@@ -37,7 +37,8 @@ MAX_GRADE = 5
 CONTESTED_WEIGHT = 2  # grades added by an attack into blockers that could kill or trade
 RACING_WEIGHT = 1  # grades added by an attack that gives up a blocker
 # Placeholder equal to RACING_WEIGHT, awaiting the user's calibration: grades added by an attack
-# whose defender is a choice (an option has `at`) when nothing else is contested.
+# whose defender is a choice (an option has `at`) when nothing else is contested. It counts the
+# choice the solver faces, so it applies even when the record pinned the expert's defenders.
 PLANESWALKER_WEIGHT = RACING_WEIGHT
 
 _ZONES = ("hand", "battlefield", "graveyard", "exile", "library")

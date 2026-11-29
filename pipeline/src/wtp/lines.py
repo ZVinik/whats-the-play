@@ -300,23 +300,20 @@ def _attack_maps(
 
 
 def _with_attack_at(v: Verdict, maps: dict[tuple, tuple[Line, dict]]) -> Verdict:
-    """`v` with each option of its attack node whose map fits the record, in that graph's IDs."""
+    """`v` with each option of its attack node whose map fits the record, in that graph's IDs.
+    Counted at the node: a map whose line reached another attack node (a different earlier play)
+    has no option here, and one entry alone would tell the site the record left defenders open."""
     if len(maps) < 2:
         return v
     nodes = {n["id"]: n for n in v.graph["nodes"]}
     node = _attack_option(nodes, v.graph, v.path)[0]  # type: ignore[index]
     names = card_names(node["state"])
-    return replace(
-        v,
-        attack_at=tuple(
-            {
-                str(a): o["label"].get("at", {}).get(str(a), "player")
-                for a in o["label"]["attackers"]
-            }
-            for o in node["options"]
-            if "attackers" in o["label"] and _at_map(names, o["label"]) in maps
-        ),
+    at = tuple(
+        {str(a): o["label"].get("at", {}).get(str(a), "player") for a in o["label"]["attackers"]}
+        for o in node["options"]
+        if "attackers" in o["label"] and _at_map(names, o["label"]) in maps
     )
+    return replace(v, attack_at=at) if len(at) > 1 else v
 
 
 def _counter_target(found: list[tuple[Line, dict, dict]], outcomes: list[Outcome]) -> int | None:
