@@ -310,6 +310,106 @@ also reloaded the token from its generic script as "Token" without the Jace type
 - [x] Re-run only the gate rows whose game, up to the row's turn, logs a token's activation or an empower, and splice
   them into data/expert-lines/FRA.jsonl (in any other game the fix is a no-op); report the funnel against the gate's.
 
+### Pre-gate amendment: Tasks 8–14 (added 2026-11-29, user)
+
+From the pre-gate survey of the 500 gate rows after Task 7 (ledger, "Pre-gate survey"; docs/workflow.md "Find the
+foreseeable blockers"). Row counts are upper bounds and overlap. Every task is test-first with `TST` fixtures and
+ends with a one-line expectation for the targeted re-run. Rulings: R7 (surveil/mill histories, Task 14) and R8
+(trigger tails, Task 13) below. Helper tasks read forge-helper/NOTES.md first and append "Plan 6 Task N findings".
+Bundles (same files, one implementer and one review each): 8; 9+13 (matching.py); 10+11 (cost and X choices);
+12; 14. Stop after each bundle's review.
+
+#### Task 8: Attacks at planeswalkers (84 rows `unsupported:attack_target`)
+Jace survives now, so a defender can control a planeswalker. Code: `EnumeratingController` attackers, ~line 676
+(`combat.getDefenders().size() != 1`); README "Combat choices" ~line 278; pipeline `matching.option_progress`
+attackers branch (~line 588) and `blocks_consistent`; the site's combat view if it shows an attack target.
+- The attackers label gains each attacker's defender: `{"attackers":[ids],"at":{"<id>":<planeswalker id>}}`, listing
+  only attackers not at the player, so labels and fingerprints without planeswalkers are unchanged. Enumerate every
+  assignment Forge accepts; the same `max_nodes` cap.
+- The record has no attack targets. It still decides most lines: the defender's life, the planeswalker on the
+  end-of-turn battlefield (17Lands lists Jace in `eot_*_non_creatures_in_play`; checked on 3,000 FRA games), and its
+  later activations. Lines the record can't tell apart are left to the existing graph and ambiguity handling;
+  nothing is guessed. A puzzle answer that differs only in an attacker's defender must show that choice.
+- Tests: graph and replay with the opponent controlling a Jace token (`u_empower` + `"empower":"Jace"`): an attack
+  at Jace is offered and removes loyalty; a record whose defender's life is unchanged keeps only the at-Jace line;
+  a position without planeswalkers has unchanged labels and fingerprint. Combat damage to a planeswalker gets a
+  test (the 2 "no options for damage" rows may be this or Task 12).
+- Expect: most of the 84 move on (pinned or a later reason); no pinned row lost.
+
+#### Task 9: An ability of a token that died that turn (~30 no_match)
+Jace's −1 can take it to 0 loyalty: 17Lands logs the surveil (ID 208424) but Jace is on no end-of-turn list, so
+`matching._cards_of` (~line 290) and `_player_names` (~line 311) give the text no owner, the allow-list lacks Jace,
+and Forge's line keeps a Jace the record lacks. Fix: a player's names also include the tokens their known cards can
+create, from Scryfall's `all_parts` (component `token`), which `oracle._card` (~line 46) must keep. Set-agnostic.
+- Tests: the oracle keeps a card's token parts; a turn that casts an empowering spell and logs "Surveil 1." with no
+  Jace on any list classifies it as Jace's activation; a card with no token parts changes nothing.
+- Expect: ~30 no_match rows change; HOB rows identical except where a token's ability was logged.
+
+#### Task 10: Discard as a cost (21 rows `cost:CostDiscard`)
+Twinned Vision's flashback (8), Murmuring Volume (5), others. Code: `EnumeratingController` cost checks ~lines
+749–797 and ~957; README ~line 300. A discard cost becomes a `cost` decision, label `{"cards":[ids]}`, over the
+payer's known hand cards; a hidden card in the hand that could be chosen rejects as `cost:hidden`, as today. The
+pipeline narrows the choice with the record's `cards_discarded` (history replay), like any other logged card.
+- Tests: an expert discard cost offers one option per distinct hand card, and the chosen card ends in the
+  graveyard; an opponent with a hidden hand rejects `cost:hidden`; landcycling (discard itself) is unchanged.
+- Expect: most of the 21 move on.
+
+#### Task 11: Choosing X (13 rows `number_range:announce_X`)
+Fblthp (6) and others. `Combinations` ~line 69 rejects a range of 20 or more, and X's range is unbounded where
+Forge gives no max. Bound X by the mana the payer can produce this turn (the payment enumeration already knows
+its sources), then enumerate as today.
+- Tests: Fblthp with 4 lands offers X 0..2 (GG paid) and searches for up to X; a range still over 20 after the
+  bound rejects as before.
+- Expect: most of the 13 move on.
+
+#### Task 12: Spells that target spells (33 rows `stack_targets`)
+Icy Reception (19; mode one counters a creature or legendary spell, mode two is −5/−0), Countersculpt (4).
+`EnumeratingController.chooseTargetsFor` ~line 453 rejects any stack-zone target, which drops the turn even when
+the other mode was used. Offer stack targets (label a spell by its stack entry, as the view already writes stack
+items); a target Forge rejects is no option. If the "no options for damage" crash (2 rows, with Icy Reception) is
+the −5/−0 leaving an attacker at 0 power, a 0-power attacker assigns no damage and is no node.
+- Tests: an opponent's counterspell on the expert's creature spell is offered with that spell as its target, and
+  the countered spell ends in the graveyard; Icy Reception's −5/−0 mode is offered alongside; a blocked 0-power
+  attacker gives no damage node.
+- Expect: most of the 33 move on.
+
+#### Task 13: "Draw a card" vs a trigger's tail (17 rows `ambiguous_activation`) — ruling R8
+Checked (2026-11-29; the user asked to check first): 17Lands logs Jace's −1/−3 under their own IDs, 208424
+"Surveil 1." and 208425 "Draw a card.", and the triggers they collide with log their own whole text under other
+IDs (Way of the Mind Sculptor 208345, Semester Foreseer 121445, Proctor of Potential 208252). The collision is
+ours: `matching._abilities` and `_trigger_lines` (~lines 237–263) keep every comma tail of every trigger, and
+`_ambiguous` (~line 362) rejects a turn whose activation text is any tail. Tails are real for some triggers
+(1,500 sampled games: FRA 299 tail-only logs, HOB 2,223; e.g. Down, Down to Goblin-town, The Mountain-king's
+Return, Primal Witchstalker, Tether Technician). Fix: a trigger line contributes its tails only where 17Lands logs
+tails. Measure which line shapes those are (saga chapters, reflexive "when you do", modal bullets, ...) on HOB and
+FRA and keep tails only for them, so a plain "When ~ enters, surveil 1." no longer shadows an activation.
+- Tests: a plain enters trigger whose effect equals an activation no longer makes the turn ambiguous; a reflexive
+  trigger's tail still matches; a saga chapter's still matches.
+- Measure before and after: tail-only logs still matched (at least 99% on both sets); HOB rows identical.
+- Expect: most of the 17 move on.
+
+#### Task 14: Histories that differ only by an unseen surveil or mill (42 `ambiguous_history`, 8 `too_many_histories`) — ruling R7
+User ruling (2026-11-29): pick one deterministically. Today `history._choose` (~line 595), `_differs` (~line 505)
+and `rebuild_game` (~line 1281) reject when kept histories differ, and 44 of the 50 differ only in `graveyard`
+(where a surveilled or milled sampled or hidden library card went). When every pair of kept histories differs only
+by where unseen library cards went (graveyard or library, `hidden` or `sampled`), keep the first in a stable order
+(path order) and record `detail: "picked:graveyard"`. Any other difference stays ambiguous. A position where
+something reads the graveyard is already a `hidden_zone` gap (`position.rebuilt_gaps`), so the pick never decides
+a puzzle whose answer depends on it; a test pins that.
+- Tests: two histories that differ only by a hidden card's graveyard/library place give one rebuild with the
+  detail; histories that differ by a known card stay ambiguous; the same inputs and seed give the same pick.
+- Expect: most of the 50 move on; HOB rows change only where the same pattern stopped them.
+
+#### Deferred, named
+- Lands an effect returns (≤13 no_match, Primal Witchstalker): 17Lands lists the returned land in `lands_played`,
+  and the land comes from a mill of the sampled library. Not in this plan unless the user asks; re-surveyed after.
+- `hidden_zone` (33), `too_large` (18) and the remaining no_match: re-surveyed after Tasks 8–14, before the gate.
+
+#### Re-run and re-survey (controller)
+One targeted re-run: every gate row whose reason one of Tasks 8–14 names, or whose game a task can touch (stated
+per task), spliced into FRA.jsonl; then the same survey as before. State the expectation before running. If the
+survey finds a new foreseeable blocker, raise it before the gate.
+
 ### Gate: FRA again (controller; stop for the user)
 
 - [ ] **Step 1:** `expert-lines --set FRA --sample 500 --seed 1 --jobs 6` to `data/expert-lines/FRA.jsonl`. Expect up to ~1.5 h now that most turns reach Forge.
