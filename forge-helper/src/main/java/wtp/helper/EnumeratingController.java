@@ -706,14 +706,15 @@ public class EnumeratingController extends RefusingController {
      * That is {@code CombatUtil.validateAttackers}, read off {@code AttackConstraints} without declaring each
      * set: declaring a set means an {@code addAttacker} per creature, each refreshing the whole GameView, plus a
      * fresh {@code getLegalAttackers}, so the cost per set grows with the board. With one defender they all attack
-     * it. A planeswalker defender (an Empower token) adds a choice per attacker, enumerated in replay mode only:
-     * graph mode keeps refusing it, so no puzzle answer names a defender and the site needs no attack-target view.
+     * it. A planeswalker defender (an Empower token) adds a choice per attacker, in graph mode too: the pipeline
+     * keeps the defender maps that fit the record, and the site's picker reads {@code at}. A battle defender is
+     * enumerated in replay mode only: graph mode refuses it, as nothing yet models what its attackers prove.
      * The combat is cleared before asking, so a stop here shows no attackers.
      */
     @Override
     public void declareAttackers(Player attacker, Combat combat) {
         List<GameEntity> defenders = new ArrayList<>(combat.getDefenders());
-        if (defenders.size() != 1 && allow == null) throw new Unsupported("attack_target");
+        if (allow == null && defenders.stream().anyMatch(d -> d instanceof Card c && !c.isPlaneswalker())) throw new Unsupported("attack_target");
         List<List<Map.Entry<Card, GameEntity>>> legal = new ArrayList<>();
         AttackConstraints k = combat.getAttackConstraints();
         int best = k.getLegalAttackers().getRight();

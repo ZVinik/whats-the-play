@@ -279,8 +279,9 @@ which no graph node shows, since the expert gets no priority between that step s
   planeswalker or battle among the defenders, replay mode (an `allow` list) also enumerates where each attacker
   goes: the label adds `"at":{"<attackerId>":<planeswalkerId>}`, listing only attackers not at the player (so a
   board without planeswalkers labels as before), and a `combat` entry of the view carries `at` the same way. The
-  product of per-attacker choices over `MAX_OPTIONS` rejects `too_many_options`. Graph mode still rejects
-  `attack_target`: no puzzle answer names a defender.
+  product of per-attacker choices over `MAX_OPTIONS` rejects `too_many_options`. Graph mode offers the same
+  defenders for a planeswalker (the puzzle's `attack_at` and the site's picker read `at`) and still rejects a
+  battle as `attack_target`. Identical attackers swapped between defenders are one option (the ID-free label).
 - `damage`, label `{"assign":{"<blockerId>":n, ...}}`, plus the defending player (`"opponent":n` on the
   expert's turn) for a trampler: every split of
   an attacker's damage among its blockers. Forge 2.0.15 plays the current rules, with no damage assignment

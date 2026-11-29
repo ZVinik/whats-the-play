@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.function.Function;
 import org.testng.annotations.Test;
 
-/** Replay mode lets an attacker go at a planeswalker (Empower's Jace token); graph mode still refuses (plan 6 Task 8). */
+/** Replay mode lets an attacker go at a planeswalker (Empower's Jace token); graph mode offers it too (plan 6 Tasks 8 and 15). */
 public class AttackTargetTest extends ForgeTest {
     static final String NONE = "{\"expert\":[],\"opponent\":[]}";
 
@@ -127,9 +127,44 @@ public class AttackTargetTest extends ForgeTest {
         assertEquals(r.get("reason").getAsString(), "too_many_options");
     }
 
+    /** Graph mode offers each attacker the player or the planeswalker too: the puzzle turn's attacks name their defenders (Task 15). */
     @Test
-    public void graphModeStillRejectsAPlaneswalkerDefender() {
-        assertEquals(RunnerTest.run(BEARS_V_JACE), new TurnRunner.Rejected("attack_target"));
+    public void graphModeOffersEachDefenderPerAttacker() {
+        JsonObject g = GraphTest.build(BEARS_V_JACE, 500);
+        assertEquals(g.get("status").getAsString(), "complete", g.toString());
+        JsonObject attack = attackNode(BEARS_V_JACE);
+        assertEquals(attack.getAsJsonArray("options").size(), 3, attack.toString());
+        assertEquals(attackLabels(attack).stream().filter(AttackTargetTest::atJace).count(), 1);
+    }
+
+    /** Two Bears are one attacker in every option label, so swapping which one goes at Jace is no second option (Decision 5). */
+    @Test
+    public void identicalAttackersSwappedBetweenDefendersAreOneOption() {
+        String pos = BEARS_V_JACE.replace("{\"id\":1,\"name\":\"Grizzly Bears\"}", "{\"id\":1,\"name\":\"Grizzly Bears\"},{\"id\":4,\"name\":\"Grizzly Bears\"}");
+        long oneAtJace = attackLabels(attackNode(pos)).stream().filter(l -> l.getAsJsonArray("attackers").size() == 2 && l.has("at") && l.getAsJsonObject("at").size() == 1).count();
+        assertEquals(oneAtJace, 1);
+    }
+
+    /** First strike kills a Jace at 2 before regular damage, so a second attacker sent at it hits nothing: the record can't tell it from a miss. */
+    @Test
+    public void aFirstStrikerKillsJaceBeforeASecondAttackerAtItDealsDamage() {
+        String pos = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"White Knight\"},{\"id\":4,\"name\":\"Grizzly Bears\"}]},"
+                + "\"opponent\":{\"battlefield\":[" + jace(2) + "]}}";
+        JsonObject a = ReplayTest.step(pos, NONE, List.of());
+        int both = option(a, o -> o.getAsJsonArray("attackers").size() == 2 && o.has("at") && o.getAsJsonObject("at").size() == 2);
+        JsonObject end = last(ReplayTest.walk(pos, NONE, List.of(both), r -> 0));
+        assertEquals(jaceCard(end.getAsJsonObject("state")), null, end.toString());
+        assertEquals(end.getAsJsonObject("state").getAsJsonObject("opponent").get("life").getAsInt(), 20);
+    }
+
+    static JsonObject attackNode(String pos) {
+        return GraphTest.nodes(GraphTest.build(pos, 1000)).stream().filter(n -> n.get("kind").getAsString().equals("attackers")).findFirst().orElseThrow();
+    }
+
+    static List<JsonObject> attackLabels(JsonObject node) {
+        List<JsonObject> out = new ArrayList<>();
+        node.getAsJsonArray("options").forEach(o -> out.add(o.getAsJsonObject().getAsJsonObject("label")));
+        return out;
     }
 
     /** CR 506.4: a planeswalker that leaves combat takes no damage, and its attackers stay blocked from the player. */
