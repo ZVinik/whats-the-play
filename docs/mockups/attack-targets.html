@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<!-- Plan 6 Task 15: the attack target picker, for the user to approve before the site brief. Static markup only
+     (no script); card faces are placeholders. Frame 1: declaring attackers with an opponent's Jace on the board.
+     Frame 2: the answer and Reveal wording for each case the plan names. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Attack targets (mockup)</title>
+<style>
+  body { margin: 0; background: #14171c; color: #e8e6e1; font: 14px/1.4 system-ui, sans-serif; }
+  h2 { font-weight: 600; font-size: 15px; margin: 24px 24px 8px; color: #b9b4a8; }
+  .frame { margin: 0 24px 32px; border: 1px solid #333a44; border-radius: 8px; background: #1b2028; padding: 16px; }
+  .seat { display: flex; gap: 14px; align-items: flex-end; justify-content: center; min-height: 130px; }
+  .seat.opp { align-items: flex-start; }
+  .card { width: 88px; height: 123px; border-radius: 6px; background: #3a4150; border: 1px solid #555e6e;
+          display: flex; align-items: center; justify-content: center; text-align: center; font-size: 12px; position: relative; }
+  .card.pw { background: #23395c; border-color: #4f7dc0; }
+  .loyal { position: absolute; bottom: -10px; left: 50%; transform: translateX(-50%); background: #0f1a2b;
+           border: 1px solid #4f7dc0; border-radius: 10px; padding: 0 8px; font-weight: 600; }
+  .life { width: 70px; height: 70px; border-radius: 50%; border: 2px solid #8a7f68; display: flex; align-items: center;
+          justify-content: center; font-size: 22px; font-weight: 600; }
+  .line { border-top: 1px dashed #4a5260; margin: 14px 0; position: relative; }
+  .fights { display: flex; gap: 22px; justify-content: center; margin: 10px 0; }
+  .fight { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .card.atk { outline: 2px solid #d39b3a; }
+  /* The chip: always visible on every attacker once a planeswalker can be attacked, so no default is hidden. */
+  .chip { display: inline-flex; border: 1px solid #555e6e; border-radius: 12px; overflow: hidden; font-size: 12px; }
+  .chip span { padding: 2px 9px; color: #b9b4a8; }
+  .chip span.on { background: #d39b3a; color: #14171c; font-weight: 600; }
+  .bar { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
+  .instr { color: #b9b4a8; }
+  .btn { background: #d39b3a; color: #14171c; border-radius: 6px; padding: 6px 14px; font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { border-bottom: 1px solid #333a44; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { color: #b9b4a8; font-weight: 500; }
+  .note { color: #b9b4a8; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<h2>1. Declare attackers: the opponent controls Jace (3)</h2>
+<div class="frame">
+  <div class="seat opp">
+    <div class="card">Island</div><div class="card">Island</div>
+    <div class="life">17</div>
+    <div class="card pw">Jace<span class="loyal">3</span></div>
+  </div>
+  <div class="line"></div>
+  <div class="fights">
+    <div class="fight">
+      <div class="card atk">Grizzly Bears<br>2/2</div>
+      <div class="chip"><span>→ Opponent</span><span class="on">→ Jace (3)</span></div>
+    </div>
+    <div class="fight">
+      <div class="card atk">Hill Giant<br>3/3</div>
+      <div class="chip"><span class="on">→ Opponent</span><span>→ Jace (3)</span></div>
+    </div>
+    <div class="fight">
+      <div class="card">Elvish Visionary<br>1/1</div>
+      <div class="note">not attacking</div>
+    </div>
+  </div>
+  <div class="seat">
+    <div class="card">Forest</div><div class="card">Forest</div><div class="card">Mountain</div>
+    <div class="life">14</div>
+  </div>
+  <div class="bar">
+    <span class="instr">Choose attackers. Each attacker's chip picks its target; new attackers start at the opponent.</span>
+    <span class="btn">Attack</span>
+  </div>
+  <p class="note">The chip appears only when an option at this step has a target (a planeswalker the opponent controls).
+    Boards without one look exactly as today. Nothing marks which attackers the record leaves open. With two
+    planeswalkers the chip has three parts, each named with its loyalty ("→ Jace (3)", "→ Kiora (5)").</p>
+</div>
+
+<h2>2. The answer and the Reveal, per case</h2>
+<div class="frame">
+  <table>
+    <tr><th>Case</th><th>Answer line</th><th>Reveal note</th></tr>
+    <tr><td>Pinned by the record</td>
+        <td>Attack Jace (3) with Grizzly Bears; the opponent with Hill Giant</td>
+        <td>The opponent's life fell by 3 and Jace survived, so Grizzly Bears attacked Jace.</td></tr>
+    <tr><td>Blocked attacker: either target counts</td>
+        <td>Attack the opponent with Grizzly Bears, Hill Giant</td>
+        <td>17Lands doesn't record whether Grizzly Bears attacked Jace or the opponent, so either counts.</td></tr>
+    <tr><td>Interchangeable attackers</td>
+        <td>Attack Jace (3) with Grizzly Bears; the opponent with Grizzly Bears</td>
+        <td>One of your two Grizzly Bears attacked Jace (either counts).</td></tr>
+    <tr><td>Planeswalker on board, all at the opponent</td>
+        <td>Attack the opponent with Grizzly Bears, Hill Giant</td>
+        <td>(none)</td></tr>
+    <tr><td>No planeswalker</td>
+        <td>Today's wording, unchanged</td>
+        <td>(none)</td></tr>
+  </table>
+</div>
+
+</body>
+</html>
