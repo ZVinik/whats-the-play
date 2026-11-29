@@ -6,6 +6,8 @@ import static wtp.helper.Combinations.numbers;
 import static wtp.helper.Combinations.permutations;
 import static wtp.helper.Combinations.subsets;
 import static wtp.helper.Costs.choiceFree;
+import static wtp.helper.Costs.typedBehold;
+import static wtp.helper.Costs.typedDiscard;
 import static wtp.helper.Costs.typedSacrifice;
 import static wtp.helper.Costs.unpaidPart;
 import static wtp.helper.Labels.label;
@@ -31,7 +33,9 @@ import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
 import forge.game.cost.Cost;
 import forge.game.cost.CostAdjustment;
+import forge.game.cost.CostBehold;
 import forge.game.cost.CostDecisionMakerBase;
+import forge.game.cost.CostDiscard;
 import forge.game.cost.CostEnlist;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostPartMana;
@@ -567,29 +571,47 @@ public class EnumeratingController extends RefusingController {
         return yesNo();
     }
 
-    private int number(List<Integer> values) {
-        return pick("number", values, n -> label("n", new JsonPrimitive(n)));
+    /** {@code x} marks an announced X in the label, so the pipeline can tell a second X that fits the record (lines.py). */
+    private int number(List<Integer> values, boolean x) {
+        return pick("number", values, n -> {
+            JsonObject l = label("n", new JsonPrimitive(n));
+            if (x) l.addProperty("x", true);
+            return l;
+        });
     }
 
     @Override
     public int chooseNumber(SpellAbility sa, String title, int min, int max) {
-        return number(numbers(min, max, "chooseNumber"));
+        return number(numbers(min, max, "chooseNumber"), false);
     }
 
     @Override
     public int chooseNumber(SpellAbility sa, String title, int min, int max, Map<String, Object> params) {
-        return number(numbers(min, max, "chooseNumber"));
+        return number(numbers(min, max, "chooseNumber"), false);
     }
 
     @Override
     public int chooseNumber(SpellAbility sa, String title, List<Integer> values, Player relatedPlayer) {
-        return number(values);
+        return number(values, false);
     }
 
-    /** X and similar announcements; an unbounded X rejects until payments (Task 5) can bound it by mana. */
+    /**
+     * X and similar announcements. A mana X is bounded by the most the payer's sources can pay (HeldUp's X loop), so
+     * X=0 and the affordable values are the options; any other announcement, or a bound still 20 or more wide,
+     * rejects as before. Which lands pay is unknown under a land profile, so what X is affordable is too.
+     */
     @Override
     public Integer announceRequirements(SpellAbility ability, int min, int max, String announce) {
-        return number(numbers(min, max, "announce_" + announce));
+        if (announce.equals("X") && ability.costHasManaX()) {
+            if (noMana) throw new Unsupported("land_profile_payment");
+            int top = min;
+            while (top < max && top - min < 20 && ManaPayments.payable(player,
+                    ComputerUtilMana.calculateManaCost(ability.getPayCosts(), ability, player, true, top + 1, false), ability, Set.of())) {
+                top++;
+            }
+            max = top;
+        }
+        return number(numbers(min, max, "announce_" + announce), announce.equals("X"));
     }
 
     @Override
@@ -996,7 +1018,8 @@ public class EnumeratingController extends RefusingController {
         Cost cost = CostAdjustment.adjust(ability.getPayCosts(), ability, effect);
         if (cost != null) {
             for (CostPart part : cost.getCostParts()) {
-                if (!choiceFree(part)) throw new Unsupported("cost:" + part.getClass().getSimpleName());
+                boolean cast = !effect && (part instanceof CostDiscard d && typedDiscard(d) || typedBehold(part));
+                if (!choiceFree(part) && !cast) throw new Unsupported("cost:" + part.getClass().getSimpleName());
             }
         }
         return new Sacrifices(payer, ability, effect);
@@ -1017,6 +1040,26 @@ public class EnumeratingController extends RefusingController {
                     cost.getType().split(";"), player, source, ability);
             int n = cost.getAbilityAmount(ability);
             return valid.size() < n ? null : PaymentDecision.card(pickSubset("cost", new ArrayList<>(valid), n, n));
+        }
+
+        /** HumanCostDecision.visit(CostDiscard)'s cards, less the unseen ones, which have no name to offer. */
+        @Override
+        public PaymentDecision visit(CostDiscard cost) {
+            if (!typedDiscard(cost)) return super.visit(cost);
+            return named(cost, player.canDiscardBy(ability, isEffect()) ? player.getCardsIn(ZoneType.Hand) : CardCollection.EMPTY);
+        }
+
+        /** HumanCostDecision.visit(CostBehold)'s cards: a hand or battlefield card of the type. */
+        @Override
+        public PaymentDecision visit(CostBehold cost) {
+            return typedBehold(cost) ? named(cost, player.getCardsIn(cost.getRevealFrom())) : super.visit(cost);
+        }
+
+        private PaymentDecision named(CostPartWithList cost, CardCollectionView from) {
+            List<Card> valid = new ArrayList<>(CardLists.getValidCards(from, cost.getType().split(";"), player, source, ability));
+            valid.removeIf(c -> hidden.contains(c.getId()));
+            int n = cost.getAbilityAmount(ability);
+            return valid.size() < n ? null : PaymentDecision.card(pickSubset("cost", valid, n, n));
         }
     }
 

@@ -142,6 +142,28 @@ def _uncompared(graph: dict, path: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(out)
 
 
+def _other_x_fits(graph: dict, line: Line, rec: Recorded, lk: Lookups) -> bool:
+    """Whether a different X also ends on the record with the line's Outcome. `match_lines` keeps
+    one line per Outcome, and an X that changes nothing the record shows (lands paid aren't
+    recorded) would otherwise pass for the expert's, so the chosen X is taken out and the graph
+    matched again. An X that changes the end board is a second Outcome, which already makes the
+    turn ambiguous."""
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    node = nodes[graph["root"]]
+    for index in line.path:
+        taken = next(o for o in node["options"] if o["index"] == index)
+        if "x" in taken["label"]:
+            rest = [
+                {**n, "options": [o for o in n["options"] if o is not taken]} if n is node else n
+                for n in graph["nodes"]
+            ]
+            m = match_lines({**graph, "nodes": rest}, rec, lk)
+            if any(other.outcome == line.outcome for other in m.lines):
+                return True
+        node = nodes[taken["child"]]
+    return False
+
+
 def _graph(
     helper: Helper,
     position: dict,
@@ -453,6 +475,8 @@ def _turn(
                 "ambiguous", ai, pruned=pruned, detail=detail, differs=differs, kills=kills
             )
         ln, g, hyp = next(f for f in found if f[0].outcome == settled)
+        if _other_x_fits(g, ln, rec, lk):
+            return _verdict("ambiguous_x", ai, pruned=pruned, differs=differs, kills=kills)
         narrowed = _narrow(
             helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice
         )
@@ -462,6 +486,8 @@ def _turn(
         v = _verdict("pinned", g, ln, hyp, pruned, "later_turns", differs, kills)
         return _with_timing(v, counted, frozenset({settled}), rec, lk)
     ln, g, hyp = found[0]
+    if _other_x_fits(g, ln, rec, lk):
+        return _verdict("ambiguous_x", ai, pruned=pruned)
     narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice)
     if isinstance(narrowed, Verdict):
         return narrowed

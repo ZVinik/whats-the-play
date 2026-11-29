@@ -300,13 +300,24 @@ which no graph node shows, since the expert gets no priority between that step s
   unpaid. Paying asks the payment's own choices: `payment` for mana, and `cost`, label `{"cards":[ids]}`, for
   which card to behold or reveal (a battlefield card and a hand card are different options). Forge's own
   "pay this part?" questions inside a payment already chosen are answered yes, never a node.
-- Both reject up front, as `cost:<part>`, a part whose choice the helper would leave to Forge's AI (discard a
-  card: `cost:CostDiscard`) or that Forge's resolve-time payment has no branch for
+- Both reject up front, as `cost:<part>`, a part whose choice the helper would leave to Forge's AI (a
+  resolve-time discard: `cost:CostDiscard`) or that Forge's resolve-time payment has no branch for
   (`cost:CostTap`). A reveal or behold whose payer has an unseen card (a `hidden` placeholder) in a zone it
   looks at rejects as `cost:hidden`: the placeholder never fits the type, but the real card might.
 - `cost`, label `{"cards":[ids]}`, is also which permanents a typed sacrifice takes ("sacrifice a creature"),
   in any payment: a spell's or ability's own cost, a cost raised by another card, or a resolve-time one.
   Sacrificing "with different names" or a variable number still rejects as `cost:CostSacrifice`.
+- `cost`, label `{"cards":[ids]}`, is also which cards a cast-time discard ("Discard a card", flashback or an
+  activated ability's cost) or behold takes. A discard offers the payer's named hand cards of the type (the
+  opponent's unseen cards are never offered; replay names the recorded discard as a card in their hand), a
+  behold the named hand and battlefield cards. A numbered `Discard<N/type>` and `Behold<N/type>` only; this card,
+  the hand, random, X of them, "with different names", `BeholdExile` and "chosen type" still reject as
+  `cost:<part>`. Only a cast's or activation's own cost: a resolve-time discard ("you may discard a card; if you
+  do") still rejects as `cost:CostDiscard`.
+- `number`, label `{"n":N}`, is a "choose a number" effect, up to 20 values. An announced mana X is
+  `{"n":N,"x":true}`, bounded by the most the payer's untapped sources can pay (X=0 included), and still rejects as
+  `number_range:announce_X` when 20 or more values remain. A land profile (`no_mana`) rejects an X as
+  `land_profile_payment`. The marker lets the pipeline reject `ambiguous_x` when two X values end on the record.
 - `alt_cost`, label `{"face":<face cast>,"cost":<the whole cost, e.g. "{B}, Sacrifice an artifact or
   creature">}`: which of a play's alternative costs to pay (Stir Up Trouble's "sacrifice an artifact or
   creature or pay {4}", or an activated ability's alternate cost), for either player. Only payable costs are

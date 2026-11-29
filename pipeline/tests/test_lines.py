@@ -29,7 +29,7 @@ from test_matching import (
 from test_matching import OWL as OWL_CAST
 from wtp.forge import HelperError
 from wtp.lines import MAX_HYPOTHESES, expert_line, label_ids
-from wtp.matching import outcome
+from wtp.matching import match_lines, outcome
 from wtp.oracle import OracleCard
 
 POSITION = {"stub": True}
@@ -883,3 +883,55 @@ def test_settle_is_told_the_fixed_color(lk):
 def test_label_ids_reads_an_attack_at_a_planeswalker():
     label = {"attackers": [4, 5], "at": {"4": 9}}
     assert label_ids(label) == {4, 5, 9}
+
+
+def x_graph(*ends: dict) -> dict:
+    """An X announcement: option n takes X=n and ends on `ends[n]`."""
+    g = Graph()
+    g.nodes[0]["kind"] = "number"
+    for n, end in enumerate(ends):
+        g.opt(0, {"n": n, "x": True}, g.end(end))
+    return done(g)
+
+
+def test_two_x_values_fitting_the_record_reject_ambiguous_x(lk):
+    # Plan 6 Task 11: lands paid and counters-free X leave one Outcome, so the record can't say
+    # which X the expert chose and one is never shown as theirs.
+    v = expert_line(Helper(x_graph(START, START)), POSITION, rec(START), lk, 7, 100)
+    assert (v.reason, v.outcome, v.path) == ("ambiguous_x", None, ())
+
+
+def test_one_x_value_fitting_the_record_pins_it(lk):
+    v = expert_line(Helper(x_graph(view(hand=[]), START)), POSITION, rec(START), lk, 7, 100)
+    assert (v.reason, v.path) == ("pinned", (1,))
+
+
+def _without(hand: list[dict], gone: tuple[int, ...]) -> dict:
+    return view(hand=[c for c in hand if c["id"] not in gone])
+
+
+def test_a_cost_discard_is_pinned_by_the_end_hand(lk):
+    # Plan 6 Task 10: the discarded card is a graph option like any other choice, and the end hand
+    # (17Lands' eot hand) already grades it, so no discard-specific matching exists.
+    hand = [card(1, "Forest"), card(2, "Bear")]
+    g = Graph(view(hand=hand))
+    for ids in ((1,), (2,)):
+        g.opt(0, {"cards": list(ids)}, g.end(_without(hand, ids)))
+    m = match_lines(g.dict(), rec(_without(hand, (1,))), lk)
+    assert [line.path for line in m.lines] == [(0,)]
+
+
+def test_a_flashback_discard_and_a_cleanup_discard_use_two_different_cards(lk):
+    # Both discards must leave the hand, so the end hand matches only when the two cards are the
+    # recorded ones, in either order (one Outcome: which discard was which isn't graded).
+    hand = [card(1, "Forest"), card(2, "Bear"), card(6, "Hawk")]
+    g = Graph(view(hand=hand))
+    for first in hand:
+        mid = g.node("cost")
+        g.opt(0, {"cards": [first["id"]]}, mid)
+        for second in hand:
+            if second is not first:
+                gone = (first["id"], second["id"])
+                g.opt(mid, {"cards": [second["id"]]}, g.end(_without(hand, gone)))
+    m = match_lines(g.dict(), rec(_without(hand, (1, 2))), lk)
+    assert [line.outcome.end.user_hand for line in m.lines] == [("Hawk",)]
