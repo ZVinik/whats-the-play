@@ -116,6 +116,17 @@ public class AttackTargetTest extends ForgeTest {
         assertEquals(b.getAsJsonObject("state").getAsJsonArray("combat").get(0).getAsJsonObject().has("at"), false);
     }
 
+    /** Each attacker has three choices with one Jace, so eight attackers are 3^8 = 6561 maps, past MAX_OPTIONS before any is built. */
+    @Test
+    public void tooManyDefenderMapsReject() {
+        StringBuilder bears = new StringBuilder();
+        for (int i = 1; i <= 8; i++) bears.append(i > 1 ? "," : "").append("{\"id\":").append(i).append(",\"name\":\"Grizzly Bears\"}");
+        String pos = "{\"turn\":3,\"expert\":{\"battlefield\":[" + bears + "]},\"opponent\":{\"battlefield\":[" + jace(3) + "]}}";
+        JsonObject r = ReplayTest.step(pos, NONE, List.of());
+        assertEquals(r.get("kind").getAsString(), "rejected", r.toString());
+        assertEquals(r.get("reason").getAsString(), "too_many_options");
+    }
+
     @Test
     public void graphModeStillRejectsAPlaneswalkerDefender() {
         assertEquals(RunnerTest.run(BEARS_V_JACE), new TurnRunner.Rejected("attack_target"));
