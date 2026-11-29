@@ -8,7 +8,9 @@ where either could matter:
 - `layout:<name>`: a multi-face mechanic whose 17Lands naming and Forge side no test has pinned
   could be matched against the wrong face.
 - `hidden_zone`: the opponent's hand and library stay hidden, and so does a card that reached a
-  graveyard unseen (a mill), so a card that reads them would see a different game.
+  graveyard unseen (a mill), so a card that reads them would see a different game. A rebuild
+  that picked where unseen cards went (history.PICKED, ruling R7) hides more: the graveyards'
+  counts and the library tops.
 """
 
 import re
@@ -80,6 +82,12 @@ _FROM_GRAVEYARD = re.compile(rf"graveyard|{_GRAVEYARD_KEYWORDS}", re.I)
 # A graveyard card that can itself be cast or used from there, so a rebuilt position's known
 # graveyard cards are usable too.
 _ACTS_FROM_GRAVEYARD = re.compile(_GRAVEYARD_KEYWORDS, re.I)
+# A trigger of a card in a graveyard (`acts_from_graveyard`, with the two above).
+_IN_GRAVEYARD = re.compile(r"\bthis card is in (?:your|a) graveyard", re.I)
+# What takes cards from a library's top, or reads it: under a pick, that top is the pick's.
+_READS_LIBRARY = re.compile(
+    r"\b(?:draws?|mills?|surveils?|scry|explores?|connives?|discover|cascade|library)\b", re.I
+)
 # The TurnSummary fields that hold card IDs. Ability IDs share the number space, so reading those
 # fields too would name unrelated cards.
 _CARD_FIELDS = (
@@ -115,6 +123,12 @@ def _text(name: str, lk: Lookups) -> str:
     return o.oracle_text if o is not None else ""
 
 
+def acts_from_graveyard(name: str, lk: Lookups) -> bool:
+    """Whether a card can be cast, activated or trigger while in a graveyard."""
+    text = _REMINDER.sub("", _text(name, lk))
+    return any(r.search(text) for r in (_ACTS_FROM_GRAVEYARD, _SELF_GRAVEYARD, _IN_GRAVEYARD))
+
+
 def _usable_text(text: str) -> str:
     """The part of a card's text that can act while it is in hand, on the battlefield or on an
     adventure, without reminder text. Every Saga chapter counts: a rebuilt position starts at
@@ -148,15 +162,17 @@ def _layouts(game: Game, n: int, lk: Lookups) -> Iterator[str]:
             yield f"layout:{o.layout}"
 
 
-def rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups) -> tuple[str, ...]:
+def rebuilt_gaps(
+    game: Game, n: int, position: dict, lk: Lookups, picked: bool = False
+) -> tuple[str, ...]:
     """What a rebuilt start position of user turn `n` (history.rebuild_game) still can't show, in
     order (module docstring). Its graveyards and exile are the replayed game's, so only the cards
     that read what stayed unseen are a `hidden_zone`: the opponent's hand and library, and
-    graveyard cards nobody saw."""
-    return tuple(dict.fromkeys(_rebuilt_gaps(game, n, position, lk)))
+    graveyard cards nobody saw. `picked` is a rebuild that picked where unseen cards went."""
+    return tuple(dict.fromkeys(_rebuilt_gaps(game, n, position, lk, picked)))
 
 
-def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups) -> Iterator[str]:
+def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups, picked: bool) -> Iterator[str]:
     yield from _layouts(game, n, lk)
     e, o = position["expert"], position["opponent"]
     turn = game.turns[("user", n)]
@@ -195,6 +211,11 @@ def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups) -> Iterator[s
         deck[card_identity(name, lk)] += k
     # A copy the position doesn't show outside the library may be the hidden graveyard card.
     missing = [c for c, k in deck.items() if k > shown[c]]
+    # A pick decided how many cards each graveyard holds and what each library's top is, so the
+    # count exemption (`_COUNTS`) doesn't hold, and a draw, mill or surveil past the recorded draws
+    # (known, on top) would take a card the pick put there.
+    if picked and any(_READS_GRAVEYARD.search(t) or _READS_LIBRARY.search(t) for t in usable):
+        yield "hidden_zone"
     if (
         any(_READS_OPPONENT.search(t) for t in usable)
         or any(

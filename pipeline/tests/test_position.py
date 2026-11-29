@@ -130,6 +130,26 @@ def test_rebuilt_gaps(lk, tmp_path, overrides, position, gaps):
     assert rebuilt_gaps(game(tmp_path, **overrides), 3, position, lk) == gaps
 
 
+@pytest.mark.parametrize(
+    ("position", "gaps"),
+    [
+        # A pick gives no known graveyard count, whether it left the card in the library or put
+        # it in the graveyard, so even a count of either player's graveyard reads the pick.
+        (rebuilt(oppo_battlefield=("Threshold Bird",), graveyard=(None,)), ("hidden_zone",)),
+        (rebuilt(oppo_battlefield=("Threshold Bird",)), ("hidden_zone",)),
+        (rebuilt(hand=("Grave Digger",)), ("hidden_zone",)),
+        # A draw beyond the recorded ones takes the library top the pick decided.
+        (rebuilt(hand=("Owl",)), ("hidden_zone",)),
+        (rebuilt(hand=("Mill Spell",)), ("hidden_zone",)),
+        (rebuilt(hand=("Bear",), graveyard=(None,)), ()),
+    ],
+)
+def test_a_picked_rebuild_hides_what_the_pick_decided(lk, tmp_path, position, gaps):
+    assert rebuilt_gaps(game(tmp_path), 3, position, lk, picked=True) == gaps
+    # Unpicked, the replayed graveyard and the sampled library are the rebuild's to show.
+    assert rebuilt_gaps(game(tmp_path), 3, position, lk) == ()
+
+
 def test_prepare_layout_is_verified(lk, tmp_path):
     g = game(tmp_path, {**DECK, "Tst Prepper": 1}, user_turn_3_user_instants_sorceries_cast="97")
     assert rebuilt_gaps(g, 3, rebuilt(hand=("Tst Prepper",)), lk) == ()

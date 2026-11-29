@@ -1882,6 +1882,102 @@ def test_roots_group_only_when_a_color_tells_them_apart():
     assert history._groups(roots) == [[0, 1, 3], [2]]
 
 
+def _surveiled(q: dict) -> None:
+    # The sampled top card put into the graveyard: the next start hides it (`_next_card`).
+    q["expert"]["graveyard"].append(q["expert"]["library"].pop(0))
+
+
+def picked_run(lk, tmp_path, *changes, **columns):
+    """User turn 2's rebuild over one end of user turn 1 per change."""
+    g = quiet_game(tmp_path, **columns)
+    return rebuild_game(Forge(on_turn(1, *changes)), g, [2], lk, 5, 100)[2]
+
+
+def test_histories_differing_only_by_an_unseen_placement_are_one_pick(lk, tmp_path):
+    r = picked_run(lk, tmp_path, _surveiled, lambda q: None)
+    assert (r.reason, r.histories, r.detail) == (None, 1, history.PICKED)
+    # The first history, its placed card hidden: the pick never names it.
+    assert r.position is not None
+    assert [sorted(c) for c in r.position["expert"]["graveyard"]] == [["hidden", "id"]]
+    assert r == picked_run(lk, tmp_path, _surveiled, lambda q: None)
+
+
+BEARS = {f"{s}_turn_{n}_eot_user_creatures_in_play": "10" for s, n in QUIET}
+
+
+@pytest.mark.parametrize(
+    ("other", "columns", "differs"),
+    [
+        (_buried, {}, ("graveyard",)),
+        (_bear(1), BEARS, ("counters", "graveyard")),
+    ],
+)
+def test_a_known_card_or_a_counter_keeps_placements_apart(lk, tmp_path, other, columns, differs):
+    first = _both(_surveiled, _bear(0)) if columns else _surveiled
+    r = picked_run(lk, tmp_path, first, other, **columns)
+    assert (r.reason, r.detail, r.differs) == ("ambiguous_history", "later_turns:several", differs)
+
+
+def test_a_placed_card_that_could_act_from_the_graveyard_refuses_the_pick(lk, tmp_path):
+    # Echo Bolt is in the sampled library, so it may be the card the surveil put there.
+    r = picked_run(lk, tmp_path, _surveiled, lambda q: None, **{"deck_Echo Bolt": "1"})
+    assert (r.reason, r.detail, r.differs) == ("ambiguous_history", "later_turns:several",
+                                               ("graveyard",))  # fmt: skip
+
+
+def test_a_placed_card_acts_by_its_players_cards(lk, tmp_path):
+    def view(expert: int, opponent: int) -> dict:
+        def player(hidden: int) -> dict:
+            return {"graveyard": [{"id": 1, "hidden": True}] * hidden,
+                    "library": [{"id": 2, "name": "Bear", "sampled": True}]}  # fmt: skip
+
+        return {"expert": player(expert), "opponent": player(opponent)}
+
+    # The opponent cast an Echo Bolt, so their unseen card may be another.
+    g = quiet_game(tmp_path, oppo_turn_1_oppo_instants_sorceries_cast="22")
+    assert history._placed_can_act(g, 2, [view(0, 0), view(0, 1)], lk)
+    assert not history._placed_can_act(g, 2, [view(0, 0), view(1, 0)], lk)
+    assert not history._placed_can_act(quiet_game(tmp_path), 2, [view(0, 0), view(0, 1)], lk)
+
+
+@pytest.mark.parametrize("killed", [{True}, {True, False}])
+def test_a_history_the_later_turns_killed_is_never_the_pick(lk, tmp_path, monkeypatch, killed):
+    def fake(helper, game, exports, side, n, horizon, lk, seed, max_steps, tap_opponent=False):
+        return _fit(False) if bool(exports[0]["expert"]["graveyard"]) in killed else _fit()
+
+    monkeypatch.setattr(history, "fits_later", fake)
+    r = picked_run(lk, tmp_path, _surveiled, lambda q: None)
+    if len(killed) == 2:
+        assert (r.reason, r.position, r.detail) == ("ambiguous_history", None, "later_turns:none")
+    else:
+        assert (r.reason, r.detail) == (None, history.PICKED)
+        assert r.position is not None and r.position["expert"]["graveyard"] == []
+
+
+@pytest.mark.parametrize(
+    ("field", "reason", "detail"),
+    [
+        ("oppo_life", None, history.PICKED),
+        # Only the surveiled placement differs from the killed history in its graveyard, and the
+        # other may be the real one.
+        ("library", "ambiguous_history", "later_turns:unattributed:killed:no_match@user2:library"),
+    ],
+)
+def test_a_kill_must_be_attributable_whichever_placement_is_real(
+    lk, tmp_path, monkeypatch, field, reason, detail
+):
+    def fake(helper, game, exports, side, n, horizon, lk, seed, max_steps, tap_opponent=False):
+        bear = exports[0]["expert"]["battlefield"][0]
+        return (
+            _fit(False, [Kill("no_match", "user", 2, field, False)]) if bear["counters"] else _fit()
+        )
+
+    monkeypatch.setattr(history, "fits_later", fake)
+    first = _both(_surveiled, _bear(0))
+    r = picked_run(lk, tmp_path, first, _bear(0), _bear(1), **BEARS)
+    assert (r.reason, r.detail) == (reason, detail)
+
+
 class Recorder:
     def __init__(self):
         self.asked: list[tuple[str, dict]] = []

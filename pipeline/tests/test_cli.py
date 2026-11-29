@@ -23,7 +23,7 @@ from wtp import cli, forge, paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
 from wtp.forge import ForgeHelper, HelperError, TooSlow
-from wtp.history import Held, Rebuilt
+from wtp.history import PICKED, Held, Rebuilt
 from wtp.lines import Verdict
 from wtp.matching import EndState, Outcome
 from wtp.puzzle import build_puzzle
@@ -300,9 +300,12 @@ def test_rows_keep_the_history_detail_apart_from_the_verdicts(tmp_path, monkeypa
     ] * 2
 
 
-def test_a_history_settled_by_later_turns_is_rebuilt_on_a_fresh_helper(tmp_path, monkeypatch):
+@pytest.mark.parametrize("detail", ["later_turns", PICKED])
+def test_a_history_settled_by_later_turns_is_rebuilt_on_a_fresh_helper(
+    tmp_path, monkeypatch, detail
+):
     data = expert_lines_data(tmp_path, games=1)
-    settled = Rebuilt(None, rebuilt_position(), 1, 5, 40, ("counters",), (), "later_turns")
+    settled = Rebuilt(None, rebuilt_position(), 1, 5, 40, ("counters",), (), detail)
     moved = replace(settled, position=rebuilt_position() | {"turn": 7})
     answers = iter([settled, moved])
     log = stub_run(monkeypatch, rebuilt=lambda k, turns: {n: next(answers) for n in turns})
@@ -317,6 +320,20 @@ def test_a_history_settled_by_later_turns_is_rebuilt_on_a_fresh_helper(tmp_path,
     log = stub_run(monkeypatch)
     run_expert_lines(data, "--simple-only")
     assert len([e for e in log if e[0] == "rebuild"]) == 1
+
+
+def test_a_picked_history_hides_its_graveyard_counts(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    position = rebuilt_position(hand=("Threshold Bird",), graveyard=(None,))
+    for detail, reason in (("later_turns", "pinned"), (PICKED, "hidden_zone")):
+        stub_run(
+            monkeypatch,
+            rebuilt=lambda k, turns, d=detail: {
+                n: Rebuilt(None, position, 1, 5, 40, detail=d) for n in turns
+            },  # fmt: skip
+        )
+        (row,), _ = run_expert_lines(data, "--simple-only")
+        assert row["reason"] == reason
 
 
 HELD = Held(("Magnificent End",), ("Gut Shot",), "proven")
@@ -803,7 +820,7 @@ def test_the_turn_that_ran_out_keeps_its_time_and_the_rest_are_marked_skipped(
     data = build_data_dir(tmp_path, [qualifying_row(**DECK)])
     cands = [{"game_key": "d1:1:1", "turn": n, "rebuild_notes": []} for n in (3, 4, 5)]
     write_candidates(data, cands)
-    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a: ())
+    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a, **k: ())
     monkeypatch.setattr("wtp.cli.recorded_turn", lambda *a: SimpleNamespace(lands=()))
 
     def line(k: int) -> Verdict:
@@ -823,7 +840,7 @@ def test_the_rest_of_a_too_slow_game_is_skipped(tmp_path, monkeypatch):
     cands = [{"game_key": "d1:1:1", "turn": n, "rebuild_notes": []} for n in (3, 4, 5)]
     write_candidates(data, cands)
     # The synthetic record has no turns 4 and 5; the position and record checks aren't under test.
-    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a: ())
+    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a, **k: ())
     monkeypatch.setattr("wtp.cli.recorded_turn", lambda *a: SimpleNamespace(lands=()))
     log = stub_run(monkeypatch)
     run_expert_lines(data)

@@ -39,6 +39,7 @@ from wtp.forge import (
 )
 from wtp.grade import Grade, grade_puzzle, with_grade
 from wtp.history import (
+    PICKED,
     Held,
     Rebuilt,
     _play_text,
@@ -178,7 +179,7 @@ def _expert_turn(
         return row | {"reason": r.reason, "detail": r.detail, "differs": list(r.differs or ())}
     position = r.position
     # The position is kept even when a gap rejects it, so a reject can be opened and looked at.
-    gaps = rebuilt_gaps(game, n, position, lk)
+    gaps = rebuilt_gaps(game, n, position, lk, picked=r.detail == PICKED)
     row |= {"position": position, "gaps": list(gaps)}
     if gaps:
         return row | {"reason": gaps[0]}
@@ -228,9 +229,9 @@ def _expert_turn(
                     args_ = (fresh, game, n, position, outcomes, lk, args.seed, args.max_steps)
                     redone = settle_outcomes(*args_, **asked(v.choice_overrides))
                     reason = "pinned" if redone == result else "nondeterministic"
-            if reason == "pinned" and r.detail == "later_turns":
-                # The rebuild settled the history by replaying later turns, which the checks above
-                # don't cover.
+            if reason == "pinned" and r.detail in ("later_turns", PICKED):
+                # The rebuild settled the history (or the pick among placements) by replaying
+                # later turns, which the checks above don't cover.
                 with ForgeHelper() as fresh:
                     again_ = rebuild_game(fresh, game, [n], lk, args.seed, args.max_steps)[n]
                 if (again_.reason, again_.position, again_.color_roots) != (
