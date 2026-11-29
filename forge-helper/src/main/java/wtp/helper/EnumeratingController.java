@@ -50,6 +50,7 @@ import forge.game.GameActionUtil;
 import forge.game.GameEntity;
 import forge.game.GameObject;
 import forge.game.keyword.Keyword;
+import forge.game.keyword.KeywordInterface;
 import forge.game.mana.ManaConversionMatrix;
 import forge.game.mana.ManaCostBeingPaid;
 import forge.game.phase.PhaseType;
@@ -931,6 +932,13 @@ public class EnumeratingController extends RefusingController {
      */
     @Override
     public SpellAbility getAbilityToPlay(Card hostCard, List<SpellAbility> abilities, ITriggerEvent triggerEvent) {
+        // Forge has already dropped a behold variant it saw no card for, so the keyword is read, not the list.
+        for (KeywordInterface k : hostCard.getKeywords()) {
+            if (!k.getOriginal().startsWith("AlternateAdditionalCost")) continue;
+            for (String part : k.getOriginal().split(":", 2)[1].split(":")) {
+                new Cost(part, false).getCostParts().forEach(p -> refuseHiddenBehold(player, p));
+            }
+        }
         if (abilities.size() <= 1) return abilities.isEmpty() ? null : abilities.get(0);
         if (!casting) throw new Unsupported("getAbilityToPlay");
         List<SpellAbility> payable = new ArrayList<>(abilities);
@@ -1020,9 +1028,20 @@ public class EnumeratingController extends RefusingController {
             for (CostPart part : cost.getCostParts()) {
                 boolean cast = !effect && (part instanceof CostDiscard d && typedDiscard(d) || typedBehold(part));
                 if (!choiceFree(part) && !cast) throw new Unsupported("cost:" + part.getClass().getSimpleName());
+                if (cast) refuseHiddenBehold(payer, part);
             }
         }
         return new Sacrifices(payer, ability, effect);
+    }
+
+    /**
+     * An unseen card where a behold looks may be one that fits, but neither the payability check nor
+     * Sacrifices.named can see it, so a behold-or-pay payer would pass for one who can't behold, unmarked.
+     */
+    private void refuseHiddenBehold(Player payer, CostPart part) {
+        if (part instanceof CostBehold b && payer.getCardsIn(b.getRevealFrom()).stream().anyMatch(c -> hidden.contains(c.getId()))) {
+            throw new Unsupported("cost:hidden");
+        }
     }
 
     /** The AI's cost decider, except that which permanents a typed sacrifice takes is the payer's choice. */

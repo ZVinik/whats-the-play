@@ -132,6 +132,19 @@ public class CostChoiceTest extends ForgeTest {
 
     private static final String LYS_ALLOW = "{\"expert\":[\"Lys Alana Dignitary\"],\"opponent\":[]}";
 
+    /**
+     * The opponent's unseen hand may hold an Elf, so naming only the seen cards would model a behold-or-pay
+     * opponent as one who can't behold, unmarked: the run rejects.
+     */
+    @Test
+    public void aCastTimeBeholdRejectsAnUnseenHandCard() {
+        String board = "{\"turn\":4,\"active\":\"opponent\",\"phase\":\"MAIN1\",\"opponent\":{\"battlefield\":[" + FORESTS
+                + "],\"hand\":[" + LYS + ",{\"id\":9,\"hidden\":true}]}}";
+        List<JsonObject> w = ReplayTest.walk(board, "{\"expert\":[],\"opponent\":[\"Lys Alana Dignitary\"]}", List.of(),
+                lysPicker(true, new ArrayList<>()));
+        assertEquals(String.valueOf(last(w).get("reason")), "\"cost:hidden\"", w.toString());
+    }
+
     /** Beholding an Elf (the one in play or the one in hand, both offered) and paying {2} both cast the Elf. */
     @Test
     public void aCastTimeBeholdOffersNamedCardsAndThePaymentStaysAnOption() {

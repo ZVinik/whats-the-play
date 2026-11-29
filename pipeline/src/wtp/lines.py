@@ -142,6 +142,16 @@ def _uncompared(graph: dict, path: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(out)
 
 
+def _announces_x(nodes: dict, root: int, line: Line) -> bool:
+    """Whether the line passes a node offering an X: one that never does is no second X."""
+    node = nodes[root]
+    for index in line.path:
+        if any("x" in o["label"] for o in node["options"]):
+            return True
+        node = nodes[next(o["child"] for o in node["options"] if o["index"] == index)]
+    return False
+
+
 def _other_x_fits(graph: dict, line: Line, rec: Recorded, lk: Lookups) -> bool:
     """Whether a different X also ends on the record with the line's Outcome. `match_lines` keeps
     one line per Outcome, and an X that changes nothing the record shows (lands paid aren't
@@ -158,7 +168,8 @@ def _other_x_fits(graph: dict, line: Line, rec: Recorded, lk: Lookups) -> bool:
                 for n in graph["nodes"]
             ]
             m = match_lines({**graph, "nodes": rest}, rec, lk)
-            if any(other.outcome == line.outcome for other in m.lines):
+            same = (o for o in m.lines if o.outcome == line.outcome)
+            if any(_announces_x(nodes, graph["root"], o) for o in same):
                 return True
         node = nodes[taken["child"]]
     return False

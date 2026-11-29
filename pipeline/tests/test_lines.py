@@ -901,6 +901,18 @@ def test_two_x_values_fitting_the_record_reject_ambiguous_x(lk):
     assert (v.reason, v.outcome, v.path) == ("ambiguous_x", None, ())
 
 
+def test_a_line_that_never_announces_x_is_not_another_x(lk):
+    # With the chosen X taken out, a line that shares the Outcome without any X announcement is no
+    # second X: only a line through an X node means the record can't say which X was chosen.
+    g = Graph()
+    announce = g.node("number")
+    g.opt(0, PASS, announce)
+    g.opt(announce, {"n": 0, "x": True}, g.end(START))
+    g.opt(0, {"action": "pass", "again": True}, g.end(START))
+    v = expert_line(Helper(done(g)), POSITION, rec(START), lk, 7, 100)
+    assert (v.reason, v.path) == ("pinned", (0, 0))
+
+
 def test_one_x_value_fitting_the_record_pins_it(lk):
     v = expert_line(Helper(x_graph(view(hand=[]), START)), POSITION, rec(START), lk, 7, 100)
     assert (v.reason, v.path) == ("pinned", (1,))
