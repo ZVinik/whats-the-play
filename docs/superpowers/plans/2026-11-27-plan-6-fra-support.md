@@ -317,7 +317,7 @@ foreseeable blockers"). Row counts are upper bounds and overlap. Every task is t
 ends with a one-line expectation for the targeted re-run. Rulings: R7 (surveil/mill histories, Task 14) and R8
 (trigger tails, Task 13). Helper tasks read forge-helper/NOTES.md first and append "Plan 6 Task N findings".
 Bundles (same files, one implementer and one review each, run in this order since 8, 10/11 and 12 all edit
-EnumeratingController): 8; 9+13 (matching.py, 9 first); 10+11; 12; 14. Stop after each bundle's review.
+EnumeratingController): 8; 9+13 (matching.py, 9 first); 10+11; 12; 14; 15 (after 8). Stop after each bundle's review.
 Standing rule for every task: no FRA pinned row is lost, and HOB rows are identical unless the task names why.
 
 #### Task 8: Attacks at planeswalkers, in replay (84 rows `unsupported:attack_target`)
@@ -453,10 +453,36 @@ Guards (a picked placement must never reach the solver):
 - Expect: about 12 of the 50 move on directly (detail `later_turns:several` 6, plus `too_many_histories` merges);
   the 17 `later_turns:unsupported:attack_target` ones follow Task 8.
 
+#### Task 15: Attacks at planeswalkers on the puzzle turn, and the site's target picker (added 2026-11-29, user: high priority, moved here from the roadmap's plan 7)
+Once Task 8 lets histories through, every FRA puzzle turn where the defender controls a Jace would reject
+`attack_target` in graph mode, and Jace is in most FRA games. Runs after Task 8 (it reuses Task 8's `at` label,
+view, `canon` and `Labels` changes). Bundle: one helper+pipeline implementer, then one site implementer, one
+review each; screenshots at the gate (a new view).
+- Helper: graph mode offers each attacker's defender exactly as replay mode does after Task 8 (`MAX_OPTIONS`
+  checked on the full product); `attack_target` is no longer thrown for a planeswalker defender (still for a
+  battle, which FRA lacks).
+- Pipeline: `lines` pins an attack's defender only where the record decides it (Limited review): the attacker was
+  unblocked or had trample and no other assignment fits the record (defender life, the planeswalker on the end
+  board, a combat-damage-to-a-player trigger that fired or didn't). Otherwise the answer leaves that attacker's
+  defender open (any defender accepted), and if the solver's grade would still depend on it the turn rejects
+  `ambiguous_attack_target`. `lines._ID_FIELDS` already knows `at` (Task 8); `grade._attack_kind`
+  (grade.py ~184) counts an attack at a planeswalker as its own kind.
+- Site: `interact.ts` picks an attack by its attacker set today; it gains a defender per attacker, and Board.svelte
+  a target picker shown only when the defending player controls a planeswalker (default: the player). `compare.ts`
+  (and its Python mirror in grade.py) compares `at`, treating an open defender as matching any. The answer and the
+  Reveal read "Attack Jace (opponent's) with A, B; the player with C". `events.ts`, `walk.ts`, `reveal.ts`,
+  `text.ts`, `play.ts` read attackers too: each shows or carries the defender. Puzzle content stays text (no
+  `innerHTML`).
+- Tests: graph with an opponent's Jace offers at-player and at-Jace for each attacker; a blocked attacker gives one
+  answer with an open defender; equal-power unblocked attackers swapped between Jace and the player stay ambiguous
+  or open; boards without planeswalkers produce byte-identical graphs, puzzles and site behaviour (existing tests
+  unchanged); site: the picker appears only with a planeswalker, a click sets a defender, compare marks an
+  at-Jace attack against an at-player answer as different and an open defender as the same.
+- Expect: the gate's puzzle-turn `attack_target` count falls to battles only (0 in FRA).
+
 #### Deferred, named
 - Lands an effect returns (≤13 no_match, Primal Witchstalker): 17Lands lists the returned land in `lands_played`,
   and the land comes from a mill of the sampled library. Not in this plan unless the user asks; re-surveyed after.
-- Attacks at planeswalkers on the puzzle turn (3 rows) and the site's target picker: a later plan.
 - On a solver's own line, the opponent's responses (a counterspell) are unknown; the Reveal must not suggest the
   counter would have come anyway. Checked at the gate's puzzle review.
 - `hidden_zone` (33), `too_large` (18) and the remaining no_match: re-surveyed after Tasks 8–14, before the gate.
