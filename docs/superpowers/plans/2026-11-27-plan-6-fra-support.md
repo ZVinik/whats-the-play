@@ -453,32 +453,65 @@ Guards (a picked placement must never reach the solver):
 - Expect: about 12 of the 50 move on directly (detail `later_turns:several` 6, plus `too_many_histories` merges);
   the 17 `later_turns:unsupported:attack_target` ones follow Task 8.
 
-#### Task 15: Attacks at planeswalkers on the puzzle turn, and the site's target picker (added 2026-11-29, user: high priority, moved here from the roadmap's plan 7)
+#### Task 15: Attacks at planeswalkers on the puzzle turn, and the site's target picker (added 2026-11-29, user: high priority, moved here from the roadmap's plan 7; revised after the technical and Limited reviews)
 Once Task 8 lets histories through, every FRA puzzle turn where the defender controls a Jace would reject
-`attack_target` in graph mode, and Jace is in most FRA games. Runs after Task 8 (it reuses Task 8's `at` label,
-view, `canon` and `Labels` changes). Bundle: one helper+pipeline implementer, then one site implementer, one
-review each; screenshots at the gate (a new view).
-- Helper: graph mode offers each attacker's defender exactly as replay mode does after Task 8 (`MAX_OPTIONS`
-  checked on the full product); `attack_target` is no longer thrown for a planeswalker defender (still for a
-  battle, which FRA lacks).
-- Pipeline: `lines` pins an attack's defender only where the record decides it (Limited review): the attacker was
-  unblocked or had trample and no other assignment fits the record (defender life, the planeswalker on the end
-  board, a combat-damage-to-a-player trigger that fired or didn't). Otherwise the answer leaves that attacker's
-  defender open (any defender accepted), and if the solver's grade would still depend on it the turn rejects
-  `ambiguous_attack_target`. `lines._ID_FIELDS` already knows `at` (Task 8); `grade._attack_kind`
-  (grade.py ~184) counts an attack at a planeswalker as its own kind.
-- Site: `interact.ts` picks an attack by its attacker set today; it gains a defender per attacker, and Board.svelte
-  a target picker shown only when the defending player controls a planeswalker (default: the player). `compare.ts`
-  (and its Python mirror in grade.py) compares `at`, treating an open defender as matching any. The answer and the
-  Reveal read "Attack Jace (opponent's) with A, B; the player with C". `events.ts`, `walk.ts`, `reveal.ts`,
-  `text.ts`, `play.ts` read attackers too: each shows or carries the defender. Puzzle content stays text (no
-  `innerHTML`).
-- Tests: graph with an opponent's Jace offers at-player and at-Jace for each attacker; a blocked attacker gives one
-  answer with an open defender; equal-power unblocked attackers swapped between Jace and the player stay ambiguous
-  or open; boards without planeswalkers produce byte-identical graphs, puzzles and site behaviour (existing tests
-  unchanged); site: the picker appears only with a planeswalker, a click sets a defender, compare marks an
-  at-Jace attack against an at-player answer as different and an open defender as the same.
-- Expect: the gate's puzzle-turn `attack_target` count falls to battles only (0 in FRA).
+`attack_target` in graph mode, and Jace is in most FRA games. Runs after Task 8 (reuses its `at` label, view,
+`canon`, `Labels` and ID-walk changes). Two briefs, one review each: helper+pipeline first (it fixes the puzzle
+format), then site. A UI sketch comes first (below) and the user approves it before the site brief.
+
+**The rule: the answer is the set of defender maps that fit the record.** 17Lands records attackers, not their
+defenders. An attacker's defender is pinned only when every line that fits the record agrees on it; nothing else
+is evidence on its own (unblocked, trample, deathtouch, first strike, lifelink, prevention: all fall out of the
+fit). `Outcome` already holds counters (matching.py ~472), so lines whose defender choices change the board end
+differently and are `ambiguous` as today (`differs:['counters']`, settled by later turns or rejected). Lines that
+differ only in `at` share one Outcome: today `found[0]` is pinned silently (lines.py ~446).
+- Pipeline: after pinning, `accepted` = the name-level `at` maps of every line in `found` with the pinned Outcome
+  and the pinned attacker names (a map with no planeswalker named is the plain attack). Burn whose target is also
+  unrecorded is part of the same fit, so totals that compensate (3 to face + 2 at Jace vs 2 + 3) stay together.
+  Later turns already replayed may narrow `accepted` (an opponent's −3 next turn shows Jace kept 3 or more, after
+  any empower), never reject. No `ambiguous_attack_target`.
+- The puzzle gains `attack_at: [{<attacker id>: <defender id> | "player"}, ...]` in the expert attack node's view
+  ids, written only when there are two or more maps (omitted otherwise, so other puzzles stay byte-identical).
+  Identical attackers are interchangeable, as same-name creatures already are.
+- `lines._narrow` (~203-206) keeps the recorded-block override at the block key of every accepted map's
+  checkpoint, so a solver who picks an equally correct defender still meets the recorded blocks (`realBlocks`,
+  compare.ts ~285), not simulated ones.
+- grade.py has no answer mirror; its changes: `_item` (~234-236) carries sorted (attacker, defender) name pairs when
+  the label has `at`; `_attack_kind` (~184-219) returns `planeswalker` when an option at the node has `at` and
+  neither contested nor racing applies, with a new WHY and weight beside `RACING_WEIGHT` that the user sets.
+- Files: `Verdict` (lines.py ~38) and the cli.py row; puzzle.py `build_puzzle` (~211-225, written like the `guessed`
+  spread); `docs/puzzle-format.md` (`attack_at`, `combat[].at`); forge-helper/README.md (~279).
+- Helper: the one guard in `declareAttackers` (EnumeratingController ~676) lifts for planeswalkers in graph mode
+  too and stays for battles; the option dedupe collapses identical creatures swapped between defenders.
+- Site (no rules on the site, puzzle.ts ~1): the picker shows when an option at the attack node has `at`.
+  `interact.ts` `attackOption` (~37-44) matches the attacker set and the picked `at` map, pairing each identical
+  creature's text with its defender. `compare.ts` `run` (~180-188): the attack's details gain defenders, and
+  `equal` (~199) and `realBlocks` accept a map in `attack_at` (or equal to the expert's when absent). `events.ts`
+  `steps` (~69, ~153) "A attacks Jace"; `play.ts` (~221, ~270) passes and reads `at`; `text.ts` `describe`
+  (~268); `puzzle.ts` types (`View.combat[].at?`, `Label.at?`, `Puzzle.attack_at?`). walk.ts and reveal.ts only
+  if a test shows they need it. A solver's accepted alternative continues on the expert's node.
+- Wording (Limited review): "Attack Jace (3) with A, B; the opponent with C"; with a planeswalker on board but all at
+  the opponent, "Attack the opponent with A, B, C"; boards without one keep today's text exactly. Same-name
+  planeswalkers are told apart by loyalty or position.
+- UI (sketch first in `docs/mockups/`, user approves): every attacker shows a visible chip "→ Opponent / → Jace (3)",
+  defaulting to the opponent, only when the node offers `at`; nothing marks which attackers are open before
+  submission. Board.svelte's fight columns (~410-484, ~620-628) need a place for an attacker at Jace.
+- Reveal: a pinned defender says why ("The opponent's life fell by 3 and Jace survived, so Grizzly attacked
+  Jace"); an accepted alternative says "17Lands doesn't record whether Bear attacked Jace or the opponent, so either
+  counts"; interchangeable pairs, "One of your two 2/2s attacked Jace (either counts)". No loyalty math the record
+  can't support.
+- Tests: graph with an opponent's Jace offers each defender per attacker; two unblocked 2/2s with Jace at 2, the
+  opponent down 2 and Jace gone: one-at-Jace (either) accepted, both-at-Jace and both-at-opponent graded different;
+  a blocked attacker's defender is accepted either way and meets the recorded blocks; a blocked trampler whose
+  spare damage can go to the blocker or Jace stays open; a first striker kills Jace and a second attacker at Jace
+  stays open; compensating burn and combat totals stay together; lifelink pins nothing; a board with Jace and a
+  second planeswalker (P=2); boards without planeswalkers: every existing test unchanged with no fixture edited,
+  plus the "proving a refactor changes nothing" run (HOB `--sample 50 --seed 1`, old and new jar, rows minus
+  `seconds`, then `puzzles` and `grade` byte-diffed, all in scratch). Site: the chip appears only with `at`
+  options, a click sets a defender, compare accepts a map in `attack_at` and rejects one outside it, the Reveal
+  wording for each case.
+- Expect: the gate's puzzle-turn `attack_target` count falls to battles only (0 in FRA); some puzzle turns move to
+  `too_large` ((P+2)^n options per attack against `MAX_OPTIONS` 5000).
 
 #### Deferred, named
 - Lands an effect returns (≤13 no_match, Primal Witchstalker): 17Lands lists the returned land in `lands_played`,
