@@ -455,11 +455,12 @@ public class EnumeratingController extends RefusingController {
     public boolean chooseTargetsFor(SpellAbility sa) {
         TargetRestrictions tgt = sa.getTargetRestrictions();
         if (sa.isDividedAsYouChoose()) throw new Unsupported("divided_targets");
-        if (tgt.getZone().contains(ZoneType.Stack)) throw new Unsupported("stack_targets");
+        boolean stack = tgt.getZone().contains(ZoneType.Stack);
+        if (stack && tgt.getZone().size() > 1) throw new Unsupported("stack_targets");
         Card host = sa.getHostCard();
-        List<GameEntity> candidates = tgt.getAllCandidates(sa);
-        List<List<GameEntity>> legal = new ArrayList<>();
-        for (List<GameEntity> combo : subsets(candidates, tgt.getMinTargets(host, sa), tgt.getMaxTargets(host, sa))) {
+        List<GameObject> candidates = stack ? stackSpells(sa) : new ArrayList<>(tgt.getAllCandidates(sa));
+        List<List<GameObject>> legal = new ArrayList<>();
+        for (List<GameObject> combo : subsets(candidates, tgt.getMinTargets(host, sa), tgt.getMaxTargets(host, sa))) {
             if (assign(sa, combo)) legal.add(combo);
         }
         sa.resetTargets();
@@ -468,11 +469,24 @@ public class EnumeratingController extends RefusingController {
         return true;
     }
 
+    /**
+     * What a targeting slot restricted to the stack may pick. Forge targets a spell as its SpellAbility, not as
+     * the card (TargetSelection.chooseCardFromStack), and checks it with canTargetSpellAbility; a triggered or
+     * activated ability fails that check for a spell-only slot, as in Forge.
+     */
+    private List<GameObject> stackSpells(SpellAbility sa) {
+        List<GameObject> out = new ArrayList<>();
+        for (SpellAbilityStackInstance si : getGame().getStack()) {
+            if (sa.canTargetSpellAbility(si.getSpellAbility())) out.add(si.getSpellAbility());
+        }
+        return out;
+    }
+
     /** Adds targets one at a time, as a player would, so per-target restrictions see the earlier picks. */
-    private static boolean assign(SpellAbility sa, List<GameEntity> combo) {
+    private static boolean assign(SpellAbility sa, List<GameObject> combo) {
         sa.resetTargets();
-        for (GameEntity e : combo) {
-            if (!sa.canTarget(e)) return false;
+        for (GameObject e : combo) {
+            if (!(e instanceof SpellAbility s ? sa.canTargetSpellAbility(s) : sa.canTarget(e))) return false;
             sa.getTargets().add(e);
         }
         return sa.isTargetNumberValid();
@@ -777,6 +791,8 @@ public class EnumeratingController extends RefusingController {
     public Map<Card, Integer> assignCombatDamage(Card attacker, CardCollectionView blockers, CardCollectionView remaining,
             int damageDealt, GameEntity defender, boolean overrideOrder) {
         if (!overrideOrder) throw new Unsupported("damage_order");
+        // Forge skips attackers at power 0 or less but not blockers, so a blocker at -3 asks to assign -3.
+        if (damageDealt <= 0) return new HashMap<>();
         boolean trample = attacker.hasKeyword(Keyword.TRAMPLE) && defender != null;
         List<Card> bs = new ArrayList<>(blockers);
         List<int[]> splits = wtp.helper.Combat.damageSplits(bs, damageDealt, attacker.hasKeyword(Keyword.DEATHTOUCH), trample);

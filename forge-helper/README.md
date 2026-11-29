@@ -285,7 +285,17 @@ which no graph node shows, since the expert gets no priority between that step s
   expert's turn) for a trampler: every split of
   an attacker's damage among its blockers. Forge 2.0.15 plays the current rules, with no damage assignment
   order: the damage may be divided in any way, and a trampler's excess reaches the player only once every
-  blocker has lethal damage.
+  blocker has lethal damage. A blocker (or attacker) at power 0 or less deals no damage and asks for no
+  assignment: Forge skips only attackers at power 0, so a blocker at -3 (Icy Reception's -5/-0) reaches the
+  controller, which returns an empty assignment instead of rejecting "no options for damage".
+- `targets` on a spell target (Cancel, Countersculpt, Icy Reception's counter mode): the options are the spells on
+  the stack that pass `canTargetSpellAbility`, each labelled by its card's ID like any other target
+  (`{"targets":[20]}`, as a stack item's own `targets` name one). A slot that allows the stack beside other zones
+  still rejects as `stack_targets`. A player holding a stack item gets no priority, so a spell has at most one
+  rival on the stack and a stack-target choice is a single option, which is no node; "unless its controller pays
+  {3}" is the other player's `confirm`.
+- A cast-time behold ("behold a Jace or pay {1}") rejects as `cost:hidden` when the payer's reveal-from zone holds an
+  unseen card, since the unseen card could be one that fits.
 - `exert`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do. Enlist is not a
   choice: Forge's AI would pick the tapped creature, so with a creature able to enlist the run rejects as
   `cost:CostEnlist` (also from an unless or other resolve-time cost); with none it is no question.

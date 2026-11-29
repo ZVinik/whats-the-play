@@ -58,6 +58,8 @@ final class Labels {
     JsonPrimitive entity(GameObject o) {
         if (o instanceof Card c) return new JsonPrimitive(c.getId());
         if (o instanceof Player p) return new JsonPrimitive(p == expert ? "expert" : "opponent");
+        // A targeted spell is named by its card, as View.ref names a stack target.
+        if (o instanceof SpellAbility sa) return new JsonPrimitive(sa.getHostCard().getId());
         throw new Unsupported("entity:" + o.getClass().getSimpleName());
     }
 
