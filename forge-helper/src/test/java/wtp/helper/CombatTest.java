@@ -543,7 +543,7 @@ public class CombatTest extends ForgeTest {
 
     @Test
     public void blocksCommandReportsRejection() {
-        String cavern = "{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Thriving Heath\"}]},\"opponent\":{}}";
+        String cavern = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":8,\"name\":\"Root Maze\"},{\"id\":9,\"name\":\"Root Maze\"}],\"hand\":[{\"id\":1,\"name\":\"Forest\"}]},\"opponent\":{}}";
         JsonObject r = ServeTest.serve(request(cavern, List.of(0)).toString()).get(0);
         assertEquals(r.get("error").getAsString(), "rejected");
         assertEquals(r.get("detail").getAsString(), "chooseSingleReplacementEffect");

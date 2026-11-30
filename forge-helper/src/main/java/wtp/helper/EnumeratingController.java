@@ -6,6 +6,8 @@ import static wtp.helper.Combinations.numbers;
 import static wtp.helper.Combinations.permutations;
 import static wtp.helper.Combinations.subsets;
 import static wtp.helper.Costs.choiceFree;
+import static wtp.helper.Costs.typedBehold;
+import static wtp.helper.Costs.typedDiscard;
 import static wtp.helper.Costs.typedSacrifice;
 import static wtp.helper.Costs.unpaidPart;
 import static wtp.helper.Labels.label;
@@ -16,6 +18,8 @@ import com.google.gson.JsonPrimitive;
 import forge.ai.AiCostDecision;
 import forge.ai.ComputerUtilAbility;
 import forge.ai.ComputerUtilMana;
+import forge.card.ColorSet;
+import forge.card.MagicColor;
 import forge.card.mana.ManaCost;
 import forge.card.mana.ManaCostShard;
 import forge.game.card.Card;
@@ -29,7 +33,9 @@ import forge.game.combat.Combat;
 import forge.game.combat.CombatUtil;
 import forge.game.cost.Cost;
 import forge.game.cost.CostAdjustment;
+import forge.game.cost.CostBehold;
 import forge.game.cost.CostDecisionMakerBase;
+import forge.game.cost.CostDiscard;
 import forge.game.cost.CostEnlist;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostPartMana;
@@ -44,9 +50,12 @@ import forge.game.GameActionUtil;
 import forge.game.GameEntity;
 import forge.game.GameObject;
 import forge.game.keyword.Keyword;
+import forge.game.keyword.KeywordInterface;
 import forge.game.mana.ManaConversionMatrix;
 import forge.game.mana.ManaCostBeingPaid;
 import forge.game.phase.PhaseType;
+import forge.game.replacement.ReplacementEffect;
+import forge.game.replacement.ReplacementType;
 import forge.game.player.DelayedReveal;
 import forge.game.player.Player;
 import forge.game.player.PlayerActionConfirmMode;
@@ -76,6 +85,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.Set;
 import java.util.TreeSet;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 
 /**
@@ -144,6 +154,9 @@ public class EnumeratingController extends RefusingController {
 
     /** The run's step recorder, if one was asked for: state-based actions have run by each priority, so its pending damage and deaths are due. */
     TurnRunner.StepLog steps;
+
+    /** The request's {@code choice_overrides} (Main.choiceOverrides); set by TurnRunner like {@code steps}. */
+    Map<String, String> choices = Map.of();
 
     public EnumeratingController(Game game, Player expert, Chooser chooser) {
         this(game, expert, expert, chooser, null, Set.of(), false);
@@ -237,7 +250,10 @@ public class EnumeratingController extends RefusingController {
      */
     static String playName(SpellAbility sa) {
         Card host = sa.getHostCard();
-        return sa.isSpell() || sa.isLandAbility() ? host.getState(sa.getCardStateName()).getName() : host.getName();
+        if (sa.isSpell() || sa.isLandAbility()) return host.getState(sa.getCardStateName()).getName();
+        // Forge names a token "<name> Token" where 17Lands, whose names the allow-list holds, logs "<name>"
+        // (matching.view_name drops the same suffix): an Empower Jace's abilities were otherwise never offered.
+        return host.isToken() ? host.getName().replaceFirst(" Token$", "") : host.getName();
     }
 
     /**
@@ -381,7 +397,7 @@ public class EnumeratingController extends RefusingController {
             return o;
         }
         o.addProperty("action", sa.isLandAbility() ? "play_land" : sa.isSpell() ? "cast" : "activate");
-        o.addProperty("card", sa.getHostCard().getId());
+        o.addProperty("card", Labels.castHost(sa));
         // 17Lands names a cast by the face cast (an Adventure's creature or its adventure), and the pipeline
         // matches casts on this.
         if (sa.isSpell()) o.addProperty("face", playName(sa));
@@ -439,11 +455,12 @@ public class EnumeratingController extends RefusingController {
     public boolean chooseTargetsFor(SpellAbility sa) {
         TargetRestrictions tgt = sa.getTargetRestrictions();
         if (sa.isDividedAsYouChoose()) throw new Unsupported("divided_targets");
-        if (tgt.getZone().contains(ZoneType.Stack)) throw new Unsupported("stack_targets");
+        boolean stack = tgt.getZone().contains(ZoneType.Stack);
+        if (stack && tgt.getZone().size() > 1) throw new Unsupported("stack_targets");
         Card host = sa.getHostCard();
-        List<GameEntity> candidates = tgt.getAllCandidates(sa);
-        List<List<GameEntity>> legal = new ArrayList<>();
-        for (List<GameEntity> combo : subsets(candidates, tgt.getMinTargets(host, sa), tgt.getMaxTargets(host, sa))) {
+        List<GameObject> candidates = stack ? stackSpells(sa) : new ArrayList<>(tgt.getAllCandidates(sa));
+        List<List<GameObject>> legal = new ArrayList<>();
+        for (List<GameObject> combo : subsets(candidates, tgt.getMinTargets(host, sa), tgt.getMaxTargets(host, sa))) {
             if (assign(sa, combo)) legal.add(combo);
         }
         sa.resetTargets();
@@ -452,11 +469,24 @@ public class EnumeratingController extends RefusingController {
         return true;
     }
 
+    /**
+     * What a targeting slot restricted to the stack may pick. Forge targets a spell as its SpellAbility, not as
+     * the card (TargetSelection.chooseCardFromStack), and checks it with canTargetSpellAbility; a triggered or
+     * activated ability fails that check for a spell-only slot, as in Forge.
+     */
+    private List<GameObject> stackSpells(SpellAbility sa) {
+        List<GameObject> out = new ArrayList<>();
+        for (SpellAbilityStackInstance si : getGame().getStack()) {
+            if (sa.canTargetSpellAbility(si.getSpellAbility())) out.add(si.getSpellAbility());
+        }
+        return out;
+    }
+
     /** Adds targets one at a time, as a player would, so per-target restrictions see the earlier picks. */
-    private static boolean assign(SpellAbility sa, List<GameEntity> combo) {
+    private static boolean assign(SpellAbility sa, List<GameObject> combo) {
         sa.resetTargets();
-        for (GameEntity e : combo) {
-            if (!sa.canTarget(e)) return false;
+        for (GameObject e : combo) {
+            if (!(e instanceof SpellAbility s ? sa.canTargetSpellAbility(s) : sa.canTarget(e))) return false;
             sa.getTargets().add(e);
         }
         return sa.isTargetNumberValid();
@@ -524,11 +554,12 @@ public class EnumeratingController extends RefusingController {
     @Override
     public boolean confirmAction(SpellAbility sa, PlayerActionConfirmMode mode, String message, List<String> options,
             Card cardToShow, Map<String, Object> params) {
-        // Replay mode answers "cancel the search?" (ChangeZoneEffect asks it when a search picks nothing) with
-        // yes, never a node. Yes ends the search with the cards picked so far; no only re-asks the identical
-        // search, whose outcomes this ask already covers, so branching on it is an endless cycle of same-view
-        // decisions that no memo can cut safely (history.replay_turn's memo leaves resolutions alone).
-        if (allow != null && mode == PlayerActionConfirmMode.ChangeZoneGeneral && isCancelSearch(message)) {
+        // "Cancel the search?" (ChangeZoneEffect asks it when a search picks nothing) is answered yes, never a
+        // node. Yes ends the search with the cards picked so far; no only re-asks the identical search, whose
+        // outcomes this ask already covers, so branching on it is an endless cycle of same-view decisions that
+        // no memo can cut safely: the graph merges only settled kinds, and history.replay_turn's memo leaves
+        // resolutions alone. In the graph that cycle made every basic landcycler's turn too_large.
+        if (mode == PlayerActionConfirmMode.ChangeZoneGeneral && isCancelSearch(message)) {
             return true;
         }
         return yesNo();
@@ -555,29 +586,47 @@ public class EnumeratingController extends RefusingController {
         return yesNo();
     }
 
-    private int number(List<Integer> values) {
-        return pick("number", values, n -> label("n", new JsonPrimitive(n)));
+    /** {@code x} marks an announced X in the label, so the pipeline can tell a second X that fits the record (lines.py). */
+    private int number(List<Integer> values, boolean x) {
+        return pick("number", values, n -> {
+            JsonObject l = label("n", new JsonPrimitive(n));
+            if (x) l.addProperty("x", true);
+            return l;
+        });
     }
 
     @Override
     public int chooseNumber(SpellAbility sa, String title, int min, int max) {
-        return number(numbers(min, max, "chooseNumber"));
+        return number(numbers(min, max, "chooseNumber"), false);
     }
 
     @Override
     public int chooseNumber(SpellAbility sa, String title, int min, int max, Map<String, Object> params) {
-        return number(numbers(min, max, "chooseNumber"));
+        return number(numbers(min, max, "chooseNumber"), false);
     }
 
     @Override
     public int chooseNumber(SpellAbility sa, String title, List<Integer> values, Player relatedPlayer) {
-        return number(values);
+        return number(values, false);
     }
 
-    /** X and similar announcements; an unbounded X rejects until payments (Task 5) can bound it by mana. */
+    /**
+     * X and similar announcements. A mana X is bounded by the most the payer's sources can pay (HeldUp's X loop), so
+     * X=0 and the affordable values are the options; any other announcement, or a bound still 20 or more wide,
+     * rejects as before. Which lands pay is unknown under a land profile, so what X is affordable is too.
+     */
     @Override
     public Integer announceRequirements(SpellAbility ability, int min, int max, String announce) {
-        return number(numbers(min, max, "announce_" + announce));
+        if (announce.equals("X") && ability.costHasManaX()) {
+            if (noMana) throw new Unsupported("land_profile_payment");
+            int top = min;
+            while (top < max && top - min < 20 && ManaPayments.payable(player,
+                    ComputerUtilMana.calculateManaCost(ability.getPayCosts(), ability, player, true, top + 1, false), ability, Set.of())) {
+                top++;
+            }
+            max = top;
+        }
+        return number(numbers(min, max, "announce_" + announce), announce.equals("X"));
     }
 
     @Override
@@ -656,26 +705,69 @@ public class EnumeratingController extends RefusingController {
      * Every set of attackers Forge's own validation accepts, so creatures that must attack are in every one.
      * That is {@code CombatUtil.validateAttackers}, read off {@code AttackConstraints} without declaring each
      * set: declaring a set means an {@code addAttacker} per creature, each refreshing the whole GameView, plus a
-     * fresh {@code getLegalAttackers}, so the cost per set grows with the board. All attack the other player:
-     * phase-1 puzzles have no planeswalkers or battles, so where to attack isn't enumerated. The combat is cleared before asking, so a stop here shows no attackers.
+     * fresh {@code getLegalAttackers}, so the cost per set grows with the board. With one defender they all attack
+     * it. A planeswalker defender (an Empower token) adds a choice per attacker, in graph mode too: the pipeline
+     * keeps the defender maps that fit the record, and the site's picker reads {@code at}. A battle defender is
+     * enumerated in replay mode only: graph mode refuses it, as nothing yet models what its attackers prove.
+     * The combat is cleared before asking, so a stop here shows no attackers.
      */
     @Override
     public void declareAttackers(Player attacker, Combat combat) {
-        if (combat.getDefenders().size() != 1) throw new Unsupported("attack_target");
-        GameEntity defender = combat.getDefenders().getFirst();
-        List<Card> able = new ArrayList<>();
-        for (Card c : player.getCreaturesInPlay()) if (CombatUtil.canAttack(c, defender)) able.add(c);
-        List<List<Card>> legal = new ArrayList<>();
+        List<GameEntity> defenders = new ArrayList<>(combat.getDefenders());
+        if (allow == null && defenders.stream().anyMatch(d -> d instanceof Card c && !c.isPlaneswalker())) throw new Unsupported("attack_target");
+        List<List<Map.Entry<Card, GameEntity>>> legal = new ArrayList<>();
         AttackConstraints k = combat.getAttackConstraints();
         int best = k.getLegalAttackers().getRight();
-        for (List<Card> s : subsets(able, 0, able.size())) {
-            Map<Card, GameEntity> attack = new LinkedHashMap<>();
-            s.forEach(c -> attack.put(c, defender));
+        for (Map<Card, GameEntity> attack : attacks(defenders)) {
             int v = k.countViolations(attack);
-            if (v != -1 && v <= best) legal.add(s);
+            if (v != -1 && v <= best) legal.add(new ArrayList<>(attack.entrySet()));
         }
         combat.clearAttackers();
-        pick("attackers", legal, s -> label("attackers", labels.entities(s))).forEach(c -> combat.addAttacker(c, defender));
+        pick("attackers", legal, s -> {
+            JsonObject l = label("attackers", labels.entities(s.stream().map(Map.Entry::getKey).toList()));
+            JsonObject at = new JsonObject();
+            s.stream().filter(e -> e.getValue() instanceof Card).forEach(e -> at.add(String.valueOf(e.getKey().getId()), labels.entity(e.getValue())));
+            if (at.size() > 0) l.add("at", at); // absent at the player, so a board without planeswalkers labels as before
+            return l;
+        }).forEach(e -> combat.addAttacker(e.getKey(), e.getValue()));
+    }
+
+    /** Each way to send attackers at the defenders; a fresh map each, since the constraint check reads the whole map. */
+    private List<Map<Card, GameEntity>> attacks(List<GameEntity> defenders) {
+        List<Card> mine = new ArrayList<>(player.getCreaturesInPlay());
+        List<Map<Card, GameEntity>> out = new ArrayList<>();
+        if (defenders.size() == 1) {
+            for (List<Card> s : subsets(mine.stream().filter(c -> CombatUtil.canAttack(c, defenders.get(0))).toList(), 0, mine.size())) {
+                Map<Card, GameEntity> m = new LinkedHashMap<>();
+                s.forEach(c -> m.put(c, defenders.get(0)));
+                out.add(m);
+            }
+            return out;
+        }
+        // Each attacker stays home or picks one defender: the product is not a subset count, so cap it before building.
+        long count = 1;
+        List<List<GameEntity>> where = new ArrayList<>();
+        for (Card c : mine) {
+            List<GameEntity> can = defenders.stream().filter(d -> CombatUtil.canAttack(c, d)).toList();
+            where.add(can);
+            count *= can.size() + 1;
+            if (count > MAX_OPTIONS) throw new Unsupported("too_many_options");
+        }
+        spread(mine, where, 0, new LinkedHashMap<>(), out);
+        return out;
+    }
+
+    private static void spread(List<Card> mine, List<List<GameEntity>> where, int i, Map<Card, GameEntity> cur, List<Map<Card, GameEntity>> out) {
+        if (i == mine.size()) {
+            out.add(new LinkedHashMap<>(cur));
+            return;
+        }
+        spread(mine, where, i + 1, cur, out);
+        for (GameEntity d : where.get(i)) {
+            cur.put(mine.get(i), d);
+            spread(mine, where, i + 1, cur, out);
+            cur.remove(mine.get(i));
+        }
     }
 
     /**
@@ -700,6 +792,8 @@ public class EnumeratingController extends RefusingController {
     public Map<Card, Integer> assignCombatDamage(Card attacker, CardCollectionView blockers, CardCollectionView remaining,
             int damageDealt, GameEntity defender, boolean overrideOrder) {
         if (!overrideOrder) throw new Unsupported("damage_order");
+        // Forge skips attackers at power 0 or less but not blockers, so a blocker at -3 asks to assign -3.
+        if (damageDealt <= 0) return new HashMap<>();
         boolean trample = attacker.hasKeyword(Keyword.TRAMPLE) && defender != null;
         List<Card> bs = new ArrayList<>(blockers);
         List<int[]> splits = wtp.helper.Combat.damageSplits(bs, damageDealt, attacker.hasKeyword(Keyword.DEATHTOUCH), trample);
@@ -855,6 +949,13 @@ public class EnumeratingController extends RefusingController {
      */
     @Override
     public SpellAbility getAbilityToPlay(Card hostCard, List<SpellAbility> abilities, ITriggerEvent triggerEvent) {
+        // Forge has already dropped a behold variant it saw no card for, so the keyword is read, not the list.
+        for (KeywordInterface k : hostCard.getKeywords()) {
+            if (!k.getOriginal().startsWith("AlternateAdditionalCost")) continue;
+            for (String part : k.getOriginal().split(":", 2)[1].split(":")) {
+                new Cost(part, false).getCostParts().forEach(p -> refuseHiddenBehold(player, p));
+            }
+        }
         if (abilities.size() <= 1) return abilities.isEmpty() ? null : abilities.get(0);
         if (!casting) throw new Unsupported("getAbilityToPlay");
         List<SpellAbility> payable = new ArrayList<>(abilities);
@@ -942,10 +1043,22 @@ public class EnumeratingController extends RefusingController {
         Cost cost = CostAdjustment.adjust(ability.getPayCosts(), ability, effect);
         if (cost != null) {
             for (CostPart part : cost.getCostParts()) {
-                if (!choiceFree(part)) throw new Unsupported("cost:" + part.getClass().getSimpleName());
+                boolean cast = !effect && (part instanceof CostDiscard d && typedDiscard(d) || typedBehold(part));
+                if (!choiceFree(part) && !cast) throw new Unsupported("cost:" + part.getClass().getSimpleName());
+                if (cast) refuseHiddenBehold(payer, part);
             }
         }
         return new Sacrifices(payer, ability, effect);
+    }
+
+    /**
+     * An unseen card where a behold looks may be one that fits, but neither the payability check nor
+     * Sacrifices.named can see it, so a behold-or-pay payer would pass for one who can't behold, unmarked.
+     */
+    private void refuseHiddenBehold(Player payer, CostPart part) {
+        if (part instanceof CostBehold b && payer.getCardsIn(b.getRevealFrom()).stream().anyMatch(c -> hidden.contains(c.getId()))) {
+            throw new Unsupported("cost:hidden");
+        }
     }
 
     /** The AI's cost decider, except that which permanents a typed sacrifice takes is the payer's choice. */
@@ -964,6 +1077,48 @@ public class EnumeratingController extends RefusingController {
             int n = cost.getAbilityAmount(ability);
             return valid.size() < n ? null : PaymentDecision.card(pickSubset("cost", new ArrayList<>(valid), n, n));
         }
+
+        /** HumanCostDecision.visit(CostDiscard)'s cards, less the unseen ones, which have no name to offer. */
+        @Override
+        public PaymentDecision visit(CostDiscard cost) {
+            if (!typedDiscard(cost)) return super.visit(cost);
+            return named(cost, player.canDiscardBy(ability, isEffect()) ? player.getCardsIn(ZoneType.Hand) : CardCollection.EMPTY);
+        }
+
+        /** HumanCostDecision.visit(CostBehold)'s cards: a hand or battlefield card of the type. */
+        @Override
+        public PaymentDecision visit(CostBehold cost) {
+            return typedBehold(cost) ? named(cost, player.getCardsIn(cost.getRevealFrom())) : super.visit(cost);
+        }
+
+        private PaymentDecision named(CostPartWithList cost, CardCollectionView from) {
+            List<Card> valid = new ArrayList<>(CardLists.getValidCards(from, cost.getType().split(";"), player, source, ability));
+            valid.removeIf(c -> hidden.contains(c.getId()));
+            int n = cost.getAbilityAmount(ability);
+            return valid.size() < n ? null : PaymentDecision.card(pickSubset("cost", valid, n, n));
+        }
+    }
+
+    /**
+     * Room of Refuge's "as it enters, choose a color" arrives here, as a replacement hosted by the entering card;
+     * any other color choice (a spell's, a trigger's) is not enumerated and refuses in the base class. A
+     * {@code choice_overrides} color narrows the options, which is how the pipeline pins the color a card's later
+     * play shows. Mana payment's {@code chooseColor} is separate and untouched.
+     */
+    @Override
+    public ColorSet chooseColors(String message, SpellAbility sa, int min, int max, ColorSet options) {
+        ReplacementEffect re = sa.getReplacementEffect();
+        if (min != 1 || max != 1 || re == null || re.getMode() != ReplacementType.Moved
+                || !"Battlefield".equals(re.getParam("Destination")) || re.getHostCard() != sa.getHostCard()) {
+            return super.chooseColors(message, sa, min, max, options);
+        }
+        List<MagicColor.Color> offered = options.stream().toList();
+        String only = choices.get("color");
+        if (only != null) {
+            offered = offered.stream().filter(c -> c.getName().equalsIgnoreCase(only)).toList();
+            if (offered.isEmpty()) throw new Unsupported("color_override");
+        }
+        return ColorSet.fromNames(pick("color", offered, c -> label("color", new JsonPrimitive(StringUtils.capitalize(c.getName())))).getName());
     }
 
     /** Which creature types are distinct options, and when the one standing for unshown types rejects: CreatureTypes. */

@@ -25,7 +25,7 @@ public class MainTest extends ForgeTest {
         assertTrue(end.has("merge_key"));
         assertTrue(!end.has("options"));
 
-        JsonObject rejected = ReplayTest.step("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Thriving Heath\"}]}}",
+        JsonObject rejected = ReplayTest.step("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":8,\"name\":\"Root Maze\"},{\"id\":9,\"name\":\"Root Maze\"}],\"hand\":[{\"id\":1,\"name\":\"Forest\"}]}}",
                 null, List.of(0));
         assertEquals(rejected.get("kind").getAsString(), "rejected");
         assertEquals(rejected.get("reason").getAsString(), "chooseSingleReplacementEffect");

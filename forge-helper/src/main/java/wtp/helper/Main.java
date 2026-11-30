@@ -55,7 +55,7 @@ public final class Main {
         register("blocks", req -> {
             List<Integer> path = path(req);
             TurnRunner.Outcome o = TurnRunner.run(Position.fromJson(req.getAsJsonObject("position")),
-                    req.get("seed").getAsLong(), path, blockOverrides(req), true);
+                    req.get("seed").getAsLong(), path, blockOverrides(req), true, false, choiceOverrides(req));
             // A rejection is the position's (the graph would be unsupported too), not a path that misses the blocks.
             if (o instanceof TurnRunner.Rejected rj) throw new Failure("rejected", rj.reason());
             if (!(o instanceof TurnRunner.AtChoice at) || !at.choice().kind().equals("blocks")) {
@@ -91,15 +91,16 @@ public final class Main {
                 }
                 steps = req.get("steps").getAsBoolean();
             }
-            return GraphBuilder.build(Position.fromJson(req.getAsJsonObject("position")), seed, maxNodes, blockOverrides(req), steps);
+            return GraphBuilder.build(Position.fromJson(req.getAsJsonObject("position")), seed, maxNodes, blockOverrides(req), steps,
+                    choiceOverrides(req));
         });
         register("step", req -> {
             List<Integer> path = path(req);
             Position p = Position.fromJson(req.getAsJsonObject("position"));
             long seed = req.get("seed").getAsLong();
             String noMana = noMana(req);
-            TurnRunner.Outcome o = req.has("allow") ? TurnRunner.replay(p, seed, path, allow(req.get("allow")), noMana)
-                    : TurnRunner.run(p, seed, path, blockOverrides(req));
+            TurnRunner.Outcome o = req.has("allow") ? TurnRunner.replay(p, seed, path, allow(req.get("allow")), noMana, choiceOverrides(req))
+                    : TurnRunner.run(p, seed, path, blockOverrides(req), false, false, choiceOverrides(req));
             JsonObject r = new JsonObject();
             if (o instanceof TurnRunner.AtChoice at) {
                 r.addProperty("kind", at.choice().kind());
@@ -135,7 +136,7 @@ public final class Main {
         register("export", req -> {
             List<Integer> path = path(req);
             return Export.run(Position.fromJson(req.getAsJsonObject("position")), req.get("seed").getAsLong(), path,
-                    req.has("allow") ? allow(req.get("allow")) : null, noMana(req));
+                    req.has("allow") ? allow(req.get("allow")) : null, noMana(req), choiceOverrides(req));
         });
     }
 
@@ -203,6 +204,22 @@ public final class Main {
         req.getAsJsonObject("block_overrides").entrySet().forEach(e -> {
             if (!e.getValue().isJsonObject()) throw new BadRequest("block override for " + e.getKey() + " is not an object");
             out.put(e.getKey(), e.getValue().getAsJsonObject());
+        });
+        return out;
+    }
+
+    /** {@code choice_overrides}: {"color": "White|Blue|Black|Red|Green"} fixes every enumerated enters-color choice; absent is none. */
+    static Map<String, String> choiceOverrides(JsonObject req) {
+        if (!req.has("choice_overrides")) return Map.of();
+        if (!req.get("choice_overrides").isJsonObject()) throw new BadRequest("choice_overrides is not an object");
+        Map<String, String> out = new HashMap<>();
+        req.getAsJsonObject("choice_overrides").entrySet().forEach(e -> {
+            JsonElement v = e.getValue();
+            if (!e.getKey().equals("color") || !v.isJsonPrimitive() || !v.getAsJsonPrimitive().isString()
+                    || !List.of("White", "Blue", "Black", "Red", "Green").contains(v.getAsString())) {
+                throw new BadRequest("choice_overrides takes only \"color\": White, Blue, Black, Red or Green");
+            }
+            out.put(e.getKey(), v.getAsString());
         });
         return out;
     }

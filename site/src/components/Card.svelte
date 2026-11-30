@@ -3,13 +3,14 @@
   import { CARD_BACK, imageFor } from "../lib/interact";
   import { keep, still } from "../lib/motion";
   import type { Puzzle, ViewCard } from "../lib/puzzle";
-  import { counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
+  import { colorMark, counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
 
   type Props = {
     puzzle: Puzzle;
     card: ViewCard;
     count?: number; // a pile of identical lands
     tag?: string; // why an exiled card is there
+    via?: string; // a prepared spell's host creature: its own `cards` entry holds the printed card
     inPlay?: boolean; // on the battlefield, where a counter, anthem or pump applies
     compact?: boolean; // on a split Reveal board: P/T on every creature, badges at a fixed text size
     selected?: boolean;
@@ -26,9 +27,9 @@
     onhover?: (large: string | null) => void; // the Board draws the preview, outside any rotation
     onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
   };
-  let { puzzle, card, count = 1, tag, inPlay = false, compact = false, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
+  let { puzzle, card, count = 1, tag, via, inPlay = false, compact = false, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
 
-  const image = $derived(imageFor(puzzle, card));
+  const image = $derived(imageFor(puzzle, card, via));
   const creature = $derived(isCreature(card));
   // The image already prints the base P/T; only a changed value (a counter, a pump) needs a badge, and only in play:
   // Forge can carry a script P/T that differs from the printed one, and an anthem doesn't reach a hand card. A star
@@ -40,6 +41,7 @@
       (!printed || printed[0] !== String(card.power) || printed[1] !== String(card.toughness)),
   );
   const granted = $derived(grantedKeywords(puzzle, card));
+  const color = $derived(inPlay ? colorMark(puzzle, card) : null);
   const counters = $derived(Object.entries(card.counters ?? {}).filter(([, n]) => n > 0));
   // The copies under a pile's top card: deepest first, so each paints under the one after it.
   const under = $derived(Array.from({ length: count - 1 }, (_, i) => count - 1 - i));
@@ -65,6 +67,8 @@
     {#if card.sick && creature}<span class="mark">summoning sick</span>{/if}
     {#if granted.length}<span class="mark">{granted.join(", ")}</span>{/if}
     {#if card.sampled}<span class="mark">simulated</span>{/if}
+    {#if card.prepared}<span class="mark">Prepared</span>{/if}
+    {#if color}<span class="mark">{color}</span>{/if}
     {#if tag}<span class="mark">{tag}</span>{/if}
   </span>
 {/snippet}

@@ -343,6 +343,22 @@ describe("logLines", () => {
     ]);
   });
 
+  // Forge names the planeswalker token "Jace Token" and the loyalty cost is a counter change the views show: the line says the
+  // ability by its cost and effect and leaves the counter note out, which would only repeat the cost.
+  it("words a token planeswalker's loyalty activation by its cost and effect, not the counters", () => {
+    const jace = (loyalty: number) => card(83, "Jace Token", { token: true, power: 0, toughness: 0, counters: { LOYALTY: loyalty } });
+    const start = view({ expert: { battlefield: [jace(3)] } });
+    const p = edge(start, [step("cast", { stack: [{ ...item("Jace Token"), ability: true }], expert: { battlefield: [jace(0)] } }, { player: "expert", card: 83, ability: true })], view({ expert: { battlefield: [jace(0)] } }), {}, {});
+    p.nodes[0].options = [{ index: 0, label: { action: "activate", card: 83, ability: "-3: Draw a card." }, child: 1, steps: p.nodes[0].options[0].steps }];
+    expect(text(p, [0])).toEqual(["You activate Jace: −3, draw a card"]);
+  });
+
+  it("keeps a loyalty loss no activation caused, and words an ordinary ability as before", () => {
+    const jace = (loyalty: number) => card(83, "Jace Token", { token: true, power: 0, toughness: 0, counters: { LOYALTY: loyalty } });
+    const p = edge(view({ expert: { battlefield: [jace(3)] } }), [step("damage", { expert: { battlefield: [jace(1)] } })], view({ expert: { battlefield: [jace(1)] } }));
+    expect(text(p, [0])).toContain("Your Jace loses 2 loyalty counters");
+  });
+
   it("leaves out end of combat when a phase follows, and keeps it when a trigger or a stop follows", () => {
     const dmg = step("damage", { opponent: { life: 18 } });
     const ending = step("combat_end", { phase: "COMBAT_END" });
@@ -394,6 +410,14 @@ describe("logLines", () => {
     if (withStep) p.nodes[2].options[0].steps = [step("cast", { expert: { hand: [] }, stack: [item("Meager Meal", [40, "expert"])] }, { player: "expert", card: 5 })];
     return p;
   };
+
+  it("names a prepared creature's spell cast with its creature", () => {
+    const p = puzzle([
+      node(0, "priority", view({ expert: { battlefield: [card(8, "Tst Prepper", { prepared: true })] } }), [[0, { action: "cast", card: 8, face: "Tst Suture" }, 1]]),
+      node(1, "priority", view({ stack: [item("Tst Suture")], expert: { battlefield: [card(8, "Tst Prepper")] } })),
+    ]);
+    expect(text(p, [0])).toEqual(["You cast Tst Suture, from Tst Prepper"]);
+  });
 
   it("logs a cast with two target choices once, naming both targets", () => {
     for (const withStep of [true, false]) expect(text(twoTargets(withStep), [0, 0, 0])).toEqual(["You cast Meager Meal on your Ravening Warg and you"]);

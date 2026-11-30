@@ -29,8 +29,9 @@ export function stackKind(item: StackItem): { long: string; short: string } | nu
 
 export const stackName = (item: StackItem) => {
   const kind = stackKind(item);
-  if (!kind) return item.name;
-  return kind.long === "Copy" ? `Copy of ${item.name}` : `${kind.long}${item.copy ? " (copy)" : ""}: ${item.name}`;
+  const name = noToken(item.name);
+  if (!kind) return name;
+  return kind.long === "Copy" ? `Copy of ${name}` : `${kind.long}${item.copy ? " (copy)" : ""}: ${name}`;
 };
 
 export function find(view: View, id: Id): Found | undefined {
@@ -46,6 +47,17 @@ export function find(view: View, id: Id): Found | undefined {
 // Forge names an unnamed token "<Type> Token"; the card on the table is just the type, so one token is named one way
 // everywhere (cardKey builds on this, so both sides of a comparison strip alike).
 const NO_TOKEN = / Token$/;
+export const noToken = (name: string) => name.replace(NO_TOKEN, "");
+
+// A planeswalker's ability as the player reads it: "-3: Draw a card." is "−3, draw a card". The cost is a loyalty change the
+// views also show as a counter, so the activation's line says this instead. Reminder text is dropped; null for any other cost.
+export function loyaltyText(ability: string): string | null {
+  const m = /^([+\-−]?(?:\d+|X)): (.+)$/.exec(ability);
+  if (!m) return null;
+  const effect = m[2].replace(/\s*\([^)]*\)/g, "").trim().replace(/\.$/, "");
+  if (!effect) return null;
+  return `${m[1].replace("-", "−")}, ${effect[0].toLowerCase()}${effect.slice(1)}`;
+}
 
 // An unknown ID stays visible as #id, so a bad label is noticed rather than hidden. `seatless` is the Reveal's voice, which
 // names the player's own cards plainly and the player "yourself" (the table says who by its You and Expert columns); it is a
@@ -56,21 +68,33 @@ export function cardName(view: View, id: Id, seatless = false): string {
   const f = find(view, id);
   if (!f) return `#${id}`;
   if (f.card.hidden || !f.card.name) return "a hidden card";
-  const name = f.card.token ? f.card.name.replace(NO_TOKEN, "") : f.card.name;
+  const name = f.card.token ? noToken(f.card.name) : f.card.name;
   return f.seat === "expert" ? (seatless ? name : `your ${name}`) : `the opponent's ${name}`;
 }
 
 // A name ending in s takes a bare apostrophe ("Sentries' trigger"). Every log and prompt possessive of a card name goes through here.
 export const possessive = (name: string) => (name.endsWith("s") ? `${name}'` : `${name}'s`);
 
-export const firingText = (f: Firing, seatless = false) => `${f.player === "expert" ? (seatless ? "" : "Your ") : "The opponent's "}${possessive(f.card.replace(NO_TOKEN, ""))} trigger`;
+export const firingText = (f: Firing, seatless = false) => `${f.player === "expert" ? (seatless ? "" : "Your ") : "The opponent's "}${possessive(noToken(f.card))} trigger`;
 
-const plain = (view: View, id: Id) => find(view, id)?.card.name ?? cardName(view, id);
+const plain = (view: View, id: Id) => { const c = find(view, id)?.card; return c?.name ? (c.token ? noToken(c.name) : c.name) : cardName(view, id); };
 
 export function printedPT(p: Puzzle, card: ViewCard): [string, string] | null {
   const info = card.name ? p.cards[card.name] : undefined;
   const face = info ? info.names.indexOf(card.name!) : -1;
   return info && face >= 0 && info.power[face] ? [info.power[face], info.toughness[face]] : null;
+}
+
+// A land's chosen color as the card's mark says it. The view shows the color of any Room in play, to both players; color_given
+// (docs/puzzle-format.md) adds that the record may not have shown it, and names the Rooms played on the puzzle turn, which
+// the root view lacks: there the solver is given the color, never asked, so it isn't graded.
+export function colorMark(p: Puzzle, card: ViewCard): string | null {
+  const given = p.color_given?.find((g) => g.card === card.id);
+  const color = card.chosen_colors?.length ? card.chosen_colors.map(cap).join(", ") : given && cap(given.color);
+  if (!color) return null;
+  const start = p.nodes.find((n) => n.id === p.root)?.state.expert.battlefield.some((c) => c.id === card.id);
+  if (given && !start) return `Color set for you: ${color} (not graded)`;
+  return `Chosen color: ${color}${given && !given.recorded ? " (not recorded)" : ""}`;
 }
 
 // The view gives every non-creature power 0 and toughness 0 (never null), so "has a power" can't mean "is a creature".
@@ -86,7 +110,7 @@ function counterName(kind: string): string {
 export const counterText = (kind: string, n: number) => (n === 1 ? `${counterName(kind)} counter` : `${n} ${counterName(kind)} counters`);
 
 // Forge-internal keywords that are no printed ability of the card.
-const HIDDEN = new Set(["Chapter", "ETBReplacement", "AlternateAdditionalCost"]);
+const HIDDEN = new Set(["Chapter", "ETBReplacement", "AlternateAdditionalCost", "etbCounter"]);
 
 // Keywords whose argument is a mana cost; any other `Name:N` (Annihilator:2, Toxic:1, Crew:2) takes a plain number.
 const COST_KEYWORDS = new Set([
@@ -155,6 +179,26 @@ export function cardText(p: Puzzle, view: View, id: Id, seatless = false): strin
     ...(differs ? [`${c.power}/${c.toughness}`] : []),
     ...(c.keywords ?? []).flatMap((k) => keywordText(k, c.name ?? "") ?? []),
   ]);
+}
+
+// The planeswalkers an attack can name: the opponent's permanents holding a loyalty counter, in board order.
+export const planeswalkers = (v: View): number[] => v.opponent.battlefield.filter((c) => c.counters?.LOYALTY !== undefined).map((c) => c.id);
+
+// An attack option has a planeswalker to name only where the pipeline offered one (`at` on some option of the node), so a board
+// without one keeps every text it had before.
+export const hasAt = (n: PuzzleNode) => n.options.some((o) => !!o.label.at);
+
+// A planeswalker as the player tells it apart: "Jace (3)". `peers` are the planeswalkers it could be mistaken for. Without
+// loyalty a bare name is used unless a peer shares it; two with the same name and loyalty are told by position (#1, #2).
+export function defenderName(v: View, id: number, peers: number[], loyalty = true): string {
+  const label = (x: number, withLoyalty: boolean) => {
+    const c = find(v, x)?.card;
+    const name = c?.name ? (c.token ? noToken(c.name) : c.name) : `#${x}`;
+    return withLoyalty && c?.counters?.LOYALTY !== undefined ? `${name} (${c.counters.LOYALTY})` : name;
+  };
+  const withLoyalty = loyalty || peers.some((x) => x !== id && label(x, false) === label(id, false));
+  const alike = peers.filter((x) => label(x, withLoyalty) === label(id, withLoyalty));
+  return alike.length > 1 ? `${label(id, withLoyalty)} #${alike.indexOf(id) + 1}` : label(id, withLoyalty);
 }
 
 // Tapped, damage, P/T and keywords change within a turn (a pump before or after combat), so keying on them would
@@ -237,7 +281,7 @@ const NEXT_STEP: Record<string, string> = {
 };
 
 function pass(v: View): string {
-  if (v.stack.length) return `Resolve ${top(v).name}`;
+  if (v.stack.length) return `Resolve ${noToken(top(v).name)}`;
   if (v.phase === "MAIN1") return "Go to combat";
   if (v.phase === "MAIN2") return "End turn";
   const next = NEXT_STEP[v.phase.replace(/^COMBAT_/, "")];
@@ -245,6 +289,17 @@ function pass(v: View): string {
 }
 
 const asId = (k: string): Id => (/^\d+$/.test(k) ? Number(k) : k);
+
+// "Attack Jace (3) with A, B; the opponent with C". Where the node offers a planeswalker every attacker is placed, so an attack
+// at the opponent alone says so; elsewhere the text is the plain "Attack with A, B".
+function attackText(ids: number[], at: Record<string, number>, v: View, ref: Ref, n?: PuzzleNode): string {
+  const names = (xs: number[]) => xs.map((id) => ref(v, id)).join(", ");
+  if (!n || !hasAt(n)) return `Attack with ${names(ids)}`;
+  const peers = planeswalkers(v);
+  const targets = [...new Set(ids.flatMap((id) => at[id] ?? []))];
+  const groups = [...targets.map((w) => [defenderName(v, w, peers), ids.filter((id) => at[id] === w)] as const), ...(ids.some((id) => !(id in at)) ? [["the opponent", ids.filter((id) => !(id in at))] as const] : [])];
+  return `Attack ${groups.map(([who, xs]) => `${who} with ${names(xs)}`).join("; ")}`;
+}
 
 // Labels differ by node kind (forge-helper/README.md), so the shape is read by which key is present.
 // `n` is the node the label belongs to: a cost node's cards are sacrificed and a discard node's discarded. `asked`
@@ -260,12 +315,12 @@ function render(label: Label, v: View, ref: Ref, n?: PuzzleNode, asked = false):
     case "play_land":
       return `Play ${plain(v, l.card)}`;
     case "activate":
-      return `Activate ${plain(v, l.card)}: ${l.ability}`;
+      return `Activate ${plain(v, l.card)}: ${loyaltyText(l.ability) ?? l.ability}`;
   }
   if (l.targets) return l.targets.length ? `Target ${names(l.targets)}` : "No target";
   if (l.modes) return `Choose: ${l.modes.join("; ")}`;
   if (l.use) return `Pay with ${names(l.use.map((u: { card: number }) => u.card))}${l.float ? ` (float ${l.float.join(", ")})` : ""}`;
-  if (l.attackers) return l.attackers.length ? `Attack with ${names(l.attackers)}` : "No attack";
+  if (l.attackers) return l.attackers.length ? attackText(l.attackers, l.at ?? {}, v, ref, n) : "No attack";
   if (l.assign) return Object.entries(l.assign).map(([id, n]) => `${n} to ${ref(v, asId(id))}`).join(", ");
   if (l.cards) return l.cards.length ? `${{ cost: "Sacrifice", discard: "Discard" }[n?.kind ?? ""] ?? "Choose"} ${names(l.cards)}` : "Choose nothing";
   const piles = ["top", "bottom", "graveyard"].filter((k) => k in l);
@@ -289,7 +344,7 @@ export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state
 export function prompt(n: PuzzleNode): string {
   const v = n.state;
   const src = n.source && `${n.source.player === "expert" ? "Your" : "The opponent's"} ${possessive(n.source.card)} trigger`;
-  const from = src ?? top(v)?.name;
+  const from = src ?? (top(v) && noToken(top(v).name));
   const of = (ask: string) => (from ? `${from}: ${ask}` : cap(ask));
   switch (n.kind) {
     case "targets":

@@ -177,6 +177,11 @@ ORACLE_CARDS: list[dict] = [
                     "to your hand.", "keywords": []},
     {"name": "Mill Spell", "mana_cost": "{U}", "type_line": "Sorcery",
      "oracle_text": "Target player mills two cards.", "keywords": []},
+    {"name": "Manifester", "mana_cost": "{2}{U}", "type_line": "Creature — Wizard",
+     "oracle_text": "When this creature enters, manifest dread.", "keywords": []},
+    {"name": "Cycler", "mana_cost": "{1}{U}", "type_line": "Creature — Bird",
+     "oracle_text": "Flying\nCycling {2} ({2}, Discard this card: Draw a card.)",
+     "keywords": ["Flying", "Cycling"]},
     {"name": "Plunder", "mana_cost": "{1}{U}", "type_line": "Sorcery",
      "oracle_text": "Draw a card. If this spell was cast from a graveyard, draw two cards "
                     "instead.\nFlashback {3}{U} (You may cast this card from your graveyard for "
@@ -273,7 +278,8 @@ ORACLE_CARDS: list[dict] = [
     # A logged "put a +1/+1 counter" can't say whether it was the ability or the trigger.
     {"name": "Counter Elf", "mana_cost": "{1}{G}", "type_line": "Creature — Elf",
      "oracle_text": "{2}: Put a +1/+1 counter on target creature.\nWhen this creature enters, "
-                    "put a +1/+1 counter on target creature.", "keywords": []},
+                    "you may pay {1}. When you do, put a +1/+1 counter on target creature.",
+     "keywords": []},
     # Its trigger's text contains Pump Bear's pump, but its only activated ability is trample.
     {"name": "Rage Bear", "mana_cost": "{1}{G}", "type_line": "Creature — Bear",
      "oracle_text": "{1}: This creature gains trample until end of turn.\nWhenever this "
@@ -362,6 +368,45 @@ ORACLE_CARDS: list[dict] = [
      "card_faces": [{"name": "Tstkin, Warden", "mana_cost": "{1}{W}", "oracle_text": "Vigilance"},
                     {"name": "Errand of Tstkin", "mana_cost": "{W}",
                      "oracle_text": "Draw a card."}]},
+    # Prepare: the spell face is cast from a copy while its creature is prepared. Two creatures can
+    # share a spell's name (FRA's Seed Suture), each with its own 17Lands card ID.
+    {"name": "Tst Prepper // Tst Suture", "layout": "prepare",
+     "type_line": "Creature — Elf // Sorcery", "keywords": [],
+     "card_faces": [{"name": "Tst Prepper", "mana_cost": "{1}{G}", "oracle_text": "Reach"},
+                    {"name": "Tst Suture", "mana_cost": "{G}", "oracle_text": "You gain 2 life."}]},
+    {"name": "Tst Other // Tst Suture", "layout": "prepare",
+     "type_line": "Creature — Elf // Sorcery", "keywords": [],
+     "card_faces": [{"name": "Tst Other", "mana_cost": "{1}{G}", "oracle_text": "Reach"},
+                    {"name": "Tst Suture", "mana_cost": "{G}", "oracle_text": "You gain 2 life."}]},
+    # An empowering spell makes a planeswalker token that dies to its own ability: 17Lands logs the
+    # ability but no end-of-turn list has the token. Its texts collide with the triggers below.
+    {"name": "Tst Empower", "mana_cost": "{1}{U}", "type_line": "Sorcery",
+     "oracle_text": "Create a Tst Walker token.", "keywords": [],
+     "all_parts": [{"component": "combo_piece", "name": "Tst Empower"},
+                   {"component": "token", "name": "Tst Walker"}]},
+    {"name": "Tst Walker", "layout": "token", "type_line": "Token Legendary Planeswalker — Tst",
+     "oracle_text": "+1: You gain 1 life.\n\u22121: Surveil 1.\n\u22123: Draw a card.\n"
+                    "\u22125: Tst Walker deals 2 damage to any target.", "keywords": []},
+    {"name": "Tst Seer", "mana_cost": "{1}{U}", "type_line": "Creature — Human",
+     "oracle_text": "When this creature enters, surveil 1.", "keywords": []},
+    {"name": "Tst Sculptor", "mana_cost": "{1}{U}", "type_line": "Creature — Human",
+     "oracle_text": "Whenever you activate a loyalty ability, if you removed two or more loyalty "
+                    "counters to activate it, draw a card.", "keywords": []},
+    {"name": "Tst Reflex", "mana_cost": "{1}{R}", "type_line": "Creature — Human",
+     "oracle_text": "When this creature enters, you may discard a card. When you do, this "
+                    "creature deals 2 damage to any target.", "keywords": []},
+    {"name": "Tst Chooser", "mana_cost": "{1}{R}", "type_line": "Creature — Human",
+     "oracle_text": "Whenever this creature attacks, choose one \u2014\n\u2022 Surveil 1.",
+     "keywords": []},
+    {"name": "Tst Maybe", "mana_cost": "{1}{R}", "type_line": "Creature — Human",
+     "oracle_text": "When this creature enters, you may surveil 1.", "keywords": []},
+    {"name": "Tst Painter", "mana_cost": "{1}{R}", "type_line": "Creature — Human",
+     "oracle_text": "When this creature enters, choose a color.", "keywords": []},
+    {"name": "Tst Hasty // Tst Trick", "layout": "prepare",
+     "type_line": "Creature — Elf // Instant", "keywords": [],
+     "card_faces": [{"name": "Tst Hasty", "mana_cost": "{1}{G}", "oracle_text": "Reach"},
+                    {"name": "Tst Trick", "mana_cost": "{G}",
+                     "oracle_text": "Tst Trick deals 1 damage to any target."}]},
 ]  # fmt: skip
 
 
@@ -530,6 +575,19 @@ LOOKUP_CARDS = [
     (93, "TST", "Scaled Bolt", "common", "Instant", 3),
     (94, "TST", "Untapper", "common", "Creature - Elf", 3),
     (95, "TST", "Tstbo, Luckwearer", "rare", "Legendary Creature - Human", 2),
+    (96, "TST", "Tst Prepper", "common", "Creature - Elf", 2),
+    (97, "TST", "Tst Suture", "common", "Sorcery", 1),  # Tst Prepper's own row
+    (98, "TST", "Tst Other", "common", "Creature - Elf", 2),
+    (99, "TST", "Tst Suture", "common", "Sorcery", 1),  # Tst Other's row: same name, own ID
+    (100, "TST", "Tst Hasty", "common", "Creature - Elf", 2),
+    (101, "TST", "Tst Trick", "common", "Instant", 1),
+    (102, "TST", "Tst Empower", "common", "Sorcery", 2),
+    (103, "TST", "Tst Seer", "common", "Creature - Human", 2),
+    (104, "TST", "Tst Sculptor", "common", "Creature - Human", 2),
+    (105, "TST", "Tst Reflex", "common", "Creature - Human", 2),
+    (106, "TST", "Tst Chooser", "common", "Creature - Human", 2),
+    (107, "TST", "Tst Maybe", "common", "Creature - Human", 2),
+    (108, "TST", "Tst Painter", "common", "Creature - Human", 2),
     (20, "TTST", "Treasure", "token", "Artifact - Treasure", 0),
 ]
 LOOKUP_ABILITIES = [
@@ -550,7 +608,7 @@ LOOKUP_ABILITIES = [
     ),
     (1003, "{oT}: Add {oB}."),  # Swamp's own mana ability, which 17Lands also logs
     (310, "CARDNAME gets +1/+1 until end of turn."),  # Pump Bear's pump, as 17Lands logs it
-    (311, "Put a +1/+1 counter on target creature."),  # Counter Elf's ability or its trigger
+    (311, "Put a +1/+1 counter on target creature."),  # Counter Elf's ability or its reflexive tail
     (
         312,
         "{oT}, Sacrifice CARDNAME: Search your library for a basic land card, put it onto the "
@@ -571,6 +629,9 @@ LOOKUP_ABILITIES = [
     (320, "Then draw a card."),
     (321, "Whenever CARDNAME deals combat damage to a player, draw a card, then discard a card."),
     (322, "{1}: CARDNAME gets +1/+0 until end of turn."),
+    (323, "Surveil 1."),  # Tst Walker's -1, or Tst Seer's trigger tail
+    (324, "When CARDNAME enters, surveil 1."),
+    (325, "CARDNAME deals 2 damage to any target."),  # Tst Walker's -5, or Tst Reflex's tail
 ]
 
 

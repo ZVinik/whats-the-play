@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
-  import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
+  import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable, stackHost, walkersAt } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
   import { glide, settle, slide, snap, type Snap } from "../lib/motion";
   import { boards, boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
   import type { Option, View, ViewCard, ViewPlayer } from "../lib/puzzle";
-  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, stackKind, stackName, STEPS, top, type Seat } from "../lib/text";
+  import { cardName, cardText, defenderName, describe, find, isCreature, phaseStep, planeswalkers, prompt, SEATS, stackKind, stackName, STEPS, top, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, forced, nodesOf, type Walk } from "../lib/walk";
   import Arrows from "./Arrows.svelte";
   import Card from "./Card.svelte";
@@ -133,6 +133,25 @@
   let picked = $state({ at: "", ids: [] as Picked[], menu: null as Menu | null });
   const here = $derived(walk.path.join());
   const selected = $derived(picked.at === here ? picked.ids : []);
+  // The planeswalker each selected attacker is aimed at (absent: the opponent), kept like `picked` by the node it was made at.
+  let aimed_at = $state({ at: "", to: {} as Record<number, number> });
+  const to = $derived(aimed_at.at === here ? aimed_at.to : {});
+  // The target picker shows only where the node offers a planeswalker, so every other board is exactly as before.
+  const targets = $derived(!busy && node.kind === "attackers" ? walkersAt(node) : []);
+  // A chip is on every creature some option attacks with, or one identical to it (options are deduplicated), so the default
+  // target is never hidden.
+  const attackable = $derived(new Set(targets.length ? node.options.flatMap((o) => (o.label.attackers ?? []).map((id) => cardText(puzzle, node.state, id))) : []));
+  // Two attackers with one name are told apart by their place on the row, for a screen reader.
+  const alikeName = (c: ViewCard) => {
+    const same = view.expert.battlefield.filter((x) => x.name === c.name && attackable.has(cardText(puzzle, view, x.id)));
+    return same.length > 1 ? `${c.name} #${same.findIndex((x) => x.id === c.id) + 1}` : (c.name ?? "Creature");
+  };
+  const aim = (id: number, walker?: number) => {
+    const { [id]: _, ...rest } = to;
+    aimed_at = { at: here, to: walker === undefined ? rest : { ...rest, [id]: walker } };
+    // Choosing a planeswalker for a creature is choosing to attack with it.
+    if (walker !== undefined && !selected.includes(id)) picked = { at: here, menu: null, ids: [...selected, id] };
+  };
   const menu = $derived(picked.at === here ? picked.menu : null);
   let open: string[] = $state([]);
   // The dragged hand card lives here, not in dataTransfer: a drop reads the options of the node it lands on.
@@ -247,7 +266,7 @@
 
   // Mid-run the node's prompts would sit over an older board, so none of them show.
   const pass = $derived(busy ? undefined : passOption(node));
-  const attack = $derived(!busy && node.kind === "attackers" ? attackOption(puzzle, node, selected as number[]) : undefined);
+  const attack = $derived(!busy && node.kind === "attackers" ? attackOption(puzzle, node, selected as number[], to) : undefined);
   const noAttack = $derived(!busy && node.kind === "attackers" ? attackOption(puzzle, node, []) : undefined);
   const others = $derived(!busy && node.kind === "priority" ? otherOptions(puzzle, node) : []);
   // A choice the board can show is answered by clicking cards and life circles; any other keeps the panel's list.
@@ -295,7 +314,10 @@
     if (busy) return;
     if (node.kind === "attackers")
       return seat === "expert" && isCreature(c)
-        ? () => (picked = { at: here, menu: null, ids: selected.includes(c.id) ? selected.filter((id) => id !== c.id) : [...selected, c.id] })
+        ? () => {
+            if (selected.includes(c.id)) aim(c.id);
+            picked = { at: here, menu: null, ids: selected.includes(c.id) ? selected.filter((id) => id !== c.id) : [...selected, c.id] };
+          }
         : undefined;
     if (board) return sel.has(c.id) ? () => choosePick(group) : undefined;
     const options = cardOptions(puzzle, node, c.id);
@@ -385,13 +407,22 @@
   // A card on an adventure is there always, castable or not (user, 2026-11-09: in a real puzzle a card on an adventure vanished when the mana ran
   // short, so it never read as a card you could cast); the view says it is on an adventure, so no option is needed.
   const offered = (c: ViewCard) => !busy && node.kind === "priority" && castOptions(puzzle, node, c.id).length > 0;
-  const beside = $derived(
-    (["exile", "graveyard", "library"] as const).flatMap((zone) =>
+  // A prepared creature's spell is cast from the creature, so the strip shows it as the spell's own card (named by the
+  // option's `face`, so its image is the spell's) while the creature stays on the battlefield; a creature in hand never has one.
+  const spells = $derived(
+    view.expert.battlefield.flatMap((c) => {
+      const face = c.prepared && offered(c) ? castOptions(puzzle, node, c.id).find((o) => o.label.face)?.label.face : undefined;
+      return face ? [{ c: { ...c, name: face, prepared: false, power: 0, toughness: 0 }, tag: "Prepared spell", via: c.name }] : [];
+    }),
+  );
+  const beside = $derived([
+    ...(["exile", "graveyard", "library"] as const).flatMap((zone) =>
       view.expert[zone]
         .filter((c) => c.on_adventure || offered(c))
-        .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}` })),
+        .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}`, via: undefined as string | undefined })),
     ),
-  );
+    ...spells,
+  ]);
   const exileTag = (c: ViewCard) =>
     c.on_adventure ? "on an adventure" : c.until_leaves != null ? `until ${cardName(view, c.until_leaves)} leaves` : undefined;
 
@@ -521,6 +552,7 @@
     onaim={(on) => (aimed = on ? { at: here, id: c.id } : null)}
     count={group.length}
     tag={extra.tag}
+    via={extra.via}
     inPlay={find(view, c.id)?.zone === "battlefield"}
     {compact}
     selected={n > 0}
@@ -534,13 +566,25 @@
 {/snippet}
 
 <!-- A host on top with its Auras and Equipment tucked under it, each showing its bottom strip below the host. -->
-{#snippet host(seat: Seat, c: ViewCard, role: "" | "attacking" | "blocker" = "")}
+{#snippet host(seat: Seat, c: ViewCard, role: "" | "attacking" | "blocker" = "", at?: number)}
   {@const attached = attachedTo(seat, c.id)}
+  {@const who = alikeName(c)}
   <div class="host {role}" style:--k={attached.length}>
     {#each attached.toReversed() as a, i (a.id)}
       <div class="attachment" style:--j={attached.length - i}>{@render card(seat, a)}</div>
     {/each}
     <div class="top">{@render card(seat, c)}</div>
+    {#if targets.length && seat === "expert" && attackable.has(cardText(puzzle, view, c.id))}
+      <!-- Hangs below the card without taking room in the row, so choosing a target never resizes the board. It stays clear of
+           the card's bottom edge, where the artist and copyright line are. -->
+      <div class="aim" data-aim={c.id} role="group" aria-label="{who} attacks">
+        {#each [undefined, ...targets] as w}
+          <button type="button" class="aim-pick" aria-label="{who} attacks {w === undefined ? "the opponent" : defenderName(view, w, planeswalkers(view))}" aria-pressed={to[c.id] === w} onclick={() => aim(c.id, w)}>{w === undefined ? "→ Opponent" : `→ ${defenderName(view, w, planeswalkers(view))}`}</button>
+        {/each}
+      </div>
+    {:else if at !== undefined}
+      <div class="aim fixed" data-at={at}>→ {find(view, at) ? defenderName(view, at, planeswalkers(view)) : "a planeswalker"}</div>
+    {/if}
   </div>
 {/snippet}
 
@@ -616,7 +660,7 @@
             <div class="fight" style:--span={f.span}>
               {#each [f.attacker, ...f.blockers] as id (id)}
                 {@const x = byId(id)}
-                {#if x && x.s === seat}{@render host(seat, x.c, id === f.attacker ? "attacking" : "blocker")}{/if}
+                {#if x && x.s === seat}{@render host(seat, x.c, id === f.attacker ? "attacking" : "blocker", id === f.attacker ? f.at : undefined)}{/if}
               {/each}
             </div>
           {/each}
@@ -632,8 +676,8 @@
           {#each p.hand as c, i (c.id)}
             <div class="fan" style:--o={i - (n - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
           {/each}
-          {#each beside as { c, tag }, i (c.id)}
-            <div class="fan apart" style:--o={p.hand.length + i - (n - 1) / 2}>{@render card(seat, c, { hand: true, tag })}</div>
+          {#each beside as { c, tag, via }, i (c.id)}
+            <div class="fan apart" style:--o={p.hand.length + i - (n - 1) / 2}>{@render card(seat, c, { hand: true, tag, via })}</div>
           {/each}
         </div>
       </div>
@@ -735,7 +779,7 @@
         {@render counts("opponent")}
         <div class="lane-stack" aria-label="The stack">
         {#each view.stack as item}
-          {@const img = imageFor(puzzle, { id: -1, name: item.name })}
+          {@const img = imageFor(puzzle, { id: -1, name: item.name }, stackHost(puzzle, view, item.name))}
           {@const label = item.targets.length ? `→ ${item.targets.map((t) => cardName(view, t).replace(/^(your|the opponent's) /, "")).join(", ")}` : ""}
           {@const kind = stackKind(item)}
           <div class="lane-item">
@@ -759,7 +803,7 @@
           <div class="stack" aria-label="The stack">
             <div class="stack-cards" style:--n={view.stack.length - 1}>
               {#each view.stack as item, i}
-                {@const img = imageFor(puzzle, { id: -1, name: item.name })}
+                {@const img = imageFor(puzzle, { id: -1, name: item.name }, stackHost(puzzle, view, item.name))}
                 <div class="stack-card" data-name={item.name} style:--d={i}>
                   {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
                 </div>
@@ -1321,6 +1365,42 @@
   .top {
     position: relative;
     z-index: 1;
+  }
+  /* The target chip hangs under its attacker (a fight's, or one just selected), so no row keeps room for it. */
+  .aim {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    z-index: 3;
+    display: flex;
+    translate: -50% 2px;
+    white-space: nowrap;
+    border: 1px solid var(--hint-line);
+    border-radius: var(--radius-pill);
+    background: var(--hint-bg);
+    color: var(--hint-ink);
+    font-size: var(--text-badge);
+    overflow: hidden;
+  }
+  .aim-pick {
+    all: unset;
+    display: flex;
+    align-items: center;
+    min-height: calc(var(--space-5) + var(--space-3));
+    cursor: pointer;
+    padding: 0 var(--space-2);
+  }
+  .aim-pick:focus-visible {
+    outline: 2px solid var(--board-focus);
+    outline-offset: -2px;
+  }
+  .aim-pick[aria-pressed="true"] {
+    background: var(--atk);
+    color: var(--attack-ink);
+    font-weight: 600;
+  }
+  .aim.fixed {
+    padding: 0 var(--space-2);
   }
   .attachment {
     position: absolute;

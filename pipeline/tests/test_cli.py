@@ -23,7 +23,7 @@ from wtp import cli, forge, paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
 from wtp.forge import ForgeHelper, HelperError, TooSlow
-from wtp.history import Held, Rebuilt
+from wtp.history import PICKED, Held, Rebuilt
 from wtp.lines import Verdict
 from wtp.matching import EndState, Outcome
 from wtp.puzzle import build_puzzle
@@ -139,7 +139,7 @@ def stub_run(monkeypatch, line=None, verified: dict | Exception = PINNED_GRAPH, 
             return rebuilt(sum(1 for c in log if c[0] == "rebuild"), turns)
         return {n: Rebuilt(None, rebuilt_position(), 1, 5, 40) for n in turns}
 
-    def fake_line(helper, position, rec, lk, seed, max_nodes, settle=None):
+    def fake_line(helper, position, rec, lk, seed, max_nodes, settle=None, **_):
         log.append(("line", position["turn"], rec.lands, seed, max_nodes))
         if line:
             return line(sum(1 for c in log if c[0] == "line"))
@@ -159,7 +159,7 @@ def stub_run(monkeypatch, line=None, verified: dict | Exception = PINNED_GRAPH, 
     monkeypatch.setattr("wtp.cli.rebuild_game", fake_rebuild)
     monkeypatch.setattr("wtp.cli.expert_line", fake_line)
     monkeypatch.setattr("wtp.cli.build_graph", fake_build)
-    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a: Held(None, (), "ungraded:several"))
+    monkeypatch.setattr("wtp.cli.settle_mana", lambda *a, **k: Held(None, (), "ungraded:several"))
     return log
 
 
@@ -183,7 +183,7 @@ def test_expert_lines_samples_simple_candidates_deterministically(tmp_path, monk
         "nodes", "root_options", "seconds", "gaps", "histories", "history_turns", "history_steps",
         "uncompared", "history_kills", "trigger_pruned", "detail", "differs", "kills",
         "held_up", "held_unpriced", "held_detail", "history_detail", "timing",
-        "timing_conflicts", "order_narrowed",
+        "timing_conflicts", "order_narrowed", "choice_overrides", "color_given",
     }  # fmt: skip
     assert (r["reason"], r["seed"], r["path"], r["nodes"], r["root_options"]) == (
         "pinned", 5, [0, 1], 3, 2,
@@ -240,10 +240,10 @@ def test_expert_lines_rows_carry_detail_differs_and_kills(tmp_path, monkeypatch)
     monkeypatch.setattr("wtp.cli.settle_outcomes", lambda *a: (END, KILLS))
     verdicts = iter([settled, plain])
 
-    def line(helper, position, rec, lk, seed, max_nodes, settle):
+    def line(helper, position, rec, lk, seed, max_nodes, settle, **_):
         v = next(verdicts)
         if v is settled:
-            settle(frozenset({END}))
+            settle(position, frozenset({END}))
         return v
 
     monkeypatch.setattr("wtp.cli.expert_line", line)
@@ -262,8 +262,8 @@ def test_later_turns_pin_is_rechecked_on_a_fresh_helper(tmp_path, monkeypatch):
         log.append(("settle", n, position["turn"], outcomes, seed, max_steps))
         return next(answers)
 
-    def line(helper, position, rec, lk, seed, max_nodes, settle):
-        outcome, kills = settle(frozenset({END}))
+    def line(helper, position, rec, lk, seed, max_nodes, settle, **_):
+        outcome, kills = settle(position, frozenset({END}))
         return Verdict("pinned", outcome, (0,), {}, 1, 1, PINNED_GRAPH, (), False, "later_turns",
                        (), kills)  # fmt: skip
 
@@ -300,9 +300,12 @@ def test_rows_keep_the_history_detail_apart_from_the_verdicts(tmp_path, monkeypa
     ] * 2
 
 
-def test_a_history_settled_by_later_turns_is_rebuilt_on_a_fresh_helper(tmp_path, monkeypatch):
+@pytest.mark.parametrize("detail", ["later_turns", PICKED])
+def test_a_history_settled_by_later_turns_is_rebuilt_on_a_fresh_helper(
+    tmp_path, monkeypatch, detail
+):
     data = expert_lines_data(tmp_path, games=1)
-    settled = Rebuilt(None, rebuilt_position(), 1, 5, 40, ("counters",), (), "later_turns")
+    settled = Rebuilt(None, rebuilt_position(), 1, 5, 40, ("counters",), (), detail)
     moved = replace(settled, position=rebuilt_position() | {"turn": 7})
     answers = iter([settled, moved])
     log = stub_run(monkeypatch, rebuilt=lambda k, turns: {n: next(answers) for n in turns})
@@ -317,6 +320,20 @@ def test_a_history_settled_by_later_turns_is_rebuilt_on_a_fresh_helper(tmp_path,
     log = stub_run(monkeypatch)
     run_expert_lines(data, "--simple-only")
     assert len([e for e in log if e[0] == "rebuild"]) == 1
+
+
+def test_a_picked_history_hides_its_graveyard_counts(tmp_path, monkeypatch):
+    data = expert_lines_data(tmp_path, games=1)
+    position = rebuilt_position(hand=("Threshold Bird",), graveyard=(None,))
+    for detail, reason in (("later_turns", "pinned"), (PICKED, "hidden_zone")):
+        stub_run(
+            monkeypatch,
+            rebuilt=lambda k, turns, d=detail: {
+                n: Rebuilt(None, position, 1, 5, 40, detail=d) for n in turns
+            },  # fmt: skip
+        )
+        (row,), _ = run_expert_lines(data, "--simple-only")
+        assert row["reason"] == reason
 
 
 HELD = Held(("Magnificent End",), ("Gut Shot",), "proven")
@@ -803,7 +820,7 @@ def test_the_turn_that_ran_out_keeps_its_time_and_the_rest_are_marked_skipped(
     data = build_data_dir(tmp_path, [qualifying_row(**DECK)])
     cands = [{"game_key": "d1:1:1", "turn": n, "rebuild_notes": []} for n in (3, 4, 5)]
     write_candidates(data, cands)
-    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a: ())
+    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a, **k: ())
     monkeypatch.setattr("wtp.cli.recorded_turn", lambda *a: SimpleNamespace(lands=()))
 
     def line(k: int) -> Verdict:
@@ -823,7 +840,7 @@ def test_the_rest_of_a_too_slow_game_is_skipped(tmp_path, monkeypatch):
     cands = [{"game_key": "d1:1:1", "turn": n, "rebuild_notes": []} for n in (3, 4, 5)]
     write_candidates(data, cands)
     # The synthetic record has no turns 4 and 5; the position and record checks aren't under test.
-    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a: ())
+    monkeypatch.setattr("wtp.cli.rebuilt_gaps", lambda *a, **k: ())
     monkeypatch.setattr("wtp.cli.recorded_turn", lambda *a: SimpleNamespace(lands=()))
     log = stub_run(monkeypatch)
     run_expert_lines(data)
@@ -1241,8 +1258,8 @@ def test_counter_fallback_pin_is_rechecked(tmp_path, monkeypatch):
         log.append(("settle", n))
         return next(answers)
 
-    def line(helper, position, rec, lk, seed, max_nodes, settle):
-        outcome, kills = settle(frozenset({END}))
+    def line(helper, position, rec, lk, seed, max_nodes, settle, **_):
+        outcome, kills = settle(position, frozenset({END}))
         return Verdict("pinned", outcome, (0,), {}, 1, 1, PINNED_GRAPH, (), False,
                        "counter_fallback:several", (), kills)  # fmt: skip
 
@@ -1258,3 +1275,70 @@ def test_puzzles_ask_the_helper_for_steps(tmp_path, monkeypatch):
     builds: list = []
     puzzle_run(monkeypatch, tmp_path, puzzle_rows("g1"), builds=builds)
     assert builds[0][1]["steps"] is True
+
+
+GIVEN = [{"card": 60, "color": "Green", "recorded": False}]
+CHOICE = {"color": "Green"}
+
+
+def test_a_given_color_reaches_the_row_and_the_check(tmp_path, monkeypatch):
+    # The color's own start, the override and `color_given` come from the verdict; the fresh-helper
+    # check asks for the same graph, so it carries the override too.
+    data = expert_lines_data(tmp_path, games=1)
+    stub_run(monkeypatch)
+    green = rebuilt_position() | {"color": "Green"}
+
+    def line(helper, position, rec, lk, seed, max_nodes, settle=None, **_):
+        return Verdict("pinned", END, (0, 1), {}, 3, 2, PINNED_GRAPH, color_given=tuple(GIVEN),
+                       choice_overrides=CHOICE, position=green)  # fmt: skip
+
+    asked = []
+
+    def build(position, seed, max_nodes, **kw):
+        asked.append((position, kw["choice_overrides"]))
+        return {k: v for k, v in PINNED_GRAPH.items() if k not in ("id", "ok")}
+
+    monkeypatch.setattr("wtp.cli.expert_line", line)
+    monkeypatch.setattr("wtp.cli.build_graph", build)
+    priced = []
+    monkeypatch.setattr(
+        "wtp.cli.settle_mana",
+        lambda *a, **k: (priced.append(k), Held(None, (), "ungraded:several"))[1],
+    )
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert priced == [{"choice": CHOICE}]
+    assert row["reason"] == "pinned"
+    assert (row["position"], row["color_given"], row["choice_overrides"]) == (green, GIVEN, CHOICE)
+    assert asked == [(green, CHOICE)]
+
+
+def test_puzzles_carry_the_given_color_and_its_override(tmp_path, monkeypatch):
+    builds: list = []
+    row = synthetic_row() | {"color_given": GIVEN, "choice_overrides": CHOICE}
+    _, out = puzzle_run(monkeypatch, tmp_path, [row], builds=builds)
+    assert json.loads((out / "TST-001.json").read_text())["color_given"] == GIVEN
+    assert builds[0][1]["choice_overrides"] == CHOICE
+    # A file from before the color was given reads as none.
+    (tmp_path / "old").mkdir()
+    _, out = puzzle_run(monkeypatch, tmp_path / "old", [synthetic_row()], builds=builds)
+    assert json.loads((out / "TST-001.json").read_text())["color_given"] == []
+    assert builds[1][1]["choice_overrides"] is None
+
+
+def test_held_up_passes_the_color_override(tmp_path, monkeypatch):
+    replies = {(0, 0): ok([]), (2,): ok([], fp="f3")}
+    held_run(monkeypatch, tmp_path, replies, [synthetic_row() | {"choice_overrides": CHOICE}])
+    assert [f.get("choice_overrides") for _, f in HeldHelper.requests] == [CHOICE, CHOICE]
+
+
+def test_attack_at_reaches_the_row_only_when_the_record_leaves_two_maps(tmp_path, monkeypatch):
+    maps = ({"5": 9, "6": "player"}, {"5": "player", "6": 9})
+    data = expert_lines_data(tmp_path, games=1)
+    stub_run(monkeypatch, line=lambda k: Verdict("pinned", END, (0, 1), {}, 3, 2, PINNED_GRAPH,
+                                                 attack_at=maps))  # fmt: skip
+    (row,), _ = run_expert_lines(data, "--simple-only")
+    assert row["attack_at"] == [dict(m) for m in maps]
+    plain = expert_lines_data(tmp_path / "plain", games=1)
+    stub_run(monkeypatch)
+    (row,), _ = run_expert_lines(plain, "--simple-only")
+    assert "attack_at" not in row  # every other row stays byte-identical

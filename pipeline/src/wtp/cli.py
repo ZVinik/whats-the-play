@@ -38,7 +38,16 @@ from wtp.forge import (
     without_envelope,
 )
 from wtp.grade import Grade, grade_puzzle, with_grade
-from wtp.history import Held, Rebuilt, _play_text, rebuild_game, settle_mana, settle_outcomes
+from wtp.history import (
+    PICKED,
+    Held,
+    Rebuilt,
+    _play_text,
+    deck_cards,
+    rebuild_game,
+    settle_mana,
+    settle_outcomes,
+)
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb
@@ -128,7 +137,14 @@ def _forge_coverage(args: argparse.Namespace) -> int:
 def _blank_row(key: str, n: int, seed: int) -> dict:
     """An expert-lines row for a turn that never reached Forge; the caller adds the reason."""
     row = {"game_key": key, "turn": n, "seed": seed, "position": None, "block_overrides": {}}
-    row |= {"gaps": [], "histories": 0, "history_turns": 0, "history_steps": 0}
+    row |= {
+        "choice_overrides": {},
+        "color_given": [],
+        "gaps": [],
+        "histories": 0,
+        "history_turns": 0,
+        "history_steps": 0,
+    }
     row |= {
         "history_kills": [],
         "trigger_pruned": False,
@@ -163,23 +179,30 @@ def _expert_turn(
         return row | {"reason": r.reason, "detail": r.detail, "differs": list(r.differs or ())}
     position = r.position
     # The position is kept even when a gap rejects it, so a reject can be opened and looked at.
-    gaps = rebuilt_gaps(game, n, position, lk)
+    gaps = rebuilt_gaps(game, n, position, lk, picked=r.detail == PICKED)
     row |= {"position": position, "gaps": list(gaps)}
     if gaps:
         return row | {"reason": gaps[0]}
-    settled: list[tuple[frozenset, tuple]] = []
+    settled: list[tuple[dict, frozenset, tuple]] = []
+    # The stubs of the fresh-helper checks ask for the color only when one was fixed.
+    asked = lambda c: {"choice": c} if c else {}  # noqa: E731
 
-    def settle(outcomes: frozenset) -> tuple:
-        result = settle_outcomes(helper, game, n, position, outcomes, lk, args.seed, args.max_steps)
-        settled.append((outcomes, result))
+    def settle(at: dict, outcomes: frozenset, choice: dict | None = None) -> tuple:
+        result = settle_outcomes(
+            helper, game, n, at, outcomes, lk, args.seed, args.max_steps, **asked(choice)
+        )
+        settled.append((at, outcomes, result))
         return result
 
     try:
         v = expert_line(
-            helper, position, recorded_turn(game, n, lk), lk, args.seed, args.max_nodes, settle
-        )
+            helper, position, recorded_turn(game, n, lk), lk, args.seed, args.max_nodes, settle,
+            color_roots=r.color_roots, deck=deck_cards(game, lk),
+        )  # fmt: skip
     except HelperError as e:
         return row | {"reason": e.code}
+    # A Room in play pins the start of the color whose line fit; the checks below replay from it.
+    position = v.position or position
     reason = v.reason
     if reason == "pinned":
         # The long-lived helper has played many games; a puzzle must replay from a cold start.
@@ -190,6 +213,7 @@ def _expert_turn(
                 args.seed,
                 args.max_nodes,
                 block_overrides=v.block_overrides or None,
+                choice_overrides=v.choice_overrides or None,
                 verify=False,
                 helper_factory=ForgeHelper,
             )
@@ -200,22 +224,28 @@ def _expert_turn(
             ):
                 # A settled turn, or a counter fallback after a `several`, rests on replay-mode
                 # replays too, which the graph check above doesn't cover.
-                ((outcomes, result),) = settled
+                _, outcomes, result = next(s for s in reversed(settled) if s[0] is position)
                 with ForgeHelper() as fresh:
                     args_ = (fresh, game, n, position, outcomes, lk, args.seed, args.max_steps)
-                    reason = "pinned" if settle_outcomes(*args_) == result else "nondeterministic"
-            if reason == "pinned" and r.detail == "later_turns":
-                # The rebuild settled the history by replaying later turns, which the checks above
-                # don't cover.
+                    redone = settle_outcomes(*args_, **asked(v.choice_overrides))
+                    reason = "pinned" if redone == result else "nondeterministic"
+            if reason == "pinned" and r.detail in ("later_turns", PICKED):
+                # The rebuild settled the history (or the pick among placements) by replaying
+                # later turns, which the checks above don't cover.
                 with ForgeHelper() as fresh:
                     again_ = rebuild_game(fresh, game, [n], lk, args.seed, args.max_steps)[n]
-                if (again_.reason, again_.position) != (r.reason, r.position):
+                if (again_.reason, again_.position, again_.color_roots) != (
+                    r.reason,
+                    r.position,
+                    r.color_roots,
+                ):
                     reason = "nondeterministic"
             if reason == "pinned" and (pinned := v.outcome):
                 try:
                     mana = settle_mana(
-                        helper, game, n, position, pinned, lk, args.seed, args.max_steps
-                    )
+                        helper, game, n, position, pinned, lk, args.seed, args.max_steps,
+                        **asked(v.choice_overrides),
+                    )  # fmt: skip
                 except HelperError as e:
                     # The game's long-lived helper died, so `_play_game` must see a bare
                     # `helper_died` to restart it; the fresh-helper checks keep `verify:`.
@@ -231,12 +261,16 @@ def _expert_turn(
                     # determined set goes unnoticed.
                     with ForgeHelper() as fresh:
                         args_ = (fresh, game, n, position, pinned, lk, args.seed, args.max_steps)
-                        reason = "pinned" if settle_mana(*args_) == mana else "nondeterministic"
+                        redone = settle_mana(*args_, **asked(v.choice_overrides))
+                        reason = "pinned" if redone == mana else "nondeterministic"
         except HelperError as e:
             reason = f"verify:{e.code}"
     return row | {
         "reason": reason,
+        "position": position,
         "block_overrides": v.block_overrides,
+        "choice_overrides": v.choice_overrides,
+        "color_given": list(v.color_given),
         "end": asdict(v.outcome) if v.outcome else None,
         "path": list(v.path),
         "uncompared": list(v.uncompared),
@@ -252,6 +286,7 @@ def _expert_turn(
         "held_detail": v.held_detail,
         "nodes": v.nodes,
         "root_options": v.root_options,
+        **({"attack_at": list(v.attack_at)} if v.attack_at else {}),
     }
 
 
@@ -520,12 +555,14 @@ def _price_ends(helper, row: dict, graph: dict) -> dict[int, tuple[list[str], li
     """The plays held up at each end node, or None where the helper's answer can't be trusted.
     A dead helper propagates: the caller skips the puzzle rather than ship it half priced."""
     ov = row["block_overrides"] or None
+    choice = row.get("choice_overrides") or None
     held: dict[int, tuple[list[str], list[str]] | None] = {}
     for end in (n for n in graph["nodes"] if n["kind"] == "end"):
         try:
             r = helper.request(
                 "step", position=row["position"], seed=row["seed"], path=end["path"],
                 held_up=True, **({"block_overrides": ov} if ov else {}),
+                **({"choice_overrides": choice} if choice else {}),
             )  # fmt: skip
         except HelperError as e:
             if e.code == "helper_died":
@@ -571,6 +608,7 @@ def _puzzles(args: argparse.Namespace) -> int:
                 row["seed"],
                 args.max_nodes,
                 block_overrides=row["block_overrides"] or None,
+                choice_overrides=row.get("choice_overrides") or None,
                 verify=False,
                 steps=True,  # the site plays each edge's events; expert-lines never needs them
                 helper_factory=ForgeHelper,

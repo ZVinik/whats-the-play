@@ -1,6 +1,6 @@
 import { entries, events } from "./events";
 import type { Label, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
-import { SEATS, ZONES, cardKey, cardName, cardText, describe, describeKey, find, isCreature, phaseStep, possessive, slotList, slotOf, SLOT_TEXT, top, type Seat } from "./text";
+import { SEATS, ZONES, cap, cardKey, cardName, cardText, defenderName, describe, describeKey, find, hasAt, isCreature, phaseStep, planeswalkers, possessive, slotList, slotOf, SLOT_TEXT, top, type Seat } from "./text";
 import { applyStep, nodesOf } from "./walk";
 
 export type Decision = {
@@ -15,6 +15,9 @@ export type Decision = {
   outcome?: string; // set for decisions graded by outcome only (damage, trigger order)
   guessed?: string[]; // choices over cards the real game didn't show: displayed, never compared
   ungraded?: "guessed" | "uncompared"; // uncompared: a choice the real game never recorded, whichever side made it
+  defenders?: string; // an attack at a node that offers a planeswalker: who each attacker attacked, as sorted "attacker>defender" cardKeys
+  accepted?: string[]; // the `defenders` that count as the same attack: the expert's attack_at maps, or its own alone
+  atNote?: string; // the expert's attack only: what the Reveal says about its defenders
   board?: string[]; // an attack's: the sorted cardKeys of every creature able to attack, so rows compare only on the same board
   inert?: boolean; // a trigger order whose options order the same triggers: nothing to score
   fits?: string[]; // the expert's cast or activation only: the timing slots it fits on any line that fits the game record
@@ -33,7 +36,7 @@ export type Row = {
 // Mirrors the pipeline's lines.label_ids, so a guessed card is judged here by the rule that fills `uncompared`.
 const ID_FIELDS = ["card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "order"];
 
-function labelIds(label: Label): Set<number> {
+export function labelIds(label: Label): Set<number> {
   const l = label as Record<string, any>;
   const ids = new Set<number>();
   const walk = (v: unknown): void => {
@@ -42,10 +45,10 @@ function labelIds(label: Label): Set<number> {
     else if (v && typeof v === "object") walk((v as { card?: unknown }).card);
   };
   ID_FIELDS.forEach((k) => walk(l[k]));
-  for (const k of ["assign", "blocks"])
+  for (const k of ["assign", "blocks", "at"])
     for (const [key, v] of Object.entries(l[k] ?? {})) {
       if (/^\d+$/.test(key)) ids.add(Number(key));
-      if (k === "blocks") walk(v);
+      if (k !== "assign") walk(v);
     }
   return ids;
 }
@@ -79,6 +82,47 @@ const KIND = { cast: "cast", play_land: "land", activate: "activate" } as const;
 // Payment is never graded. A `cost` node is a typed sacrifice: payment only when it takes a Treasure (ruled, 2026-11-02:
 // Food gains life rather than making mana, so it is a real choice). Named as view_name does: Forge calls it "Treasure Token".
 const isTreasure = (c?: ViewCard) => !!c && (c.token ? (c.name ?? "").replace(/ Token$/, "") : c.name) === "Treasure";
+
+const OPPONENT = "the opponent";
+const OPEN_BLOCKS = "The blocks shown are the ones the opponent made against the real attack.";
+
+// An attack's defenders as one comparable string. Attackers and planeswalkers go by cardKey (never ID), so a Bear swapped
+// with an identical Bear between two defenders is the same attack, and two Jaces differ by loyalty.
+const defenderKey = (v: View, pairs: [string, number | "player"][]) =>
+  pairs.map(([a, d]) => `${cardName(v, Number(a))}>${d === "player" ? OPPONENT : cardKey(v, d)}`).sort().join("\n");
+
+const NUMBER = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const joinOr = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} or ${xs.at(-1)}` : xs[0]);
+
+// The Reveal's words on the expert's defenders (user-approved, docs/mockups/attack-targets.html): a defender the record fixes is
+// stated; one it leaves open says so; identical creatures at different defenders are either's. The record can't support
+// loyalty math, so planeswalkers go by bare name.
+function defenderNote(p: Puzzle, v: View, ids: number[], at: Record<string, number>, maps: Record<string, number | "player">[]): string {
+  const peers = planeswalkers(v);
+  const who = (w: number | "player") => (w === "player" ? OPPONENT : defenderName(v, w, peers, false));
+  const name = (id: number) => cardName(v, id, true);
+  const sentences: string[] = [];
+  const paired = new Set<number>();
+  for (const group of [...new Set(ids.map((id) => cardText(p, v, id)))].map((t) => ids.filter((id) => cardText(p, v, id) === t))) {
+    const mine: (number | "player")[] = group.map((id) => at[id] ?? "player");
+    if (group.length < 2 || new Set(mine).size < 2) continue;
+    group.forEach((id) => paired.add(id));
+    for (const w of [...new Set(mine)].flatMap((x) => (x === "player" ? [] : [x]))) {
+      const k = mine.filter((x) => x === w).length;
+      sentences.push(`${cap(NUMBER[k] ?? String(k))} of your ${NUMBER[group.length] ?? group.length} copies of ${name(group[0])} attacked ${who(w)} (either counts)`);
+    }
+  }
+  let open = false;
+  const pinned = new Map<number, number[]>();
+  for (const id of ids.filter((id) => !paired.has(id))) {
+    const options = [...new Set(maps.map((m) => m[id] ?? "player"))].sort((a, b) => Number(a === "player") - Number(b === "player"));
+    if (options.length > 1) (open = true) && sentences.push(`17Lands doesn't record whether ${name(id)} attacked ${joinOr(options.map(who))}, so either counts`);
+    else if (at[id] !== undefined) pinned.set(at[id], [...(pinned.get(at[id]) ?? []), id]);
+  }
+  for (const [w, xs] of pinned) sentences.unshift(`The expert attacked ${who(w)} with ${xs.map(name).join(", ")}`);
+  if (open) sentences.push(OPEN_BLOCKS);
+  return sentences.join(". ");
+}
 
 // A choice node is named by its kind and source, plus how many like it came before (a cast's counter target and its
 // player target are both "targets"). The expert's uncompared choices name the same choices on the user's path, so the
@@ -185,6 +229,21 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
       // A guessed counter target would make every attack after it look like a different board.
       const plusOnes = !p.guessed?.includes("counter_target");
       d.board = [...new Set(n.options.flatMap((o) => o.label.attackers ?? []))].map((id) => cardKey(v, id, plusOnes)).sort();
+      if (ids.length && hasAt(n)) {
+        const at = label.at ?? {};
+        const peers = planeswalkers(v);
+        const own = ids.map((id): [string, number | "player"] => [String(id), at[id] ?? "player"]);
+        d.defenders = defenderKey(v, own);
+        // Only the expert's attack has recorded alternatives (docs/puzzle-format.md): a solver's own must match one.
+        const maps = path === p.expert_path && p.attack_at ? p.attack_at : [Object.fromEntries(own)];
+        d.accepted = maps.map((m) => defenderKey(v, Object.entries(m)));
+        if (path === p.expert_path) d.atNote = defenderNote(p, v, ids, at, maps);
+        const left = (id: number) => [...new Set(maps.map((m) => m[id] ?? "player"))].sort((a, b) => Number(a === "player") - Number(b === "player"));
+        const who = (w: number | "player") => (w === "player" ? OPPONENT : defenderName(v, w, peers));
+        const at2 = (id: number, text: string) => (left(id).length > 1 ? `${text} (→ ${joinOr(left(id).map(who))}, not recorded)` : at[id] ? `${text} → ${who(at[id])}` : text);
+        shown = ids.map((id, i) => at2(id, shown[i]));
+        told = ids.map((id) => at2(id, cardName(v, id, true))).sort();
+      }
     }
     if (guess) (d.guessed ??= []).push(...shown);
     else [d.details.push(...details), d.shown.push(...shown), d.told.push(...told)];
@@ -201,8 +260,15 @@ const onlyNote = (who: string, d: Decision) => `${who}: ${VERB[d.kind] ?? ""}${d
 const sameKind = (a: Decision, b: Decision) => a.kind === b.kind && a.name === b.name;
 // A different land drop is one row: the land played is the whole decision, so names needn't match.
 const sameLand = (a: Decision, b: Decision) => a.kind === "land" && b.kind === "land";
+// An attack's defenders count when one side's accepted maps hold the other's own. A side with no defenders (its node offered
+// no planeswalker) attacked the opponent with all of them.
+const sameDefenders = (a: Decision, b: Decision) => {
+  if (!a.defenders && !b.defenders) return true;
+  const own = (d: Decision) => d.defenders ?? d.details.map((x) => `${x}>${OPPONENT}`).sort().join("\n");
+  return (a.accepted ?? [own(a)]).includes(own(b)) || (b.accepted ?? [own(b)]).includes(own(a));
+};
 const equal = (a: Decision, b: Decision) =>
-  sameKind(a, b) && a.outcome === b.outcome && JSON.stringify(a.details) === JSON.stringify(b.details);
+  sameKind(a, b) && a.outcome === b.outcome && JSON.stringify(a.details) === JSON.stringify(b.details) && sameDefenders(a, b);
 const equalInSlot = (a: Decision, b: Decision) => equal(a, b) && slotOf(a.phase) === slotOf(b.phase);
 
 const bothUncompared = (a: Decision, b: Decision) => a.ungraded === "uncompared" && b.ungraded === "uncompared" && a.name === b.name;
@@ -341,6 +407,11 @@ export function compare(p: Puzzle, userPath: number[]) {
       why = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? unrecorded(you, expert) : "";
       note = why || (status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`);
       if (you.kind === "land" && status === "different") note = `Expert: ${landName(expert)}; you: ${landName(you)}`;
+      // A defender the record leaves open is said on every row; one it pins is said where the expert's own text doesn't already.
+      if (expert.atNote && (status === "same" || (status === "different" && expert.accepted!.length > 1))) {
+        note = status === "same" ? expert.atNote : `${note}. ${expert.atNote}`;
+        why = expert.atNote;
+      }
       if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) why = note = "Either is reasonable: these are alike";
       const timing = status === "ungraded" ? { note: "" } : timingNote(p, you, expert);
       if (timing.outside) status = "different";

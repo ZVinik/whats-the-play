@@ -188,6 +188,7 @@ def build_graph(
     seed: int,
     max_nodes: int = 5000,
     block_overrides: dict[str, Any] | None = None,
+    choice_overrides: dict[str, Any] | None = None,
     verify: bool = True,
     steps: bool = False,
     helper_factory: Callable[[], ForgeHelper] = ForgeHelper,
@@ -198,6 +199,8 @@ def build_graph(
         fields["steps"] = True
     if block_overrides is not None:
         fields["block_overrides"] = block_overrides
+    if choice_overrides is not None:
+        fields["choice_overrides"] = choice_overrides
 
     def run() -> dict[str, Any]:
         with helper_factory() as helper:

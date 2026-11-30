@@ -869,3 +869,50 @@ def test_a_cast_made_in_response_keeps_its_choices_under_the_item_it_answered():
         _end(9),
     ]
     assert _uncompared(_puzzle(nodes, expert_path=[0, 0]), [1]) == {1}
+
+
+PLANESWALKER = "an attack that could go at a planeswalker"
+
+
+def _jace_graph(attacker, theirs=(), at=("Bear",)):
+    """Root: no attack, an attack at the player, an attack at Jace (card 30)."""
+    jace = _card(30, "Jace", counters={"LOYALTY": 3})
+    view = _view(mine=[attacker], theirs=[jace, *theirs])
+    options = [(ATTACK(), 1), (ATTACK(20), 2), ({**ATTACK(20), "at": {"20": 30}}, 3)]
+    return _puzzle([_node(0, "attackers", options, view), _end(1), _end(2), _end(3)])
+
+
+def test_an_attack_at_a_planeswalker_is_its_own_plan():
+    g = _grade(_jace_graph(_bear()))
+    assert g.plans == 3 and PLANESWALKER in g.why
+    assert g.grade == grade_mod.BASE_GRADE + grade_mod.PLANESWALKER_WEIGHT
+
+
+def test_an_unrecorded_defender_adds_no_planeswalker_weight():
+    # attack_at: the record leaves the defender open, so the site accepts either (user, 2026-11-30).
+    puzzle = {**_jace_graph(_bear()), "attack_at": [{"20": "player"}, {"20": 30}]}
+    g = _grade(puzzle)
+    assert PLANESWALKER not in g.why and g.grade == 1
+
+
+def test_contested_and_racing_take_the_why_before_a_planeswalker():
+    ogre = _creature(31, "Ogre", "3", "3")
+    g = _grade(_jace_graph(_bear(), [ogre]))
+    assert CONTESTED in g.why and PLANESWALKER not in g.why
+    g = _grade(_jace_graph(_bear(), [_creature(31, "Ogre", "3", "3", tapped=True)]))
+    assert RACING in g.why and PLANESWALKER not in g.why
+
+
+def test_the_same_attackers_at_different_defenders_are_two_items():
+    puzzle = _jace_graph(_bear())
+    node = puzzle["nodes"][0]
+    items = [grade_mod._item(node, o, "planeswalker", _oracle()) for o in node["options"]]
+    assert items[0] is None and items[1] != items[2]
+    assert items[2] == ("attack", (("Bear", "Jace"),))
+
+
+def test_no_planeswalker_option_keeps_the_attack_item_and_kind():
+    puzzle = _attack_graph(_bear(), [])
+    node = puzzle["nodes"][0]
+    assert grade_mod._attack_kind(node, _oracle()) is None
+    assert grade_mod._item(node, node["options"][1], "racing", _oracle()) == ("attack", ("Bear",))

@@ -9,8 +9,8 @@ of that leaves exactly one outcome (spec, Puzzle selection 3). The pinned graph 
 recorded blocks only at the expert's own declaration: every other one gets the AI's, because the
 real opponent never faced those boards (the site labels them simulated)."""
 
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from wtp.filters import Lookups
@@ -22,11 +22,14 @@ from wtp.matching import (
     Recorded,
     blocks_consistent,
     card_names,
+    chosen_colors,
     match_lines,
     outcome_differs,
     path_plays,
     play_slots,
+    varying_colors,
 )
+from wtp.oracle import OracleCard, color_order
 
 # Each hypothesis is one more graph; past this many the turn costs more than it is likely worth.
 MAX_HYPOTHESES = 16
@@ -74,11 +77,25 @@ class Verdict:
     timing: tuple[tuple[int, tuple[str, ...]], ...] = ()
     timing_conflicts: tuple[int, ...] = ()
     order_narrowed: tuple[int, ...] = ()
+    # A land's "choose a color" is given, never graded: `color_given` lists each such land on the
+    # pinned board with the color the expert's line needs and whether the record settled it
+    # (exactly one color fit), else it is the most realistic of those that fit. For a land in
+    # play the start `position` is the color's own; for one played this turn `choice_overrides`
+    # names the color the graph, `blocks` and the verification must all be asked with.
+    position: dict | None = None
+    choice_overrides: dict = field(default_factory=dict)
+    color_given: tuple[dict, ...] = ()
+    # The defender maps that fit the record, `{attacker ID: planeswalker ID | "player"}` in the
+    # pinned graph's IDs, one per option of the attack node whose map some line on the pinned
+    # Outcome has; empty when the record leaves one map (17Lands records the attackers, not what
+    # they attacked).
+    attack_at: tuple[dict, ...] = ()
 
 
-# Decides between a turn's Outcomes from the turns after it: the settled Outcome or why not, and
-# the kills that decided it.
-Settle = Callable[[frozenset[Outcome]], tuple[Outcome | str, tuple[str, ...]]]
+# Decides between a turn's Outcomes from the turns after it, replaying from `position` (the color
+# roots' start that was tried) and, when a color was fixed, with it as `choice=`: the settled
+# Outcome or why not, and the kills that decided it.
+Settle = Callable[..., tuple[Outcome | str, tuple[str, ...]]]
 
 
 # Before the main phase the puzzle has no position to show; in these steps the helper stops only
@@ -103,11 +120,11 @@ def label_ids(label: dict) -> set[int]:
 
     for k in _ID_FIELDS:
         walk(label.get(k))
-    for k in ("assign", "blocks"):
+    for k in ("assign", "blocks", "at"):
         for key, v in label.get(k, {}).items():
             if key.isdigit():
                 ids.add(int(key))
-            if k == "blocks":
+            if k != "assign":  # `at` and `blocks` map an attacker to IDs
                 walk(v)
     return ids
 
@@ -130,7 +147,52 @@ def _uncompared(graph: dict, path: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(out)
 
 
-def _graph(helper: Helper, position: dict, seed: int, max_nodes: int, **overrides: Any) -> dict:
+def _xs(nodes: dict, root: int, line: Line) -> tuple[int, ...]:
+    """The X values the line announces, in order: the same X in another play order is no second X,
+    and a line that never announces one is none either."""
+    node, xs = nodes[root], []
+    for index in line.path:
+        taken = next(o for o in node["options"] if o["index"] == index)
+        if "x" in taken["label"]:
+            xs.append(taken["label"]["n"])
+        node = nodes[taken["child"]]
+    return tuple(xs)
+
+
+def _other_x_fits(graph: dict, line: Line, rec: Recorded, lk: Lookups) -> bool:
+    """Whether a different X also ends on the record with the line's Outcome. `match_lines` keeps
+    one line per Outcome, and an X that changes nothing the record shows (lands paid aren't
+    recorded) would otherwise pass for the expert's, so the chosen X is taken out and the graph
+    matched again. An X that changes the end board is a second Outcome, which already makes the
+    turn ambiguous."""
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    node = nodes[graph["root"]]
+    for index in line.path:
+        taken = next(o for o in node["options"] if o["index"] == index)
+        if "x" in taken["label"]:
+            rest = [
+                {**n, "options": [o for o in n["options"] if o is not taken]} if n is node else n
+                for n in graph["nodes"]
+            ]
+            m = match_lines({**graph, "nodes": rest}, rec, lk)
+            same = (o for o in m.lines if o.outcome == line.outcome)
+            mine = _xs(nodes, graph["root"], line)
+            if any(xs and xs != mine for o in same if (xs := _xs(nodes, graph["root"], o))):
+                return True
+        node = nodes[taken["child"]]
+    return False
+
+
+def _graph(
+    helper: Helper,
+    position: dict,
+    seed: int,
+    max_nodes: int,
+    choice: dict | None = None,
+    **overrides: Any,
+) -> dict:
+    if choice:
+        overrides["choice_overrides"] = choice
     return helper.request("graph", position=position, seed=seed, max_nodes=max_nodes, **overrides)
 
 
@@ -178,24 +240,83 @@ def _narrow(
     block_key: dict[tuple[int, ...], str],
     rec: Recorded,
     lk: Lookups,
+    choice: dict | None,
+    others: Iterable[tuple[Line, dict]] = (),
 ) -> tuple[dict, dict] | Verdict:
-    """Rebuild the graph with the recorded blocks at the pinned line's declaration only. Option
-    indices depend on the position alone and nothing before the checkpoint sees an override, so
-    the path survives; the match checks it anyway. `uncompared` may change, since a merged node's
-    view comes from the first path found."""
+    """Rebuild the graph with the recorded blocks at the pinned line's declaration only, and at
+    that of each `others` line (the first line of every other accepted defender map): a solver
+    who picks an equally correct defender still meets the recorded blocks. Option indices depend
+    on the position alone and nothing before the checkpoint sees an override, so the path
+    survives; the match checks it anyway. `uncompared` may change, since a merged node's view
+    comes from the first path found."""
     if not hyp:
         return graph, hyp
     key = block_key[line.checkpoint or ()]
     one = {key: hyp[key]}
+    for ln, h in others:
+        k = block_key[ln.checkpoint or ()]
+        one.setdefault(k, h[k])
     if hyp == one:
         return graph, hyp
-    g = _graph(helper, position, seed, max_nodes, block_overrides=one)
+    g = _graph(helper, position, seed, max_nodes, choice, block_overrides=one)
     if stop := _stopped(g):
         return stop
     kept = match_lines(g, rec, lk).lines
     if any(ln.path == line.path and ln.outcome == line.outcome for ln in kept):
         return g, one
     return _verdict("blocks_rebuild", g)
+
+
+def _attack_option(nodes: dict, graph: dict, path: tuple[int, ...]) -> tuple[dict, dict] | None:
+    """The attack node on `path` and the option the path takes there."""
+    node = nodes[graph["root"]]
+    for index in path:
+        o = next(o for o in node["options"] if o["index"] == index)
+        if "attackers" in o["label"]:
+            return node, o
+        node = nodes[o["child"]]
+    return None
+
+
+def _at_map(names: dict[int, str], label: dict) -> tuple:
+    """An attack as (attacker name, defender) pairs, the defender a planeswalker's ID or 0 for
+    the player: same-name attackers are interchangeable, so which goes where is no difference."""
+    at = label.get("at", {})
+    return tuple(sorted((names[a], at.get(str(a), 0)) for a in label["attackers"]))
+
+
+def _attack_maps(
+    found: list[tuple[Line, dict, dict]], outcomes: frozenset[Outcome], rec: Recorded
+) -> dict[tuple, tuple[Line, dict]]:
+    """Each defender map of the lines ending on `outcomes`, with the first line carrying it and
+    its overrides; callers put the pinned line first. Lines that differ in the map alone share an
+    Outcome (`match_lines` keeps them apart by checkpoint), so the record's fit is read off the
+    lines: no map is evidence on its own."""
+    maps: dict[tuple, tuple[Line, dict]] = {}
+    nodes: dict[int, dict] = {}
+    for ln, g, hyp in found if rec.attackers else ():
+        if ln.outcome in outcomes:
+            index = nodes.setdefault(id(g), {n["id"]: n for n in g["nodes"]})
+            if hit := _attack_option(index, g, ln.path):
+                maps.setdefault(_at_map(card_names(hit[0]["state"]), hit[1]["label"]), (ln, hyp))
+    return maps
+
+
+def _with_attack_at(v: Verdict, maps: dict[tuple, tuple[Line, dict]]) -> Verdict:
+    """`v` with each option of its attack node whose map fits the record, in that graph's IDs.
+    Counted at the node: a map whose line reached another attack node (a different earlier play)
+    has no option here, and one entry alone would tell the site the record left defenders open."""
+    if len(maps) < 2:
+        return v
+    nodes = {n["id"]: n for n in v.graph["nodes"]}
+    node = _attack_option(nodes, v.graph, v.path)[0]  # type: ignore[index]
+    names = card_names(node["state"])
+    at = tuple(
+        {str(a): o["label"].get("at", {}).get(str(a), "player") for a in o["label"]["attackers"]}
+        for o in node["options"]
+        if "attackers" in o["label"] and _at_map(names, o["label"]) in maps
+    )
+    return replace(v, attack_at=at) if len(at) > 1 else v
 
 
 def _counter_target(found: list[tuple[Line, dict, dict]], outcomes: list[Outcome]) -> int | None:
@@ -258,6 +379,51 @@ def _with_timing(
     )
 
 
+def _offered_colors(graph: dict) -> set[str]:
+    return {
+        o["label"]["color"] for n in graph["nodes"] if n["kind"] == "color" for o in n["options"]
+    }
+
+
+def _given_in_play(
+    color_roots: tuple[tuple[str, dict], ...], start: dict, root: dict, color: str, recorded: bool
+) -> tuple:
+    """The land whose color the roots differ by, else every land holding `color`, as ids of the
+    pinned graph's `root` view: the puzzle and site use Forge's ids, and Forge renumbers the
+    position's cards. A land is found by side, name and the color it holds at `start`; two that
+    share all three are interchangeable to the player."""
+    views = [p for _, p in color_roots]
+    ids = varying_colors(views)[:1] or [i for i, c in chosen_colors(views[0]).items() if c == color]
+
+    def lands(state: dict) -> dict[int, tuple]:
+        held = chosen_colors(state)
+        return {
+            c["id"]: (side, c.get("name"), held[c["id"]])
+            for side in ("expert", "opponent")
+            for c in state[side]["battlefield"]
+            if c["id"] in held
+        }
+
+    wanted = {k for i, k in lands(start).items() if i in ids}
+    found = sorted(i for i, k in lands(root).items() if k in wanted)
+    return tuple({"card": i, "color": color, "recorded": recorded} for i in found)
+
+
+def _given_played(v: Verdict) -> tuple[dict, ...]:
+    """The lands that took a color along the pinned path. Never recorded: only the first color
+    that fit was kept, so the others weren't asked."""
+    nodes = {n["id"]: n for n in v.graph["nodes"]}
+    node = nodes[v.graph["root"]]
+    before = chosen_colors(node["state"])
+    for index in v.path:
+        node = nodes[next(o["child"] for o in node["options"] if o["index"] == index)]
+    return tuple(
+        {"card": i, "color": c, "recorded": False}
+        for i, c in chosen_colors(node["state"]).items()
+        if before.get(i) != c
+    )
+
+
 def expert_line(
     helper: Helper,
     position: dict,
@@ -266,12 +432,64 @@ def expert_line(
     seed: int,
     max_nodes: int,
     settle: Settle | None = None,
+    color_roots: tuple[tuple[str, dict], ...] = (),
+    deck: Iterable[OracleCard] = (),
+) -> Verdict:
+    """The expert's line from `position`. The color a land chose is never graded, so it is chosen
+    here: of the colors the record leaves, the first (in `color_order`) under which the expert's
+    real line fits. A land in play has `color_roots` (history.Rebuilt), each color's start, and all
+    are tried so the verdict can say whether exactly one fit; one played this turn offers its
+    colors in the graph, and each is tried as an override until one fits, with `deck` for the
+    order. No color fitting leaves the first's reason."""
+    if not color_roots:
+        return _turn(helper, position, rec, lk, seed, max_nodes, settle, tuple(deck))
+    runs = [
+        (c, p, _turn(helper, p, rec, lk, seed, max_nodes, settle, tuple(deck)))
+        for c, p in color_roots
+    ]
+    fits = [(c, p, v) for c, p, v in runs if v.reason == "pinned"]
+    if not fits:
+        return runs[0][2]
+    color, start, v = fits[0]
+    return replace(
+        v,
+        position=start,
+        color_given=_given_in_play(
+            color_roots,
+            start,
+            next(n["state"] for n in v.graph["nodes"] if n["id"] == v.graph["root"]),
+            color,
+            len(fits) == 1,
+        ),
+    )
+
+
+def _turn(
+    helper: Helper,
+    position: dict,
+    rec: Recorded,
+    lk: Lookups,
+    seed: int,
+    max_nodes: int,
+    settle: Settle | None,
+    deck: tuple[OracleCard, ...],
+    choice: dict | None = None,
 ) -> Verdict:
     # A record that can't be replayed (an activation that may have been a trigger) could pin a
     # wrong line, since the end board can't tell them apart; no graph is worth building for it.
     if rec.rejected:
         return _verdict(rec.rejected, {"nodes": [], "root_options": 0})
-    ai = _graph(helper, position, seed, max_nodes)
+    ai = _graph(helper, position, seed, max_nodes, choice)
+    # Before the size stop: a land in hand multiplies the unoverridden graph by its colors, and an
+    # overridden one has no such decision, so a color is never why a turn is rejected.
+    if choice is None and (offered := _offered_colors(ai)):
+        tried = []
+        for color in color_order(offered, deck):
+            v = _turn(helper, position, rec, lk, seed, max_nodes, settle, deck, {"color": color})
+            if v.reason == "pinned":
+                return replace(v, choice_overrides={"color": color}, color_given=_given_played(v))
+            tried.append(v)
+        return tried[0]
     if stop := _stopped(ai):
         return stop
     if any(n.get("phase") in _BEFORE_MAIN for n in ai["nodes"]):
@@ -293,7 +511,10 @@ def expert_line(
         options: dict[str, list[dict]] = {}
         for cp in first.checkpoints:
             try:
-                reply = helper.request("blocks", position=position, seed=seed, path=list(cp))
+                reply = helper.request(
+                    "blocks", position=position, seed=seed, path=list(cp),
+                    **({"choice_overrides": choice} if choice else {}),
+                )  # fmt: skip
             except HelperError as e:
                 # A dead helper is the batch's problem (it restarts it), not this turn's verdict.
                 if e.code == "helper_died":
@@ -316,7 +537,7 @@ def expert_line(
         # tests every choice for every line in `n` graphs instead of their product.
         for k in range(n):
             hyp = {fp: a[k] if k < len(a) else a[0] for fp, a in options.items()}
-            g = _graph(helper, position, seed, max_nodes, block_overrides=hyp)
+            g = _graph(helper, position, seed, max_nodes, choice, block_overrides=hyp)
             if stop := _stopped(g):
                 return stop
             m = match_lines(g, rec, lk)
@@ -332,7 +553,9 @@ def expert_line(
         differs = tuple(sorted(outcome_differs(*outcomes[:2])))
         if settle is None:
             return _verdict("ambiguous", ai, pruned=pruned, differs=differs)
-        settled, kills = settle(frozenset(outcomes))
+        settled, kills = settle(
+            position, frozenset(outcomes), **({"choice": choice} if choice else {})
+        )
         if (
             settled == "several"
             and not kills
@@ -341,11 +564,16 @@ def expert_line(
             # The record can't say which creature got the counter, and the lines parting there
             # differ in nothing else: pin the first, show the counter target without grading it.
             ln, g, hyp = found[0]
-            narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+            maps = _attack_maps(found, frozenset(outcomes), rec)
+            narrowed = _narrow(
+                helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice,
+                maps.values(),
+            )  # fmt: skip
             if isinstance(narrowed, Verdict):
                 return narrowed
             g, hyp = narrowed
             v = _verdict("pinned", g, ln, hyp, pruned, "counter_fallback:several", differs, kills)
+            v = _with_attack_at(v, maps)
             v = replace(v, uncompared=tuple(sorted({*v.uncompared, at})))
             # The outcomes differ only in where the counter went and all fit the record.
             return _with_timing(v, counted, frozenset(outcomes), rec, lk)
@@ -355,17 +583,27 @@ def expert_line(
                 "ambiguous", ai, pruned=pruned, detail=detail, differs=differs, kills=kills
             )
         ln, g, hyp = next(f for f in found if f[0].outcome == settled)
-        narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+        if _other_x_fits(g, ln, rec, lk):
+            return _verdict("ambiguous_x", ai, pruned=pruned, differs=differs, kills=kills)
+        maps = _attack_maps([(ln, g, hyp), *found], frozenset({settled}), rec)
+        narrowed = _narrow(
+            helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice,
+            maps.values(),
+        )  # fmt: skip
         if isinstance(narrowed, Verdict):
             return narrowed
         g, hyp = narrowed
         v = _verdict("pinned", g, ln, hyp, pruned, "later_turns", differs, kills)
-        return _with_timing(v, counted, frozenset({settled}), rec, lk)
+        return _with_timing(_with_attack_at(v, maps), counted, frozenset({settled}), rec, lk)
     ln, g, hyp = found[0]
-    narrowed = _narrow(helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk)
+    if _other_x_fits(g, ln, rec, lk):
+        return _verdict("ambiguous_x", ai, pruned=pruned)
+    maps = _attack_maps(found, frozenset(outcomes), rec)
+    narrowed = _narrow(
+        helper, position, seed, max_nodes, ln, g, hyp, block_key, rec, lk, choice, maps.values()
+    )
     if isinstance(narrowed, Verdict):
         return narrowed
     g, hyp = narrowed
-    return _with_timing(
-        _verdict("pinned", g, ln, hyp, pruned), counted, frozenset(outcomes), rec, lk
-    )
+    v = _with_attack_at(_verdict("pinned", g, ln, hyp, pruned), maps)
+    return _with_timing(v, counted, frozenset(outcomes), rec, lk)

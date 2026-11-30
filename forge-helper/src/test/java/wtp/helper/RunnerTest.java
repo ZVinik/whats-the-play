@@ -117,7 +117,7 @@ public class RunnerTest extends ForgeTest {
 
     @Test
     public void unsupportedChoiceRejects() {
-        TurnRunner.Outcome o = run("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Thriving Heath\"}]}}", 0);
+        TurnRunner.Outcome o = run("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":8,\"name\":\"Root Maze\"},{\"id\":9,\"name\":\"Root Maze\"}],\"hand\":[{\"id\":1,\"name\":\"Forest\"}]}}", 0);
         assertEquals(o, new TurnRunner.Rejected("chooseSingleReplacementEffect"));
     }
 
@@ -343,6 +343,29 @@ public class RunnerTest extends ForgeTest {
         TurnRunner.AtChoice c = atChoice(run(json, 0));
         assertEquals(c.choice().kind(), "cards");
         assertEquals(c.choice().options().size(), 3, labels(c.choice()).toString()); // none, either Forest
+    }
+
+    static final String LANDCYCLING = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Plains\"},"
+            + "{\"id\":2,\"name\":\"Plains\"}],\"hand\":[{\"id\":3,\"name\":\"Hexhaven Battalion\"}],"
+            + "\"library\":[{\"id\":4,\"name\":\"Island\"},{\"id\":5,\"name\":\"Hill Giant\"}]}}";
+
+    /** The graph's search, like replay's, ends when it finds nothing: "cancel the search?" is never a node. */
+    @Test
+    public void searchThatFindsNothingEnds() {
+        TurnRunner.AtChoice root = atChoice(run(LANDCYCLING));
+        int cycle = -1;
+        for (int i = 0; i < root.choice().options().size(); i++) {
+            if (root.choice().options().get(i).label().toString().contains("landcycling")) cycle = i;
+        }
+        TurnRunner.AtChoice search = atChoice(run(LANDCYCLING, cycle));
+        assertEquals(search.choice().kind(), "cards");
+        int nothing = -1;
+        for (int i = 0; i < search.choice().options().size(); i++) {
+            if (search.choice().options().get(i).label().toString().equals("{\"cards\":[]}")) nothing = i;
+        }
+        // Both Plains paid the cycling, so with the search over nothing is left to do.
+        JsonObject end = atEnd(run(LANDCYCLING, cycle, nothing));
+        assertEquals(zone(end, "expert", "library").size(), 2);
     }
 
     /** Magma Jet's scry happens while it is still on the stack, so the view shows what it targets. */

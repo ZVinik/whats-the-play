@@ -9,6 +9,7 @@ import forge.GameCommand;
 import forge.StaticData;
 import forge.game.Game;
 import forge.game.GameState;
+import forge.game.ability.ApiType;
 import forge.game.ability.SpellAbilityEffect;
 import forge.game.card.Card;
 import forge.game.card.CardZoneTable;
@@ -44,7 +45,13 @@ final class Export {
     };
 
     static JsonObject run(Position p, long seed, List<Integer> path, Map<String, List<String>> allow, String noMana) {
-        TurnRunner.Outcome o = allow == null ? TurnRunner.run(p, seed, path) : TurnRunner.replay(p, seed, path, allow, noMana);
+        return run(p, seed, path, allow, noMana, Map.of());
+    }
+
+    static JsonObject run(Position p, long seed, List<Integer> path, Map<String, List<String>> allow, String noMana,
+            Map<String, String> choices) {
+        TurnRunner.Outcome o = allow == null ? TurnRunner.run(p, seed, path, Map.of(), false, false, choices)
+                : TurnRunner.replay(p, seed, path, allow, noMana, choices);
         if (o instanceof TurnRunner.Rejected rj) throw new Main.Failure("rejected", rj.reason());
         if (!(o instanceof TurnRunner.AtEnd end)) {
             throw new Main.Failure("not_at_end", o instanceof TurnRunner.AtChoice c ? "stopped at a " + c.choice().kind()
@@ -127,11 +134,24 @@ final class Export {
         // over the effect card each leaves here.
         for (Player p : List.of(l.expert(), l.opponent())) {
             for (Card c : p.getCardsIn(ZoneType.Command)) {
-                if (!View.isAdventurePermission(c) && c != field(Player.class, "enduringStoryEffect", p)) {
+                if (!View.isAdventurePermission(c) && !View.isPreparedEffect(c) && c != field(Player.class, "enduringStoryEffect", p)) {
                     throw unsupported("command_zone", c.getName());
                 }
             }
         }
+    }
+
+    /** Where AlterAttributeEffect builds the lambda, which Java names with this prefix and a number. Pinned with Forge's version. */
+    private static final String PREPARE_LAMBDA = "forge.game.ability.effects.AlterAttributeEffect$$Lambda";
+
+    /**
+     * The leaves-play command that prepare registers (`() -> gameCard.setPrepared(null)`), told by its class name and
+     * the card it captured (arg$1): it has no other identity. A reload makes its own when it re-prepares the creature,
+     * and a spent one (the spell was cast) does nothing, so none needs to survive an export.
+     */
+    static boolean isPrepareCommand(GameCommand gc, Card c) {
+        Class<?> k = gc.getClass();
+        return k.getName().startsWith(PREPARE_LAMBDA) && field(k, "arg$1", gc) == c;
     }
 
     /**
@@ -144,6 +164,7 @@ final class Export {
     private static String untilLeavesUnsupported(Games.Loaded l, Card c) {
         if (c.getLeavesPlayCommands().isEmpty() && !c.getUntilLeavesBattlefield().isEmpty()) return "command";
         for (GameCommand gc : c.getLeavesPlayCommands()) {
+            if (isPrepareCommand(gc, c)) continue;
             Class<?> k = gc.getClass();
             Method m = k.getEnclosingMethod();
             if (m == null || m.getDeclaringClass() != SpellAbilityEffect.class || !m.getName().equals("changeZoneUntilCommand")) return "command";
@@ -225,6 +246,7 @@ final class Export {
             if (eq > 0) lines.put(line.substring(0, eq), line.substring(eq + 1));
         }
         Set<Integer> adventuring = View.onAdventure(l);
+        Set<Integer> copies = View.preparedCopies(l);
         JsonObject pos = new JsonObject();
         pos.addProperty("turn", l.game().getPhaseHandler().getTurn());
         pos.addProperty("active", who(l, l.active()));
@@ -236,18 +258,26 @@ final class Export {
             String prefix = "p" + l.game().getPlayers().indexOf(p);
             for (int z = 0; z < ZONES.length; z++) {
                 String text = lines.getOrDefault(prefix + ZONES[z], "");
-                String[] parts = text.isEmpty() ? new String[0] : text.split(";");
-                List<Card> cards = List.copyOf(p.getCardsIn(ZONE_TYPES[z], false));
+                List<String> parts = new ArrayList<>(text.isEmpty() ? List.of() : List.of(text.split(";")));
+                List<Card> cards = new ArrayList<>(p.getCardsIn(ZONE_TYPES[z], false));
                 // GameState skips a card with no printing (initFromGame's addCard); the strings would misalign.
-                if (parts.length != cards.size()) throw unsupported("card_text", who(l, p) + " " + ZONES[z]);
+                if (parts.size() != cards.size()) throw unsupported("card_text", who(l, p) + " " + ZONES[z]);
+                // A prepared creature's spell copy is the creature's flag, which Games.load rebuilds.
+                for (int i = cards.size() - 1; i >= 0; i--) {
+                    if (copies.contains(cards.get(i).getId())) {
+                        cards.remove(i);
+                        parts.remove(i);
+                    }
+                }
                 boolean unseen = p == l.opponent() && (ZONE_TYPES[z] == ZoneType.Hand || ZONE_TYPES[z] == ZoneType.Library);
                 JsonArray zone = new JsonArray();
-                for (int i = 0; i < parts.length; i++) {
+                for (int i = 0; i < parts.size(); i++) {
                     Card c = cards.get(i);
-                    JsonObject o = card(c, parts[i], unseen || l.hiddenIds().contains(c.getId()), l.sampledIds().contains(c.getId()));
+                    JsonObject o = card(c, parts.get(i), unseen || l.hiddenIds().contains(c.getId()), l.sampledIds().contains(c.getId()));
                     if (adventuring.contains(c.getId())) o.addProperty("on_adventure", true);
                     // GameState writes only the ExiledWith link; Games.load rebuilds the return from this flag.
                     if (View.untilHost(c) != null) o.addProperty("until_leaves", true);
+                    if (c.isPrepared()) o.addProperty("prepared", true);
                     zone.add(o);
                 }
                 pp.add(ZONES[z], zone);
@@ -304,6 +334,8 @@ final class Export {
             }
         }
         if (c.isToken() && !hidden) o.addProperty("token", true);
+        SpellAbility spawn = c.getTokenSpawningAbility();
+        if (c.isToken() && !hidden && spawn != null && spawn.getApi() == ApiType.Empower) o.addProperty("empower", spawn.getParam("Type"));
         if (sampled && !hidden) o.addProperty("sampled", true);
         if (extra.length() > 0) o.addProperty("extra", extra.toString());
         return o;

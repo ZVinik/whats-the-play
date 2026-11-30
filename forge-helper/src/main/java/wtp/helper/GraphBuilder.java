@@ -39,6 +39,7 @@ public final class GraphBuilder {
     private final long seed;
     private final int maxNodes;
     private final Map<String, JsonObject> blockOverrides;
+    private final Map<String, String> choices;
     private final JsonArray nodes = new JsonArray();
     private final Map<String, Integer> settled = new HashMap<>();
     private final Deque<Frame> stack = new ArrayDeque<>();
@@ -55,8 +56,10 @@ public final class GraphBuilder {
     private JsonArray rootSteps;
     private JsonObject rootStart;
 
-    private GraphBuilder(Position p, long seed, int maxNodes, Map<String, JsonObject> blockOverrides, boolean recordSteps) {
+    private GraphBuilder(Position p, long seed, int maxNodes, Map<String, JsonObject> blockOverrides, boolean recordSteps,
+            Map<String, String> choices) {
         this.p = p;
+        this.choices = choices;
         this.seed = seed;
         this.maxNodes = maxNodes;
         this.blockOverrides = blockOverrides;
@@ -68,7 +71,12 @@ public final class GraphBuilder {
     }
 
     public static JsonObject build(Position p, long seed, int maxNodes, Map<String, JsonObject> blockOverrides, boolean steps) {
-        return new GraphBuilder(p, seed, maxNodes, blockOverrides, steps).build();
+        return build(p, seed, maxNodes, blockOverrides, steps, Map.of());
+    }
+
+    public static JsonObject build(Position p, long seed, int maxNodes, Map<String, JsonObject> blockOverrides, boolean steps,
+            Map<String, String> choices) {
+        return new GraphBuilder(p, seed, maxNodes, blockOverrides, steps, choices).build();
     }
 
     private JsonObject build() {
@@ -147,7 +155,7 @@ public final class GraphBuilder {
      * -1 if the path's last choice makes a play Forge rolls back.
      */
     private int visit(List<Integer> path) {
-        TurnRunner.Outcome o = TurnRunner.run(p, seed, path, blockOverrides, false, recordSteps);
+        TurnRunner.Outcome o = TurnRunner.run(p, seed, path, blockOverrides, false, recordSteps, choices);
         if (o instanceof TurnRunner.Rejected r) throw new Stop("unsupported", r.reason());
         if (o instanceof TurnRunner.RolledBack) return -1;
         TurnRunner.AtChoice at = o instanceof TurnRunner.AtChoice c ? c : null;

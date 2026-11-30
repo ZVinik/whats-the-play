@@ -376,6 +376,64 @@ describe("Board", () => {
       expect(beside(32)!.classList.contains("playable")).toBe(true);
     });
 
+    // Prepare: the spell is cast from the creature on the battlefield (the label names the creature, `face` the spell),
+    // so the strip shows the spell's face tagged, and a creature in hand offers only itself.
+    describe("a prepared creature's spell", () => {
+      const prepper = { ...info("Tst Prepper"), names: ["Tst Prepper", "Tst Suture"] };
+      const prepared = (state: Parameters<typeof view>[0], options: Parameters<typeof node>[3], after = state) =>
+        puzzle([node(0, "priority", view(state), options), node(1, "priority", view(after))], { cards: { "Tst Prepper": prepper } });
+      const spell: Parameters<typeof node>[3] = [[0, { action: "cast", card: 32, face: "Tst Suture" }, 1]];
+
+      it("offers the spell from the creature, tagged, and a click takes the cast", () => {
+        const r = render([], prepared({ expert: { battlefield: [card(32, "Tst Prepper", { prepared: true })] } }, spell));
+        expect(beside(32)!.textContent).toContain("Prepared spell");
+        const img = beside(32)!.querySelector("img")!;
+        expect(img.getAttribute("alt")).toBe("Tst Suture");
+        expect(img.getAttribute("src")).toBe("https://cards.scryfall.io/normal/front/Tst Prepper.jpg");
+        click(beside(32)!.querySelector("button"));
+        expect(r.walk.path).toEqual([0]);
+      });
+
+      // `cards` is keyed by name, and the spell's name sits in every host's entry: the entry named "Tst Suture" is the first host's.
+      it("shows the spell's card from its own host's entry, with no P/T badge, in the strip and on the stack", () => {
+        const two = (n: string) => ({ ...info(n), names: [n, "Tst Suture"] });
+        const cards = { "Tst Prepper": two("Tst Prepper"), "Tst Suture": two("Tst Prepper"), "Tst Other": two("Tst Other") };
+        const other = card(33, "Tst Other", { prepared: true, power: 5, toughness: 5 });
+        const p = puzzle([
+          node(0, "priority", view({ expert: { battlefield: [other] } }), [[0, { action: "cast", card: 33, face: "Tst Suture" }, 1]]),
+          node(1, "priority", view({ stack: [{ name: "Tst Suture", controller: "expert", targets: [] }], expert: { battlefield: [{ ...other, prepared: false }] } })),
+        ], { cards });
+        render([], p);
+        const img = beside(33)!.querySelector("img")!;
+        expect(img.getAttribute("src")).toBe("https://cards.scryfall.io/normal/front/Tst Other.jpg");
+        expect(beside(33)!.querySelector(".pt")).toBeNull();
+        unmount(app);
+        target.remove();
+        render([0], p);
+        expect(target.querySelector(".stack-card img")!.getAttribute("src")).toBe("https://cards.scryfall.io/normal/front/Tst Other.jpg");
+      });
+
+      it("never offers the spell from the hand: only the creature is castable", () => {
+        const r = render([], prepared({ expert: { hand: [card(32, "Tst Prepper")] } }, [[0, { action: "cast", card: 32 }, 1]]));
+        expect(target.querySelector(".hand .apart")).toBeNull();
+        expect(target.textContent).not.toContain("Prepared");
+        click(cardEl(32).querySelector("button"));
+        expect(r.walk.path).toEqual([0]);
+      });
+
+      it("offers nothing where the spell can't be cast", () => {
+        render([], prepared({ expert: { battlefield: [card(32, "Tst Prepper", { prepared: true })] } }, []));
+        expect(beside(32)).toBeNull();
+      });
+
+      it("drops the tag and the offer after the spell is cast", () => {
+        const before = { expert: { battlefield: [card(32, "Tst Prepper", { prepared: true })] } };
+        render([0], prepared(before, spell, { expert: { battlefield: [card(32, "Tst Prepper")] } }));
+        expect(target.textContent).not.toContain("Prepared");
+        expect(beside(32)).toBeNull();
+      });
+    });
+
     it("tags the other zones by where the card is", () => {
       render([], small({ expert: { graveyard: [card(32, "Aura")] } }, play("cast", 32)));
       expect(beside(32)!.textContent).toContain("From graveyard");

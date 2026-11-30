@@ -8,6 +8,8 @@ wasn't, which is the one thing the spec forbids."""
 import gzip
 import json
 import re
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -32,6 +34,10 @@ class OracleCard:
     face_toughness: tuple[str | None, ...] = ()
     # Per face, unlike `mana_cost` (the front face's, which the tapped-out filters read).
     face_mana_costs: tuple[str, ...] = ()
+    # Names of the tokens the card can create (Scryfall's all_parts, component "token"). A token
+    # that leaves the battlefield the turn it is made (a planeswalker at 0 loyalty) is on no
+    # end-of-turn list, so its logged abilities find their owner through the card that made it.
+    token_parts: tuple[str, ...] = ()
 
 
 def _images(entry: dict, faces: list[dict], size: str) -> tuple[str, ...]:
@@ -59,6 +65,9 @@ def _card(entry: dict) -> OracleCard:
         face_power=tuple(f.get("power") for f in faces),
         face_toughness=tuple(f.get("toughness") for f in faces),
         face_mana_costs=tuple(f.get("mana_cost", "") for f in faces),
+        token_parts=tuple(
+            p["name"] for p in entry.get("all_parts", ()) if p.get("component") == "token"
+        ),
     )
 
 
@@ -142,6 +151,46 @@ def enters_tapped(card: OracleCard) -> Literal["always", "never", "conditional"]
     if any("unless" in s or re.search(r"\bif\b", s) for s in sentences):
         return "conditional"
     return "always"
+
+
+_COLORS = {"W": "White", "U": "Blue", "B": "Black", "R": "Red", "G": "Green"}
+_BASIC_TYPES = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
+
+
+def color_order(colors: Iterable[str], cards: Iterable[OracleCard]) -> list[str]:
+    """`colors` from the one a player most likely chose to the least, for a land that lets them
+    pick (Room of Refuge): the pipeline tries them in this order and keeps the first under which
+    the expert's recorded line fits, so only the order of the rest ever shows.
+
+    A color's score is demand / (sources + 1): its mana symbols among the nonland `cards` over the
+    lands among them that make it, so a splash with one source
+    outranks a main color with nine. Colors nothing in the deck needs go last, the Room itself is
+    no source (it makes only the chosen color), and ties go to more demand, then WUBRG.
+    A hybrid symbol counts for those of its colors the deck has a source of, or for all of them
+    if none: a W/G spell in a G/U deck is cast with Forests, no reason to choose White
+    (user, 2026-11-30)."""
+    demand, sources, hybrid = Counter[str](), Counter[str](), list[set[str]]()
+    for c in cards:
+        if "Land" in c.type_line:
+            made = {_BASIC_TYPES[t] for t in c.type_line.split() if t in _BASIC_TYPES}
+            for _, effect in _activated(c):
+                if _is_mana_ability(effect):
+                    made |= {s for s in _SYMBOL.findall(effect) if s in _COLORS}
+                    if "any color" in effect:
+                        made |= set(_COLORS)
+            sources.update(made)
+        else:
+            for symbol in _SYMBOL.findall(c.mana_cost):
+                hybrid.append({p for p in symbol.split("/") if p in _COLORS})
+    for parts in hybrid:
+        demand.update({p for p in parts if sources[p]} or parts)
+    wanted = {k for k, name in _COLORS.items() if name in set(colors)}
+    scored = [
+        (-demand[k] / (sources[k] + 1) if demand[k] else 1, -demand[k], i, _COLORS[k])
+        for i, k in enumerate(_COLORS)
+        if k in wanted
+    ]
+    return [name for *_, name in sorted(scored)]
 
 
 def has_free_activated_ability(card: OracleCard, *, ignore_tap_abilities: bool) -> bool:

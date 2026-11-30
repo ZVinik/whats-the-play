@@ -106,13 +106,14 @@ Commands:
 `"allow":{"expert":[names],"opponent":[names]}` (both lists required) rebuilds a recorded turn: both players'
 decisions are enumerated on one path, in the order Forge asks them. Each list is a multiset of play names,
 one entry per play the record allows: a cast's `face`, a land's name, or the name of the card an activated
-ability belongs to. A player is offered `pass` plus only the plays whose name still has an unused entry, and
+ability belongs to, a token's without Forge's ` Token` suffix (17Lands logs Jace Token's abilities as Jace's; held-up
+plays name a token the same way). A player is offered `pass` plus only the plays whose name still has an unused entry, and
 making a play uses one. Unseen cards (`hidden`) are never offered, and a search never finds one in a library:
 a `Wastes` placeholder is a basic land any basic-land search would take, leaving a card with no name in
 public. The caller names the card the record shows arriving instead; with none named, the search finds
 nothing that fits the record. Hidden hand cards stay choosable elsewhere (a discard). A search that picks
-nothing is never asked "cancel the search?": the answer is always yes, so the search ends with what it
-picked. Continuing would only ask the same search again, a same-view cycle. A player's priority is a decision in every
+nothing is never asked "cancel the search?", here or in a graph: the answer is always yes, so the search ends
+with what it picked. Continuing would only ask the same search again, a same-view cycle. A player's priority is a decision in every
 step where it gets it (upkeep, draw, combat, ...), not only where the graph's are, since the record, not the
 puzzle's phase rules, says when a play happened; once its list is used up it is never one. The defending
 player's block declaration is a `blocks` choice with the `blocks` command's labels. Attack and block costs
@@ -255,6 +256,12 @@ to blocker IDs, the IDs of that position's view) are declared instead of the AI'
 unblocked. Blocks Forge doesn't allow there reject the run with reason `bad_block_override`. `blocks`, `graph`
 and `step` (without `allow`) all take `block_overrides`; replay mode (`allow`) takes none.
 
+### Choice overrides
+
+`choice_overrides` is `{"color":"White|Blue|Black|Red|Green"}` and fixes every `color` decision of the request to
+that color, which then is one option and so no node. Any other key or value is `bad_request`; a color the
+decision doesn't offer rejects as `color_override`. `blocks`, `graph`, `step` (both modes) and `export` take it.
+
 The `block_key` is the `fingerprint` with `tapped` removed from the active player's (the expert's) lands that
 are not creatures. Which of those lands the expert left untapped can't change how the real opponent blocked,
 since the opponent can't respond this turn, so paying a spell with either of two different lands reaches the
@@ -268,13 +275,28 @@ which no graph node shows, since the expert gets no priority between that step s
 
 ### Combat choices
 
-- `attackers`, label `{"attackers":[ids]}`: every set of attackers Forge accepts, all at the opponent. If
-  the opponent controls a planeswalker or battle the run rejects with `attack_target`.
+- `attackers`, label `{"attackers":[ids]}`: every set of attackers Forge accepts, all at the opponent. With a
+  planeswalker or battle among the defenders, replay mode (an `allow` list) also enumerates where each attacker
+  goes: the label adds `"at":{"<attackerId>":<planeswalkerId>}`, listing only attackers not at the player (so a
+  board without planeswalkers labels as before), and a `combat` entry of the view carries `at` the same way. The
+  product of per-attacker choices over `MAX_OPTIONS` rejects `too_many_options`. Graph mode offers the same
+  defenders for a planeswalker (the puzzle's `attack_at` and the site's picker read `at`) and still rejects a
+  battle as `attack_target`. Identical attackers swapped between defenders are one option (the ID-free label).
 - `damage`, label `{"assign":{"<blockerId>":n, ...}}`, plus the defending player (`"opponent":n` on the
   expert's turn) for a trampler: every split of
   an attacker's damage among its blockers. Forge 2.0.15 plays the current rules, with no damage assignment
   order: the damage may be divided in any way, and a trampler's excess reaches the player only once every
-  blocker has lethal damage.
+  blocker has lethal damage. A blocker (or attacker) at power 0 or less deals no damage and asks for no
+  assignment: Forge skips only attackers at power 0, so a blocker at -3 (Icy Reception's -5/-0) reaches the
+  controller, which returns an empty assignment instead of rejecting "no options for damage".
+- `targets` on a spell target (Cancel, Countersculpt, Icy Reception's counter mode): the options are the spells on
+  the stack that pass `canTargetSpellAbility`, each labelled by its card's ID like any other target
+  (`{"targets":[20]}`, as a stack item's own `targets` name one). A slot that allows the stack beside other zones
+  still rejects as `stack_targets`. A player holding a stack item gets no priority, so a spell has at most one
+  rival on the stack and a stack-target choice is a single option, which is no node; "unless its controller pays
+  {3}" is the other player's `confirm`.
+- A cast-time behold ("behold a Jace or pay {1}") rejects as `cost:hidden` when the payer's reveal-from zone holds an
+  unseen card, since the unseen card could be one that fits.
 - `exert`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do. Enlist is not a
   choice: Forge's AI would pick the tapped creature, so with a creature able to enlist the run rejects as
   `cost:CostEnlist` (also from an unless or other resolve-time cost); with none it is no question.
@@ -289,13 +311,24 @@ which no graph node shows, since the expert gets no priority between that step s
   unpaid. Paying asks the payment's own choices: `payment` for mana, and `cost`, label `{"cards":[ids]}`, for
   which card to behold or reveal (a battlefield card and a hand card are different options). Forge's own
   "pay this part?" questions inside a payment already chosen are answered yes, never a node.
-- Both reject up front, as `cost:<part>`, a part whose choice the helper would leave to Forge's AI (discard a
-  card: `cost:CostDiscard`) or that Forge's resolve-time payment has no branch for
+- Both reject up front, as `cost:<part>`, a part whose choice the helper would leave to Forge's AI (a
+  resolve-time discard: `cost:CostDiscard`) or that Forge's resolve-time payment has no branch for
   (`cost:CostTap`). A reveal or behold whose payer has an unseen card (a `hidden` placeholder) in a zone it
   looks at rejects as `cost:hidden`: the placeholder never fits the type, but the real card might.
 - `cost`, label `{"cards":[ids]}`, is also which permanents a typed sacrifice takes ("sacrifice a creature"),
   in any payment: a spell's or ability's own cost, a cost raised by another card, or a resolve-time one.
   Sacrificing "with different names" or a variable number still rejects as `cost:CostSacrifice`.
+- `cost`, label `{"cards":[ids]}`, is also which cards a cast-time discard ("Discard a card", flashback or an
+  activated ability's cost) or behold takes. A discard offers the payer's named hand cards of the type (the
+  opponent's unseen cards are never offered; replay names the recorded discard as a card in their hand), a
+  behold the named hand and battlefield cards. A numbered `Discard<N/type>` and `Behold<N/type>` only; this card,
+  the hand, random, X of them, "with different names", `BeholdExile` and "chosen type" still reject as
+  `cost:<part>`. Only a cast's or activation's own cost: a resolve-time discard ("you may discard a card; if you
+  do") still rejects as `cost:CostDiscard`.
+- `number`, label `{"n":N}`, is a "choose a number" effect, up to 20 values. An announced mana X is
+  `{"n":N,"x":true}`, bounded by the most the payer's untapped sources can pay (X=0 included), and still rejects as
+  `number_range:announce_X` when 20 or more values remain. A land profile (`no_mana`) rejects an X as
+  `land_profile_payment`. The marker lets the pipeline reject `ambiguous_x` when two X values end on the record.
 - `alt_cost`, label `{"face":<face cast>,"cost":<the whole cost, e.g. "{B}, Sacrifice an artifact or
   creature">}`: which of a play's alternative costs to pay (Stir Up Trouble's "sacrifice an artifact or
   creature or pay {4}", or an activated ability's alternate cost), for either player. Only payable costs are
@@ -303,6 +336,10 @@ which no graph node shows, since the expert gets no priority between that step s
   effect isn't cast. Priority offers an activated ability that only its alternate cost can pay (Crystal
   Shard's "{3}, {T} or {U}, {T}" with one Island). A cast made by an effect
   (Discover, "you may cast it") that offers several faces or casts still rejects as `getAbilityToPlay`.
+- `color`, label `{"color":"White|Blue|Black|Red|Green"}`: the color an "as it enters, choose a color" replacement
+  asks for (Room of Refuge, which also enters tapped: its two replacements need no order), in WUBRG order.
+  Other color choices (a spell's, a trigger's) reject as `chooseColors`; "any color" mana in a payment is not
+  this choice. See Choice overrides.
 - `trigger_order`, label `{"order":[{"card":id,"text":trigger text}, ...]}`: the order of the expert's
   simultaneous triggers, one option per permutation. Identical triggers (same text, alike host cards) are one option.
 - `type`, label `{"type":name}`: a named type, options sorted. For creature types: every type in the type line
@@ -326,6 +363,13 @@ With `"token":true`, `name` is a Forge token script (file name without `.txt` un
 `forge-gui/res/tokenscripts`, e.g. `c_a_treasure_sac`); the view shows the token's in-game name.
 `"back_face":true` loads a battlefield card on its back face (a transformed or modal double-faced card);
 `"on_adventure":true` puts an exiled card on an adventure, so its creature half can be cast from exile.
+`"prepared":true` on a known battlefield card makes it prepared (FRA: its controller may cast a copy of its linked spell),
+rebuilt by Forge's own AlterAttribute; it is `bad_request` on a hidden card or outside the battlefield. A card with no
+prepared flag loads unprepared even if it would enter prepared.
+`"empower":"Jace"` on a known battlefield token marks an Empower token (FRA's Jace): it loads from its generic script
+(`u_empower`), then is given the type and the name `<type> Token`, as EmpowerEffect does, so a later empower finds it.
+Export writes the flag for a token an Empower ability made. It is `bad_request` on a hidden card, a nontoken, or outside
+the battlefield.
 `life` (both players) and every card `id` are required; life must be above 0 (Forge drops a dead player). A malformed request gets `bad_request`. `library` is listed top first. `hand_count` and
 `library_count` append that many `Wastes` placeholders after the listed cards. The expert is still player 0,
 whoever is active.
@@ -364,7 +408,8 @@ not empty, false or 0), and every other field GameState writes in `extra`, in it
 listed, with no counts. The opponent's hand and library are all `hidden`, even a card the view named there
 (a bounce), and so is every card the run had as hidden; a hidden card loses only its `name` and flags, keeping its
 state (a tap, an `ExiledWith` link in `extra`). `sampled` cards keep their flag, and an exiled card waiting to
-return when its host leaves gets `until_leaves`. The name and any `Id:` in each card
+return when its host leaves gets `until_leaves`, and a prepared creature `prepared` (its exiled spell copy and the
+effect that lets it be cast are left out: they are the flag). The name and any `Id:` in each card
 string are checked against the Forge card it is read for, so a misaligned string fails loudly. Tokens are exported
 by token script, since GameState's own token text keeps no abilities (a Treasure couldn't be sacrificed).
 
@@ -374,10 +419,10 @@ State GameState doesn't save is refused as `export_unsupported:<what>`, `detail`
 `return_ability` for one with a return trigger, as Lagrella's, `duration:<D>` for another duration, `command`
 for another kind of command, as an effect's, `host`, `link` or `hidden` for a waiting card the reload couldn't
 find or would load as a placeholder, `stale_host` for a waiting card whose host has left the battlefield
-without running its return), `change_controller` (a command for when it changes control), `command_list` (a
+without running its return; the command prepare registers, spent or not, is not refused: a reload makes its own), `change_controller` (a command for when it changes control), `command_list` (a
 command in another of Forge's lists, `detail` naming it: an "until it untaps", a face-up rule), `delayed_trigger` (one that outlives the turn; Forge's "this turn" ones end with it), `until` (an effect that ends at a later step),
 `command_zone` (an emblem, a dungeon or a lasting effect card, `detail` its name; an Adventure's permission is
-carried as `on_adventure`), `plotted` (GameState doesn't write it), `next_untap` (a battlefield card that is
+carried as `on_adventure`, a prepared creature's effect as `prepared`), `plotted` (GameState doesn't write it), `next_untap` (a battlefield card that is
 exerted or "doesn't untap during your next untap step"; GameState saves neither), `monarch`, `initiative`, `player_counters`, `ring`, `speed`, `token` (a token with no script, such as a
 copy), `card_text` (a card GameState skips) and `game_over`. The export is then checked by reloading it as
 the next turn's UNTAP start and comparing fingerprints, phase and active left out, with the export's hiding
@@ -409,6 +454,8 @@ and the card IDs or players it holds as `remembered`, `imprinted` and `chosen_ca
 merge key and the export round trip all see them. A card on
 an Adventure in exile has `"on_adventure":true`, and the effect that lets its creature be cast is left out of
 `command`: casting the adventure and loading an `on_adventure` card make that permission with different wording.
+A prepared creature has `"prepared":true`, and its exiled spell copy and the effect that lets it be cast are left out of
+`exile` and `command`; the copy's cast is labelled with the creature's id and the spell's name as `face`.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature
 can't block this turn", as `{"id","name","text":[...],"affects":[...]}` (`text` the effect's rules text,
 `affects` the card IDs or `"expert"`/`"opponent"` it applies to). `stack` is top first (`stack[0]` resolves next, as Forge pushes with `addFirst`). A stack object's `targets` are card IDs
