@@ -214,6 +214,7 @@ describe("keywordText", () => {
     expect(k("Chapter:4:DBA,DBB")).toBeNull();
     expect(k("ETBReplacement:Other:DBX")).toBeNull();
     expect(k("AlternateAdditionalCost:Sac<1/Artifact>")).toBeNull();
+    expect(k("etbCounter:P1P1:X")).toBeNull();
     expect(k("Mystery:whatever")).toBe("Mystery");
     expect(keywordText("Protection:CARDNAME", "Hob")).toBe("Protection from Hob");
   });

@@ -86,7 +86,7 @@ function counterName(kind: string): string {
 export const counterText = (kind: string, n: number) => (n === 1 ? `${counterName(kind)} counter` : `${n} ${counterName(kind)} counters`);
 
 // Forge-internal keywords that are no printed ability of the card.
-const HIDDEN = new Set(["Chapter", "ETBReplacement", "AlternateAdditionalCost"]);
+const HIDDEN = new Set(["Chapter", "ETBReplacement", "AlternateAdditionalCost", "etbCounter"]);
 
 // Keywords whose argument is a mana cost; any other `Name:N` (Annihilator:2, Toxic:1, Crew:2) takes a plain number.
 const COST_KEYWORDS = new Set([
