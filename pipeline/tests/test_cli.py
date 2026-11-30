@@ -1189,7 +1189,7 @@ def test_publish_refuses_an_unknown_hidden_id(tmp_path, capsys):
 
 
 @pytest.mark.parametrize(
-    "draft_id", ["0047785e08644353a335cc204db5a344", "0047785E08644353A335CC204DB5A344"]
+    "draft_id", ["0123456789abcdef0123456789abcdef", "0123456789ABCDEF0123456789ABCDEF"]
 )
 def test_publish_refuses_a_17lands_id(tmp_path, capsys, draft_id):
     src, out, hidden = publish_fixture(tmp_path, hide={}, note=draft_id)
