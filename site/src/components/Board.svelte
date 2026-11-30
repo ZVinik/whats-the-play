@@ -138,9 +138,19 @@
   const to = $derived(aimed_at.at === here ? aimed_at.to : {});
   // The target picker shows only where the node offers a planeswalker, so every other board is exactly as before.
   const targets = $derived(!busy && node.kind === "attackers" ? walkersAt(node) : []);
+  // A chip is on every creature some option attacks with, or one identical to it (options are deduplicated), so the default
+  // target is never hidden.
+  const attackable = $derived(new Set(targets.length ? node.options.flatMap((o) => (o.label.attackers ?? []).map((id) => cardText(puzzle, node.state, id))) : []));
+  // Two attackers with one name are told apart by their place on the row, for a screen reader.
+  const alikeName = (c: ViewCard) => {
+    const same = view.expert.battlefield.filter((x) => x.name === c.name && attackable.has(cardText(puzzle, view, x.id)));
+    return same.length > 1 ? `${c.name} #${same.findIndex((x) => x.id === c.id) + 1}` : (c.name ?? "Creature");
+  };
   const aim = (id: number, walker?: number) => {
     const { [id]: _, ...rest } = to;
     aimed_at = { at: here, to: walker === undefined ? rest : { ...rest, [id]: walker } };
+    // Choosing a planeswalker for a creature is choosing to attack with it.
+    if (walker !== undefined && !selected.includes(id)) picked = { at: here, menu: null, ids: [...selected, id] };
   };
   const menu = $derived(picked.at === here ? picked.menu : null);
   let open: string[] = $state([]);
@@ -558,17 +568,18 @@
 <!-- A host on top with its Auras and Equipment tucked under it, each showing its bottom strip below the host. -->
 {#snippet host(seat: Seat, c: ViewCard, role: "" | "attacking" | "blocker" = "", at?: number)}
   {@const attached = attachedTo(seat, c.id)}
+  {@const who = alikeName(c)}
   <div class="host {role}" style:--k={attached.length}>
     {#each attached.toReversed() as a, i (a.id)}
       <div class="attachment" style:--j={attached.length - i}>{@render card(seat, a)}</div>
     {/each}
     <div class="top">{@render card(seat, c)}</div>
-    {#if targets.length && seat === "expert" && selected.includes(c.id)}
+    {#if targets.length && seat === "expert" && attackable.has(cardText(puzzle, view, c.id))}
       <!-- Hangs below the card without taking room in the row, so choosing a target never resizes the board. It stays clear of
            the card's bottom edge, where the artist and copyright line are. -->
-      <div class="aim" data-aim={c.id} role="group" aria-label="{c.name} attacks">
+      <div class="aim" data-aim={c.id} role="group" aria-label="{who} attacks">
         {#each [undefined, ...targets] as w}
-          <button type="button" class="aim-pick" aria-pressed={to[c.id] === w} onclick={() => aim(c.id, w)}>{w === undefined ? "→ Opponent" : `→ ${defenderName(view, w, planeswalkers(view))}`}</button>
+          <button type="button" class="aim-pick" aria-label="{who} attacks {w === undefined ? "the opponent" : defenderName(view, w, planeswalkers(view))}" aria-pressed={to[c.id] === w} onclick={() => aim(c.id, w)}>{w === undefined ? "→ Opponent" : `→ ${defenderName(view, w, planeswalkers(view))}`}</button>
         {/each}
       </div>
     {:else if at !== undefined}
@@ -1373,8 +1384,15 @@
   }
   .aim-pick {
     all: unset;
+    display: flex;
+    align-items: center;
+    min-height: calc(var(--space-5) + var(--space-3));
     cursor: pointer;
     padding: 0 var(--space-2);
+  }
+  .aim-pick:focus-visible {
+    outline: 2px solid var(--board-focus);
+    outline-offset: -2px;
   }
   .aim-pick[aria-pressed="true"] {
     background: var(--atk);

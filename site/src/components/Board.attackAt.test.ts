@@ -58,15 +58,43 @@ const options: [number, Label][] = [
 const pz = () => attackPuzzle([BEAR, GIANT], [walker(10, 3)], options, 0);
 
 describe("the attack target picker", () => {
-  it("shows a chip only on a selected attacker, defaulting to the opponent", () => {
+  it("shows a chip on every creature that can attack, selected or not, defaulting to the opponent", () => {
     render([], pz());
-    expect(target.querySelector("[data-aim]")).toBeNull();
-    click(cardButton(1));
     expect(chips(1)).toEqual(["→ Opponent", "→ Jace (3)"]);
+    expect(chips(2)).toEqual(["→ Opponent", "→ Jace (3)"]);
     expect(target.querySelector('[data-aim="1"] [aria-pressed="true"]')!.textContent).toBe("→ Opponent");
-    expect(target.querySelector('[data-aim="2"]')).toBeNull();
     click(cardButton(1));
-    expect(target.querySelector("[data-aim]")).toBeNull();
+    click(cardButton(1));
+    expect(chips(1)).toHaveLength(2);
+  });
+
+  it("gives each chip button a name that says who attacks whom", () => {
+    render([], pz());
+    expect([...target.querySelectorAll('[data-aim="1"] button')].map((b) => b.getAttribute("aria-label"))).toEqual(["Bear attacks the opponent", "Bear attacks Jace (3)"]);
+  });
+
+  it("choosing Jace on an unselected creature selects it as an attacker", () => {
+    const r = render([], pz());
+    click(target.querySelector('[data-aim="2"] button:nth-child(2)'));
+    click(button("Attack"));
+    expect(r.walk.path).toEqual([4]);
+  });
+
+  it("a chip is not shown on a creature no option names", () => {
+    const sick = attackPuzzle([BEAR, card(3, "Elk", { sick: true })], [walker(10, 3)], options.slice(0, 3), 0);
+    render([], sick);
+    expect(target.querySelector('[data-aim="3"]')).toBeNull();
+    expect(chips(1)).toHaveLength(2);
+  });
+
+  it("a defender picked for an attacker that was deselected doesn't leak into the next attack", () => {
+    const r = render([], pz());
+    click(cardButton(1));
+    click(target.querySelector('[data-aim="1"] button:nth-child(2)'));
+    click(cardButton(1)); // deselect: back to the opponent
+    click(cardButton(2));
+    click(button("Attack"));
+    expect(r.walk.path).toEqual([3]);
   });
 
   it("a click on a chip sets the defender and Attack takes the option with that map", () => {
