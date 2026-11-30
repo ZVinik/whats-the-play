@@ -2001,6 +2001,20 @@ def test_roots_whose_colors_and_placements_vary_together_group_by_what_they_show
     assert history._groups(roots, placed=False) == [[0, 1], [4], [2, 3], [5]]
 
 
+def test_an_unseen_placement_that_shifts_known_cards_ids_still_groups():
+    # Forge numbers cards in zone order, so an unseen card milled into the graveyard in one root
+    # gives the known Hawk after it another ID than the root that left the card in the library.
+    def root(grave: list[dict], library: list[dict]) -> tuple[dict, dict, list[int]]:
+        expert = {"battlefield": [], "graveyard": grave, "library": library}
+        return {}, {"expert": expert, "opponent": {"battlefield": []}}, []
+
+    roots = {
+        "kept": root([{"id": 80, "name": "Hawk"}], [{"id": 81, "hidden": True}]),
+        "milled": root([{"id": 80, "hidden": True}, {"id": 81, "name": "Hawk"}], []),
+    }
+    assert history._groups(roots) == [[0, 1]]
+
+
 class Recorder:
     def __init__(self):
         self.asked: list[tuple[str, dict]] = []

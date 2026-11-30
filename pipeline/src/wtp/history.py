@@ -659,12 +659,16 @@ def _unseen(c: dict, zone: str) -> bool:
 
 def _seen(view: dict) -> dict:
     """A root view without chosen colors and without the cards nobody saw where they could differ:
-    stateless hidden cards in graveyards, exile and libraries, and sampled library cards."""
+    stateless hidden cards in graveyards, exile and libraries, and sampled library cards.
+
+    The cards kept there lose their IDs too: Forge numbers cards in zone order, so an unseen card
+    in the graveyard instead of the library shifts the IDs of the known cards after it. A card
+    elsewhere that names one of them by ID still differs, which only keeps roots apart."""
     view = _uncolored(view)
     for who in ("expert", "opponent"):
         p = view[who]
         view[who] = p | {
-            z: [c for c in p[z] if not _unseen(c, z)]
+            z: [{k: v for k, v in c.items() if k != "id"} for c in p[z] if not _unseen(c, z)]
             for z in ("graveyard", "exile", "library")
             if z in p
         }
