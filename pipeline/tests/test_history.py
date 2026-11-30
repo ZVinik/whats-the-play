@@ -1758,7 +1758,9 @@ COLORS = ("White", "Blue", "Black", "Red", "Green")
 
 def _room(color: str):
     def change(q: dict) -> None:
-        q["expert"]["battlefield"].append({"id": 900, "name": "Forest", "chosen_colors": [color]})
+        q["expert"]["battlefield"].append(
+            {"id": 900, "name": "Forest", "chosen_colors": [color.lower()]}
+        )
 
     return change
 
@@ -1779,7 +1781,7 @@ def color_run(lk, tmp_path, monkeypatch, fits, colors=COLORS, bears=(0,)):
 
     def fake(helper, game, exports, side, n, horizon, lk, seed, max_steps, tap_opponent=False):
         bf = exports[0]["expert"]["battlefield"]
-        key = (bf[0]["counters"].get("P1P1", 0), bf[1]["chosen_colors"][0])
+        key = (bf[0]["counters"].get("P1P1", 0), bf[1]["chosen_colors"][0].capitalize())
         calls.append(key)
         return fits(*key)
 
@@ -1822,7 +1824,7 @@ def test_later_turns_still_narrow_the_color(lk, tmp_path, monkeypatch):
     assert r.reason is None and r.position is not None
     assert [c for c, _ in r.color_roots] == ["Green"]
     assert r.color_roots[0][1] == r.position
-    assert r.position["expert"]["battlefield"][1]["chosen_colors"] == ["Green"]
+    assert r.position["expert"]["battlefield"][1]["chosen_colors"] == ["green"]
     # One group, so no settle_roots; each color is asked on its own.
     assert calls == [(0, c) for c in COLORS]
     assert r.kills == (str(killed),) * 4
@@ -2048,8 +2050,8 @@ def test_the_fixed_color_rides_the_settling_replays(lk, tmp_path):
 def test_only_the_first_varying_land_is_the_room(lk, tmp_path):
     def root(a: str, b: str) -> tuple[dict, dict]:
         bf = [
-            {"id": 1, "name": "Forest", "chosen_colors": [a]},
-            {"id": 2, "name": "Forest", "chosen_colors": [b]},
+            {"id": 1, "name": "Forest", "chosen_colors": [a.lower()]},
+            {"id": 2, "name": "Forest", "chosen_colors": [b.lower()]},
         ]
         view = {"expert": {"battlefield": bf}, "opponent": {"battlefield": []}}
         return {"start": (a, b)}, view

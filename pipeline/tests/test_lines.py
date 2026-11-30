@@ -703,8 +703,9 @@ def _land(subtype: str) -> OracleCard:
 DECK = [_spell("{G}")] * 6 + [_spell("{B}")] * 3 + [_land("Forest")] * 9 + [_land("Swamp")]
 
 
-def room(color: str | None = None) -> dict:
-    return {**card(60, "Forest"), **({"chosen_colors": [color]} if color else {})}
+# Forge writes a color lower-case: in a view as `chosen_colors`, in a position as `extra`.
+def room(color: str) -> dict:
+    return {**card(60, "Forest"), "chosen_colors": [color.lower()]}
 
 
 def room_graph(end: dict = START, colors: tuple[str, ...] = ()) -> dict:
@@ -725,7 +726,9 @@ MISSED = view(hand=START["expert"]["hand"], life=17)  # not the record's end
 def in_play(color: str) -> dict:
     return {
         "color": color,
-        "expert": {"battlefield": [room(color)]},
+        "expert": {
+            "battlefield": [{**card(60, "Forest"), "extra": f"|ChosenColor:{color.lower()}"}]
+        },
         "opponent": {"battlefield": []},
     }
 
@@ -759,6 +762,30 @@ def test_room_in_play_first_color_that_fits_wins(lk):
     assert (v.reason, v.position) == ("pinned", in_play("Green"))
     assert v.color_given == ({"card": 60, "color": "Green", "recorded": True},)
     assert v.choice_overrides == {}
+
+
+def test_room_in_play_and_another_in_hand_orders_the_hands_colors_by_the_deck(lk):
+    class Hand(RoomHelper):
+        def request(self, cmd: str, **fields) -> dict:
+            if cmd == "graph" and not fields.get("choice_overrides"):
+                self.asked.append((cmd, fields))
+                return self.ai
+            return super().request(cmd, **fields)
+
+    h = Hand(
+        room_graph(colors=("Green", "Black")), {"Black": room_graph(MISSED), "Green": room_graph()}
+    )
+    # Green is the scarcer color here (WUBRG would try Black first).
+    green_first = (
+        [_spell("{G}")] * 6 + [_spell("{B}")] * 3 + [_land("Swamp")] * 9 + [_land("Forest")]
+    )
+    v = expert_line(
+        h, POSITION, rec(START), lk, 7, 100,
+        color_roots=room_roots("Green"), deck=green_first,
+    )  # fmt: skip
+    asked = [f["choice_overrides"]["color"] for c, f in h.asked if f.get("choice_overrides")]
+    assert asked == ["Green"]
+    assert v.reason == "pinned"
 
 
 def test_room_in_play_several_fit_takes_realistic(lk):

@@ -538,13 +538,27 @@ def card_names(view: dict) -> dict[int, str]:
     }
 
 
+_CHOSEN_COLOR = re.compile(r"\|ChosenColor:(\w+)")
+
+
+def _chosen_color(card: dict) -> str | None:
+    # Forge writes a color lower-case, in a view as `chosen_colors` and in a position (which
+    # round-trips Forge's GameState) as `extra`; the pipeline and the site name it capitalized, as
+    # the graph's color choices do, so `color_order` and `color_given` need no other casing.
+    if card.get("chosen_colors"):
+        return card["chosen_colors"][0].capitalize()
+    found = _CHOSEN_COLOR.search(card.get("extra") or "")
+    return found[1].capitalize() if found else None
+
+
 def chosen_colors(view: dict) -> dict[int, str]:
-    """Each battlefield card's chosen color (a land that said "choose a color" as it entered)."""
+    """Each battlefield card's chosen color (a land that said "choose a color" as it entered),
+    read from a view or a position."""
     return {
-        c["id"]: c["chosen_colors"][0]
+        c["id"]: color
         for side in (view["expert"], view["opponent"])
         for c in side["battlefield"]
-        if c.get("chosen_colors")
+        if (color := _chosen_color(c))
     }
 
 

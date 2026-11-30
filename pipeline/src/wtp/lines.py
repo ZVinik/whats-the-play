@@ -423,7 +423,10 @@ def expert_line(
     order. No color fitting leaves the first's reason."""
     if not color_roots:
         return _turn(helper, position, rec, lk, seed, max_nodes, settle, tuple(deck))
-    runs = [(c, p, _turn(helper, p, rec, lk, seed, max_nodes, settle, ())) for c, p in color_roots]
+    runs = [
+        (c, p, _turn(helper, p, rec, lk, seed, max_nodes, settle, tuple(deck)))
+        for c, p in color_roots
+    ]
     fits = [(c, p, v) for c, p, v in runs if v.reason == "pinned"]
     if not fits:
         return runs[0][2]
