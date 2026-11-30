@@ -29,8 +29,9 @@ export function stackKind(item: StackItem): { long: string; short: string } | nu
 
 export const stackName = (item: StackItem) => {
   const kind = stackKind(item);
-  if (!kind) return item.name;
-  return kind.long === "Copy" ? `Copy of ${item.name}` : `${kind.long}${item.copy ? " (copy)" : ""}: ${item.name}`;
+  const name = noToken(item.name);
+  if (!kind) return name;
+  return kind.long === "Copy" ? `Copy of ${name}` : `${kind.long}${item.copy ? " (copy)" : ""}: ${name}`;
 };
 
 export function find(view: View, id: Id): Found | undefined {
@@ -46,6 +47,16 @@ export function find(view: View, id: Id): Found | undefined {
 // Forge names an unnamed token "<Type> Token"; the card on the table is just the type, so one token is named one way
 // everywhere (cardKey builds on this, so both sides of a comparison strip alike).
 const NO_TOKEN = / Token$/;
+export const noToken = (name: string) => name.replace(NO_TOKEN, "");
+
+// A planeswalker's ability as the player reads it: "-3: Draw a card." is "−3, draw a card". The cost is a loyalty change the
+// views also show as a counter, so the activation's line says this instead. Reminder text is dropped; null for any other cost.
+export function loyaltyText(ability: string): string | null {
+  const m = /^([+\-−]?(?:\d+|X)): (.+)$/.exec(ability);
+  if (!m) return null;
+  const effect = m[2].replace(/\s*\([^)]*\)/g, "").trim().replace(/\.$/, "");
+  return `${m[1].replace("-", "−")}, ${effect[0].toLowerCase()}${effect.slice(1)}`;
+}
 
 // An unknown ID stays visible as #id, so a bad label is noticed rather than hidden. `seatless` is the Reveal's voice, which
 // names the player's own cards plainly and the player "yourself" (the table says who by its You and Expert columns); it is a
@@ -56,16 +67,16 @@ export function cardName(view: View, id: Id, seatless = false): string {
   const f = find(view, id);
   if (!f) return `#${id}`;
   if (f.card.hidden || !f.card.name) return "a hidden card";
-  const name = f.card.token ? f.card.name.replace(NO_TOKEN, "") : f.card.name;
+  const name = f.card.token ? noToken(f.card.name) : f.card.name;
   return f.seat === "expert" ? (seatless ? name : `your ${name}`) : `the opponent's ${name}`;
 }
 
 // A name ending in s takes a bare apostrophe ("Sentries' trigger"). Every log and prompt possessive of a card name goes through here.
 export const possessive = (name: string) => (name.endsWith("s") ? `${name}'` : `${name}'s`);
 
-export const firingText = (f: Firing, seatless = false) => `${f.player === "expert" ? (seatless ? "" : "Your ") : "The opponent's "}${possessive(f.card.replace(NO_TOKEN, ""))} trigger`;
+export const firingText = (f: Firing, seatless = false) => `${f.player === "expert" ? (seatless ? "" : "Your ") : "The opponent's "}${possessive(noToken(f.card))} trigger`;
 
-const plain = (view: View, id: Id) => find(view, id)?.card.name ?? cardName(view, id);
+const plain = (view: View, id: Id) => { const c = find(view, id)?.card; return c?.name ? (c.token ? noToken(c.name) : c.name) : cardName(view, id); };
 
 export function printedPT(p: Puzzle, card: ViewCard): [string, string] | null {
   const info = card.name ? p.cards[card.name] : undefined;
@@ -237,7 +248,7 @@ const NEXT_STEP: Record<string, string> = {
 };
 
 function pass(v: View): string {
-  if (v.stack.length) return `Resolve ${top(v).name}`;
+  if (v.stack.length) return `Resolve ${noToken(top(v).name)}`;
   if (v.phase === "MAIN1") return "Go to combat";
   if (v.phase === "MAIN2") return "End turn";
   const next = NEXT_STEP[v.phase.replace(/^COMBAT_/, "")];
@@ -260,7 +271,7 @@ function render(label: Label, v: View, ref: Ref, n?: PuzzleNode, asked = false):
     case "play_land":
       return `Play ${plain(v, l.card)}`;
     case "activate":
-      return `Activate ${plain(v, l.card)}: ${l.ability}`;
+      return `Activate ${plain(v, l.card)}: ${loyaltyText(l.ability) ?? l.ability}`;
   }
   if (l.targets) return l.targets.length ? `Target ${names(l.targets)}` : "No target";
   if (l.modes) return `Choose: ${l.modes.join("; ")}`;
@@ -289,7 +300,7 @@ export const describeKey = (o: Option, n: PuzzleNode) => render(o.label, n.state
 export function prompt(n: PuzzleNode): string {
   const v = n.state;
   const src = n.source && `${n.source.player === "expert" ? "Your" : "The opponent's"} ${possessive(n.source.card)} trigger`;
-  const from = src ?? top(v)?.name;
+  const from = src ?? (top(v) && noToken(top(v).name));
   const of = (ask: string) => (from ? `${from}: ${ask}` : cap(ask));
   switch (n.kind) {
     case "targets":

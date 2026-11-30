@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, info, node, puzzle, view } from "../test/fixture";
 import type { Label, Option, PuzzleNode } from "./puzzle";
-import { cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, possessive, grantedKeywords, isCreature, keywordText, phaseGroup, phaseStep, printedPT, prompt, stackKind, stackName, STEPS } from "./text";
+import { loyaltyText, cardKey, cardName, cardText, counterText, describe as say, describeKey, firingText, possessive, grantedKeywords, isCreature, keywordText, phaseGroup, phaseStep, printedPT, prompt, stackKind, stackName, STEPS } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
 const opt = (label: Label): Option => ({ index: 0, label, child: 0 });
@@ -55,6 +55,32 @@ describe("stackKind", () => {
   it("a copied ability keeps its kind and says it is a copy", () => {
     expect(stackKind(item({ trigger: true, copy: true }))).toEqual({ long: "Triggered ability", short: "Trigger" });
     expect(stackName(item({ ability: true, copy: true }))).toBe("Activated ability (copy): Wolf");
+  });
+});
+
+describe("a token's name and a loyalty ability", () => {
+  it("drops Forge's ' Token' from the stack item's name", () => {
+    expect(stackName({ name: "Jace Token", controller: "expert", targets: [], ability: true })).toBe("Activated ability: Jace");
+  });
+
+  it("words a loyalty ability by its cost and effect, without reminder text", () => {
+    expect(loyaltyText("-3: Draw a card.")).toBe("−3, draw a card");
+    expect(loyaltyText("-1: Surveil 1. (Look at the top card of your library. You may put it into your graveyard.)")).toBe("−1, surveil 1");
+    expect(loyaltyText("+2: Scry 2.")).toBe("+2, scry 2");
+    expect(loyaltyText("0: Create a 1/1 token.")).toBe("0, create a 1/1 token");
+    expect(loyaltyText("-X: Destroy X creatures.")).toBe("−X, destroy X creatures");
+  });
+
+  it("is null for an ability with a mana or tap cost", () => {
+    expect(loyaltyText("{T}: Add {R}.")).toBeNull();
+    expect(loyaltyText("{2}, {T}, Discard a card: Draw a card.")).toBeNull();
+    expect(loyaltyText("Equip")).toBeNull();
+  });
+
+  it("describes a loyalty activation by it, and a token under its plain name", () => {
+    const v = view({ expert: { battlefield: [card(5, "Jace Token", { token: true, power: 0, toughness: 0 })] } });
+    const n = node(0, "priority", v, [[0, { action: "activate", card: 5, ability: "-3: Draw a card." }, 1]]);
+    expect(say(n.options[0], n, fixture)).toBe("Activate Jace: −3, draw a card");
   });
 });
 

@@ -28,11 +28,12 @@ const pt = (p: number, t: number) => {
 
 // The parts of one note for a card that stayed. The +1/+1 counter shift is taken out of the P/T change so a counter
 // isn't reported twice; what a counter doesn't explain (a +1/+0 equipment beside it) still shows.
-function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking: boolean, ending: boolean, nameOf: (v: View, id: number) => string): { parts: string[]; ended?: string } {
+function changes(before: View, after: View, b: ViewCard, a: ViewCard, attacking: boolean, ending: boolean, paid: boolean, nameOf: (v: View, id: number) => string): { parts: string[]; ended?: string } {
   const parts: string[] = [];
   let shift = 0;
   for (const k of [...new Set([...Object.keys(b.counters ?? {}), ...Object.keys(a.counters ?? {})])].sort()) {
     const d = (a.counters?.[k] ?? 0) - (b.counters?.[k] ?? 0);
+    if (paid && k === "LOYALTY") continue;
     if (k === "P1P1") shift += d;
     if (k === "M1M1") shift -= d;
     if (d) parts.push(`${d > 0 ? "gets" : "loses"} ${Math.abs(d) === 1 ? "a " : ""}${counterText(k, Math.abs(d))}`);
@@ -63,14 +64,14 @@ export const events = (before: View, after: View): string[] => Object.values(ste
 // What the step's option adds to what the views show, with IDs in `before`. `attackers` is the attack the step declared:
 // one step can hold a whole combat, and the end view no longer shows who attacked, so they read "attacks", never
 // "taps". `blocks` is the option's block declaration; the views' `combat` is empty on most attack edges, so it is
-// never read. `land` is the card the option plays: the Reveal (seatless) says it was played, not that it entered. `cast` is the card the option casts: whatever it did in its own edge, it was not discarded. `ending`: the step runs into the end of the turn, where a pump wearing off shows as a P/T drop.
+// never read. `land` is the card the option plays: the Reveal (seatless) says it was played, not that it entered. `cast` is the card the option casts: whatever it did in its own edge, it was not discarded. `loyalty`: the planeswalker whose loyalty ability this step activates, whose cost the line already says, so its LOYALTY counter loss gets no note. `ending`: the step runs into the end of the turn, where a pump wearing off shows as a P/T drop.
 // `creatures`: names seen with a power or toughness anywhere in the walk. A creature shrunk to 0/0 reads as a land in its
 // own view (isCreature), so its death is told by name; the views carry no types.
-export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; land?: number; ending?: boolean; creatures?: Set<string>; seatless?: boolean };
+export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; land?: number; ending?: boolean; loyalty?: number; creatures?: Set<string>; seatless?: boolean };
 
 // A step's notes in Magic's order, in parts so the log can put an attack's triggers and the simulated-blocks label
 // between them.
-export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, land, ending = false, creatures, seatless = false }: Step = {}) {
+export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, land, ending = false, loyalty, creatures, seatless = false }: Step = {}) {
   const nameOf = (v: View, id: number) => cardName(v, id, seatless);
   const [bs, as] = [entries(before), entries(after)];
   let left: Entry[] = [];
@@ -142,7 +143,7 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
   for (const e of arrived) out.push(seatless && e.card.id === land ? `Played ${cap(nameOf(after, e.card.id))}` : `${cap(nameOf(after, e.card.id))} ${e.card.token ? "was created" : "entered the battlefield"}`);
 
   for (const [b, a] of stayed.filter(([b]) => b.zone === "battlefield")) {
-    const { parts, ended } = changes(before, after, b.card, a.card, attackers.includes(b.card.id), ending, nameOf);
+    const { parts, ended } = changes(before, after, b.card, a.card, attackers.includes(b.card.id), ending, b.card.id === loyalty, nameOf);
     const name = cap(nameOf(after, a.card.id));
     if (parts.length) out.push(`${name} ${parts.join(", ")}`);
     if (ended) out.push(`${possessive(name)} ${ended} ends`);
