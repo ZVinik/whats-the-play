@@ -233,8 +233,17 @@ def test_color_order_ties_more_demand_then_wubrg():
     ]
 
 
-def test_color_order_counts_hybrid_for_both_and_other_lands_as_sources():
-    cards = [_spell("{G/U}{G/U}"), _land("", "{T}: Add {U} or {B}.")]
+def test_color_order_counts_hybrid_only_for_colors_the_deck_makes():
+    # A W/G spell in a G/U deck is cast with Forests: it is no reason to choose White (user,
+    # 2026-11-30), so with White's demand gone White goes last.
+    cards = [_spell("{W/G}")] * 3 + [_spell("{U}"), _land("Forest"), _land("Island")]
+    assert color_order({"White", "Green", "Blue"}, cards) == ["Green", "Blue", "White"]
+    # With a source of neither color the symbol says nothing either way: it counts for both.
+    assert color_order({"Blue", "Green"}, [_spell("{G/U}{G/U}")]) == ["Blue", "Green"]
+
+
+def test_color_order_counts_other_lands_as_sources():
+    cards = [_spell("{G}{G}"), _spell("{U}{U}"), _land("", "{T}: Add {U} or {B}.")]
     # Both colors have demand 2; Blue has a source, Green none.
     assert color_order({"Blue", "Green"}, cards) == ["Green", "Blue"]
     # The Room itself makes no fixed color, so it never counts as a source.

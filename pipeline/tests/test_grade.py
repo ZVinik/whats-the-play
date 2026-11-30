@@ -888,6 +888,13 @@ def test_an_attack_at_a_planeswalker_is_its_own_plan():
     assert g.grade == grade_mod.BASE_GRADE + grade_mod.PLANESWALKER_WEIGHT
 
 
+def test_an_unrecorded_defender_adds_no_planeswalker_weight():
+    # attack_at: the record leaves the defender open, so the site accepts either (user, 2026-11-30).
+    puzzle = {**_jace_graph(_bear()), "attack_at": [{"20": "player"}, {"20": 30}]}
+    g = _grade(puzzle)
+    assert PLANESWALKER not in g.why and g.grade == 1
+
+
 def test_contested_and_racing_take_the_why_before_a_planeswalker():
     ogre = _creature(31, "Ogre", "3", "3")
     g = _grade(_jace_graph(_bear(), [ogre]))

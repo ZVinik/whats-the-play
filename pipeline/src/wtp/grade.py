@@ -37,8 +37,8 @@ MAX_GRADE = 5
 CONTESTED_WEIGHT = 2  # grades added by an attack into blockers that could kill or trade
 RACING_WEIGHT = 1  # grades added by an attack that gives up a blocker
 # Placeholder equal to RACING_WEIGHT, awaiting the user's calibration: grades added by an attack
-# whose defender is a choice (an option has `at`) when nothing else is contested. It counts the
-# choice the solver faces, so it applies even when the record pinned the expert's defenders.
+# whose defender is a choice (an option has `at`) when nothing else is contested. Only when the
+# record pins the defenders: with `attack_at` the site accepts any of them (user, 2026-11-30).
 PLANESWALKER_WEIGHT = RACING_WEIGHT
 
 _ZONES = ("hand", "battlefield", "graveyard", "exile", "library")
@@ -502,7 +502,7 @@ def grade_puzzle(puzzle: dict, oracle: OracleDb) -> Grade:
     root = plans(puzzle["root"])
     n_plans, spells = len(root), _maximal(root)
     contested, racing = "contested" in attack.values(), "racing" in attack.values()
-    walker = "planeswalker" in attack.values()
+    walker = "planeswalker" in attack.values() and not puzzle.get("attack_at")
     chosen = any(
         n["kind"] in _CHOOSING and len({repr(x) for x in items[i]}) >= 2 for i, n in nodes.items()
     )
