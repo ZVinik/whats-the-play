@@ -3,7 +3,7 @@
   import { CARD_BACK, imageFor } from "../lib/interact";
   import { keep, still } from "../lib/motion";
   import type { Puzzle, ViewCard } from "../lib/puzzle";
-  import { counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
+  import { colorMark, counterText, grantedKeywords, isCreature, printedPT } from "../lib/text";
 
   type Props = {
     puzzle: Puzzle;
@@ -41,7 +41,7 @@
       (!printed || printed[0] !== String(card.power) || printed[1] !== String(card.toughness)),
   );
   const granted = $derived(grantedKeywords(puzzle, card));
-  const given = $derived(inPlay ? puzzle.color_given?.find((g) => g.card === card.id) : undefined);
+  const color = $derived(inPlay ? colorMark(puzzle, card) : null);
   const counters = $derived(Object.entries(card.counters ?? {}).filter(([, n]) => n > 0));
   // The copies under a pile's top card: deepest first, so each paints under the one after it.
   const under = $derived(Array.from({ length: count - 1 }, (_, i) => count - 1 - i));
@@ -68,7 +68,7 @@
     {#if granted.length}<span class="mark">{granted.join(", ")}</span>{/if}
     {#if card.sampled}<span class="mark">simulated</span>{/if}
     {#if card.prepared}<span class="mark">Prepared</span>{/if}
-    {#if given}<span class="mark">Chosen color: {given.color}{given.recorded ? "" : " (not recorded)"}</span>{/if}
+    {#if color}<span class="mark">{color}</span>{/if}
     {#if tag}<span class="mark">{tag}</span>{/if}
   </span>
 {/snippet}

@@ -18,6 +18,7 @@ export type ViewCard = {
   on_adventure?: boolean;
   prepared?: boolean; // a battlefield creature whose spell is castable from it (label: `card` the creature, `face` the spell)
   until_leaves?: number;
+  chosen_colors?: string[]; // a land's "choose a color", as Forge writes it (lower case)
 };
 
 export type CommandEffect = { id: number; name: string; text: string[]; affects: (number | string)[] };

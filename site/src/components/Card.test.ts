@@ -165,13 +165,17 @@ describe("Card loading frame", () => {
   });
 });
 
-// A Room's color is given, never graded: the pipeline names the color the expert's line needs, and says whether the
-// record showed it (docs/puzzle-format.md, color_given).
+// A Room's color is given, never graded: the view shows it once the Room is in play (lower case, as Forge writes it), and the
+// pipeline's color_given says whether the record showed it, and which Rooms were played on the puzzle turn, where the solver is
+// given the color instead of choosing (docs/puzzle-format.md, color_given).
 describe("Card's chosen color", () => {
-  const marks = (given: Puzzle["color_given"], inPlay = true) => {
-    const p = puzzle([node(0, "end", view())], { cards: { Room: info("Room") }, color_given: given });
+  // `atStart`: the Room is already on the battlefield of the root view (a Room played on the puzzle turn is not).
+  const marks = (o: { given?: Puzzle["color_given"]; seen?: string[]; atStart?: boolean; inPlay?: boolean }) => {
+    const room = card(7, "Room", { chosen_colors: o.seen });
+    const root = view({ expert: { battlefield: o.atStart ? [room] : [] } });
+    const p = puzzle([node(0, "end", root)], { cards: { Room: info("Room") }, color_given: o.given });
     const target = document.body.appendChild(document.createElement("div"));
-    const app = mount(Card, { target, props: { puzzle: p, card: card(7, "Room"), inPlay } });
+    const app = mount(Card, { target, props: { puzzle: p, card: room, inPlay: o.inPlay ?? true } });
     flushSync();
     const out = [...target.querySelectorAll(".mark")].map((m) => m.textContent);
     unmount(app);
@@ -179,18 +183,24 @@ describe("Card's chosen color", () => {
     return out;
   };
 
-  it("shows a recorded chosen color", () => {
-    expect(marks([{ card: 7, color: "Green", recorded: true }])).toEqual(["Chosen color: Green"]);
+  it("shows the color the view holds, capitalized, on a Room already in play", () => {
+    expect(marks({ seen: ["white"], atStart: true })).toEqual(["Chosen color: White"]);
   });
 
-  it("shows a guessed chosen color", () => {
-    expect(marks([{ card: 7, color: "Black", recorded: false }])).toEqual(["Chosen color: Black (not recorded)"]);
+  it("shows a recorded and a guessed color of a Room in play at the start", () => {
+    expect(marks({ seen: ["green"], atStart: true, given: [{ card: 7, color: "Green", recorded: true }] })).toEqual(["Chosen color: Green"]);
+    expect(marks({ seen: ["black"], atStart: true, given: [{ card: 7, color: "Black", recorded: false }] })).toEqual(["Chosen color: Black (not recorded)"]);
   });
 
-  it("shows nothing for another card, a file without it, or a card not in play", () => {
-    expect(marks([{ card: 8, color: "Black", recorded: true }])).toEqual([]);
-    expect(marks(undefined)).toEqual([]);
-    expect(marks([{ card: 7, color: "Green", recorded: true }], false)).toEqual([]);
+  it("says a Room played this turn had its color set for the solver, not graded", () => {
+    expect(marks({ seen: ["green"], given: [{ card: 7, color: "Green", recorded: false }] })).toEqual(["Color set for you: Green (not graded)"]);
+    expect(marks({ given: [{ card: 7, color: "Green", recorded: false }] })).toEqual(["Color set for you: Green (not graded)"]);
+  });
+
+  it("shows nothing for another card, no color, or a card not in play", () => {
+    expect(marks({ given: [{ card: 8, color: "Black", recorded: true }] })).toEqual([]);
+    expect(marks({})).toEqual([]);
+    expect(marks({ seen: ["white"], given: [{ card: 7, color: "Green", recorded: true }], inPlay: false })).toEqual([]);
   });
 });
 
