@@ -55,6 +55,7 @@ export function loyaltyText(ability: string): string | null {
   const m = /^([+\-−]?(?:\d+|X)): (.+)$/.exec(ability);
   if (!m) return null;
   const effect = m[2].replace(/\s*\([^)]*\)/g, "").trim().replace(/\.$/, "");
+  if (!effect) return null;
   return `${m[1].replace("-", "−")}, ${effect[0].toLowerCase()}${effect.slice(1)}`;
 }
 
@@ -89,7 +90,7 @@ export function printedPT(p: Puzzle, card: ViewCard): [string, string] | null {
 // the root view lacks: there the solver is given the color, never asked, so it isn't graded.
 export function colorMark(p: Puzzle, card: ViewCard): string | null {
   const given = p.color_given?.find((g) => g.card === card.id);
-  const color = card.chosen_colors?.length ? card.chosen_colors.map(cap).join(", ") : given?.color;
+  const color = card.chosen_colors?.length ? card.chosen_colors.map(cap).join(", ") : given && cap(given.color);
   if (!color) return null;
   const start = p.nodes.find((n) => n.id === p.root)?.state.expert.battlefield.some((c) => c.id === card.id);
   if (given && !start) return `Color set for you: ${color} (not graded)`;

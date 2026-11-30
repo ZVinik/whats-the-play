@@ -75,6 +75,7 @@ describe("a token's name and a loyalty ability", () => {
     expect(loyaltyText("{T}: Add {R}.")).toBeNull();
     expect(loyaltyText("{2}, {T}, Discard a card: Draw a card.")).toBeNull();
     expect(loyaltyText("Equip")).toBeNull();
+    expect(loyaltyText("-3: (Reminder text only.)")).toBeNull();
   });
 
   it("describes a loyalty activation by it, and a token under its plain name", () => {

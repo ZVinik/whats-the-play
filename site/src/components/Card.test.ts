@@ -195,6 +195,8 @@ describe("Card's chosen color", () => {
   it("says a Room played this turn had its color set for the solver, not graded", () => {
     expect(marks({ seen: ["green"], given: [{ card: 7, color: "Green", recorded: false }] })).toEqual(["Color set for you: Green (not graded)"]);
     expect(marks({ given: [{ card: 7, color: "Green", recorded: false }] })).toEqual(["Color set for you: Green (not graded)"]);
+    // Files written before the pipeline capitalized `color_given` hold "green".
+    expect(marks({ given: [{ card: 7, color: "green", recorded: false }] })).toEqual(["Color set for you: Green (not graded)"]);
   });
 
   it("shows nothing for another card, no color, or a card not in play", () => {
