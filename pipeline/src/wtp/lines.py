@@ -147,14 +147,16 @@ def _uncompared(graph: dict, path: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(out)
 
 
-def _announces_x(nodes: dict, root: int, line: Line) -> bool:
-    """Whether the line passes a node offering an X: one that never does is no second X."""
-    node = nodes[root]
+def _xs(nodes: dict, root: int, line: Line) -> tuple[int, ...]:
+    """The X values the line announces, in order: the same X in another play order is no second X,
+    and a line that never announces one is none either."""
+    node, xs = nodes[root], []
     for index in line.path:
-        if any("x" in o["label"] for o in node["options"]):
-            return True
-        node = nodes[next(o["child"] for o in node["options"] if o["index"] == index)]
-    return False
+        taken = next(o for o in node["options"] if o["index"] == index)
+        if "x" in taken["label"]:
+            xs.append(taken["label"]["n"])
+        node = nodes[taken["child"]]
+    return tuple(xs)
 
 
 def _other_x_fits(graph: dict, line: Line, rec: Recorded, lk: Lookups) -> bool:
@@ -174,7 +176,8 @@ def _other_x_fits(graph: dict, line: Line, rec: Recorded, lk: Lookups) -> bool:
             ]
             m = match_lines({**graph, "nodes": rest}, rec, lk)
             same = (o for o in m.lines if o.outcome == line.outcome)
-            if any(_announces_x(nodes, graph["root"], o) for o in same):
+            mine = _xs(nodes, graph["root"], line)
+            if any(xs and xs != mine for o in same if (xs := _xs(nodes, graph["root"], o))):
                 return True
         node = nodes[taken["child"]]
     return False

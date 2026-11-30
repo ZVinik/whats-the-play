@@ -948,6 +948,21 @@ def test_a_line_that_never_announces_x_is_not_another_x(lk):
     assert (v.reason, v.path) == ("pinned", (0, 0))
 
 
+def test_the_same_x_in_another_play_order_is_not_another_x(lk):
+    # "Land, then X=1" and "X=1, then land" differ only in order, so they are one X.
+    g = Graph()
+    announce = g.node("number")
+    g.opt(0, {"action": "land"}, announce)
+    g.opt(announce, {"n": 1, "x": True}, g.end(START))
+    first = g.node("number")
+    g.opt(0, PASS, first)
+    land = g.node("play")
+    g.opt(first, {"n": 1, "x": True}, land)
+    g.opt(land, {"action": "land"}, g.end(START))
+    v = expert_line(Helper(done(g)), POSITION, rec(START), lk, 7, 100)
+    assert v.reason == "pinned"
+
+
 def test_one_x_value_fitting_the_record_pins_it(lk):
     v = expert_line(Helper(x_graph(view(hand=[]), START)), POSITION, rec(START), lk, 7, 100)
     assert (v.reason, v.path) == ("pinned", (1,))
