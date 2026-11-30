@@ -10,6 +10,7 @@
     card: ViewCard;
     count?: number; // a pile of identical lands
     tag?: string; // why an exiled card is there
+    via?: string; // a prepared spell's host creature: its own `cards` entry holds the printed card
     inPlay?: boolean; // on the battlefield, where a counter, anthem or pump applies
     compact?: boolean; // on a split Reveal board: P/T on every creature, badges at a fixed text size
     selected?: boolean;
@@ -26,9 +27,9 @@
     onhover?: (large: string | null) => void; // the Board draws the preview, outside any rotation
     onaim?: (on: boolean) => void; // the pointer is on the card: the Board glows the lands it would tap
   };
-  let { puzzle, card, count = 1, tag, inPlay = false, compact = false, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
+  let { puzzle, card, count = 1, tag, via, inPlay = false, compact = false, selected = false, tgt = false, dim = false, playable = false, gold = 0, bad, chosen = 0, draggable = false, ondragstart, ondragend, onclick, onhover, onaim }: Props = $props();
 
-  const image = $derived(imageFor(puzzle, card));
+  const image = $derived(imageFor(puzzle, card, via));
   const creature = $derived(isCreature(card));
   // The image already prints the base P/T; only a changed value (a counter, a pump) needs a badge, and only in play:
   // Forge can carry a script P/T that differs from the printed one, and an anthem doesn't reach a hand card. A star

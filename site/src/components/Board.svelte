@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
-  import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "../lib/interact";
+  import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable, stackHost } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
   import { glide, settle, slide, snap, type Snap } from "../lib/motion";
   import { boards, boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
@@ -390,14 +390,14 @@
   const spells = $derived(
     view.expert.battlefield.flatMap((c) => {
       const face = c.prepared && offered(c) ? castOptions(puzzle, node, c.id).find((o) => o.label.face)?.label.face : undefined;
-      return face ? [{ c: { ...c, name: face, prepared: false }, tag: "Prepared spell" }] : [];
+      return face ? [{ c: { ...c, name: face, prepared: false, power: 0, toughness: 0 }, tag: "Prepared spell", via: c.name }] : [];
     }),
   );
   const beside = $derived([
     ...(["exile", "graveyard", "library"] as const).flatMap((zone) =>
       view.expert[zone]
         .filter((c) => c.on_adventure || offered(c))
-        .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}` })),
+        .map((c) => ({ c, tag: c.on_adventure ? "On an adventure" : `From ${zone}`, via: undefined as string | undefined })),
     ),
     ...spells,
   ]);
@@ -530,6 +530,7 @@
     onaim={(on) => (aimed = on ? { at: here, id: c.id } : null)}
     count={group.length}
     tag={extra.tag}
+    via={extra.via}
     inPlay={find(view, c.id)?.zone === "battlefield"}
     {compact}
     selected={n > 0}
@@ -641,8 +642,8 @@
           {#each p.hand as c, i (c.id)}
             <div class="fan" style:--o={i - (n - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
           {/each}
-          {#each beside as { c, tag }, i (c.id)}
-            <div class="fan apart" style:--o={p.hand.length + i - (n - 1) / 2}>{@render card(seat, c, { hand: true, tag })}</div>
+          {#each beside as { c, tag, via }, i (c.id)}
+            <div class="fan apart" style:--o={p.hand.length + i - (n - 1) / 2}>{@render card(seat, c, { hand: true, tag, via })}</div>
           {/each}
         </div>
       </div>
@@ -744,7 +745,7 @@
         {@render counts("opponent")}
         <div class="lane-stack" aria-label="The stack">
         {#each view.stack as item}
-          {@const img = imageFor(puzzle, { id: -1, name: item.name })}
+          {@const img = imageFor(puzzle, { id: -1, name: item.name }, stackHost(puzzle, view, item.name))}
           {@const label = item.targets.length ? `→ ${item.targets.map((t) => cardName(view, t).replace(/^(your|the opponent's) /, "")).join(", ")}` : ""}
           {@const kind = stackKind(item)}
           <div class="lane-item">
@@ -768,7 +769,7 @@
           <div class="stack" aria-label="The stack">
             <div class="stack-cards" style:--n={view.stack.length - 1}>
               {#each view.stack as item, i}
-                {@const img = imageFor(puzzle, { id: -1, name: item.name })}
+                {@const img = imageFor(puzzle, { id: -1, name: item.name }, stackHost(puzzle, view, item.name))}
                 <div class="stack-card" data-name={item.name} style:--d={i}>
                   {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
                 </div>

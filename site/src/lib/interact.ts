@@ -1,4 +1,4 @@
-import type { Option, Puzzle, PuzzleNode, ViewCard } from "./puzzle";
+import type { Option, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
 import { cardText, find, SEATS, ZONES, type Zone } from "./text";
 
 // Zones the board makes clickable. A card elsewhere (the library) never reaches its options by a click, so
@@ -119,13 +119,24 @@ const SCRYFALL = "https://cards.scryfall.io/";
 // constant, not puzzle data, so it needs no host check; imageFor stays null for hidden cards, so they open no preview.
 export const CARD_BACK = "https://backs.scryfall.io/large/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg";
 
-export function imageFor(p: Puzzle, card: ViewCard): { src: string; large: string } | null {
+// A prepare spell's name is in every host creature's entry (five FRA spells have three hosts) and `cards` is keyed by name,
+// so the name alone reaches whichever entry came first. `host` is the creature's own entry key, whose card is the right one.
+export function imageFor(p: Puzzle, card: ViewCard, host?: string): { src: string; large: string } | null {
   // The pipeline keys `cards` by the names views show, so a spell cast from its Adventure face reaches the stack under
   // a name with no entry of its own (Meager Meal, under Gollum, Silent Slinker).
   const name = card.hidden ? undefined : card.name;
-  const info = name ? (p.cards[name] ?? Object.values(p.cards).find((c) => c.names.includes(name))) : undefined;
+  const own = host && name && p.cards[host]?.names.includes(name) ? p.cards[host] : undefined;
+  const info = own ?? (name ? (p.cards[name] ?? Object.values(p.cards).find((c) => c.names.includes(name))) : undefined);
   if (!info) return null;
   const i = info.faces.length === 1 ? 0 : info.names.indexOf(card.name!);
   const [src, large] = [info.faces[i], info.large[i]];
   return src?.startsWith(SCRYFALL) && large?.startsWith(SCRYFALL) ? { src, large } : null;
+}
+
+// A stack item carries no host, so a shared spell's host is the one creature entry on your battlefield that holds its name
+// as a second face; with two different hosts there is no telling, and the name's own entry stands.
+export function stackHost(p: Puzzle, v: View, name: string): string | undefined {
+  if (p.cards[name]?.names[0] === name) return undefined;
+  const hosts = new Set(v.expert.battlefield.flatMap((c) => (c.name && c.name !== name && p.cards[c.name]?.names.includes(name) ? [c.name] : [])));
+  return hosts.size === 1 ? [...hosts][0] : undefined;
 }

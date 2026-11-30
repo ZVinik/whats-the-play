@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Extra = { group?: number[]; tag?: string; hand?: boolean };
+  export type Extra = { group?: number[]; tag?: string; via?: string; hand?: boolean };
 </script>
 
 <script lang="ts">

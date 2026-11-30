@@ -394,6 +394,25 @@ describe("Board", () => {
         expect(r.walk.path).toEqual([0]);
       });
 
+      // `cards` is keyed by name, and the spell's name sits in every host's entry: the entry named "Tst Suture" is the first host's.
+      it("shows the spell's card from its own host's entry, with no P/T badge, in the strip and on the stack", () => {
+        const two = (n: string) => ({ ...info(n), names: [n, "Tst Suture"] });
+        const cards = { "Tst Prepper": two("Tst Prepper"), "Tst Suture": two("Tst Prepper"), "Tst Other": two("Tst Other") };
+        const other = card(33, "Tst Other", { prepared: true, power: 5, toughness: 5 });
+        const p = puzzle([
+          node(0, "priority", view({ expert: { battlefield: [other] } }), [[0, { action: "cast", card: 33, face: "Tst Suture" }, 1]]),
+          node(1, "priority", view({ stack: [{ name: "Tst Suture", controller: "expert", targets: [] }], expert: { battlefield: [{ ...other, prepared: false }] } })),
+        ], { cards });
+        render([], p);
+        const img = beside(33)!.querySelector("img")!;
+        expect(img.getAttribute("src")).toBe("https://cards.scryfall.io/normal/front/Tst Other.jpg");
+        expect(beside(33)!.querySelector(".pt")).toBeNull();
+        unmount(app);
+        target.remove();
+        render([0], p);
+        expect(target.querySelector(".stack-card img")!.getAttribute("src")).toBe("https://cards.scryfall.io/normal/front/Tst Other.jpg");
+      });
+
       it("never offers the spell from the hand: only the creature is castable", () => {
         const r = render([], prepared({ expert: { hand: [card(32, "Tst Prepper")] } }, [[0, { action: "cast", card: 32 }, 1]]));
         expect(target.querySelector(".hand .apart")).toBeNull();

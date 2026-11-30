@@ -218,6 +218,19 @@ describe("Card prepared", () => {
     r.done();
   });
 
+  it("hovers the host's own card for its spell, with no P/T", () => {
+    const seen: (string | null)[] = [];
+    const two = (n: string) => ({ ...info(n), names: [n, "Tst Suture"] });
+    const p = puzzle([node(0, "end", view())], { cards: { "Tst Prepper": two("Tst Prepper"), "Tst Suture": two("Tst Prepper"), "Tst Other": two("Tst Other") } });
+    const target = document.body.appendChild(document.createElement("div"));
+    const app = mount(Card, { target, props: { puzzle: p, card: card(7, "Tst Suture", { power: 0, toughness: 0 }), via: "Tst Other", onhover: (l: string | null) => seen.push(l) } });
+    flushSync();
+    target.querySelector(".card")!.dispatchEvent(new MouseEvent("mouseenter"));
+    expect(seen).toEqual(["https://cards.scryfall.io/large/front/Tst Other.jpg"]);
+    unmount(app);
+    target.remove();
+  });
+
   it("hovering a prepared creature shows the whole printed card, spell included", () => {
     const seen: (string | null)[] = [];
     const r = show({ prepared: true }, (l) => seen.push(l));
