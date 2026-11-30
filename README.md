@@ -55,7 +55,7 @@ The pipeline is set-agnostic: no set code appears in the source. Adding a set me
 | [`tools/graph-explorer/`](tools/graph-explorer/) | A developer tool for browsing a turn graph by hand | Plain JS |
 | [`docs/`](docs/) | Design spec, roadmap, plans, compliance notes, design system | Markdown |
 
-**Tests:** about 600 Python, 420 Java and 830 site tests. They use small synthetic card sets (fake set code `TST`), never the downloaded data, and a pre-commit hook runs lint, formatting, type checks and tests.
+**Tests:** about 800 Python, 420 Java and 830 site tests. They use small synthetic card sets (fake set code `TST`), never the downloaded data, and a pre-commit hook runs lint, formatting, type checks and tests.
 
 ## Security and data handling
 
