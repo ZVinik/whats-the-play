@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { attackPuzzle, walker } from "../test/attackAt";
 import { card } from "../test/fixture";
+import { compare, decisions, realBlocks } from "./compare";
+import type { Label, Puzzle } from "./puzzle";
 import { attackOption, walkersAt } from "./interact";
 import { defenderName, describe as say, describeKey } from "./text";
 
@@ -92,5 +94,67 @@ describe("attackOption with defenders", () => {
     expect(at([1, 2], { 2: 10 })).toBe(1); // the option names Bear 1, the click is Bear 2
     expect(at([1, 2], { 1: 10 })).toBe(1);
     expect(at([1, 2], {})).toBe(0);
+  });
+});
+
+describe("compare with defender maps", () => {
+  const ONE: [number, Label][] = [[0, { attackers: [] }], [1, { attackers: [1] }], [2, { attackers: [1], at: { 1: 10 } }]];
+  const attackRow = (pz: Puzzle, path: number[]) => compare(pz, path).rows.find((r) => (r.you ?? r.expert)?.kind === "attack")!;
+
+  it("accepts the solver's map when attack_at lists it, and says 17Lands doesn't record it", () => {
+    const pz = attackPuzzle([BEAR], [JACE], ONE, 2, { attack_at: [{ 1: "player" }, { 1: 10 }] });
+    for (const mine of [1, 2]) {
+      const row = attackRow(pz, [mine]);
+      expect(row.status).toBe("same");
+      expect(row.note).toBe("17Lands doesn't record whether Bear attacked Jace or the opponent, so either counts");
+      expect(row.why).toBe(row.note);
+    }
+    expect(realBlocks(pz, [1])).toBe(true);
+  });
+
+  it("rejects a map outside attack_at", () => {
+    const pz = attackPuzzle([BEAR, GIANT], [JACE], ALL, 6, { attack_at: [{ 1: 10, 2: "player" }, { 1: "player", 2: 10 }] });
+    expect(attackRow(pz, [6]).status).toBe("same");
+    expect(attackRow(pz, [7]).status).toBe("same");
+    for (const mine of [5, 8]) expect(attackRow(pz, [mine])).toMatchObject({ status: "different" });
+    expect(realBlocks(pz, [8])).toBe(false);
+  });
+
+  it("with attack_at absent only the expert's own map is equal, and it states the pinned defender", () => {
+    const pz = attackPuzzle([BEAR], [JACE], ONE, 2);
+    expect(attackRow(pz, [1]).status).toBe("different");
+    expect(attackRow(pz, [1]).note).toBe("Expert: your Bear → Jace (3); you: your Bear");
+    const same = attackRow(pz, [2]);
+    expect(same.status).toBe("same");
+    expect(same.note).toBe("The expert attacked Jace with Bear");
+  });
+
+  it("an expert's attack all at the opponent says nothing about defenders, though Jace is on board", () => {
+    const pz = attackPuzzle([BEAR], [JACE], ONE, 1);
+    expect(attackRow(pz, [1])).toMatchObject({ status: "same", note: "" });
+    expect(attackRow(pz, [2]).status).toBe("different");
+  });
+
+  it("swapping identical creatures between defenders is equal, and the note says either counts", () => {
+    const twins = [card(1, "Bear"), card(2, "Bear")];
+    const opts: [number, Label][] = [[0, { attackers: [1, 2] }], [1, { attackers: [1, 2], at: { 1: 10 } }], [2, { attackers: [1, 2], at: { 1: 10, 2: 10 } }]];
+    const pz = attackPuzzle(twins, [JACE], opts, 1);
+    const swapped = structuredClone(pz);
+    swapped.nodes[0].options[1].label.at = { 2: 10 };
+    const [d, e] = [decisions(swapped, [1]), decisions(pz, [1])].map((ds) => ds.find((x) => x.kind === "attack")!);
+    expect(d.defenders).toEqual(e.defenders);
+    const row = attackRow(pz, [1]);
+    expect(row.status).toBe("same");
+    expect(row.note).toBe("One of your two Bears attacked Jace (either counts)");
+    expect(attackRow(pz, [2]).status).toBe("different");
+  });
+
+  it("a board whose node offers no defender compares and words as before", () => {
+    const pz = attackPuzzle([BEAR, GIANT], [], [[0, { attackers: [1, 2] }], [1, { attackers: [1] }]], 0);
+    const row = attackRow(pz, [1]);
+    expect(row).toMatchObject({ status: "different", note: "Expert: your Bear, your Giant; you: your Bear" });
+    const d = decisions(pz, [0]).find((x) => x.kind === "attack")!;
+    expect(d.defenders).toBeUndefined();
+    expect(d.atNote).toBeUndefined();
   });
 });
