@@ -1,6 +1,6 @@
 # Arena reference images
 
-The visual reference for plan 4a's Arena restyle (Tasks 11–12, user 2026-11-02). These are third-party images (© Wizards of the Coast and others). They're kept here for reference only, in this private repo. Never copy them into `site/`, serve them, or publish them; take layout ideas from them, never assets.
+The visual reference for plan 4a's Arena restyle (Tasks 11–12, user 2026-11-02). These are third-party images (© Wizards of the Coast and others). They're kept here as a design reference only, credited to their sources below. Never copy them into `site/` or serve them on the site; take layout ideas from them, never assets.
 
 | File | Source | Shows |
 |---|---|---|

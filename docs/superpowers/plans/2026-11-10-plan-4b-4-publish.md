@@ -67,7 +67,7 @@ def test_publish_refuses_an_unknown_hidden_id(tmp_path):
     # hide={"TST-02": ...} -> exit 1, out not created
 
 def test_publish_refuses_a_17lands_id(tmp_path):
-    # TST-003.json gets "note": "0047785e08644353a335cc204db5a344" -> exit 1, stderr names TST-003, out not created
+    # TST-003.json gets "note": "0123456789abcdef0123456789abcdef" -> exit 1, stderr names TST-003, out not created
     # the uppercase form is refused too
 
 def test_publish_accepts_scryfall_uuids(tmp_path):
