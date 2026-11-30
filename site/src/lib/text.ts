@@ -181,6 +181,26 @@ export function cardText(p: Puzzle, view: View, id: Id, seatless = false): strin
   ]);
 }
 
+// The planeswalkers an attack can name: the opponent's permanents holding a loyalty counter, in board order.
+export const planeswalkers = (v: View): number[] => v.opponent.battlefield.filter((c) => c.counters?.LOYALTY !== undefined).map((c) => c.id);
+
+// An attack option has a planeswalker to name only where the pipeline offered one (`at` on some option of the node), so a board
+// without one keeps every text it had before.
+export const hasAt = (n: PuzzleNode) => n.options.some((o) => !!o.label.at);
+
+// A planeswalker as the player tells it apart: "Jace (3)". `peers` are the planeswalkers it could be mistaken for. Without
+// loyalty a bare name is used unless a peer shares it; two with the same name and loyalty are told by position (#1, #2).
+export function defenderName(v: View, id: number, peers: number[], loyalty = true): string {
+  const label = (x: number, withLoyalty: boolean) => {
+    const c = find(v, x)?.card;
+    const name = c?.name ? (c.token ? noToken(c.name) : c.name) : `#${x}`;
+    return withLoyalty && c?.counters?.LOYALTY !== undefined ? `${name} (${c.counters.LOYALTY})` : name;
+  };
+  const withLoyalty = loyalty || peers.some((x) => x !== id && label(x, false) === label(id, false));
+  const alike = peers.filter((x) => label(x, withLoyalty) === label(id, withLoyalty));
+  return alike.length > 1 ? `${label(id, withLoyalty)} #${alike.indexOf(id) + 1}` : label(id, withLoyalty);
+}
+
 // Tapped, damage, P/T and keywords change within a turn (a pump before or after combat), so keying on them would
 // grade timing, which 4a never grades.
 // `plusOnes` false drops +1/+1 counters, for a board where the real game never recorded which creature got one.
@@ -270,6 +290,17 @@ function pass(v: View): string {
 
 const asId = (k: string): Id => (/^\d+$/.test(k) ? Number(k) : k);
 
+// "Attack Jace (3) with A, B; the opponent with C". Where the node offers a planeswalker every attacker is placed, so an attack
+// at the opponent alone says so; elsewhere the text is the plain "Attack with A, B".
+function attackText(ids: number[], at: Record<string, number>, v: View, ref: Ref, n?: PuzzleNode): string {
+  const names = (xs: number[]) => xs.map((id) => ref(v, id)).join(", ");
+  if (!n || !hasAt(n)) return `Attack with ${names(ids)}`;
+  const peers = planeswalkers(v);
+  const targets = [...new Set(ids.flatMap((id) => at[id] ?? []))];
+  const groups = [...targets.map((w) => [defenderName(v, w, peers), ids.filter((id) => at[id] === w)] as const), ...(ids.some((id) => !(id in at)) ? [["the opponent", ids.filter((id) => !(id in at))] as const] : [])];
+  return `Attack ${groups.map(([who, xs]) => `${who} with ${names(xs)}`).join("; ")}`;
+}
+
 // Labels differ by node kind (forge-helper/README.md), so the shape is read by which key is present.
 // `n` is the node the label belongs to: a cost node's cards are sacrificed and a discard node's discarded. `asked`
 // puts a yes/no answer beside its question, for text read away from the panel that asks it.
@@ -289,7 +320,7 @@ function render(label: Label, v: View, ref: Ref, n?: PuzzleNode, asked = false):
   if (l.targets) return l.targets.length ? `Target ${names(l.targets)}` : "No target";
   if (l.modes) return `Choose: ${l.modes.join("; ")}`;
   if (l.use) return `Pay with ${names(l.use.map((u: { card: number }) => u.card))}${l.float ? ` (float ${l.float.join(", ")})` : ""}`;
-  if (l.attackers) return l.attackers.length ? `Attack with ${names(l.attackers)}` : "No attack";
+  if (l.attackers) return l.attackers.length ? attackText(l.attackers, l.at ?? {}, v, ref, n) : "No attack";
   if (l.assign) return Object.entries(l.assign).map(([id, n]) => `${n} to ${ref(v, asId(id))}`).join(", ");
   if (l.cards) return l.cards.length ? `${{ cost: "Sacrifice", discard: "Discard" }[n?.kind ?? ""] ?? "Choose"} ${names(l.cards)}` : "Choose nothing";
   const piles = ["top", "bottom", "graveyard"].filter((k) => k in l);

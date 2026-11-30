@@ -1,5 +1,5 @@
 import type { Option, Puzzle, PuzzleNode, View, ViewCard } from "./puzzle";
-import { cardText, find, SEATS, ZONES, type Zone } from "./text";
+import { cardText, find, planeswalkers, SEATS, ZONES, type Zone } from "./text";
 
 // Zones the board makes clickable. A card elsewhere (the library) never reaches its options by a click, so
 // otherOptions lists them: no option may be unreachable.
@@ -32,14 +32,25 @@ export function otherOptions(p: Puzzle, node: PuzzleNode): Option[] {
 
 const sameSet = (a: number[], b: number[]) => a.length === b.length && a.every((id) => b.includes(id));
 
+// The planeswalkers an attack at this node can name: those some option's `at` holds, in board order. Empty on a board
+// without any, which is also what keeps the target picker off it.
+export function walkersAt(node: PuzzleNode): number[] {
+  const offered = new Set(node.options.flatMap((o) => Object.values(o.label.at ?? {})));
+  return planeswalkers(node.state).filter((id) => offered.has(id));
+}
+
 // Identical creatures are interchangeable, so a click on Bears B may stand for the option that names Bears A; the
-// multiset of cardText keeps a countered or granted-Flying Bears from standing in for a plain one.
-export function attackOption(p: Puzzle, node: PuzzleNode, selected: number[]): Option | undefined {
-  const texts = (ids: number[]) => ids.map((id) => cardText(p, node.state, id)).sort().join("\n");
+// multiset of cardText keeps a countered or granted-Flying Bears from standing in for a plain one. `at` maps an attacker
+// to the planeswalker picked for it (absent: the opponent); the option must have the same defender map, an identical
+// creature's defender travelling with its text.
+export function attackOption(p: Puzzle, node: PuzzleNode, selected: number[], at: Record<number, number> = {}): Option | undefined {
   const attackers = (o: Option) => o.label.attackers ?? [];
+  const defender = (o: Option, id: number) => o.label.at?.[id] ?? 0;
+  const pairs = (ids: number[], to: (id: number) => number) => ids.map((id) => `${cardText(p, node.state, id)}|${to(id)}`).sort().join("\n");
+  const want = pairs(selected, (id) => at[id] ?? 0);
   return (
-    node.options.find((o) => sameSet(attackers(o), selected)) ??
-    node.options.find((o) => attackers(o).length === selected.length && texts(attackers(o)) === texts(selected))
+    node.options.find((o) => sameSet(attackers(o), selected) && attackers(o).every((id) => defender(o, id) === (at[id] ?? 0))) ??
+    node.options.find((o) => attackers(o).length === selected.length && pairs(attackers(o), (id) => defender(o, id)) === want)
   );
 }
 

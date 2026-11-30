@@ -53,11 +53,12 @@ export type View = {
   expert: ViewPlayer;
   opponent: ViewPlayer;
   stack: StackItem[];
-  combat: { attacker: number; blockers: number[] }[];
+  combat: { attacker: number; blockers: number[]; at?: number }[]; // `at`: the planeswalker the attacker is at (absent: the player)
 };
 
 // Labels differ by node kind (forge-helper/README.md), so the shape is read where it is used.
-export type Label = { action?: string; card?: number; face?: string; attackers?: number[]; [key: string]: unknown };
+// `at` on an attack option: each attacker not at the opponent -> the planeswalker it attacks.
+export type Label = { action?: string; card?: number; face?: string; attackers?: number[]; at?: Record<string, number>; [key: string]: unknown };
 
 export type Firing = { player: "expert" | "opponent"; card: string; token?: boolean }; // a trigger that fired after a choice
 
@@ -126,6 +127,7 @@ export type Puzzle = {
   held_detail: string;
   held_unpriced: string[];
   guessed?: string[]; // what the expert's end board guesses; "counter_target" (not a Decision's `guessed`)
+  attack_at?: Record<string, number | "player">[]; // every defender map the record fits for the expert's attack, in the attack node's IDs; absent: only the expert's own
   color_given?: { card: number; color: string; recorded: boolean }[]; // a land's "choose a color" the pipeline set for the expert's line; never graded
   timing?: Record<string, string[]>; // expert_path position (as a string) of a cast or activation -> the slots it fits, in turn order
   cards: Record<string, CardInfo>;
