@@ -385,11 +385,28 @@ def _offered_colors(graph: dict) -> set[str]:
     }
 
 
-def _given_in_play(color_roots: tuple[tuple[str, dict], ...], color: str, recorded: bool) -> tuple:
-    """The land whose color the roots differ by, else every land holding `color`."""
+def _given_in_play(
+    color_roots: tuple[tuple[str, dict], ...], start: dict, root: dict, color: str, recorded: bool
+) -> tuple:
+    """The land whose color the roots differ by, else every land holding `color`, as ids of the
+    pinned graph's `root` view: the puzzle and site use Forge's ids, and Forge renumbers the
+    position's cards. A land is found by side, name and the color it holds at `start`; two that
+    share all three are interchangeable to the player."""
     views = [p for _, p in color_roots]
     ids = varying_colors(views)[:1] or [i for i, c in chosen_colors(views[0]).items() if c == color]
-    return tuple({"card": i, "color": color, "recorded": recorded} for i in ids)
+
+    def lands(state: dict) -> dict[int, tuple]:
+        held = chosen_colors(state)
+        return {
+            c["id"]: (side, c.get("name"), held[c["id"]])
+            for side in ("expert", "opponent")
+            for c in state[side]["battlefield"]
+            if c["id"] in held
+        }
+
+    wanted = {k for i, k in lands(start).items() if i in ids}
+    found = sorted(i for i, k in lands(root).items() if k in wanted)
+    return tuple({"card": i, "color": color, "recorded": recorded} for i in found)
 
 
 def _given_played(v: Verdict) -> tuple[dict, ...]:
@@ -435,7 +452,15 @@ def expert_line(
         return runs[0][2]
     color, start, v = fits[0]
     return replace(
-        v, position=start, color_given=_given_in_play(color_roots, color, len(fits) == 1)
+        v,
+        position=start,
+        color_given=_given_in_play(
+            color_roots,
+            start,
+            next(n["state"] for n in v.graph["nodes"] if n["id"] == v.graph["root"]),
+            color,
+            len(fits) == 1,
+        ),
     )
 
 

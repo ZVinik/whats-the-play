@@ -749,7 +749,15 @@ class RoomHelper:
         )
         if "block_overrides" in fields and self.real is not None:
             return self.real
-        return self.by_color[color] if color else self.ai
+        if not color:
+            return self.ai
+        g = self.by_color[color]
+        if fields.get("choice_overrides"):
+            return g
+        # A Room in play: Forge renumbers, so it is 60 in the position and 7 in the views.
+        room = {**card(7, "Forest"), "chosen_colors": [color.lower()]}
+        state = view(bf=(FOREST, FOREST2, HAWK, room))
+        return {**g, "nodes": [{**g["nodes"][0], "state": state}, *g["nodes"][1:]]}
 
 
 def room_roots(*colors: str) -> tuple[tuple[str, dict], ...]:
@@ -760,7 +768,7 @@ def test_room_in_play_first_color_that_fits_wins(lk):
     h = RoomHelper(room_graph(), {"Black": room_graph(MISSED), "Green": room_graph()})
     v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Black", "Green"))
     assert (v.reason, v.position) == ("pinned", in_play("Green"))
-    assert v.color_given == ({"card": 60, "color": "Green", "recorded": True},)
+    assert v.color_given == ({"card": 7, "color": "Green", "recorded": True},)
     assert v.choice_overrides == {}
 
 
@@ -792,7 +800,7 @@ def test_room_in_play_several_fit_takes_realistic(lk):
     h = RoomHelper(room_graph(), {"Black": room_graph(), "Green": room_graph()})
     v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Black", "Green"))
     assert (v.reason, v.position) == ("pinned", in_play("Black"))
-    assert v.color_given == ({"card": 60, "color": "Black", "recorded": False},)
+    assert v.color_given == ({"card": 7, "color": "Black", "recorded": False},)
 
 
 def test_room_in_play_none_fit_keeps_the_first_reason(lk):
@@ -804,7 +812,7 @@ def test_room_in_play_none_fit_keeps_the_first_reason(lk):
 def test_room_in_play_one_color_left_is_recorded(lk):
     h = RoomHelper(room_graph(), {"Green": room_graph()})
     v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Green"))
-    assert v.color_given == ({"card": 60, "color": "Green", "recorded": True},)
+    assert v.color_given == ({"card": 7, "color": "Green", "recorded": True},)
 
 
 def test_room_in_play_settles_each_color_at_its_own_position(lk):
