@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
-  import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable, stackHost } from "../lib/interact";
+  import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable, stackHost, walkersAt } from "../lib/interact";
   import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
   import { glide, settle, slide, snap, type Snap } from "../lib/motion";
   import { boards, boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
   import type { Option, View, ViewCard, ViewPlayer } from "../lib/puzzle";
-  import { cardName, cardText, describe, find, isCreature, phaseStep, prompt, SEATS, stackKind, stackName, STEPS, top, type Seat } from "../lib/text";
+  import { cardName, cardText, defenderName, describe, find, isCreature, phaseStep, planeswalkers, prompt, SEATS, stackKind, stackName, STEPS, top, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, forced, nodesOf, type Walk } from "../lib/walk";
   import Arrows from "./Arrows.svelte";
   import Card from "./Card.svelte";
@@ -133,6 +133,15 @@
   let picked = $state({ at: "", ids: [] as Picked[], menu: null as Menu | null });
   const here = $derived(walk.path.join());
   const selected = $derived(picked.at === here ? picked.ids : []);
+  // The planeswalker each selected attacker is aimed at (absent: the opponent), kept like `picked` by the node it was made at.
+  let aimed_at = $state({ at: "", to: {} as Record<number, number> });
+  const to = $derived(aimed_at.at === here ? aimed_at.to : {});
+  // The target picker shows only where the node offers a planeswalker, so every other board is exactly as before.
+  const targets = $derived(!busy && node.kind === "attackers" ? walkersAt(node) : []);
+  const aim = (id: number, walker?: number) => {
+    const { [id]: _, ...rest } = to;
+    aimed_at = { at: here, to: walker === undefined ? rest : { ...rest, [id]: walker } };
+  };
   const menu = $derived(picked.at === here ? picked.menu : null);
   let open: string[] = $state([]);
   // The dragged hand card lives here, not in dataTransfer: a drop reads the options of the node it lands on.
@@ -247,7 +256,7 @@
 
   // Mid-run the node's prompts would sit over an older board, so none of them show.
   const pass = $derived(busy ? undefined : passOption(node));
-  const attack = $derived(!busy && node.kind === "attackers" ? attackOption(puzzle, node, selected as number[]) : undefined);
+  const attack = $derived(!busy && node.kind === "attackers" ? attackOption(puzzle, node, selected as number[], to) : undefined);
   const noAttack = $derived(!busy && node.kind === "attackers" ? attackOption(puzzle, node, []) : undefined);
   const others = $derived(!busy && node.kind === "priority" ? otherOptions(puzzle, node) : []);
   // A choice the board can show is answered by clicking cards and life circles; any other keeps the panel's list.
@@ -295,7 +304,10 @@
     if (busy) return;
     if (node.kind === "attackers")
       return seat === "expert" && isCreature(c)
-        ? () => (picked = { at: here, menu: null, ids: selected.includes(c.id) ? selected.filter((id) => id !== c.id) : [...selected, c.id] })
+        ? () => {
+            if (selected.includes(c.id)) aim(c.id);
+            picked = { at: here, menu: null, ids: selected.includes(c.id) ? selected.filter((id) => id !== c.id) : [...selected, c.id] };
+          }
         : undefined;
     if (board) return sel.has(c.id) ? () => choosePick(group) : undefined;
     const options = cardOptions(puzzle, node, c.id);
@@ -544,13 +556,24 @@
 {/snippet}
 
 <!-- A host on top with its Auras and Equipment tucked under it, each showing its bottom strip below the host. -->
-{#snippet host(seat: Seat, c: ViewCard, role: "" | "attacking" | "blocker" = "")}
+{#snippet host(seat: Seat, c: ViewCard, role: "" | "attacking" | "blocker" = "", at?: number)}
   {@const attached = attachedTo(seat, c.id)}
   <div class="host {role}" style:--k={attached.length}>
     {#each attached.toReversed() as a, i (a.id)}
       <div class="attachment" style:--j={attached.length - i}>{@render card(seat, a)}</div>
     {/each}
     <div class="top">{@render card(seat, c)}</div>
+    {#if targets.length && seat === "expert" && selected.includes(c.id)}
+      <!-- Hangs below the card without taking room in the row, so choosing a target never resizes the board. It stays clear of
+           the card's bottom edge, where the artist and copyright line are. -->
+      <div class="aim" data-aim={c.id} role="group" aria-label="{c.name} attacks">
+        {#each [undefined, ...targets] as w}
+          <button type="button" class="aim-pick" aria-pressed={to[c.id] === w} onclick={() => aim(c.id, w)}>{w === undefined ? "→ Opponent" : `→ ${defenderName(view, w, planeswalkers(view))}`}</button>
+        {/each}
+      </div>
+    {:else if at !== undefined}
+      <div class="aim fixed" data-at={at}>→ {find(view, at) ? defenderName(view, at, planeswalkers(view)) : "a planeswalker"}</div>
+    {/if}
   </div>
 {/snippet}
 
@@ -626,7 +649,7 @@
             <div class="fight" style:--span={f.span}>
               {#each [f.attacker, ...f.blockers] as id (id)}
                 {@const x = byId(id)}
-                {#if x && x.s === seat}{@render host(seat, x.c, id === f.attacker ? "attacking" : "blocker")}{/if}
+                {#if x && x.s === seat}{@render host(seat, x.c, id === f.attacker ? "attacking" : "blocker", id === f.attacker ? f.at : undefined)}{/if}
               {/each}
             </div>
           {/each}
@@ -1331,6 +1354,35 @@
   .top {
     position: relative;
     z-index: 1;
+  }
+  /* The target chip hangs under its attacker (a fight's, or one just selected), so no row keeps room for it. */
+  .aim {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    z-index: 3;
+    display: flex;
+    translate: -50% 2px;
+    white-space: nowrap;
+    border: 1px solid var(--hint-line);
+    border-radius: var(--radius-pill);
+    background: var(--hint-bg);
+    color: var(--hint-ink);
+    font-size: var(--text-badge);
+    overflow: hidden;
+  }
+  .aim-pick {
+    all: unset;
+    cursor: pointer;
+    padding: 0 var(--space-2);
+  }
+  .aim-pick[aria-pressed="true"] {
+    background: var(--atk);
+    color: var(--attack-ink);
+    font-weight: 600;
+  }
+  .aim.fixed {
+    padding: 0 var(--space-2);
   }
   .attachment {
     position: absolute;
