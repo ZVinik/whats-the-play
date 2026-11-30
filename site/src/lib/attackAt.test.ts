@@ -87,6 +87,11 @@ describe("attackOption with defenders", () => {
     expect(pick([])).toBe(0);
   });
 
+  it("ignores a defender kept for an attacker that is not selected", () => {
+    expect(pick([1], { 2: 10 })).toBe(1);
+    expect(pick([], { 1: 10 })).toBe(0);
+  });
+
   it("treats an attacker with no defender picked as at the opponent", () => {
     expect(pick([1])).toBe(1);
   });
@@ -109,10 +114,25 @@ describe("compare with defender maps", () => {
     for (const mine of [1, 2]) {
       const row = attackRow(pz, [mine]);
       expect(row.status).toBe("same");
-      expect(row.note).toBe("17Lands doesn't record whether Bear attacked Jace or the opponent, so either counts");
+      expect(row.note).toBe("17Lands doesn't record whether Bear attacked Jace or the opponent, so either counts. The blocks shown are the ones the opponent made against the real attack.");
       expect(row.why).toBe(row.note);
     }
     expect(realBlocks(pz, [1])).toBe(true);
+  });
+
+  it("never reads an open attack as pinned: the expert's side says the defender wasn't recorded, even on a different row", () => {
+    const pz = attackPuzzle([BEAR], [JACE], ONE, 2, { attack_at: [{ 1: "player" }, { 1: 10 }] });
+    const row = attackRow(pz, [0]);
+    expect(row.status).toBe("different");
+    expect(row.note).toBe(`Expert: your Bear (→ Jace (3) or the opponent, not recorded); you: no attack. ${"17Lands doesn't record whether Bear attacked Jace or the opponent, so either counts. The blocks shown are the ones the opponent made against the real attack."}`);
+    expect(row.why).toBe("17Lands doesn't record whether Bear attacked Jace or the opponent, so either counts. The blocks shown are the ones the opponent made against the real attack.");
+    expect(row.expert!.told).toEqual(["Bear (→ Jace (3) or the opponent, not recorded)"]);
+  });
+
+  it("an attacker the maps agree on is stated plainly beside an open one", () => {
+    const two = attackPuzzle([BEAR, GIANT], [JACE], ALL, 6, { attack_at: [{ 1: 10, 2: "player" }, { 1: "player", 2: "player" }] });
+    const row = attackRow(two, [3]);
+    expect(row.expert!.shown).toEqual(["your Bear (→ Jace (3) or the opponent, not recorded)", "your Giant"]);
   });
 
   it("rejects a map outside attack_at", () => {
@@ -148,8 +168,13 @@ describe("compare with defender maps", () => {
     expect(d.defenders).toEqual(e.defenders);
     const row = attackRow(pz, [1]);
     expect(row.status).toBe("same");
-    expect(row.note).toBe("One of your two Bears attacked Jace (either counts)");
+    expect(row.note).toBe("One of your two copies of Bear attacked Jace (either counts)");
     expect(attackRow(pz, [2]).status).toBe("different");
+  });
+
+  it("names the group sizes of identical creatures without pluralising a name", () => {
+    const three = attackPuzzle([card(1, "Wolf"), card(2, "Wolf"), card(3, "Wolf")], [JACE], [[0, { attackers: [1, 2, 3], at: { 1: 10, 2: 10 } }]], 0);
+    expect(attackRow(three, [0]).note).toBe("Two of your three copies of Wolf attacked Jace (either counts)");
   });
 
   it("a board whose node offers no defender compares and words as before", () => {

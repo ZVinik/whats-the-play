@@ -84,6 +84,7 @@ const KIND = { cast: "cast", play_land: "land", activate: "activate" } as const;
 const isTreasure = (c?: ViewCard) => !!c && (c.token ? (c.name ?? "").replace(/ Token$/, "") : c.name) === "Treasure";
 
 const OPPONENT = "the opponent";
+const OPEN_BLOCKS = "The blocks shown are the ones the opponent made against the real attack.";
 
 // An attack's defenders as one comparable string. Attackers and planeswalkers go by cardKey (never ID), so a Bear swapped
 // with an identical Bear between two defenders is the same attack, and two Jaces differ by loyalty.
@@ -91,7 +92,6 @@ const defenderKey = (v: View, pairs: [string, number | "player"][]) =>
   pairs.map(([a, d]) => `${cardName(v, Number(a))}>${d === "player" ? OPPONENT : cardKey(v, d)}`).sort().join("\n");
 
 const NUMBER = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-const plural = (name: string, n: number) => `${NUMBER[n] ?? n} ${name.endsWith("s") ? name : `${name}s`}`;
 const joinOr = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} or ${xs.at(-1)}` : xs[0]);
 
 // The Reveal's words on the expert's defenders (user-approved, docs/mockups/attack-targets.html): a defender the record fixes is
@@ -109,16 +109,18 @@ function defenderNote(p: Puzzle, v: View, ids: number[], at: Record<string, numb
     group.forEach((id) => paired.add(id));
     for (const w of [...new Set(mine)].flatMap((x) => (x === "player" ? [] : [x]))) {
       const k = mine.filter((x) => x === w).length;
-      sentences.push(`${k === 1 ? "One" : cap(NUMBER[k] ?? String(k))} of your ${plural(name(group[0]), group.length)} attacked ${who(w)} (either counts)`);
+      sentences.push(`${cap(NUMBER[k] ?? String(k))} of your ${NUMBER[group.length] ?? group.length} copies of ${name(group[0])} attacked ${who(w)} (either counts)`);
     }
   }
+  let open = false;
   const pinned = new Map<number, number[]>();
   for (const id of ids.filter((id) => !paired.has(id))) {
     const options = [...new Set(maps.map((m) => m[id] ?? "player"))].sort((a, b) => Number(a === "player") - Number(b === "player"));
-    if (options.length > 1) sentences.push(`17Lands doesn't record whether ${name(id)} attacked ${joinOr(options.map(who))}, so either counts`);
+    if (options.length > 1) (open = true) && sentences.push(`17Lands doesn't record whether ${name(id)} attacked ${joinOr(options.map(who))}, so either counts`);
     else if (at[id] !== undefined) pinned.set(at[id], [...(pinned.get(at[id]) ?? []), id]);
   }
   for (const [w, xs] of pinned) sentences.unshift(`The expert attacked ${who(w)} with ${xs.map(name).join(", ")}`);
+  if (open) sentences.push(OPEN_BLOCKS);
   return sentences.join(". ");
 }
 
@@ -236,7 +238,9 @@ function run(p: Puzzle, path: number[], isUncompared: (step: number, key: string
         const maps = path === p.expert_path && p.attack_at ? p.attack_at : [Object.fromEntries(own)];
         d.accepted = maps.map((m) => defenderKey(v, Object.entries(m)));
         if (path === p.expert_path) d.atNote = defenderNote(p, v, ids, at, maps);
-        const at2 = (id: number, text: string) => (at[id] ? `${text} → ${defenderName(v, at[id], peers)}` : text);
+        const left = (id: number) => [...new Set(maps.map((m) => m[id] ?? "player"))].sort((a, b) => Number(a === "player") - Number(b === "player"));
+        const who = (w: number | "player") => (w === "player" ? OPPONENT : defenderName(v, w, peers));
+        const at2 = (id: number, text: string) => (left(id).length > 1 ? `${text} (→ ${joinOr(left(id).map(who))}, not recorded)` : at[id] ? `${text} → ${who(at[id])}` : text);
         shown = ids.map((id, i) => at2(id, shown[i]));
         told = ids.map((id) => at2(id, cardName(v, id, true))).sort();
       }
@@ -403,7 +407,11 @@ export function compare(p: Puzzle, userPath: number[]) {
       why = boards ? "Your board at the attack differs from the expert's" : status === "ungraded" ? unrecorded(you, expert) : "";
       note = why || (status === "same" ? "" : `Expert: ${text(expert)}; you: ${text(you)}`);
       if (you.kind === "land" && status === "different") note = `Expert: ${landName(expert)}; you: ${landName(you)}`;
-      if (status === "same" && expert.atNote) why = note = expert.atNote;
+      // A defender the record leaves open is said on every row; one it pins is said where the expert's own text doesn't already.
+      if (expert.atNote && (status === "same" || (status === "different" && expert.accepted!.length > 1))) {
+        note = status === "same" ? expert.atNote : `${note}. ${expert.atNote}`;
+        why = expert.atNote;
+      }
       if (status === "same" && (you.alike || expert.alike) && JSON.stringify(you.shown) !== JSON.stringify(expert.shown)) why = note = "Either is reasonable: these are alike";
       const timing = status === "ungraded" ? { note: "" } : timingNote(p, you, expert);
       if (timing.outside) status = "different";
