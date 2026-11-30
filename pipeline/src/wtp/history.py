@@ -743,9 +743,9 @@ def deck_cards(game: Game, lk: Lookups) -> list[OracleCard]:
 
 
 def seen_cards(game: Game, n: int, lk: Lookups) -> list[OracleCard]:
-    """The opponent's cards the record shows up to user turn `n`: what they cast and played, and
-    each turn's board. A card on the board turn after turn is one card, so the board counts by its
-    largest turn, and casts add up."""
+    """The opponent's cards the record shows through user turn `n`, that turn's own record
+    included: what they cast and played, and each turn's board. A card on the board turn after
+    turn is one card, so the board counts by its largest turn, and casts add up."""
     cast, board = Counter[int](), Counter[int]()
     for (side, m), t in game.turns.items():
         if turn_order(game.meta, side, m) > turn_order(game.meta, "user", n):

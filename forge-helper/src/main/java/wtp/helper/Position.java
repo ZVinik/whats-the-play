@@ -121,6 +121,8 @@ public record Position(int turn, String active, String phase, PlayerPos expert, 
             if (c.extra != null && (!c.extra.startsWith("|") || c.extra.matches("(?s).*[;\r\n].*"))) {
                 throw new BadRequest("extra must start with | and hold no ; or newline: " + c.extra);
             }
+            // Games.empower writes the type into an ability script.
+            if (c.empower != null && !c.empower.matches("[A-Za-z]+")) throw new BadRequest("empower must be a type name: " + c.empower);
         }
         return p;
     }

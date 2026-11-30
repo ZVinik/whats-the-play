@@ -173,11 +173,6 @@ public final class Games {
     }
 
     /**
-     * Prepares {@code c} through Forge's own AlterAttribute, so the copy, the effect that lets its controller cast it and
-     * the leaves-play command are Forge's, and a creature prepared twice stays a no-op as in a real game. Forge skips a
-     * card with no prepared-spell state without a word, so a card that ends up unprepared is an error here.
-     */
-    /**
      * An Empower token loads from its generic script, which names it "Token" and lacks the empowered type, so the
      * next empower would make a second token and the record's name would never match. This redoes what EmpowerEffect
      * does to the prototype, and keeps the spawning ability so a re-export writes the flag again.
@@ -192,6 +187,11 @@ public final class Games {
         c.setTokenSpawningAbility(AbilityFactory.getAbility("DB$ Empower | Type$ " + type, c));
     }
 
+    /**
+     * Prepares {@code c} through Forge's own AlterAttribute, so the copy, the effect that lets its controller cast it and
+     * the leaves-play command are Forge's, and a creature prepared twice stays a no-op as in a real game. Forge skips a
+     * card with no prepared-spell state without a word, so a card that ends up unprepared is an error here.
+     */
     static void prepare(Card c) {
         SpellAbility sa = AbilityFactory.getAbility("DB$ AlterAttribute | Defined$ Self | Attributes$ Prepared", c);
         sa.setActivatingPlayer(c.getController());
