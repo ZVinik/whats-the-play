@@ -270,7 +270,7 @@ export function rowSaid(t: Timeline, side: Side, d: Decision): Said {
   if (d.kind === "choice" && !outcome && cause && d.name.startsWith("the opponent's ") && !cause.startsWith("The opponent's")) cause = `The opponent's ${cause}`;
   cause ??= d.kind === "choice" ? cap(d.name.replace(/^your /, "")) : (d.told[0] ?? d.name);
   if (d.kind === "land" || (d.kind === "attack" && d.told[0] === "no attack")) lines = [];
-  else if (d.kind === "attack") lines = lines.filter((l) => !l.endsWith(" attacks"));
+  else if (d.kind === "attack") lines = lines.filter((l) => !/ attacks( .+)?$/.test(l));
   else if (outcome) lines = lines.filter((l) => DEATH_OR_LIFE.test(l));
   else for (const s of d.told) if (!shows([cause, ...lines], s)) lines.push(s.replace(/ \(.*\)$/, "").replace(/^(Discard|Sacrifice) /, (_, v: string) => `${PAST_CHOICE[v]} `));
   return { cause, lines };

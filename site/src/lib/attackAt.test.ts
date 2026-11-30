@@ -3,7 +3,10 @@ import { attackPuzzle, walker } from "../test/attackAt";
 import { card } from "../test/fixture";
 import { compare, decisions, realBlocks } from "./compare";
 import type { Label, Puzzle } from "./puzzle";
+import { steps } from "./events";
 import { attackOption, walkersAt } from "./interact";
+import { logLines } from "./play";
+import { rowSaid, timeline } from "./reveal";
 import { defenderName, describe as say, describeKey } from "./text";
 
 // Bear 1 and Giant 2 against the opponent's Jace (10, loyalty 3). Every defender map is an option.
@@ -156,5 +159,38 @@ describe("compare with defender maps", () => {
     const d = decisions(pz, [0]).find((x) => x.kind === "attack")!;
     expect(d.defenders).toBeUndefined();
     expect(d.atNote).toBeUndefined();
+  });
+});
+
+describe("the log says who an attacker attacks", () => {
+  const text = (pz: Puzzle, path: number[]) => logLines(pz, path).map((l) => l.text);
+
+  it("steps names the planeswalker after the attacker, bare unless two planeswalkers share the name", () => {
+    const before = n.state;
+    expect(steps(before, before, { attackers: [1, 2], at: { 1: 10 } }).attacks).toEqual(["Your Bear attacks Jace", "Your Giant attacks"]);
+    expect(steps(before, before, { attackers: [1], at: { 1: 10 }, seatless: true }).attacks).toEqual(["Bear attacks Jace"]);
+    const two = attackPuzzle([BEAR], [walker(10, 3), walker(11, 5)], [[0, { attackers: [1], at: { 1: 11 } }]], 0).nodes[0].state;
+    expect(steps(two, two, { attackers: [1], at: { 1: 11 } }).attacks).toEqual(["Your Bear attacks Jace (5)"]);
+  });
+
+  it("an edge without steps reads the option's at", () => {
+    expect(text(p, [6])).toContain("Your Bear attacks Jace");
+    expect(text(p, [6])).toContain("Your Giant attacks");
+    expect(text(p, [5])).toEqual(["Your Bear attacks", "Your Giant attacks"]);
+  });
+
+  it("an edge with steps reads the combat entry's at", () => {
+    const pz = structuredClone(p);
+    pz.nodes[0].options.find((o) => o.index === 2)!.steps = [{ kind: "attackers", diff: { combat: [{ attacker: 1, blockers: [], at: 10 }] } }];
+    expect(text(pz, [2])).toContain("Your Bear attacks Jace");
+  });
+
+  it("the Reveal's row says the attackers and defenders, and leaves the attack lines out of its detail", () => {
+    const pz = attackPuzzle([BEAR], [JACE], [[0, { attackers: [] }], [1, { attackers: [1], at: { 1: 10 } }]], 1);
+    pz.nodes[0].phase = pz.nodes[0].state.phase = "DECLARE_ATTACKERS";
+    pz.nodes[0].options[1].steps = [{ kind: "attackers", diff: { phase: "DECLARE_ATTACKERS", combat: [{ attacker: 1, blockers: [], at: 10 }] } }];
+    const tl = timeline(pz, [1]);
+    const row = tl.rows.find((r) => r.expert?.kind === "attack")!;
+    expect(rowSaid(tl, "expert", row.expert!)).toEqual({ cause: "Attacked with Bear → Jace (3)", lines: [] });
   });
 });

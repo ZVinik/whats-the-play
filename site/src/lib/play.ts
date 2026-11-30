@@ -219,7 +219,7 @@ function castLine(nodes: PuzzleNode[], path: number[], i: number, seatless: bool
 // before the spell is on the stack, so the cast step can sit on a targets edge after: then that step says "cast".
 function plainEdge(nodes: PuzzleNode[], path: number[], i: number, simulated: number, creatures: Set<string>, early: string[], seatless: boolean): string[] {
   const o = optionAt(nodes[i], path[i]);
-  const { attacks, combat, rest } = notes(nodes[i].state, nodes[i + 1].state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, land: o?.label.action === "play_land" ? o.label.card : undefined, ending: nodes[i + 1].kind === "end", creatures, seatless });
+  const { attacks, combat, rest } = notes(nodes[i].state, nodes[i + 1].state, { attackers: o?.label.attackers, at: o?.label.at, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, land: o?.label.action === "play_land" ? o.label.card : undefined, ending: nodes[i + 1].kind === "end", creatures, seatless });
   const fired = (o?.fired ?? []).map((f) => firingText(f, seatless));
   const attack = !!o?.label.attackers?.length;
   return [...castLine(nodes, path, i, seatless), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...early, ...rest, ...(attack ? [] : fired)];
@@ -269,6 +269,7 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
       creatures,
       seatless,
       attackers: s.kind === "attackers" ? view.combat.map((c) => c.attacker) : [],
+      at: s.kind === "attackers" ? Object.fromEntries(view.combat.flatMap((c) => (c.at === undefined ? [] : [[c.attacker, c.at]]))) : {},
       blocks: s.kind === "blockers" ? o?.blocks ?? Object.fromEntries(view.combat.map((c) => [c.attacker, c.blockers])) : {},
       cast: (s.kind === "cast" || s.kind === "resolve") && o?.label.action === "cast" ? o.label.card : undefined,
       loyalty: s.kind === "cast" && s.ability && o?.label.action === "activate" && o.label.card === s.card && loyaltyText(String(o.label.ability)) ? s.card : undefined,

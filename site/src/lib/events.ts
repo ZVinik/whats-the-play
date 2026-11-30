@@ -1,5 +1,5 @@
 import type { View, ViewCard } from "./puzzle";
-import { SEATS, cap, cardName, counterText, isCreature, keywordText, possessive, type Seat, type Zone } from "./text";
+import { SEATS, cap, cardName, counterText, defenderName, isCreature, keywordText, planeswalkers, possessive, type Seat, type Zone } from "./text";
 
 type Entry = { card: ViewCard; seat: Seat; zone: Zone; desc: string; group: string };
 
@@ -65,13 +65,13 @@ export const events = (before: View, after: View): string[] => Object.values(ste
 // one step can hold a whole combat, and the end view no longer shows who attacked, so they read "attacks", never
 // "taps". `blocks` is the option's block declaration; the views' `combat` is empty on most attack edges, so it is
 // never read. `land` is the card the option plays: the Reveal (seatless) says it was played, not that it entered. `cast` is the card the option casts: whatever it did in its own edge, it was not discarded. `loyalty`: the planeswalker whose loyalty ability this step activates, whose cost the line already says, so its LOYALTY counter loss gets no note. `ending`: the step runs into the end of the turn, where a pump wearing off shows as a P/T drop.
-// `creatures`: names seen with a power or toughness anywhere in the walk. A creature shrunk to 0/0 reads as a land in its
+// `at`: the planeswalker each attacker attacks (absent: the opponent), named in `before`. `creatures`: names seen with a power or toughness anywhere in the walk. A creature shrunk to 0/0 reads as a land in its
 // own view (isCreature), so its death is told by name; the views carry no types.
-export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; land?: number; ending?: boolean; loyalty?: number; creatures?: Set<string>; seatless?: boolean };
+export type Step = { attackers?: number[]; blocks?: Record<string, number[]>; cast?: number; land?: number; ending?: boolean; loyalty?: number; at?: Record<string, number>; creatures?: Set<string>; seatless?: boolean };
 
 // A step's notes in Magic's order, in parts so the log can put an attack's triggers and the simulated-blocks label
 // between them.
-export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, land, ending = false, loyalty, creatures, seatless = false }: Step = {}) {
+export function steps(before: View, after: View, { attackers = [], blocks = {}, cast, land, ending = false, loyalty, at = {}, creatures, seatless = false }: Step = {}) {
   const nameOf = (v: View, id: number) => cardName(v, id, seatless);
   const [bs, as] = [entries(before), entries(after)];
   let left: Entry[] = [];
@@ -151,5 +151,5 @@ export function steps(before: View, after: View, { attackers = [], blocks = {}, 
 
   for (const seat of SEATS)
     if (before[seat].life !== after[seat].life) out.push(`${seat === "expert" ? (seatless ? "Life" : "You") : "The opponent"}: ${before[seat].life} → ${after[seat].life}`);
-  return { attacks: attackers.map((id) => `${cap(nameOf(before, id))} attacks`), combat, rest: out };
+  return { attacks: attackers.map((id) => `${cap(nameOf(before, id))} attacks${at[id] === undefined ? "" : ` ${defenderName(before, at[id], planeswalkers(before), false)}`}`), combat, rest: out };
 }
