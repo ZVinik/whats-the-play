@@ -189,7 +189,9 @@ describe("design tokens", () => {
   // Reveal's stacked-or-side-by-side choice mirrors Board's paddings and gaps; reading them from the tokens keeps the two in step.
   it("Reveal's script holds no spacing numbers", () => {
     const script = files.find(([path]) => path.endsWith("/Reveal.svelte"))![1].split("</script>")[0];
-    for (const lit of ["= 12", "2 * 14", "2 * 6", "+ 16)", "+ 12", "+ 8"]) expect(script).not.toContain(lit);
+    expect(script).toMatch(/GAP = px\("--space-\d"\);/);
+    expect(script).toMatch(/PLAY_PAD = 2 \* px\("--space-\d"\), SPLIT_PAD = 2 \* px\("--space-\d"\);/);
+    for (const fn of ["rail", "lane"]) expect(script).toMatch(new RegExp(String.raw`const ${fn} = .*\) \+ px\("--space-\d"\);`));
   });
 
   // A token's name says what it is; the comment says what it is for, so a later palette change knows what it touches.

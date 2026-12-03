@@ -223,7 +223,7 @@
   --radius-pill: 99px; /* pills and fully rounded chips */
 
   /* Spacing */
-  /* Gap, margin and padding use these steps (design.test.ts counts the raw ones still left), and a size that sums paddings reads
+  /* Gap, margin and padding use these steps (design.test.ts forbids raw ones outside this file), and a size that sums paddings reads
      them by name. A raw value goes to its nearest step. */
   --space-0: 2px; /* the hairline step: the board's back-row paddings, card badge gaps and the thinnest chip padding */
   --space-1: 4px; /* the tight step: small gaps between a label and its line, and a card's inner padding */

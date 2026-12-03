@@ -297,6 +297,7 @@ describe("palette", () => {
     expect(rulesFor(".table .btn.alt:hover:not(:disabled)")).toMatch(/--board-hover/);
     expect(rulesFor(".table .btn.alt:disabled")).toMatch(/--board-disabled-ink/);
     // .table .btn.alt must follow .table .btn: the two tie on the properties they share.
+    expect(appCss.indexOf("\n.table .btn:disabled {")).toBeGreaterThan(-1);
     expect(appCss.indexOf("\n.table .btn.alt {")).toBeGreaterThan(appCss.indexOf("\n.table .btn:disabled {"));
     expect(board).toMatch(/class="sub btn alt"[^\n]*>No attack</);
     expect(board).not.toMatch(/btn quiet"[^\n]*>No attack</);
