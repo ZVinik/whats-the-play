@@ -1,7 +1,7 @@
 import { blocksStep, decisions, realBlocks } from "./compare";
 import { steps as notes } from "./events";
 import type { Option, Puzzle, PuzzleNode, RunStep, StackItem, View, ViewCard } from "./puzzle";
-import { cap, cardName, find, firingText, phaseStep, possessive, SEATS, STEPS, top, ZONES } from "./text";
+import { cap, cardName, find, firingText, loyaltyText, noToken, phaseStep, possessive, SEATS, STEPS, top, ZONES } from "./text";
 import { applyStep, nodesOf } from "./walk";
 
 export type { Diff, RunStep } from "./puzzle";
@@ -129,7 +129,7 @@ const SIMULATED = "Blocks simulated by Forge's AI: the real opponent never faced
 export const AI_CHOSE = " (simulated by Forge's AI)";
 
 // The host card is on the stack or gone by the step's end, so it is looked up in the view before too.
-const hostName = (id: number, ...views: View[]) => views.map((v) => find(v, id)?.card.name).find(Boolean);
+const hostName = (id: number, ...views: View[]) => { const n = views.map((v) => find(v, id)?.card.name).find(Boolean); return n && noToken(n); };
 const host = (id: number, ...views: View[]) => hostName(id, ...views) ?? `#${id}`;
 
 const END_COMBAT = phaseStep("COMBAT_END");
@@ -169,17 +169,18 @@ function removed(prev: View, view: View): StackItem | undefined {
 // only the fallback, and the generic noun the last: the line never shows an ID.
 function stepLine(s: RunStep, prev: View, view: View, o: Option | undefined, keepEnd: boolean, seatless: boolean): Line | undefined {
   // A cast's object is the stack's top: the card has left every zone, and a targets edge's own view may not hold it.
-  const name = () => (s.player !== "opponent" && o?.label.action === "cast" && o.label.card === s.card && o.label.face) || top(view)?.name || host(s.card!, prev, view);
+  const name = () => noToken((s.player !== "opponent" && o?.label.action === "cast" && o.label.card === s.card && o.label.face) || top(view)?.name || host(s.card!, prev, view));
   switch (s.kind) {
     case "cast": {
       const opp = s.player === "opponent";
-      const what = s.ability ? `${opp ? "activates" : "activate"} ${possessive(name())} ability` : `${opp ? "casts" : "cast"} ${name()}`;
+      const loyalty = s.ability && o?.label.action === "activate" && o.label.card === s.card ? loyaltyText(String(o.label.ability)) : null;
+      const what = loyalty ? `activate ${name()}: ${loyalty}` : s.ability ? `${opp ? "activates" : "activate"} ${possessive(name())} ability` : `${opp ? "casts" : "cast"} ${name()}`;
       return { text: `${opp ? "The opponent" : "You"} ${what}${targetsOf(seatless, view, prev)}` };
     }
     case "trigger": return { text: firingText(s.fired!, seatless) };
     case "resolve": {
       const item = removed(prev, view);
-      const n = item?.name ?? hostName(s.card!, prev, view);
+      const n = item ? noToken(item.name) : hostName(s.card!, prev, view);
       const generic = s.ability ? "An ability" : s.trigger ? "A trigger" : "A spell";
       if (s.countered) return { text: `${n ?? generic} is countered` };
       if (s.fizzled) return { text: `${n ?? generic} doesn't resolve (no legal target${(item?.targets.length ?? 0) > 1 ? "s" : ""})` };
@@ -207,7 +208,10 @@ function castLine(nodes: PuzzleNode[], path: number[], i: number, seatless: bool
   const chain = path.slice(from, i + 1).map((x, j) => optionAt(nodes[from + j], x));
   if (o?.label.action !== "cast" || chain.some((c) => c?.steps?.[0]?.kind === "cast")) return [];
   const [ids, v] = o.targets ? [o.targets, nodes[from].state] : [chain.slice(1).flatMap((c) => (c?.label.targets as (number | string)[] | undefined) ?? []), nodes[i].state];
-  return [`You cast ${o.label.face ?? find(nodes[from].state, o.label.card!)?.card.name}${onTargets(ids.map((id) => nameIn(seatless, id, v, nodes[from].state, nodes[i].state)))}`];
+  const caster = find(nodes[from].state, o.label.card!)?.card;
+  // A prepared creature's spell is cast from the creature (the label's `card`), so the log names both; an Adventure's face needs no host.
+  const cast = o.label.face ? `${o.label.face}${caster?.prepared ? `, from ${caster.name}` : ""}` : caster?.name;
+  return [`You cast ${cast}${onTargets(ids.map((id) => nameIn(seatless, id, v, nodes[from].state, nodes[i].state)))}`];
 }
 
 // An edge with no steps (a choice, a payment) keeps the log 4a built from its two nodes. An attack's triggers go on the
@@ -215,7 +219,7 @@ function castLine(nodes: PuzzleNode[], path: number[], i: number, seatless: bool
 // before the spell is on the stack, so the cast step can sit on a targets edge after: then that step says "cast".
 function plainEdge(nodes: PuzzleNode[], path: number[], i: number, simulated: number, creatures: Set<string>, early: string[], seatless: boolean): string[] {
   const o = optionAt(nodes[i], path[i]);
-  const { attacks, combat, rest } = notes(nodes[i].state, nodes[i + 1].state, { attackers: o?.label.attackers, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, land: o?.label.action === "play_land" ? o.label.card : undefined, ending: nodes[i + 1].kind === "end", creatures, seatless });
+  const { attacks, combat, rest } = notes(nodes[i].state, nodes[i + 1].state, { attackers: o?.label.attackers, at: o?.label.at, blocks: o?.blocks, cast: o?.label.action === "cast" ? o.label.card : undefined, land: o?.label.action === "play_land" ? o.label.card : undefined, ending: nodes[i + 1].kind === "end", creatures, seatless });
   const fired = (o?.fired ?? []).map((f) => firingText(f, seatless));
   const attack = !!o?.label.attackers?.length;
   return [...castLine(nodes, path, i, seatless), ...attacks, ...(attack ? fired : []), ...combat, ...(i === simulated ? [SIMULATED] : []), ...early, ...rest, ...(attack ? [] : fired)];
@@ -265,8 +269,10 @@ export function logLines(p: Puzzle, path: number[], cut?: { from: number; i: num
       creatures,
       seatless,
       attackers: s.kind === "attackers" ? view.combat.map((c) => c.attacker) : [],
+      at: s.kind === "attackers" ? Object.fromEntries(view.combat.flatMap((c) => (c.at === undefined ? [] : [[c.attacker, c.at]]))) : {},
       blocks: s.kind === "blockers" ? o?.blocks ?? Object.fromEntries(view.combat.map((c) => [c.attacker, c.blockers])) : {},
       cast: (s.kind === "cast" || s.kind === "resolve") && o?.label.action === "cast" ? o.label.card : undefined,
+      loyalty: s.kind === "cast" && s.ability && o?.label.action === "activate" && o.label.card === s.card && loyaltyText(String(o.label.ability)) ? s.card : undefined,
       land: o?.label.action === "play_land" ? o.label.card : undefined,
     });
     const line = stepLine(s, prev, view, o, next ? next.kind !== "phase" : phaseStep(nodes[edge + 1].state.phase) === END_COMBAT, seatless);

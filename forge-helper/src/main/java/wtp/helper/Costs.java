@@ -4,6 +4,7 @@ package wtp.helper;
 import forge.game.cost.Cost;
 import forge.game.cost.CostBehold;
 import forge.game.cost.CostBeholdExile;
+import forge.game.cost.CostDiscard;
 import forge.game.cost.CostExert;
 import forge.game.cost.CostPart;
 import forge.game.cost.CostPartMana;
@@ -61,5 +62,20 @@ final class Costs {
     static boolean typedSacrifice(CostSacrifice s) {
         return !s.payCostFromSource() && !s.getType().equals("OriginalHost") && !s.getType().contains("WithDifferentNames")
                 && s.getAmount().matches("\\d+");
+    }
+
+    /**
+     * "Discard N <type>", which Sacrifices enumerates at cast. Not offered at resolution: unpaidPart still
+     * refuses CostDiscard there, and getCostDecisionMaker takes these two parts only when the cost is no effect's.
+     * This card, the hand, random cards and X of them have no choice or a different one.
+     */
+    static boolean typedDiscard(CostDiscard d) {
+        return !d.payCostFromSource() && !Set.of("Hand", "Random", "LastDrawn").contains(d.getType())
+                && !d.getType().contains("With") && d.getAmount().matches("\\d+");
+    }
+
+    /** A behold the payer chooses: exactly CostBehold (the exile variant and "chosen type" are other choices) with a number. */
+    static boolean typedBehold(CostPart part) {
+        return part.getClass() == CostBehold.class && !part.getType().contains("Chosen") && part.getAmount().matches("\\d+");
     }
 }

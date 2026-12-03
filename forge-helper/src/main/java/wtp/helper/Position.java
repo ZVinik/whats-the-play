@@ -65,7 +65,9 @@ public record Position(int turn, String active, String phase, PlayerPos expert, 
             boolean hidden,
             boolean sampled,
             boolean untilLeaves,
-            String extra) {
+            boolean prepared,
+            String extra,
+            String empower) {
         public CardPos {
             counters = counters == null ? Map.of() : counters;
         }
@@ -103,11 +105,24 @@ public record Position(int turn, String active, String phase, PlayerPos expert, 
                 }
             }
         }
+        for (PlayerPos pp : List.of(p.expert, p.opponent)) {
+            for (List<CardPos> zone : List.of(pp.hand, pp.graveyard, pp.exile, pp.library)) {
+                for (CardPos c : zone) if (c.prepared) throw new BadRequest("prepared outside the battlefield: card " + c.id);
+            }
+            // Only a known creature can be re-prepared: a hidden one has no spell to copy.
+            for (CardPos c : pp.battlefield) if (c.prepared && c.hidden) throw new BadRequest("prepared needs a known card: card " + c.id);
+            for (List<CardPos> zone : List.of(pp.hand, pp.graveyard, pp.exile, pp.library)) {
+                for (CardPos c : zone) if (c.empower != null) throw new BadRequest("empower outside the battlefield: card " + c.id);
+            }
+            for (CardPos c : pp.battlefield) if (c.empower != null && (c.hidden || !c.token)) throw new BadRequest("empower needs a known token: card " + c.id);
+        }
         for (CardPos c : p.allCards()) {
             // A ';' would split the card in two and a newline end the state line, so either would inject state.
             if (c.extra != null && (!c.extra.startsWith("|") || c.extra.matches("(?s).*[;\r\n].*"))) {
                 throw new BadRequest("extra must start with | and hold no ; or newline: " + c.extra);
             }
+            // Games.empower writes the type into an ability script.
+            if (c.empower != null && !c.empower.matches("[A-Za-z]+")) throw new BadRequest("empower must be a type name: " + c.empower);
         }
         return p;
     }

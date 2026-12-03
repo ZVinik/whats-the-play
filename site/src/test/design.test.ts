@@ -108,6 +108,7 @@ describe("design tokens", () => {
     "Card.svelte:face", // a card is a button, styled as a card
     "Board.svelte:pile", // a land pile, styled as a stack of cards
     "Board.svelte:life", // the life emblem when it is a target
+    "Board.svelte:aim-pick", // one half of the attack target chip, a segmented pill under its attacker
   ];
   const PIECES = ["btn", "btn-go", "popover-item"];
 

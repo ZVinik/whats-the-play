@@ -9,6 +9,7 @@ import forge.game.Game;
 import forge.game.GameObject;
 import forge.game.card.Card;
 import forge.game.player.Player;
+import forge.game.spellability.SpellAbility;
 import forge.game.zone.ZoneType;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -24,7 +25,7 @@ import java.util.Set;
 final class Labels {
     /** Label fields whose integers are card IDs; Decision 5 compares labels with those replaced. */
     private static final Set<String> CARD_FIELDS =
-            Set.of("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "assign", "order");
+            Set.of("card", "targets", "cards", "top", "bottom", "graveyard", "attackers", "at", "assign", "order");
 
     /** Card lists that are sets, not sequences: {Bears A, Giant} and {Giant, Bears B} are one attack. */
     private static final Set<String> UNORDERED = Set.of("attackers");
@@ -45,9 +46,20 @@ final class Labels {
         return o;
     }
 
+    /**
+     * The card a play is labelled with: a prepared creature's spell is cast from an exiled copy, which no later view
+     * shows, so the label names the creature (as the view's prepared flag does).
+     */
+    static int castHost(SpellAbility sa) {
+        Card creature = View.preparedCreature(sa.getHostCard());
+        return (creature == null ? sa.getHostCard() : creature).getId();
+    }
+
     JsonPrimitive entity(GameObject o) {
         if (o instanceof Card c) return new JsonPrimitive(c.getId());
         if (o instanceof Player p) return new JsonPrimitive(p == expert ? "expert" : "opponent");
+        // A targeted spell is named by its card, as View.ref names a stack target.
+        if (o instanceof SpellAbility sa) return new JsonPrimitive(sa.getHostCard().getId());
         throw new Unsupported("entity:" + o.getClass().getSimpleName());
     }
 
@@ -75,10 +87,12 @@ final class Labels {
                 o.add(e.getKey(), a);
             } else if (e.getValue().isJsonObject()) {
                 // A damage split, card ID (or the defending player) to amount: which of two identical blockers takes what is no difference.
+                // `at` maps an attacker to the planeswalker it attacks: both are cards, so both are ID-free.
                 List<String> parts = new ArrayList<>();
                 e.getValue().getAsJsonObject().entrySet().forEach(x -> parts.add(
                         cardKey(PLAYERS.contains(x.getKey()) ? new JsonPrimitive(x.getKey())
-                                : new JsonPrimitive(Integer.parseInt(x.getKey())), placed) + "=" + x.getValue()));
+                                : new JsonPrimitive(Integer.parseInt(x.getKey())), placed) + "="
+                        + (e.getKey().equals("at") ? cardKey(x.getValue(), placed) : x.getValue())));
                 parts.sort(null);
                 JsonArray a = new JsonArray();
                 parts.forEach(a::add);

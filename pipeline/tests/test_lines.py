@@ -8,6 +8,7 @@ from test_matching import (
     FOREST2,
     GAIN,
     HAWK,
+    OPPO_BEAR,
     PASS,
     START,
     TAPPED_END,
@@ -28,8 +29,16 @@ from test_matching import (
 )
 from test_matching import OWL as OWL_CAST
 from wtp.forge import HelperError
-from wtp.lines import MAX_HYPOTHESES, expert_line
-from wtp.matching import outcome
+from wtp.lines import (
+    MAX_HYPOTHESES,
+    _at_map,
+    _attack_option,
+    _with_attack_at,
+    expert_line,
+    label_ids,
+)
+from wtp.matching import card_names, match_lines, outcome
+from wtp.oracle import OracleCard
 
 POSITION = {"stub": True}
 BLOCKED = {"5": [21]}
@@ -390,7 +399,7 @@ def two_counter_outcomes() -> Helper:
 def test_settled_ambiguity_is_pinned_with_detail(lk):
     asked = []
 
-    def settle(outcomes):
+    def settle(position, outcomes):
         asked.append(outcomes)
         return outcome(COUNTERED, lk), ("killed:no_match@user4:oppo_life",)
 
@@ -405,7 +414,7 @@ def test_settled_ambiguity_is_pinned_with_detail(lk):
 
 def test_unsettled_ambiguity_keeps_the_reason(lk):
     v = expert_line(
-        two_counter_outcomes(), POSITION, ATTACKED, lk, 7, 100, lambda o: ("several", ())
+        two_counter_outcomes(), POSITION, ATTACKED, lk, 7, 100, lambda p, o: ("several", ())
     )
     assert (v.reason, v.outcome, v.detail, v.differs) == (
         "ambiguous", None, "later_turns:several", ("counters",),
@@ -419,7 +428,7 @@ def test_without_settle_ambiguous_is_unchanged(lk):
     )  # fmt: skip
     pinned = expert_line(
         Helper(attacks(AI_END), {(0, 0): blocks("fpA", BLOCKED)}, attacks(REAL_END)),
-        POSITION, ATTACKED, lk, 7, 100, lambda o: pytest.fail("settled a pinned turn"),
+        POSITION, ATTACKED, lk, 7, 100, lambda p, o: pytest.fail("settled a pinned turn"),
     )  # fmt: skip
     assert (pinned.reason, pinned.detail, pinned.differs) == ("pinned", None, None)
 
@@ -479,7 +488,7 @@ def test_settled_ambiguity_is_narrowed_too(lk):
         {(0, 0): blocks("fpA", BLOCKED), (0, 1, 0): blocks("fpB", BLOCKED)},
         attacks(AI_END, COUNTERED),
     )
-    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100, lambda o: (outcome(COUNTERED, lk), ()))
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100, lambda p, o: (outcome(COUNTERED, lk), ()))
     assert h.overrides()[-1] == v.block_overrides == {"fpB": {"blocks": BLOCKED}}
 
 
@@ -527,7 +536,7 @@ def two_target_graph() -> dict:
     return done(g)
 
 
-def run_unsettled(lk, graph: dict, settle=lambda o: ("several", ())):
+def run_unsettled(lk, graph: dict, settle=lambda p, o: ("several", ())):
     return expert_line(Helper(graph), POSITION, rec(counter_end("Hawk")), lk, 7, 100, settle)
 
 
@@ -557,7 +566,7 @@ def test_fallback_needs_counters_only(lk):
     "answer", [("none", ()), ("several", ("killed:no_match@user4:oppo_life",))]
 )
 def test_fallback_needs_several_and_no_kills(lk, answer):
-    v = run_unsettled(lk, counter_target_graph(), lambda o: answer)
+    v = run_unsettled(lk, counter_target_graph(), lambda p, o: answer)
     assert (v.reason, v.outcome, v.detail) == ("ambiguous", None, f"later_turns:{answer[0]}")
 
 
@@ -629,7 +638,7 @@ def test_later_turns_counts_the_settled_outcome(lk):
     settled = outcome(TAPPED_END, lk)
     v = expert_line(
         bear_either_time(), POSITION, rec(UNTAPPED_END, creatures=("Bear",)), lk, 7, 100,
-        lambda o: (settled, ()),
+        lambda p, o: (settled, ()),
     )  # fmt: skip
     assert (v.detail, v.path, v.timing) == ("later_turns", (1, 0, 0), ((1, ("main2",)),))
 
@@ -644,7 +653,7 @@ def test_counter_fallback_counts_every_outcome(lk):
         g.opt(step, cast(2, "Bear"), g.end(counter_end(on)))
     v = expert_line(
         Helper(done(g)), POSITION, rec(counter_end("Hawk"), creatures=("Bear",)), lk, 7, 100,
-        lambda o: ("several", ()),
+        lambda p, o: ("several", ()),
     )  # fmt: skip
     assert (v.detail, v.path) == ("counter_fallback:several", (0, 0))
     assert v.timing == ((1, ("main1", "main2")),)
@@ -678,3 +687,458 @@ def test_order_narrowed_is_listed(lk):
     assert (v.timing, v.timing_conflicts, v.order_narrowed) == (((0, ("main1",)),), (), (0,))
     unordered = expert_line(owl_turn(False), POSITION, replace(owl_rec(), log=None), lk, 7, 100)
     assert (unordered.timing, unordered.order_narrowed) == (((0, ("main1", "main2")),), ())
+
+
+# Room of Refuge's "choose a color": the pipeline gives the expert the color their recorded line
+# needs (history.Rebuilt.color_roots for a Room in play, choice_overrides for one played this turn).
+def _spell(cost: str) -> OracleCard:
+    return OracleCard("Tst Spell", cost, "Creature", "", (), "normal", ("Tst Spell",))
+
+
+# Black is scarcer than Green here, so the realistic order is Black, Green.
+def _land(subtype: str) -> OracleCard:
+    return OracleCard(subtype, "", f"Basic Land — {subtype}", "", (), "normal", (subtype,))
+
+
+DECK = [_spell("{G}")] * 6 + [_spell("{B}")] * 3 + [_land("Forest")] * 9 + [_land("Swamp")]
+
+
+# Forge writes a color lower-case: in a view as `chosen_colors`, in a position as `extra`.
+def room(color: str) -> dict:
+    return {**card(60, "Forest"), "chosen_colors": [color.lower()]}
+
+
+def room_graph(end: dict = START, colors: tuple[str, ...] = ()) -> dict:
+    """One pass to `end`; with `colors`, the choice of one of them comes first (kind `color`)."""
+    g = Graph()
+    if colors:
+        g.nodes[0]["kind"] = "color"
+        for c in colors:
+            g.opt(0, {"color": c}, g.end(end))
+        return done(g)
+    g.opt(0, PASS, g.end(end))
+    return done(g)
+
+
+MISSED = view(hand=START["expert"]["hand"], life=17)  # not the record's end
+
+
+def in_play(color: str) -> dict:
+    return {
+        "color": color,
+        "expert": {
+            "battlefield": [{**card(60, "Forest"), "extra": f"|ChosenColor:{color.lower()}"}]
+        },
+        "opponent": {"battlefield": []},
+    }
+
+
+class RoomHelper:
+    """`graph` answers a request from the position's color or the request's override."""
+
+    def __init__(self, ai: dict, by_color: dict[str, dict], real: dict | None = None):
+        self.ai, self.by_color, self.real = ai, by_color, real
+        self.asked: list[tuple[str, dict]] = []
+
+    def request(self, cmd: str, **fields) -> dict:
+        self.asked.append((cmd, fields))
+        if cmd == "blocks":
+            return blocks("fpA", {}, BLOCKED)
+        color = (fields.get("choice_overrides") or {}).get("color") or fields["position"].get(
+            "color"
+        )
+        if "block_overrides" in fields and self.real is not None:
+            return self.real
+        if not color:
+            return self.ai
+        g = self.by_color[color]
+        if fields.get("choice_overrides"):
+            return g
+        # A Room in play: Forge renumbers, so it is 60 in the position and 7 in the views.
+        room = {**card(7, "Forest"), "chosen_colors": [color.lower()]}
+        state = view(bf=(FOREST, FOREST2, HAWK, room))
+        return {**g, "nodes": [{**g["nodes"][0], "state": state}, *g["nodes"][1:]]}
+
+
+def room_roots(*colors: str) -> tuple[tuple[str, dict], ...]:
+    return tuple((c, in_play(c)) for c in colors)
+
+
+def test_room_in_play_first_color_that_fits_wins(lk):
+    h = RoomHelper(room_graph(), {"Black": room_graph(MISSED), "Green": room_graph()})
+    v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Black", "Green"))
+    assert (v.reason, v.position) == ("pinned", in_play("Green"))
+    assert v.color_given == ({"card": 7, "color": "Green", "recorded": True},)
+    assert v.choice_overrides == {}
+
+
+def test_room_in_play_and_another_in_hand_orders_the_hands_colors_by_the_deck(lk):
+    class Hand(RoomHelper):
+        def request(self, cmd: str, **fields) -> dict:
+            if cmd == "graph" and not fields.get("choice_overrides"):
+                self.asked.append((cmd, fields))
+                return self.ai
+            return super().request(cmd, **fields)
+
+    h = Hand(
+        room_graph(colors=("Green", "Black")), {"Black": room_graph(MISSED), "Green": room_graph()}
+    )
+    # Green is the scarcer color here (WUBRG would try Black first).
+    green_first = (
+        [_spell("{G}")] * 6 + [_spell("{B}")] * 3 + [_land("Swamp")] * 9 + [_land("Forest")]
+    )
+    v = expert_line(
+        h, POSITION, rec(START), lk, 7, 100,
+        color_roots=room_roots("Green"), deck=green_first,
+    )  # fmt: skip
+    asked = [f["choice_overrides"]["color"] for c, f in h.asked if f.get("choice_overrides")]
+    assert asked == ["Green"]
+    assert v.reason == "pinned"
+
+
+def test_room_in_play_several_fit_takes_realistic(lk):
+    h = RoomHelper(room_graph(), {"Black": room_graph(), "Green": room_graph()})
+    v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Black", "Green"))
+    assert (v.reason, v.position) == ("pinned", in_play("Black"))
+    assert v.color_given == ({"card": 7, "color": "Black", "recorded": False},)
+
+
+def test_room_in_play_none_fit_keeps_the_first_reason(lk):
+    h = RoomHelper(room_graph(), {"Black": room_graph(MISSED), "Green": room_graph(UNTAPPED_END)})
+    v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Black", "Green"))
+    assert (v.reason, v.position, v.color_given) == ("no_match", None, ())
+
+
+def test_room_in_play_one_color_left_is_recorded(lk):
+    h = RoomHelper(room_graph(), {"Green": room_graph()})
+    v = expert_line(h, POSITION, rec(START), lk, 7, 100, color_roots=room_roots("Green"))
+    assert v.color_given == ({"card": 7, "color": "Green", "recorded": True},)
+
+
+def test_room_in_play_settles_each_color_at_its_own_position(lk):
+    # A settled turn replays from the position that was tried, not from the first color's.
+    asked = []
+
+    def settle(position, outcomes):
+        asked.append(position["color"])
+        return outcome(COUNTERED, lk), ()
+
+    g = Graph()
+    g.opt(0, PASS, g.end(AI_END))
+    g.opt(0, PASS, g.end(COUNTERED))
+    h = RoomHelper(done(g), {"Black": done(g), "Green": done(g)})
+    v = expert_line(
+        h, POSITION, rec(AI_END), lk, 7, 100, settle, color_roots=room_roots("Black", "Green")
+    )
+    assert (v.reason, v.detail, v.position) == ("pinned", "later_turns", in_play("Black"))
+    assert asked == ["Black", "Green"]
+
+
+def played_room(color: str) -> dict:
+    return view(hand=START["expert"]["hand"], bf=(FOREST, FOREST2, HAWK, room(color)))
+
+
+def room_turn(fits: str | None = None, colors=("Black", "Green")) -> RoomHelper:
+    """A turn playing a Room from hand: unoverridden, the choice of a color; overridden, a pass to
+    the board with that color's Room. `fits` is the one color whose end is the record's."""
+    ends = {c: room_graph(played_room(c) if c == fits else MISSED) for c in colors}
+    return RoomHelper(room_graph(colors=colors), ends)
+
+
+def test_room_on_puzzle_turn_tries_colors_in_order(lk):
+    h = room_turn("Green")
+    v = expert_line(h, POSITION, rec(played_room("Green")), lk, 7, 100, deck=DECK)
+    assert v.reason == "pinned"
+    assert [f.get("choice_overrides") for c, f in h.asked if c == "graph"] == [
+        None, {"color": "Black"}, {"color": "Green"},
+    ]  # fmt: skip
+    assert v.choice_overrides == {"color": "Green"}
+    # Guessed, since the first color to fit was kept without asking about the rest.
+    assert v.color_given == ({"card": 60, "color": "Green", "recorded": False},)
+
+
+def test_room_on_puzzle_turn_stops_at_the_first_fit(lk):
+    h = room_turn("Black")
+    v = expert_line(h, POSITION, rec(played_room("Black")), lk, 7, 100, deck=DECK)
+    assert v.choice_overrides == {"color": "Black"}
+    assert [f.get("choice_overrides") for c, f in h.asked if c == "graph"] == [
+        None,
+        {"color": "Black"},
+    ]
+
+
+def test_room_on_puzzle_turn_none_fit_keeps_the_first_reason(lk):
+    v = expert_line(room_turn(None), POSITION, rec(played_room("Green")), lk, 7, 100, deck=DECK)
+    assert (v.reason, v.choice_overrides, v.color_given) == ("no_match", {}, ())
+
+
+def test_room_on_puzzle_turn_override_rides_every_request(lk):
+    # An attacking turn: the blocks request and every graph after the first carry the color.
+    h = RoomHelper(room_graph(colors=("Black", "Green")), {}, attacks(REAL_END))
+    h.by_color = {c: attacks(AI_END) for c in ("Black", "Green")}
+    v = expert_line(h, POSITION, ATTACKED, lk, 7, 100, deck=DECK)
+    assert v.reason == "pinned" and v.choice_overrides == {"color": "Black"}
+    later = [(c, f) for c, f in h.asked][1:]
+    assert {c for c, _ in later} == {"graph", "blocks"}
+    assert all(f["choice_overrides"] == {"color": "Black"} for _, f in later)
+
+
+def test_room_on_puzzle_turn_color_branches_are_one_outcome(lk):
+    # Boards that differ only in the Room's chosen color are one Outcome, not an ambiguity.
+    g = Graph()
+    g.opt(0, PASS, g.end(played_room("Black")))
+    g.opt(0, PASS, g.end(played_room("Green")))
+    h = RoomHelper(room_graph(colors=("Black", "Green")), {"Black": done(g), "Green": done(g)})
+    v = expert_line(h, POSITION, rec(played_room("Black")), lk, 7, 100, deck=DECK)
+    assert v.reason == "pinned"
+
+
+def test_room_on_puzzle_turn_too_large_unoverridden_graph_still_tries_the_colors(lk):
+    # A Room in hand multiplies the graph by its colors, so it can overflow the node budget where
+    # the one-color graphs fit: the size stop must not end the turn before they are tried.
+    big = room_graph(colors=("Black", "Green")) | {"status": "too_large", "reason": None}
+    h = RoomHelper(big, {"Black": room_graph(MISSED), "Green": room_graph(played_room("Green"))})
+    v = expert_line(h, POSITION, rec(played_room("Green")), lk, 7, 100, deck=DECK)
+    assert (v.reason, v.choice_overrides) == ("pinned", {"color": "Green"})
+
+
+def test_too_large_without_a_color_decision_is_still_too_large(lk):
+    h = RoomHelper(room_graph() | {"status": "too_large", "reason": None}, {})
+    assert expert_line(h, POSITION, rec(START), lk, 7, 100, deck=DECK).reason == "too_large"
+
+
+def test_settle_is_told_the_fixed_color(lk):
+    asked = []
+
+    def settle(position, outcomes, choice=None):
+        asked.append(choice)
+        return outcome(COUNTERED, lk), ()
+
+    # Two outcomes (counters differ), so the turn settles; Black fits first.
+    two = Graph()
+    two.opt(0, PASS, two.end(AI_END))
+    two.opt(0, PASS, two.end(COUNTERED))
+    h = RoomHelper(room_graph(colors=("Black", "Green")), {"Black": done(two), "Green": done(two)})
+    expert_line(h, POSITION, rec(AI_END), lk, 7, 100, settle, deck=DECK)
+    assert asked == [{"color": "Black"}]
+
+
+def test_label_ids_reads_an_attack_at_a_planeswalker():
+    label = {"attackers": [4, 5], "at": {"4": 9}}
+    assert label_ids(label) == {4, 5, 9}
+
+
+def x_graph(*ends: dict) -> dict:
+    """An X announcement: option n takes X=n and ends on `ends[n]`."""
+    g = Graph()
+    g.nodes[0]["kind"] = "number"
+    for n, end in enumerate(ends):
+        g.opt(0, {"n": n, "x": True}, g.end(end))
+    return done(g)
+
+
+def test_two_x_values_fitting_the_record_reject_ambiguous_x(lk):
+    # Plan 6 Task 11: lands paid and counters-free X leave one Outcome, so the record can't say
+    # which X the expert chose and one is never shown as theirs.
+    v = expert_line(Helper(x_graph(START, START)), POSITION, rec(START), lk, 7, 100)
+    assert (v.reason, v.outcome, v.path) == ("ambiguous_x", None, ())
+
+
+def test_a_line_that_never_announces_x_is_not_another_x(lk):
+    # With the chosen X taken out, a line that shares the Outcome without any X announcement is no
+    # second X: only a line through an X node means the record can't say which X was chosen.
+    g = Graph()
+    announce = g.node("number")
+    g.opt(0, PASS, announce)
+    g.opt(announce, {"n": 0, "x": True}, g.end(START))
+    g.opt(0, {"action": "pass", "again": True}, g.end(START))
+    v = expert_line(Helper(done(g)), POSITION, rec(START), lk, 7, 100)
+    assert (v.reason, v.path) == ("pinned", (0, 0))
+
+
+def test_the_same_x_in_another_play_order_is_not_another_x(lk):
+    # "Land, then X=1" and "X=1, then land" differ only in order, so they are one X.
+    g = Graph()
+    announce = g.node("number")
+    g.opt(0, {"action": "land"}, announce)
+    g.opt(announce, {"n": 1, "x": True}, g.end(START))
+    first = g.node("number")
+    g.opt(0, PASS, first)
+    land = g.node("play")
+    g.opt(first, {"n": 1, "x": True}, land)
+    g.opt(land, {"action": "land"}, g.end(START))
+    v = expert_line(Helper(done(g)), POSITION, rec(START), lk, 7, 100)
+    assert v.reason == "pinned"
+
+
+def test_one_x_value_fitting_the_record_pins_it(lk):
+    v = expert_line(Helper(x_graph(view(hand=[]), START)), POSITION, rec(START), lk, 7, 100)
+    assert (v.reason, v.path) == ("pinned", (1,))
+
+
+def _without(hand: list[dict], gone: tuple[int, ...]) -> dict:
+    return view(hand=[c for c in hand if c["id"] not in gone])
+
+
+def test_a_cost_discard_is_pinned_by_the_end_hand(lk):
+    # Plan 6 Task 10: the discarded card is a graph option like any other choice, and the end hand
+    # (17Lands' eot hand) already grades it, so no discard-specific matching exists.
+    hand = [card(1, "Forest"), card(2, "Bear")]
+    g = Graph(view(hand=hand))
+    for ids in ((1,), (2,)):
+        g.opt(0, {"cards": list(ids)}, g.end(_without(hand, ids)))
+    m = match_lines(g.dict(), rec(_without(hand, (1,))), lk)
+    assert [line.path for line in m.lines] == [(0,)]
+
+
+def test_a_flashback_discard_and_a_cleanup_discard_use_two_different_cards(lk):
+    # Both discards must leave the hand, so the end hand matches only when the two cards are the
+    # recorded ones, in either order (one Outcome: which discard was which isn't graded).
+    hand = [card(1, "Forest"), card(2, "Bear"), card(6, "Hawk")]
+    g = Graph(view(hand=hand))
+    for first in hand:
+        mid = g.node("cost")
+        g.opt(0, {"cards": [first["id"]]}, mid)
+        for second in hand:
+            if second is not first:
+                gone = (first["id"], second["id"])
+                g.opt(mid, {"cards": [second["id"]]}, g.end(_without(hand, gone)))
+    m = match_lines(g.dict(), rec(_without(hand, (1, 2))), lk)
+    assert [line.outcome.end.user_hand for line in m.lines] == [("Hawk",)]
+
+
+# Plan 6 Task 15: attacks at a planeswalker. 17Lands records the attackers, not their defenders, so
+# the defenders that fit the record are every map whose line ends on the pinned Outcome.
+CAT, DOG, JACE = (
+    card(5, "Cat", power=2),
+    card(6, "Dog", power=2),
+    card(9, "Jace", counters={"LOYALTY": 2}),
+)
+
+
+def at(attacker: int, *others: int, jace: tuple[int, ...] = ()) -> dict:
+    """An attack by `attacker` and `others` where those in `jace` go at Jace (the helper's `at`)."""
+    label = attack(attacker, *others)
+    return label | ({"at": {str(i): JACE["id"] for i in jace}} if jace else {})
+
+
+def jace_turn(ends: list[tuple[dict, dict]], bf=(FOREST, FOREST2, CAT, DOG), obf=(JACE,)) -> tuple:
+    """A graph with one attack option and one end per entry of `ends` (label, end board), the
+    blocks replies for their checkpoints, and the start board."""
+    start = view(bf=bf, obf=obf)
+    g = Graph(start, phase="COMBAT_DECLARE_ATTACKERS")
+    g.nodes[0]["kind"] = "attackers"
+    for label, end in ends:
+        x = g.opt(0, label, g.node(phase="COMBAT_DECLARE_ATTACKERS", state=start))
+        g.opt(x, PASS, g.end(end))
+    replies = {(i, 0): blocks(f"fp{i}", {}) for i in range(len(ends))}
+    return done(g), replies
+
+
+def two_cats_end(olife: int, jace: bool) -> dict:
+    return view(bf=(FOREST, FOREST2, CAT, DOG), obf=(JACE,) if jace else (), olife=olife)
+
+
+def test_attacks_that_fit_the_record_either_way_are_all_accepted(lk):
+    # Jace at 2, two 2/2s, the opponent down 2 and Jace gone: one attacker at Jace, either one.
+    # Both at Jace leaves the opponent at 20, both at the opponent leaves Jace alive: neither fits.
+    one = two_cats_end(18, False)
+    g, replies = jace_turn(
+        [
+            (at(5, 6), two_cats_end(16, True)),
+            (at(5, 6, jace=(5,)), one),
+            (at(5, 6, jace=(6,)), one),
+            (at(5, 6, jace=(5, 6)), two_cats_end(20, False)),
+        ]
+    )  # fmt: skip
+    h = Helper(g, replies, g)
+    v = expert_line(h, POSITION, rec(one, attackers=("Cat", "Dog")), lk, 7, 100)
+    assert (v.reason, v.path) == ("pinned", (1, 0))
+    assert v.attack_at == ({"5": 9, "6": "player"}, {"5": "player", "6": 9})
+
+
+def test_interchangeable_attackers_make_one_map_and_no_attack_at(lk):
+    twin = card(6, "Cat", power=2)
+    one = view(bf=(FOREST, FOREST2, CAT, twin), obf=(), olife=18)
+    g, replies = jace_turn(
+        [(at(5, 6), view(bf=(FOREST, FOREST2, CAT, twin), olife=16)), (at(5, 6, jace=(5,)), one)],
+        bf=(FOREST, FOREST2, CAT, twin),
+    )  # fmt: skip
+    v = expert_line(Helper(g, replies, g), POSITION, rec(one, attackers=("Cat", "Cat")), lk, 7, 100)
+    assert (v.reason, v.path, v.attack_at) == ("pinned", (1, 0), ())
+
+
+def test_a_plain_attack_with_no_planeswalker_has_no_attack_at(lk):
+    h = Helper(attacks(AI_END), {(0, 0): blocks("fpA", BLOCKED)}, attacks(REAL_END))
+    assert expert_line(h, POSITION, ATTACKED, lk, 7, 100).attack_at == ()
+
+
+def test_a_planeswalker_the_record_proves_untouched_is_one_map(lk):
+    # Life down 4 with Jace alive: only the plain attack fits.
+    plain = two_cats_end(16, True)
+    g, replies = jace_turn([(at(5, 6), plain), (at(5, 6, jace=(5,)), two_cats_end(18, False))])
+    v = expert_line(
+        Helper(g, replies, g), POSITION, rec(plain, attackers=("Cat", "Dog")), lk, 7, 100
+    )
+    assert (v.reason, v.path, v.attack_at) == ("pinned", (0, 0), ())
+
+
+def test_loyalty_differing_ends_are_separate_outcomes_not_accepted_maps(lk):
+    # The record shows the board's names and life, not loyalty (a trampler's spare damage): lines
+    # that end with different loyalty stay two Outcomes, so the turn is ambiguous as ever.
+    hurt = view(
+        bf=(FOREST, FOREST2, CAT, DOG), obf=(card(9, "Jace", counters={"LOYALTY": 1}),), olife=18
+    )
+    g, replies = jace_turn(
+        [(at(5, 6, jace=(5,)), two_cats_end(18, True)), (at(5, 6, jace=(6,)), hurt)]
+    )  # fmt: skip
+    v = expert_line(
+        Helper(g, replies, g), POSITION, rec(hurt, attackers=("Cat", "Dog")), lk, 7, 100
+    )
+    assert (v.reason, v.differs, v.attack_at) == ("ambiguous", ("counters",), ())
+
+
+def test_two_planeswalkers_are_told_apart_by_id(lk):
+    # One 2/2 kills either Jace and the record shows one Jace gone, so which one is two maps.
+    jace2 = card(10, "Jace", counters={"LOYALTY": 2})
+    left = view(bf=(FOREST, FOREST2, CAT, DOG), obf=(jace2,), olife=18)
+    right = view(bf=(FOREST, FOREST2, CAT, DOG), obf=(JACE,), olife=18)
+    g, replies = jace_turn(
+        [
+            ({"attackers": [5, 6], "at": {"5": 9}}, left),
+            ({"attackers": [5, 6], "at": {"5": 10}}, right),
+        ],
+        obf=(JACE, jace2),
+    )  # fmt: skip
+    v = expert_line(
+        Helper(g, replies, g), POSITION, rec(left, attackers=("Cat", "Dog")), lk, 7, 100
+    )
+    assert v.attack_at == ({"5": 9, "6": "player"}, {"5": 10, "6": "player"})
+
+
+def test_every_accepted_maps_recorded_blocks_survive_the_rebuild(lk):
+    # A blocked non-trampler deals Jace nothing, so at Jace or at the player is one Outcome; each
+    # map has its own block declaration, and a solver who picks the other still meets real blocks.
+    blocked = view(bf=(FOREST, FOREST2, CAT, DOG), obf=(JACE, OPPO_BEAR))
+    g, replies = jace_turn(
+        [(attack(5), blocked), (at(5, jace=(5,)), blocked)], obf=(JACE, OPPO_BEAR)
+    )  # fmt: skip
+    replies = {cp: blocks(f"fp{cp[0]}", BLOCKED) | {"state": blocked} for cp in replies}
+    h = Helper(g, replies, g)
+    r = rec(blocked, attackers=("Cat",), blocked=("Cat",), blocking=("Bear",))
+    v = expert_line(h, POSITION, r, lk, 7, 100)
+    assert v.reason == "pinned"
+    assert v.attack_at == ({"5": "player"}, {"5": 9})
+    assert v.block_overrides == {"fp0": {"blocks": BLOCKED}, "fp1": {"blocks": BLOCKED}}
+
+
+def test_a_map_with_no_option_at_the_pinned_node_writes_no_attack_at(lk):
+    # A map carried by a line whose earlier play led to another attack node has no option here:
+    # it must not count toward the two, or a one-entry attack_at would claim the record is open.
+    one = two_cats_end(18, False)
+    g, replies = jace_turn([(at(5, 6, jace=(5,)), one), (at(5, 6), two_cats_end(16, True))])
+    v = expert_line(Helper(g, replies, g), POSITION, rec(one, attackers=("Cat", "Dog")), lk, 7, 100)
+    nodes = {n["id"]: n for n in v.graph["nodes"]}
+    node, o = _attack_option(nodes, v.graph, v.path)  # type: ignore[misc]
+    own = _at_map(card_names(node["state"]), o["label"])
+    assert _with_attack_at(v, {own: None, (("Elsewhere", 0),): None}).attack_at == ()  # type: ignore[arg-type]

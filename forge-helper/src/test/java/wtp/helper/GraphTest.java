@@ -42,6 +42,14 @@ public class GraphTest extends ForgeTest {
         throw new AssertionError("no " + action + " at node " + node.get("id"));
     }
 
+    /** A search's "cancel?" re-asks the same search on no, an endless chain that hit too_large on every cycler's turn. */
+    @Test
+    public void landcyclingGraphCompletes() {
+        JsonObject g = build(RunnerTest.LANDCYCLING, 100);
+        assertEquals(g.get("status").getAsString(), "complete", nodes(g).size() + " nodes");
+        for (JsonObject n : nodes(g)) assertTrue(!n.get("kind").getAsString().equals("confirm"), n.toString());
+    }
+
     @Test
     public void castInEitherMainPhaseMergesTheEnd() {
         JsonObject g = build(RunnerTest.BEARS, 5000);
@@ -84,7 +92,7 @@ public class GraphTest extends ForgeTest {
 
     @Test
     public void unsupportedStopsTheBuild() {
-        JsonObject g = build("{\"turn\":3,\"expert\":{\"hand\":[{\"id\":1,\"name\":\"Thriving Heath\"},"
+        JsonObject g = build("{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":8,\"name\":\"Root Maze\"},{\"id\":9,\"name\":\"Root Maze\"}],\"hand\":[{\"id\":1,\"name\":\"Forest\"},"
                 + "{\"id\":2,\"name\":\"Forest\"}]}}", 5000);
         assertEquals(g.get("status").getAsString(), "unsupported");
         assertEquals(g.get("reason").getAsString(), "chooseSingleReplacementEffect");

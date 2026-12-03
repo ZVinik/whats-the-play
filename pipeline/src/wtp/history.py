@@ -10,6 +10,9 @@ starts from it with what that turn's record proves put where the turn will look 
 consistent history is carried, up to MAX_HISTORIES; a puzzle turn is used only if all of them
 start it the same way. What the record can't say (library order, the opponent's hidden cards)
 is sampled or hidden, never guessed into a kept position: a wrong guess fails a later check.
+Histories that differ only by where unseen cards went (a surveil or mill of earlier turns) are
+one history, and the puzzle turn starts from the first the later turns don't kill (`PICKED`,
+ruling R7); its card stays hidden and `position.rebuilt_gaps` rejects what the pick decided.
 
 Ends of a turn merge (the helper's `merge_key`) only over the taps of the non-active player's
 lands that will untap: the mana the active player left up is a real choice the next turn can
@@ -23,6 +26,7 @@ is removed only by a `KILLS` reason, and `_choose` accepts the removal only when
 field is one the hypotheses' difference can change (`_RELEVANT`)."""
 
 import copy
+import json
 import random
 import re
 from collections import Counter
@@ -43,6 +47,7 @@ from wtp.matching import (
     _activated,
     _is_land,
     card_names,
+    chosen_colors,
     end_failure,
     end_matches,
     fired_progress,
@@ -53,16 +58,18 @@ from wtp.matching import (
     outcome_differs,
     pruned_field,
     recorded_turn,
+    varying_colors,
 )
 from wtp.oracle import (
     OracleCard,
+    color_order,
     grants_mana_ability,
     is_nonland_mana_source,
     makes_mana_on_trigger,
     mana_produced,
     treasures_created,
 )
-from wtp.position import _front, _identities, _name, card_identity
+from wtp.position import _front, _identities, _name, acts_from_graveyard, card_identity
 from wtp.replay import Game, Side, TurnSummary, next_turn, previous_turn, turn_order
 
 # The kinds whose fingerprint fixes the future given the progress. Decisions inside a cast or
@@ -115,6 +122,7 @@ def replay_turn(
     max_steps: int,
     no_mana: str | None = None,
     held_up: bool = False,
+    choice: dict | None = None,
 ) -> TurnReplay:
     if rec.rejected:
         return TurnReplay(rec.rejected, (), 0)
@@ -143,6 +151,7 @@ def replay_turn(
                 allow=allow,
                 **_no_mana(no_mana),
                 **({"held_up": True} if held_up else {}),
+                **_choice(choice),
             )
         except HelperError as e:
             # A dead helper is the batch's problem (it restarts it), not this turn's verdict.
@@ -193,6 +202,14 @@ def replay_turn(
 
 
 MAX_HISTORIES = 8
+# Roots that differ only by the color a land chose, or where unseen cards went (`_seen`), count
+# once toward MAX_HISTORIES, since the record's later turns tell the colors apart cheaply and a
+# placement is picked (`PICKED`); all roots together are capped here.
+MAX_COLOR_VARIANTS = 25
+# The detail of a rebuild whose start is one of several histories that differ only by where unseen
+# cards went (a surveil or mill of the sampled library, ruling R7). `position.rebuilt_gaps` hides
+# what that placement decided.
+PICKED = "picked:graveyard"
 # The reasons that drop one history as inconsistent with the record. Any other reason means a
 # history was never compared, so the rebuild ends there.
 KILLS = frozenset({"no_match", "trigger_unfired", "library_mismatch", "reveal_mismatch"})
@@ -227,6 +244,10 @@ class Rebuilt:
     # For a requested turn with several roots: "later_turns" if the later turns' record chose one,
     # else "later_turns:<why>" for why they could not.
     detail: str | None = None
+    # When the kept roots differ only by the color a land chose (Room of Refuge) and the record
+    # leaves several colors: each remaining color with its position, most realistic first, and
+    # `position` is the first's. `lines.expert_line` keeps the first color the expert's line fits.
+    color_roots: tuple[tuple[str, dict], ...] = ()
 
 
 def _named(cards: list[dict], lk: Lookups) -> Counter[str]:
@@ -438,6 +459,12 @@ def _no_mana(player: str | None) -> dict:
     return {} if player is None else {"no_mana": player}
 
 
+def _choice(choice: dict | None) -> dict:
+    # The color a pinned puzzle turn was built with: a replay without it meets the decision the
+    # pinned graph never had.
+    return {} if not choice else {"choice_overrides": choice}
+
+
 def _root(
     helper: Helper, p: dict, seed: int, allow: dict | None, no_mana: str | None
 ) -> dict | str:
@@ -452,12 +479,19 @@ def _root(
 
 
 def _export(
-    helper: Helper, p: dict, seed: int, path: tuple[int, ...], allow: dict, no_mana: str | None
+    helper: Helper,
+    p: dict,
+    seed: int,
+    path: tuple[int, ...],
+    allow: dict,
+    no_mana: str | None,
+    choice: dict | None = None,
 ) -> dict | str:
     try:
         r = helper.request(
-            "export", position=p, seed=seed, path=list(path), allow=allow, **_no_mana(no_mana)
-        )
+            "export", position=p, seed=seed, path=list(path), allow=allow, **_no_mana(no_mana),
+            **_choice(choice),
+        )  # fmt: skip
     except HelperError as e:
         if e.code == "helper_died":
             raise
@@ -494,6 +528,7 @@ def _differs(a: dict, b: dict) -> frozenset[str]:
             "tapped": per("battlefield", lambda c: bool(c.get("tapped"))),
             "graveyard": per("graveyard"),
             "exile": per("exile"),
+            "chosen_color": per("battlefield", lambda c: c.get("chosen_colors", [])),
         }
 
     x, y = aspects(a), aspects(b)
@@ -561,6 +596,8 @@ _RELEVANT: dict[str, frozenset[str]] = {
     "other": frozenset(),
 }
 _RELEVANT["exile"] = _RELEVANT["graveyard"]
+# The chosen color sets what the land's mana can pay for, as `mana` does.
+_RELEVANT["chosen_color"] = _RELEVANT["mana"]
 
 
 def _choose(fits: list[Fit], aspects: Callable[[int, int], frozenset[str]]) -> int | str:
@@ -605,6 +642,144 @@ def _roots(
             2
         ].append(i)
     return roots
+
+
+def _uncolored(x: Any) -> Any:
+    if isinstance(x, dict):
+        return {k: _uncolored(v) for k, v in x.items() if k != "chosen_colors"}
+    return [_uncolored(v) for v in x] if isinstance(x, list) else x
+
+
+def _unseen(c: dict, zone: str) -> bool:
+    # A hidden card with state (a counter, an `exiled_with` link) is a fact, and so is a known one.
+    return (zone == "library" and bool(c.get("sampled"))) or (
+        bool(c.get("hidden")) and set(c) <= {"id", "hidden"}
+    )
+
+
+def _seen(view: dict) -> dict:
+    """A root view without chosen colors and without the cards nobody saw where they could differ:
+    stateless hidden cards in graveyards, exile and libraries, and sampled library cards.
+
+    The cards kept there lose their IDs too: Forge numbers cards in zone order, so an unseen card
+    in the graveyard instead of the library shifts the IDs of the known cards after it. A card
+    elsewhere that names one of them by ID still differs, which only keeps roots apart."""
+    view = _uncolored(view)
+    for who in ("expert", "opponent"):
+        p = view[who]
+        view[who] = p | {
+            z: [{k: v for k, v in c.items() if k != "id"} for c in p[z] if not _unseen(c, z)]
+            for z in ("graveyard", "exile", "library")
+            if z in p
+        }
+    return view
+
+
+def _groups(roots: dict[str, tuple[dict, dict, list[int]]], placed: bool = True) -> list[list[int]]:
+    """Indices of `roots` grouped by their view without chosen colors and, with `placed`, without
+    unseen cards (`_seen`): roots in a group differ only by the color a land chose or where unseen
+    cards went, which the cap on histories counts once. Roots with equal views never share a group
+    (their fingerprints differ for a reason the view doesn't show), so only a color or a placement
+    tells roots apart within one."""
+    by: dict[str, list[tuple[set[str], list[int]]]] = {}
+    key = _seen if placed else _uncolored
+    for i, (_, view, _) in enumerate(roots.values()):
+        slots = by.setdefault(json.dumps(key(view), sort_keys=True), [])
+        full = json.dumps(view, sort_keys=True)
+        if (slot := next((s for s in slots if full not in s[0]), None)) is None:
+            slots.append(slot := (set(), []))
+        slot[0].add(full)
+        slot[1].append(i)
+    return [ids for slots in by.values() for _, ids in slots]
+
+
+def _too_many(roots: dict[str, tuple[dict, dict, list[int]]]) -> tuple[str, ...] | None:
+    """The aspects the first two histories differ in when there are too many roots, else None."""
+    # Groups are counted before refusing: a pick's placements are one history, so many placements
+    # of one unseen card don't make a game too_many.
+    groups = _groups(roots)
+    if len(roots) <= MAX_COLOR_VARIANTS and len(groups) <= MAX_HISTORIES:
+        return None
+    views = [v for _, v, _ in roots.values()]
+    reps = [views[g[0]] for g in groups]
+    return tuple(sorted(_differs(*(reps if len(reps) > 1 else views)[:2])))
+
+
+def _key(view: Any) -> str:
+    return json.dumps(view, sort_keys=True)
+
+
+def _picked(views: list[dict]) -> bool:
+    """Whether the views differ by more than a chosen color: by where unseen cards went."""
+    return len({_key(_uncolored(v)) for v in views}) > 1
+
+
+def _placements(views: list[dict]) -> list[dict]:
+    """The first of `views` with each placement of unseen cards: a group's colors stay one view,
+    the first, as the cap counts them."""
+    first: dict[str, dict] = {}
+    for v in views:
+        first.setdefault(_key(_uncolored(v)), v)
+    return list(first.values())
+
+
+def _placed_can_act(game: Game, n: int, views: list[dict], lk: Lookups) -> bool:
+    """Whether a card a pick among `views` placed could be one that acts from the graveyard
+    (flashback): the puzzle would hide a play the real game had, or offer one it didn't. The
+    expert's placed card is one of their sampled library cards; the opponent's, one of their cards
+    the record has shown (an unseen one is as unknown as any hidden card the rebuild keeps)."""
+    differ = [w for w in ("expert", "opponent") if _picked([{w: v[w]} for v in views])]
+    names = {c["name"] for v in views for c in v["expert"].get("library", []) if c.get("sampled")}
+    cards = {
+        "expert": names,
+        "opponent": {o.name for o in seen_cards(game, n, lk)},
+    }
+    return any(acts_from_graveyard(m, lk) for w in differ for m in cards[w])
+
+
+def deck_cards(game: Game, lk: Lookups) -> list[OracleCard]:
+    """The expert's deck, a card for each copy."""
+    return [o for name, k in game.meta.deck.items() if (o := lk.oracle.get(name)) for _ in range(k)]
+
+
+def seen_cards(game: Game, n: int, lk: Lookups) -> list[OracleCard]:
+    """The opponent's cards the record shows through user turn `n`, that turn's own record
+    included: what they cast and played, and each turn's board. A card on the board turn after
+    turn is one card, so the board counts by its largest turn, and casts add up."""
+    cast, board = Counter[int](), Counter[int]()
+    for (side, m), t in game.turns.items():
+        if turn_order(game.meta, side, m) > turn_order(game.meta, "user", n):
+            continue
+        cast.update(t.oppo_instants_sorceries_cast)
+        if side == "oppo":
+            cast.update(t.lands_played + t.creatures_cast + t.non_creatures_cast)
+        board |= Counter(
+            t.eot_oppo_lands_in_play
+            + t.eot_oppo_creatures_in_play
+            + t.eot_oppo_non_creatures_in_play
+        )
+    return [o for i, k in (cast | board).items() if (o := lk.oracle_of(i)) for _ in range(k)]
+
+
+def _color_roots(
+    game: Game, n: int, roots: list[tuple[dict, dict]], alive: list[int], lk: Lookups
+) -> tuple[tuple[str, dict], ...]:
+    """When the (position, view) `roots` differ by the color a land chose: the colors of the
+    `alive` ones, each with the first position that has it, in `color_order` of the Room's
+    player's deck, or for the opponent's Room the cards of theirs seen. Empty when no color
+    varied, even if the record has since left one root."""
+    chosen = [chosen_colors(v) for _, v in roots]
+    # Only the first land whose color varies is the Room: a second one's colors ride along with
+    # whichever root had the first's color first. Two such lands in one history is not expected.
+    varying = varying_colors([v for _, v in roots])
+    if not varying or any(varying[0] not in c for c in chosen):
+        return ()
+    first: dict[str, dict] = {}
+    for i in alive:
+        first.setdefault(chosen[i][varying[0]], roots[i][0])
+    mine = any(c["id"] == varying[0] for c in roots[0][1]["expert"]["battlefield"])
+    cards = deck_cards(game, lk) if mine else seen_cards(game, n, lk)
+    return tuple((color, first[color]) for color in color_order(first, cards))
 
 
 def _game_over(side: Side, n: int) -> str:
@@ -673,7 +848,7 @@ def play_turn(
     roots = _roots(helper, positions, seed, allow, no_mana)
     if isinstance(roots, str):
         return Played([], [], roots, 0)
-    if len(roots) > MAX_HISTORIES:
+    if _too_many(roots) is not None:
         return Played([], [], "too_many_histories", 0)
     return _replay_roots(helper, roots, game, side, n, lk, seed, max_steps, allow, no_mana, export)
 
@@ -769,6 +944,7 @@ def settle_outcomes(
     lk: Lookups,
     seed: int,
     max_steps: int,
+    choice: dict | None = None,
 ) -> tuple[Outcome | str, tuple[str, ...]]:
     """Which of an ambiguous puzzle turn's `outcomes` the later turns' record leaves standing, or
     why none does, and every kill the evidence made.
@@ -779,7 +955,9 @@ def settle_outcomes(
     about the turn, and a survivor the graph never found can't be the puzzle's line: both reject.
     More Outcomes than `MAX_HISTORIES` reject without replaying, as `rebuild_game` caps roots."""
     allow = allow_lists(game, "user", n, lk)
-    replayed = replay_turn(helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps)
+    replayed = replay_turn(
+        helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps, choice=choice
+    )
     if replayed.reason is not None:
         return f"{replayed.reason}@user{n}", ()
     groups: dict[Outcome, list[tuple[tuple[int, ...], dict]]] = {}
@@ -798,7 +976,7 @@ def settle_outcomes(
     for ends in groups.values():
         exports = []
         for path, _ in ends:
-            x = _export(helper, position, seed, path, allow, None)
+            x = _export(helper, position, seed, path, allow, None, choice)
             if isinstance(x, str):
                 return f"{x}@user{n}", ()
             exports.append(x)
@@ -815,20 +993,27 @@ def settle_roots(
     helper: Helper,
     game: Game,
     n: int,
-    roots: list[tuple[dict, dict, list[dict]]],
+    roots: list[tuple[list[dict], list[dict]]],
     lk: Lookups,
     seed: int,
     max_steps: int,
 ) -> tuple[int | str, tuple[str, ...]]:
-    """Which of requested turn `n`'s `roots` (each with its view and the previous turn's exports
+    """Which of requested turn `n`'s `roots` (each with its views and the previous turn's exports
     that start it) the record of the puzzle turn and the turns after it leaves standing, or why
-    none does, and every kill the evidence made."""
+    none does, and every kill the evidence made.
+
+    A root with several views is one placement each (`_groups`), any of which may be the real
+    one, so a kill must be attributable whichever they are: the aspects every pair differs in."""
     fits = [
         fits_later(helper, game, ex, "user", n, 1 + HORIZON, lk, seed, max_steps, tap_opponent=True)
-        for _, _, ex in roots
+        for _, ex in roots
     ]
     kills = tuple(str(k) for f in fits for k in f.kills)
-    return _choose(fits, lambda i, j: _differs(roots[i][1], roots[j][1])), kills
+
+    def aspects(i: int, j: int) -> frozenset[str]:
+        return frozenset.intersection(*(_differs(a, b) for a in roots[i][0] for b in roots[j][0]))
+
+    return _choose(fits, aspects), kills
 
 
 class Held(NamedTuple):
@@ -1006,6 +1191,7 @@ def settle_mana(
     lk: Lookups,
     seed: int,
     max_steps: int,
+    choice: dict | None = None,
 ) -> Held:
     """What the expert held up at the end of puzzle turn `n`, as the plays they kept castable.
 
@@ -1019,8 +1205,9 @@ def settle_mana(
     allow = allow_lists(game, "user", n, lk)
     # Pricing every play at every end is slow, so only this replay asks for it.
     replayed = replay_turn(
-        helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps, held_up=True
-    )
+        helper, position, recorded_turn(game, n, lk), allow, lk, seed, max_steps, held_up=True,
+        choice=choice,
+    )  # fmt: skip
     if replayed.reason is not None:
         return Held(None, (), f"ungraded:{replayed.reason}@user{n}")
     kept = [end for _, _, end in replayed.ends if outcome(end["state"], lk) == pinned]
@@ -1137,15 +1324,8 @@ def rebuild_game(
             dead = Rebuilt(f"{roots}@{side}{n}", None, 0, played, steps)
             break
         views = [v for _, v, _ in roots.values()]
-        if len(roots) > MAX_HISTORIES:
-            dead = Rebuilt(
-                "too_many_histories",
-                None,
-                len(roots),
-                played,
-                steps,
-                tuple(sorted(_differs(*views[:2]))),
-            )
+        if (too_many := _too_many(roots)) is not None:
+            dead = Rebuilt("too_many_histories", None, len(roots), played, steps, too_many)
             break
         if not roots:
             dead = Rebuilt(f"{reasons[0]}@{side}{n}", None, 0, played, steps)
@@ -1155,17 +1335,66 @@ def rebuild_game(
             chosen: int | str = 0
             found: tuple[str, ...] = ()
             differs = tuple(sorted(_differs(*views[:2]))) if len(roots) > 1 else None
-            if len(roots) > 1:
-                members = [(p, v, [exports[kept[j][0]] for j in js]) for p, v, js in roots.values()]
+            entries = list(roots.values())
+            groups = _groups(roots)
+            # A placed card that could act from the graveyard makes the placements real
+            # differences: they stay apart, for the later turns to tell apart or not.
+            if any(
+                _placed_can_act(game, n, vs, lk)
+                for g in groups
+                if _picked(vs := [views[i] for i in g])
+            ):
+                groups = _groups(roots, placed=False)
+            picked = False
+            everyone = alive = entries
+
+            def exported(js: list[int], exports=exports, kept=kept) -> list[dict]:
+                return [exports[kept[j][0]] for j in js]
+
+            if len(groups) > 1:
+                members = [
+                    (
+                        _placements([views[i] for i in g]),
+                        exported([j for i in g for j in entries[i][2]]),
+                    )
+                    for g in groups
+                ]
                 chosen, found = settle_roots(helper, game, n, members, lk, seed, max_steps)
-            detail = None if len(roots) == 1 else "later_turns"
+            if not isinstance(chosen, str):
+                everyone = [entries[i] for i in groups[chosen]]
+                picked = _picked([v for _, v, _ in everyone])
+                alive = everyone
+                if len(alive) > 1:
+                    # The kept history's colors and placements: the later turns kill the ones the
+                    # record rules out. A killed placement is never the pick; colors keep all
+                    # of theirs when none fits alone.
+                    fits = [
+                        fits_later(
+                            helper, game, exported(js), "user", n, 1 + HORIZON, lk, seed,
+                            max_steps, tap_opponent=True,
+                        )
+                        for _, _, js in alive
+                    ]  # fmt: skip
+                    found += tuple(str(k) for f in fits for k in f.kills)
+                    alive = [
+                        a for a, f in zip(alive, fits, strict=True) if f.fits is not False
+                    ] or ([] if picked else alive)
+                chosen = chosen if alive else "none"
+            detail = None if len(roots) == 1 else PICKED if picked else "later_turns"
             if isinstance(chosen, str):
                 r, detail = (
                     Rebuilt("ambiguous_history", None, len(roots), played, steps),
                     f"later_turns:{chosen}",
                 )
             else:
-                start = list(roots.values())[chosen][0]
+                color_roots = _color_roots(
+                    game,
+                    n,
+                    [(p, v) for p, v, _ in everyone],
+                    [everyone.index(a) for a in alive],
+                    lk,
+                )
+                start = color_roots[0][1] if color_roots else alive[0][0]
                 # A discard the expert's cards can't explain was revealed into the opponent's
                 # hand, and no export hides it again before the puzzle shows it.
                 if _identities(t.cards_discarded, lk) - _explained(
@@ -1173,7 +1402,7 @@ def rebuild_game(
                 ):
                     r = Rebuilt("discard_unattributed", None, 1, played, steps)
                 else:
-                    r = Rebuilt(None, start, 1, played, steps)
+                    r = Rebuilt(None, start, 1, played, steps, color_roots=color_roots)
             out[n] = replace(r, differs=differs, kills=(*kills, *found), detail=detail)
             if n == todo[-1]:
                 break

@@ -477,6 +477,14 @@ public class PositionTest extends ForgeTest {
                 .contains("id"));
     }
 
+    @Test
+    public void empowerIsOneWordBecauseItBuildsAScript() {
+        // Games.empower writes the type into an ability script, so anything but a type name could inject script text.
+        String board = "{\"id\":1,\"cmd\":\"load\",\"position\":{\"turn\":1,\"expert\":{\"life\":5,\"battlefield\":"
+                + "[{\"id\":9,\"token\":true,\"empower\":\"%s\"}]},\"opponent\":{\"life\":5}}}";
+        assertTrue(error(String.format(board, "Jace | SubAbility$ X")).contains("empower"));
+    }
+
     static final String BEAST_IN_EXILE = "{\"turn\":3,\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\"},"
             + "{\"id\":2,\"name\":\"Forest\"},{\"id\":3,\"name\":\"Forest\"}],"
             + "\"exile\":[{\"id\":4,\"name\":\"Lovestruck Beast\"%s}]}}";

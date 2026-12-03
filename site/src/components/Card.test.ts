@@ -164,3 +164,91 @@ describe("Card loading frame", () => {
     r.done();
   });
 });
+
+// A Room's color is given, never graded: the view shows it once the Room is in play (lower case, as Forge writes it), and the
+// pipeline's color_given says whether the record showed it, and which Rooms were played on the puzzle turn, where the solver is
+// given the color instead of choosing (docs/puzzle-format.md, color_given).
+describe("Card's chosen color", () => {
+  // `atStart`: the Room is already on the battlefield of the root view (a Room played on the puzzle turn is not).
+  const marks = (o: { given?: Puzzle["color_given"]; seen?: string[]; atStart?: boolean; inPlay?: boolean }) => {
+    const room = card(7, "Room", { chosen_colors: o.seen });
+    const root = view({ expert: { battlefield: o.atStart ? [room] : [] } });
+    const p = puzzle([node(0, "end", root)], { cards: { Room: info("Room") }, color_given: o.given });
+    const target = document.body.appendChild(document.createElement("div"));
+    const app = mount(Card, { target, props: { puzzle: p, card: room, inPlay: o.inPlay ?? true } });
+    flushSync();
+    const out = [...target.querySelectorAll(".mark")].map((m) => m.textContent);
+    unmount(app);
+    target.remove();
+    return out;
+  };
+
+  it("shows the color the view holds, capitalized, on a Room already in play", () => {
+    expect(marks({ seen: ["white"], atStart: true })).toEqual(["Chosen color: White"]);
+  });
+
+  it("shows a recorded and a guessed color of a Room in play at the start", () => {
+    expect(marks({ seen: ["green"], atStart: true, given: [{ card: 7, color: "Green", recorded: true }] })).toEqual(["Chosen color: Green"]);
+    expect(marks({ seen: ["black"], atStart: true, given: [{ card: 7, color: "Black", recorded: false }] })).toEqual(["Chosen color: Black (not recorded)"]);
+  });
+
+  it("says a Room played this turn had its color set for the solver, not graded", () => {
+    expect(marks({ seen: ["green"], given: [{ card: 7, color: "Green", recorded: false }] })).toEqual(["Color set for you: Green (not graded)"]);
+    expect(marks({ given: [{ card: 7, color: "Green", recorded: false }] })).toEqual(["Color set for you: Green (not graded)"]);
+    // Files written before the pipeline capitalized `color_given` hold "green".
+    expect(marks({ given: [{ card: 7, color: "green", recorded: false }] })).toEqual(["Color set for you: Green (not graded)"]);
+  });
+
+  it("shows nothing for another card, no color, or a card not in play", () => {
+    expect(marks({ given: [{ card: 8, color: "Black", recorded: true }] })).toEqual([]);
+    expect(marks({})).toEqual([]);
+    expect(marks({ seen: ["white"], given: [{ card: 7, color: "Green", recorded: true }], inPlay: false })).toEqual([]);
+  });
+});
+
+// A prepared creature carries its spell: the view says so with `prepared`. A prepare card is printed as one card, so its
+// `cards` entry has both names and one image (like an Adventure), which shows the creature and its spell together.
+describe("Card prepared", () => {
+  const prep = { ...info("Tst Prepper"), names: ["Tst Prepper", "Tst Suture"] };
+  const show = (extra: Parameters<typeof card>[2], onhover?: (large: string | null) => void) => {
+    const p = puzzle([node(0, "end", view())], { cards: { "Tst Prepper": prep } });
+    const target = document.body.appendChild(document.createElement("div"));
+    const app = mount(Card, { target, props: { puzzle: p, card: card(7, "Tst Prepper", extra), inPlay: true, onhover } });
+    flushSync();
+    return { target, done: () => (unmount(app), target.remove()) };
+  };
+
+  it("tags a prepared creature", () => {
+    const r = show({ prepared: true });
+    expect([...r.target.querySelectorAll(".mark")].map((m) => m.textContent)).toContain("Prepared");
+    r.done();
+  });
+
+  it("tags nothing on a creature that is not prepared", () => {
+    const r = show({});
+    expect(r.target.textContent).not.toContain("Prepared");
+    r.done();
+  });
+
+  it("hovers the host's own card for its spell, with no P/T", () => {
+    const seen: (string | null)[] = [];
+    const two = (n: string) => ({ ...info(n), names: [n, "Tst Suture"] });
+    const p = puzzle([node(0, "end", view())], { cards: { "Tst Prepper": two("Tst Prepper"), "Tst Suture": two("Tst Prepper"), "Tst Other": two("Tst Other") } });
+    const target = document.body.appendChild(document.createElement("div"));
+    const app = mount(Card, { target, props: { puzzle: p, card: card(7, "Tst Suture", { power: 0, toughness: 0 }), via: "Tst Other", onhover: (l: string | null) => seen.push(l) } });
+    flushSync();
+    target.querySelector(".card")!.dispatchEvent(new MouseEvent("mouseenter"));
+    expect(seen).toEqual(["https://cards.scryfall.io/large/front/Tst Other.jpg"]);
+    unmount(app);
+    target.remove();
+  });
+
+  it("hovering a prepared creature shows the whole printed card, spell included", () => {
+    const seen: (string | null)[] = [];
+    const r = show({ prepared: true }, (l) => seen.push(l));
+    r.target.querySelector(".card")!.dispatchEvent(new MouseEvent("mouseenter"));
+    expect(seen).toEqual(["https://cards.scryfall.io/large/front/Tst Prepper.jpg"]);
+    r.done();
+  });
+
+});

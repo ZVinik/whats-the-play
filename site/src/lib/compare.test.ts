@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
-import { compare, decisions, endSummary, realBlocks, type Row } from "./compare";
+import { compare, decisions, endSummary, labelIds, realBlocks, type Row } from "./compare";
 import type { Label, Puzzle, PuzzleNode, RunStep } from "./puzzle";
 
 // The expert's line: Mountain A, Shock at Bears C (pay Mountain 11), Fae Adventurer and its trigger at Bears C,
@@ -1074,5 +1074,11 @@ describe("real blocks are read from the steps", () => {
     expect(realBlocks(p, [1])).toBe(false);
     p.nodes[0].options[1].steps = blockedBy(W);
     expect(realBlocks(p, [1])).toBe(true);
+  });
+});
+
+describe("labelIds", () => {
+  it("reads an attack at a planeswalker: the attacker and the planeswalker", () => {
+    expect(labelIds({ attackers: [4, 5], at: { "4": 9 } })).toEqual(new Set([4, 5, 9]));
   });
 });

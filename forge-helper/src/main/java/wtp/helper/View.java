@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import forge.card.CardStateName;
 import forge.game.GameEntity;
 import forge.game.card.Card;
 import forge.game.card.CounterEnumType;
@@ -76,6 +77,8 @@ public final class View {
                 JsonArray blockers = new JsonArray();
                 c.getBlockers(attacker).forEach(b -> blockers.add(b.getId()));
                 a.add("blockers", blockers);
+                // Only a planeswalker: "at Jace" and "at the player" are different positions, but unchanged without one.
+                if (c.getDefenderByAttacker(attacker) instanceof Card pw) a.addProperty("at", pw.getId());
                 combat.add(a);
             }
         }
@@ -102,6 +105,44 @@ public final class View {
         return true;
     }
 
+    /**
+     * The exiled copy of its spell that a creature's prepare effect remembers, or null if {@code e} is not one.
+     * Forge keeps prepare as that copy, a command-zone effect granting its cast, and a leaves-play lambda, none of which
+     * GameState writes, so the view and export show the whole as one flag on the creature. Known by shape, not by name:
+     * the effect is its source's own, and its first remembered card is in exile in its prepared-spell state.
+     */
+    private static Card preparedCopy(Card e) {
+        Card source = e.getEffectSource();
+        if (source == null || !source.isInZone(ZoneType.Battlefield) || source.getPrepared() != e) return null;
+        Object copy = e.getFirstRemembered();
+        return copy instanceof Card c && c.isInZone(ZoneType.Exile)
+                && c.getCurrentStateName() == CardStateName.PreparedSpell ? c : null;
+    }
+
+    static boolean isPreparedEffect(Card e) {
+        return preparedCopy(e) != null;
+    }
+
+    /** IDs of the exiled copies prepared creatures let their controllers cast; the view and export leave them out. */
+    static Set<Integer> preparedCopies(Games.Loaded l) {
+        Set<Integer> ids = new HashSet<>();
+        for (Player p : List.of(l.expert(), l.opponent())) {
+            for (Card e : p.getCardsIn(ZoneType.Command)) {
+                Card copy = preparedCopy(e);
+                if (copy != null) ids.add(copy.getId());
+            }
+        }
+        return ids;
+    }
+
+    /** The creature whose prepare effect remembers {@code copy}: the card a cast of the copy is labelled with. */
+    static Card preparedCreature(Card copy) {
+        for (Player p : copy.getGame().getPlayers()) {
+            for (Card e : p.getCardsIn(ZoneType.Command)) if (preparedCopy(e) == copy) return e.getEffectSource();
+        }
+        return null;
+    }
+
     /** IDs of the cards on an adventure: those an adventure permission remembers. */
     static Set<Integer> onAdventure(Games.Loaded l) {
         Set<Integer> ids = new HashSet<>();
@@ -115,6 +156,7 @@ public final class View {
 
     private static JsonObject player(Games.Loaded l, Player p) {
         Set<Integer> adventuring = onAdventure(l);
+        Set<Integer> copies = preparedCopies(l);
         JsonObject o = new JsonObject();
         o.addProperty("life", p.getLife());
         o.addProperty("lands_played", p.getLandsPlayedThisTurn());
@@ -125,6 +167,7 @@ public final class View {
         for (int i = 0; i < ZONES.length; i++) {
             JsonArray zone = new JsonArray();
             for (Card c : p.getCardsIn(ZONE_TYPES[i])) {
+                if (copies.contains(c.getId())) continue; // shown as its creature's prepared flag
                 JsonObject shown;
                 if (l.hiddenIds().contains(c.getId())) {
                     shown = hide(card(c));
@@ -145,7 +188,7 @@ public final class View {
         // Forge makes "until end of turn" rules (can't block, the next damage is prevented) as effect cards here.
         JsonArray command = new JsonArray();
         for (Card e : p.getCardsIn(ZoneType.Command)) {
-            if (isAdventurePermission(e)) continue; // shown as the card's on_adventure
+            if (isAdventurePermission(e) || isPreparedEffect(e)) continue; // shown as on_adventure and prepared
             JsonObject d = effect(e);
             d.addProperty("id", e.getId());
             JsonArray affects = new JsonArray();
@@ -304,6 +347,9 @@ public final class View {
         o.addProperty("power", c.getNetPower());
         o.addProperty("toughness", c.getNetToughness());
         o.addProperty("token", c.isToken());
+        // Absent unless true, so a view with no prepared creature fingerprints as before. In describe too: a prepared
+        // creature is not the same target as its unprepared twin.
+        if (c.isPrepared()) o.addProperty("prepared", true);
         // Granted keywords (Jump's flying, a hidden "can't block") change what the card can do, not its stats.
         List<JsonElement> keywords = new ArrayList<>();
         c.getKeywords().forEach(k -> keywords.add(new JsonPrimitive(k.getOriginal())));
@@ -518,6 +564,11 @@ public final class View {
             List<JsonElement> blockers = new ArrayList<>();
             e.getAsJsonObject().getAsJsonArray("blockers").forEach(b -> blockers.add(strip(byId.get(b.getAsInt()), byId)));
             a.add("blockers", sorted(blockers));
+            // A planeswalker that left combat is on no battlefield; its attackers stay "at" it and deal nothing.
+            if (e.getAsJsonObject().has("at")) {
+                JsonObject pw = byId.get(e.getAsJsonObject().get("at").getAsInt());
+                a.add("at", pw == null ? new JsonPrimitive("gone") : strip(pw, byId));
+            }
             combat.add(a);
         });
         canon.add("combat", sorted(combat));

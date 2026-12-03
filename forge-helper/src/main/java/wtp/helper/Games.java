@@ -12,6 +12,7 @@ import forge.game.GameState;
 import forge.game.GameType;
 import forge.game.Match;
 import forge.game.ability.AbilityFactory;
+import forge.game.ability.AbilityUtils;
 import forge.game.ability.SpellAbilityEffect;
 import forge.game.card.Card;
 import forge.game.card.CardZoneTable;
@@ -97,9 +98,18 @@ public final class Games {
         Set<Integer> hidden = new HashSet<>();
         Set<Integer> sampled = new HashSet<>();
         List<Card> untilLeaves = new ArrayList<>();
-        flag(expert, p.expert(), hidden, sampled, untilLeaves);
-        flag(opponent, p.opponent(), hidden, sampled, untilLeaves);
+        List<Card> prepared = new ArrayList<>();
+        Map<Card, String> empowered = new LinkedHashMap<>();
+        flag(expert, p.expert(), hidden, sampled, untilLeaves, prepared, empowered);
+        flag(opponent, p.opponent(), hidden, sampled, untilLeaves, prepared, empowered);
+        empowered.forEach(Games::empower);
         registerReturns(untilLeaves);
+        // GameState puts each battlefield card in play with its enter-the-battlefield replacements, so a creature that
+        // "enters prepared" loads prepared whatever the position says, and its copy is lost when the exile zone is then
+        // filled. Prepare is rebuilt from the flag alone: unprepared here, then prepared again, after flag, whose count
+        // of each zone the new copy in exile must not meet.
+        for (Player pl : List.of(expert, opponent)) for (Card c : pl.getCardsIn(ZoneType.Battlefield)) if (c.isPrepared()) c.setPrepared(null);
+        prepared.forEach(Games::prepare);
         return new Loaded(game, expert, opponent, p.active().equals("expert") ? expert : opponent, hidden, sampled);
     }
 
@@ -109,7 +119,8 @@ public final class Games {
      * loader puts a battlefield's tokens first. A size mismatch means that no longer holds, and the flags
      * would land on the wrong cards.
      */
-    private static void flag(Player pl, Position.PlayerPos pp, Set<Integer> hidden, Set<Integer> sampled, List<Card> untilLeaves) {
+    private static void flag(Player pl, Position.PlayerPos pp, Set<Integer> hidden, Set<Integer> sampled, List<Card> untilLeaves,
+            List<Card> prepared, Map<Card, String> empowered) {
         List<Position.CardPos> bf = new ArrayList<>(pp.battlefield());
         bf.sort(Comparator.comparing(c -> !(c.token() && !c.hidden())));
         Map<ZoneType, List<Position.CardPos>> listed = Map.of(
@@ -125,6 +136,8 @@ public final class Games {
                 if (c == null || c.hidden()) hidden.add(cards.get(i).getId());
                 else if (c.sampled()) sampled.add(cards.get(i).getId());
                 if (c != null && c.untilLeaves()) untilLeaves.add(cards.get(i));
+                if (c != null && c.prepared()) prepared.add(cards.get(i));
+                if (c != null && c.empower() != null) empowered.put(cards.get(i), c.empower());
             }
         }
     }
@@ -157,5 +170,32 @@ public final class Games {
                 throw new IllegalStateException(x);
             }
         }
+    }
+
+    /**
+     * An Empower token loads from its generic script, which names it "Token" and lacks the empowered type, so the
+     * next empower would make a second token and the record's name would never match. This redoes what EmpowerEffect
+     * does to the prototype, and keeps the spawning ability so a re-export writes the flag again.
+     */
+    static void empower(Card c, String type) {
+        String loaded = c.getName();
+        c.addType(type);
+        c.setName(type + " Token");
+        // A permanent spell's text is the card's name, fixed when the card is built: EmpowerEffect copies the renamed
+        // prototype, so its token's spell reads the new name, and the export's round trip compares it.
+        for (SpellAbility sa : c.getSpellAbilities()) if (sa.isSpell() && sa.getDescription().equals(loaded)) sa.setDescription(c.getName());
+        c.setTokenSpawningAbility(AbilityFactory.getAbility("DB$ Empower | Type$ " + type, c));
+    }
+
+    /**
+     * Prepares {@code c} through Forge's own AlterAttribute, so the copy, the effect that lets its controller cast it and
+     * the leaves-play command are Forge's, and a creature prepared twice stays a no-op as in a real game. Forge skips a
+     * card with no prepared-spell state without a word, so a card that ends up unprepared is an error here.
+     */
+    static void prepare(Card c) {
+        SpellAbility sa = AbilityFactory.getAbility("DB$ AlterAttribute | Defined$ Self | Attributes$ Prepared", c);
+        sa.setActivatingPlayer(c.getController());
+        AbilityUtils.resolve(sa);
+        if (!c.isPrepared()) throw new IllegalStateException(c + " has no prepared spell");
     }
 }

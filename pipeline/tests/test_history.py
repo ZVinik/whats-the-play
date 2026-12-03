@@ -335,7 +335,7 @@ def test_logged_text_that_is_also_a_trigger_rejects_the_turn(lk, tmp_path):
         )
         return recorded_turn(g, 3, lk)
 
-    r = logged("78", "311")  # Counter Elf: its ability and its trigger read the same
+    r = logged("78", "311")  # Counter Elf: its ability and its reflexive trigger read the same
     assert r.rejected == "ambiguous_activation"
     stub = Stub({})
     assert replay(stub, r, lk) == TurnReplay("ambiguous_activation", (), 0)
@@ -1751,3 +1751,338 @@ def _perm(name: str, text: str) -> OracleCard:
 )
 def test_their_turn_gain_reads_whole_trigger_conditions(text, gain):
     assert history._their_turn_gain(_perm("Noggle Robber", text)) is gain
+
+
+COLORS = ("White", "Blue", "Black", "Red", "Green")
+
+
+def _room(color: str):
+    def change(q: dict) -> None:
+        q["expert"]["battlefield"].append(
+            {"id": 900, "name": "Forest", "chosen_colors": [color.lower()]}
+        )
+
+    return change
+
+
+def _both(*changes):
+    def change(q: dict) -> None:
+        for c in changes:
+            c(q)
+
+    return change
+
+
+def color_run(lk, tmp_path, monkeypatch, fits, colors=COLORS, bears=(0,)):
+    """User turn 2's rebuild over one end of user turn 1 per (counters on a Bear, Room color),
+    with `fits_later` answering from that pair, and the (counters, color) of each call. The Room
+    is a Forest named like a land the record has, with a chosen color."""
+    calls = []
+
+    def fake(helper, game, exports, side, n, horizon, lk, seed, max_steps, tap_opponent=False):
+        bf = exports[0]["expert"]["battlefield"]
+        key = (bf[0]["counters"].get("P1P1", 0), bf[1]["chosen_colors"][0].capitalize())
+        calls.append(key)
+        return fits(*key)
+
+    monkeypatch.setattr(history, "fits_later", fake)
+    cols = {f"{s}_turn_{n}_eot_user_creatures_in_play": "10" for s, n in QUIET}
+    cols |= {f"{s}_turn_{n}_eot_user_lands_in_play": "1" for s, n in QUIET}
+    forge = Forge(on_turn(1, *[_both(_bear(k), _room(c)) for k in bears for c in colors]))
+    r = rebuild_game(forge, quiet_game(tmp_path, **cols), [2], lk, 5, 100)[2]
+    return r, calls
+
+
+def test_color_only_roots_count_once(lk, tmp_path, monkeypatch):
+    # Ten roots, two of them distinct: the colors are one history for the cap on histories.
+    killed = Kill("no_match", "user", 2, "oppo_life", False)
+    r, calls = color_run(
+        lk,
+        tmp_path,
+        monkeypatch,
+        lambda b, c: _fit() if not b else _fit(False, [killed]),
+        bears=(0, 1),
+    )
+    assert (r.reason, r.detail) == (None, "later_turns")
+    assert sorted(c for c, _ in r.color_roots) == sorted(COLORS)
+    # The two groups, then the kept group's colors one by one.
+    assert len(calls) == 2 + len(COLORS)
+
+
+def test_more_roots_than_the_color_cap_are_too_many(lk, tmp_path, monkeypatch):
+    # Six distinct histories pass the cap on histories, but 30 roots are past MAX_COLOR_VARIANTS.
+    r, _ = color_run(lk, tmp_path, monkeypatch, lambda b, c: _fit(), bears=range(6))
+    assert (r.reason, r.histories, r.position) == ("too_many_histories", 30, None)
+    assert history.MAX_COLOR_VARIANTS == 25 and r.differs == ("counters",)
+
+
+def test_later_turns_still_narrow_the_color(lk, tmp_path, monkeypatch):
+    killed = Kill("no_match", "user", 2, "oppo_life", False)
+    r, calls = color_run(
+        lk, tmp_path, monkeypatch, lambda b, c: _fit() if c == "Green" else _fit(False, [killed])
+    )
+    assert r.reason is None and r.position is not None
+    assert [c for c, _ in r.color_roots] == ["Green"]
+    assert r.color_roots[0][1] == r.position
+    assert r.position["expert"]["battlefield"][1]["chosen_colors"] == ["green"]
+    # One group, so no settle_roots; each color is asked on its own.
+    assert calls == [(0, c) for c in COLORS]
+    assert r.kills == (str(killed),) * 4
+
+
+def test_color_roots_in_color_order(lk, tmp_path, monkeypatch):
+    asked = []
+
+    def order(colors, cards):
+        asked.append((set(colors), Counter(c.name for c in cards)))
+        return sorted(colors, reverse=True)
+
+    monkeypatch.setattr(history, "color_order", order)
+    r, _ = color_run(
+        lk, tmp_path, monkeypatch, lambda b, c: _fit(), colors=("Blue", "Red", "Green")
+    )
+    assert r.reason is None  # three colors survive, and that isn't an ambiguous history
+    assert [c for c, _ in r.color_roots] == ["Red", "Green", "Blue"]
+    assert r.position == r.color_roots[0][1] and r.histories == 1
+    # The expert's Room: their deck, every copy.
+    assert asked == [({"Blue", "Red", "Green"}, Counter(Forest=9, Bear=4, Hawk=2, Swamp=3))]
+
+
+def test_a_room_that_never_varied_has_no_color_roots(lk, tmp_path, monkeypatch):
+    r, _ = color_run(lk, tmp_path, monkeypatch, lambda b, c: _fit(), colors=("Green",))
+    assert (r.reason, r.color_roots) == (None, ())
+
+
+def test_an_opponents_room_uses_the_cards_seen_of_theirs(lk, tmp_path):
+    life = {f"{t}_eot_{who}_life": "20.0" for t in ("oppo_turn_1", "user_turn_2", "oppo_turn_2")
+            for who in ("user", "oppo")}  # fmt: skip
+    g = game(
+        tmp_path,
+        **life,
+        oppo_turn_1_lands_played="2",
+        oppo_turn_1_creatures_cast="10",
+        oppo_turn_1_oppo_instants_sorceries_cast="15",
+        oppo_turn_1_eot_oppo_lands_in_play="2|2",
+        oppo_turn_1_eot_oppo_creatures_in_play="10",
+        user_turn_2_eot_oppo_lands_in_play="2|2",
+        user_turn_2_eot_oppo_creatures_in_play="10",
+        # After puzzle turn 2: not yet seen.
+        oppo_turn_2_creatures_cast="11",
+        oppo_turn_2_eot_oppo_creatures_in_play="10|11",
+    )
+    names = Counter(c.name for c in history.seen_cards(g, 2, lk))
+    assert names == Counter(Swamp=2, Bear=1, Tapper=1)
+
+
+def test_roots_group_only_when_a_color_tells_them_apart():
+    def root(color: str | None) -> tuple[dict, dict, list[int]]:
+        land = {"id": 1, "name": "Forest", **({"chosen_colors": [color]} if color else {})}
+        return {}, {"expert": {"battlefield": [land]}, "opponent": {"battlefield": []}}, []
+
+    roots = {"a": root("Green"), "b": root("Black"), "c": root("Green"), "d": root(None)}
+    # The second Green has a view the first one's group already holds: its own group.
+    assert history._groups(roots) == [[0, 1, 3], [2]]
+
+
+def _surveiled(q: dict) -> None:
+    # The sampled top card put into the graveyard: the next start hides it (`_next_card`).
+    q["expert"]["graveyard"].append(q["expert"]["library"].pop(0))
+
+
+def picked_run(lk, tmp_path, *changes, **columns):
+    """User turn 2's rebuild over one end of user turn 1 per change."""
+    g = quiet_game(tmp_path, **columns)
+    return rebuild_game(Forge(on_turn(1, *changes)), g, [2], lk, 5, 100)[2]
+
+
+def test_histories_differing_only_by_an_unseen_placement_are_one_pick(lk, tmp_path):
+    r = picked_run(lk, tmp_path, _surveiled, lambda q: None)
+    assert (r.reason, r.histories, r.detail) == (None, 1, history.PICKED)
+    # The first history, its placed card hidden: the pick never names it.
+    assert r.position is not None
+    assert [sorted(c) for c in r.position["expert"]["graveyard"]] == [["hidden", "id"]]
+    assert r == picked_run(lk, tmp_path, _surveiled, lambda q: None)
+
+
+BEARS = {f"{s}_turn_{n}_eot_user_creatures_in_play": "10" for s, n in QUIET}
+
+
+@pytest.mark.parametrize(
+    ("other", "columns", "differs"),
+    [
+        (_buried, {}, ("graveyard",)),
+        (_bear(1), BEARS, ("counters", "graveyard")),
+    ],
+)
+def test_a_known_card_or_a_counter_keeps_placements_apart(lk, tmp_path, other, columns, differs):
+    first = _both(_surveiled, _bear(0)) if columns else _surveiled
+    r = picked_run(lk, tmp_path, first, other, **columns)
+    assert (r.reason, r.detail, r.differs) == ("ambiguous_history", "later_turns:several", differs)
+
+
+def test_a_placed_card_that_could_act_from_the_graveyard_refuses_the_pick(lk, tmp_path):
+    # Echo Bolt is in the sampled library, so it may be the card the surveil put there.
+    r = picked_run(lk, tmp_path, _surveiled, lambda q: None, **{"deck_Echo Bolt": "1"})
+    assert (r.reason, r.detail, r.differs) == ("ambiguous_history", "later_turns:several",
+                                               ("graveyard",))  # fmt: skip
+
+
+def test_a_placed_card_acts_by_its_players_cards(lk, tmp_path):
+    def view(expert: int, opponent: int) -> dict:
+        def player(hidden: int) -> dict:
+            return {"graveyard": [{"id": 1, "hidden": True}] * hidden,
+                    "library": [{"id": 2, "name": "Bear", "sampled": True}]}  # fmt: skip
+
+        return {"expert": player(expert), "opponent": player(opponent)}
+
+    # The opponent cast an Echo Bolt, so their unseen card may be another.
+    g = quiet_game(tmp_path, oppo_turn_1_oppo_instants_sorceries_cast="22")
+    assert history._placed_can_act(g, 2, [view(0, 0), view(0, 1)], lk)
+    assert not history._placed_can_act(g, 2, [view(0, 0), view(1, 0)], lk)
+    assert not history._placed_can_act(quiet_game(tmp_path), 2, [view(0, 0), view(0, 1)], lk)
+
+
+@pytest.mark.parametrize("killed", [{True}, {True, False}])
+def test_a_history_the_later_turns_killed_is_never_the_pick(lk, tmp_path, monkeypatch, killed):
+    def fake(helper, game, exports, side, n, horizon, lk, seed, max_steps, tap_opponent=False):
+        return _fit(False) if bool(exports[0]["expert"]["graveyard"]) in killed else _fit()
+
+    monkeypatch.setattr(history, "fits_later", fake)
+    r = picked_run(lk, tmp_path, _surveiled, lambda q: None)
+    if len(killed) == 2:
+        assert (r.reason, r.position, r.detail) == ("ambiguous_history", None, "later_turns:none")
+    else:
+        assert (r.reason, r.detail) == (None, history.PICKED)
+        assert r.position is not None and r.position["expert"]["graveyard"] == []
+
+
+@pytest.mark.parametrize(
+    ("field", "reason", "detail"),
+    [
+        ("oppo_life", None, history.PICKED),
+        # Only the surveiled placement differs from the killed history in its graveyard, and the
+        # other may be the real one.
+        ("library", "ambiguous_history", "later_turns:unattributed:killed:no_match@user2:library"),
+    ],
+)
+def test_a_kill_must_be_attributable_whichever_placement_is_real(
+    lk, tmp_path, monkeypatch, field, reason, detail
+):
+    def fake(helper, game, exports, side, n, horizon, lk, seed, max_steps, tap_opponent=False):
+        bear = exports[0]["expert"]["battlefield"][0]
+        return (
+            _fit(False, [Kill("no_match", "user", 2, field, False)]) if bear["counters"] else _fit()
+        )
+
+    monkeypatch.setattr(history, "fits_later", fake)
+    first = _both(_surveiled, _bear(0))
+    r = picked_run(lk, tmp_path, first, _bear(0), _bear(1), **BEARS)
+    assert (r.reason, r.detail) == (reason, detail)
+
+
+def test_roots_whose_colors_and_placements_vary_together_group_by_what_they_show():
+    def root(color: str, hidden: int = 0, known: int = 0) -> tuple[dict, dict, list[int]]:
+        land = {"id": 1, "name": "Forest", "chosen_colors": [color]}
+        grave = [{"id": 90 + k, "hidden": True} for k in range(hidden)]
+        grave += [{"id": 80 + k, "name": "Hawk"} for k in range(known)]
+        expert = {"battlefield": [land], "graveyard": grave}
+        return {}, {"expert": expert, "opponent": {"battlefield": []}}, []
+
+    roots = {
+        "a": root("Green"),
+        "b": root("Black"),
+        "c": root("Green", hidden=1),
+        "d": root("Black", hidden=1),
+        # The same view as "a": its own group, as with colors alone.
+        "e": root("Green"),
+        # A known graveyard card is a fact, never an unseen placement.
+        "f": root("Green", known=1),
+    }
+    assert history._groups(roots) == [[0, 1, 2, 3], [4], [5]]
+    # Without placements only colors group: the hidden card tells "c" and "d" from "a" and "b".
+    assert history._groups(roots, placed=False) == [[0, 1], [4], [2, 3], [5]]
+
+
+def test_an_unseen_placement_that_shifts_known_cards_ids_still_groups():
+    # Forge numbers cards in zone order, so an unseen card milled into the graveyard in one root
+    # gives the known Hawk after it another ID than the root that left the card in the library.
+    def root(grave: list[dict], library: list[dict]) -> tuple[dict, dict, list[int]]:
+        expert = {"battlefield": [], "graveyard": grave, "library": library}
+        return {}, {"expert": expert, "opponent": {"battlefield": []}}, []
+
+    roots = {
+        "kept": root([{"id": 80, "name": "Hawk"}], [{"id": 81, "hidden": True}]),
+        "milled": root([{"id": 80, "hidden": True}, {"id": 81, "name": "Hawk"}], []),
+    }
+    assert history._groups(roots) == [[0, 1]]
+
+
+class Recorder:
+    def __init__(self):
+        self.asked: list[tuple[str, dict]] = []
+
+    def request(self, cmd: str, **fields) -> dict:
+        self.asked.append((cmd, fields))
+        if cmd == "export":
+            return {"position": {}}
+        return {"kind": "rejected", "reason": "stop"}
+
+
+def test_the_fixed_color_rides_the_settling_replays(lk, tmp_path):
+    g = game(tmp_path, user_turn_2_eot_user_life="20.0", user_turn_2_eot_oppo_life="20.0")
+    color = {"color": "Green"}
+    pinned = outcome(START, lk)
+    for run in (
+        lambda h, c: history.settle_outcomes(h, g, 2, {}, frozenset({pinned}), lk, 7, 10, c),
+        lambda h, c: history.settle_mana(h, g, 2, {}, pinned, lk, 7, 10, c),
+    ):
+        h = Recorder()
+        run(h, color)
+        assert [f["choice_overrides"] for _, f in h.asked] == [color]
+        h = Recorder()
+        run(h, None)
+        assert all("choice_overrides" not in f for _, f in h.asked)
+    h = Recorder()
+    history._export(h, {}, 7, (0,), ALLOW, None, color)
+    assert h.asked[0][1]["choice_overrides"] == color
+
+
+def test_only_the_first_varying_land_is_the_room(lk, tmp_path):
+    def root(a: str, b: str) -> tuple[dict, dict]:
+        bf = [
+            {"id": 1, "name": "Forest", "chosen_colors": [a.lower()]},
+            {"id": 2, "name": "Forest", "chosen_colors": [b.lower()]},
+        ]
+        view = {"expert": {"battlefield": bf}, "opponent": {"battlefield": []}}
+        return {"start": (a, b)}, view
+
+    roots = [root("Green", "White"), root("Black", "White"), root("Black", "Blue")]
+    found = history._color_roots(quiet_game(tmp_path), 2, roots, [0, 1, 2], lk)
+    # Land 1 decides the colors, and each color keeps the first start that has it.
+    assert sorted((c, p["start"]) for c, p in found) == [
+        ("Black", ("Black", "White")), ("Green", ("Green", "White")),
+    ]  # fmt: skip
+
+
+# Prepare: a prepared instant's spell is cast from its creature, so the helper prices it by the
+# spell's name. A cast of it is recorded under the spell's own card ID, and the creature (not the
+# spell) is what the end holds.
+HASTY = {"user_turn_3_eot_user_creatures_in_play": "10|100",
+         "oppo_turn_3_eot_user_creatures_in_play": "10|100"}  # fmt: skip
+TRICK = held(play("Tst Trick"))
+
+
+def test_prepared_instant_is_held_up(lk, tmp_path):
+    result = settle_held(
+        lk, tmp_path, {"Swamp": TRICK, "Forest": TRICK}, hand=(), board=(card(504, "Tst Hasty"),),
+        **NO_CAST, **HASTY,
+    )  # fmt: skip
+    assert result == history.Held(("Tst Trick",), (), "determined")
+
+
+def test_held_up_instant_cast_next_turn_is_proven(lk, tmp_path):
+    result = settle_held(
+        lk, tmp_path, {"Swamp": TRICK, "Forest": NOTHING}, hand=(), board=(card(504, "Tst Hasty"),),
+        **HASTY | {"oppo_turn_3_user_instants_sorceries_cast": "101"},
+    )  # fmt: skip
+    assert result == history.Held(("Tst Trick",), (), "proven")

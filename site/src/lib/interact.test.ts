@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, node, puzzle, view } from "../test/fixture";
-import { attackOption, boardChoice, CARD_BACK, cardOptions, choiceOptions, imageFor, otherOptions, passOption, selectable } from "./interact";
+import { attackOption, boardChoice, CARD_BACK, cardOptions, choiceOptions, imageFor, otherOptions, passOption, selectable, stackHost } from "./interact";
 import { SEATS, ZONES } from "./text";
 
 const at = (id: number) => fixture.nodes.find((n) => n.id === id)!;
@@ -103,6 +103,26 @@ describe("imageFor", () => {
     const dn = puzzle([root], { cards: { Night: two, Day: two } });
     expect(imageFor(dn, card(1, "Night"))?.src).toBe("https://cards.scryfall.io/b.jpg");
     expect(imageFor(dn, card(1, "Day"))?.large).toBe("https://cards.scryfall.io/la.jpg");
+  });
+
+  // A prepare spell's name is in every host's entry (five FRA spells have three hosts), and `cards` is keyed by name, so the name alone
+  // finds whichever entry came first; the host's own entry has the right printed card.
+  it("finds a shared prepared spell under its host's own entry", () => {
+    const two = (n: string) => ({ ...info(n), names: [n, "Tst Spell"] });
+    const p = puzzle([root], { cards: { "Tst A": two("Tst A"), "Tst Spell": two("Tst A"), "Tst B": two("Tst B") } });
+    expect(imageFor(p, { id: -1, name: "Tst Spell" }, "Tst B")?.src).toBe("https://cards.scryfall.io/normal/front/Tst B.jpg");
+    expect(imageFor(p, { id: -1, name: "Tst Spell" })?.src).toBe("https://cards.scryfall.io/normal/front/Tst A.jpg");
+    expect(imageFor(p, { id: -1, name: "Tst Spell" }, "Tst Nope")?.src).toBe("https://cards.scryfall.io/normal/front/Tst A.jpg");
+  });
+
+  it("finds the stack host of a shared spell from the battlefield, only when one entry fits", () => {
+    const two = (n: string) => ({ ...info(n), names: [n, "Tst Spell"] });
+    const p = puzzle([root], { cards: { "Tst A": two("Tst A"), "Tst Spell": two("Tst A"), "Tst B": two("Tst B") } });
+    const board = (...names: string[]) => view({ expert: { battlefield: names.map((n, i) => card(i + 1, n)) } });
+    expect(stackHost(p, board("Tst B"), "Tst Spell")).toBe("Tst B");
+    expect(stackHost(p, board("Tst B", "Tst B"), "Tst Spell")).toBe("Tst B");
+    expect(stackHost(p, board("Tst A", "Tst B"), "Tst Spell")).toBeUndefined();
+    expect(stackHost(p, board("Tst B"), "Tst B")).toBeUndefined();
   });
 
   it("finds an Adventure spell on the stack, named by its face, under its card's one image", () => {
