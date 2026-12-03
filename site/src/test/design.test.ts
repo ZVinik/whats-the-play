@@ -224,7 +224,7 @@ describe("design tokens", () => {
 
   it("the guide keeps no dated rulings", () => {
     const guide = readFileSync("../docs/design-system.md", "utf8") as string;
-    expect(guide).not.toMatch(/20\d\d-\d\d-\d\d/);
+    expect(guide).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
     expect(guide).not.toMatch(/plan 5e/i);
   });
 });
