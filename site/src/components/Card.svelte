@@ -264,14 +264,14 @@
   .loading {
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: var(--space-0);
     height: 100%;
-    padding: 0.35rem;
+    padding: var(--space-1);
     border: 2px solid var(--card-text-edge);
     border-radius: inherit;
     background: var(--card-text-bg);
     color: var(--card-text-ink);
-    font-size: 0.68rem;
+    font-size: var(--text-caption);
     line-height: 1.25;
   }
   /* Over the art, never the bottom strip: the box stops well above the artist and © line. */
@@ -284,7 +284,7 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 2px;
+    gap: var(--space-0);
     overflow: hidden;
     pointer-events: none;
   }
@@ -294,17 +294,17 @@
   }
   .mark {
     max-width: 100%;
-    padding: 0 4px;
+    padding: 0 var(--space-1);
     border-radius: 8px;
     background: var(--shadow);
     color: var(--card-mark-ink);
-    font-size: 9.5px;
+    font-size: var(--text-mark);
     line-height: 14px;
   }
   /* A split board's cards are about 0.6 of play's, and the image's printed P/T would shrink with them: the badges keep a
      fixed text size instead (the board's attack chevron is in rem already). */
   .compact {
-    --mark-text: 11px;
+    --mark-text: var(--text-badge);
   }
   .compact .mark {
     font-size: var(--mark-text);
@@ -323,13 +323,13 @@
     left: -7px;
     top: -9px;
     z-index: 2;
-    padding: 1px 6px 0;
+    padding: 0 var(--space-1) 0;
     border: 1px solid var(--board-highlight);
     border-radius: 99px;
     background: var(--card-count-bg);
     box-shadow: 0 2px 6px var(--shadow);
     color: var(--card-count-ink);
-    font: 700 13px/1.1 var(--display);
+    font: 700 var(--text-count)/1.1 var(--display);
   }
   .picked {
     left: auto;

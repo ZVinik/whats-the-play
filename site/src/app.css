@@ -35,7 +35,8 @@ a {
   color: var(--link);
 }
 
-button {
+button,
+select {
   font: inherit;
   color: inherit;
 }
@@ -47,7 +48,7 @@ button {
 
 .pill {
   display: inline-block;
-  padding: 3px 10px;
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
   background: var(--pill-bg);
   color: var(--pill-ink);
@@ -57,23 +58,26 @@ button {
 
 /* The puzzle's place in a top bar (HOB-003 · Turn 5, your turn): plain muted text after a thin divider, not a tag. */
 .crumb {
-  padding-left: var(--space-4);
+  padding-left: var(--space-3);
   border-left: 1px solid var(--line-strong);
   color: var(--muted);
   font-size: var(--text-meta);
   white-space: nowrap;
 }
 
+/* A button is plain text; its hover fill is the only box it ever shows. The padding keeps the hit target at 24px or more (WCAG 2.5.8). */
 .btn {
-  padding: 6px 12px;
-  border: 1px solid var(--line-strong);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--raised);
+  background: none;
+  color: var(--quiet-ink);
   font-size: var(--text-control);
   cursor: pointer;
 }
 .btn:hover:not(:disabled) {
   background: var(--raised-hover);
+  color: var(--quiet-hover);
 }
 .btn:disabled {
   color: var(--disabled-ink);
@@ -82,43 +86,29 @@ button {
 
 /* A smaller button, for a popover's header. */
 .btn.small {
-  padding: 3px 10px;
+  padding: var(--space-1) var(--space-3);
 }
 
-/* A row of related secondary buttons, set apart from the buttons before it by a divider and drawn quieter than them. */
+/* A row of related secondary buttons, set apart from the buttons before it by a divider. */
 .btn-group {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   margin-left: var(--space-1);
-  padding-left: var(--space-4);
+  padding-left: var(--space-3);
   border-left: 1px solid var(--line-strong);
-}
-.btn-group .btn {
-  border-color: var(--line);
-  background: none;
-  color: var(--muted);
-}
-.btn-group select.btn {
-  background: var(--bg);
-}
-.btn-group .btn:hover:not(:disabled) {
-  background: var(--raised-hover);
-}
-.btn-group .btn:disabled {
-  color: var(--disabled-ink);
 }
 
 /* The primary action in the display face: Arena's phase button and the end-of-turn Lock in. Size and position stay with
    each use. attack is the red variant. Disabled, it swaps to a dark flat fill and a gray ink (board roles, no filter or opacity), so the ink is a measured pair. */
 .btn-go {
-  padding: 10px 14px 8px;
+  padding: var(--space-3) var(--space-4) var(--space-2);
   border: 0;
   border-radius: var(--radius-pill);
   background: var(--action);
   box-shadow: 0 0 0 2px var(--action-edge), 0 0 0 3.5px var(--action-ring), 0 8px 22px var(--shadow-solid);
   color: var(--action-ink);
-  font: 700 1.45rem/1.05 var(--display);
+  font: 700 var(--text-action)/1.05 var(--display);
   cursor: pointer;
 }
 .btn-go:hover:not(:disabled) {
@@ -139,11 +129,9 @@ button {
   cursor: default;
 }
 
-/* A button that is only text (No attack). Disabled, it keeps its brightness: it is a sub-action beside a dimmed one. */
+/* A button that is only underlined text (Lock in now). It takes no hover fill, so it never looks like a cheap action. */
 .btn.quiet {
-  padding: 2px;
-  border: 0;
-  background: none;
+  padding: var(--space-1) var(--space-0);
   color: var(--quiet-ink);
   text-decoration: underline var(--quiet-line);
   text-underline-offset: 3px;
@@ -153,9 +141,22 @@ button {
   color: var(--quiet-hover);
 }
 
+/* An outlined alternative to the first option (the confirm dialog's Go back): an ink hairline pill. On the board see .table .btn.alt. */
+.btn.alt {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+}
+.btn.alt:disabled {
+  border-color: var(--line-strong);
+  color: var(--disabled-ink);
+}
+
 /* A pile's name over its number, in the split board's lane; its ink and hover come from the .table rules below, diff marks a count unlike the other board's. */
 .btn.count {
-  padding: 2px 4px;
+  padding: var(--space-0) var(--space-1);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   font-size: var(--text-caption);
   line-height: 13px;
@@ -171,17 +172,19 @@ button {
   outline-color: var(--board-focus);
 }
 .table .btn {
-  border-color: var(--board-quiet-line);
-  background: var(--board-raised);
-  color: var(--board-text);
+  background: none;
+  color: var(--board-quiet-ink);
 }
 .table .btn:hover:not(:disabled) {
   background: var(--board-hover);
+  color: var(--board-text);
 }
 .table .btn:disabled {
   color: var(--board-disabled-ink);
 }
 .table .btn.count {
+  border-color: var(--board-quiet-line);
+  background: var(--board-raised);
   color: var(--count-ink);
 }
 .table .btn.count.diff {
@@ -193,14 +196,27 @@ button {
   background: var(--count-hover);
 }
 .table .btn.quiet {
-  border: 0;
-  background: none;
   color: var(--board-quiet-ink);
   text-decoration-color: var(--board-quiet-line);
 }
 .table .btn.quiet:hover:not(:disabled) {
   background: none;
   color: var(--board-text);
+}
+/* The alternative to the primary action (No attack): an outlined pill in full ink, second to Attack's filled red. After .table .btn,
+   which it ties; disabled, ink and hairline both dim. */
+.table .btn.alt {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--board-text);
+  border-radius: var(--radius-pill);
+  color: var(--board-text);
+}
+.table .btn.alt:hover:not(:disabled) {
+  background: var(--board-hover);
+}
+.table .btn.alt:disabled {
+  border-color: var(--board-quiet-line);
+  color: var(--board-disabled-ink);
 }
 .table .pill {
   background: var(--board-raised);
@@ -234,8 +250,8 @@ button {
 .popover {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px;
+  gap: var(--space-1);
+  padding: var(--space-2);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--glass);
@@ -243,7 +259,7 @@ button {
   box-shadow: 0 10px 30px var(--shadow);
 }
 .popover-item {
-  padding: 6px 10px;
+  padding: var(--space-2) var(--space-3);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -269,7 +285,7 @@ button {
 
 /* One side's play in a grading column. The edge colour is the status, from the verdict tokens. */
 .chip {
-  padding: 6px 8px;
+  padding: var(--space-2) var(--space-2);
   border: 1px solid var(--line);
   border-left-width: 4px;
   border-radius: var(--radius-md);
@@ -294,7 +310,7 @@ button {
 
 /* The hint over the board's midline: what the player is being asked. */
 .hint-pill {
-  padding: 4px 14px;
+  padding: var(--space-1) var(--space-4);
   border: 1px solid var(--hint-line);
   border-radius: var(--radius-pill);
   background: var(--hint-bg);
@@ -324,7 +340,7 @@ button {
 /* The small caps label that names a side or a group, as inside a chip. */
 .eyebrow {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: var(--space-0);
   color: var(--muted);
   font-size: var(--text-badge);
   letter-spacing: 0.06em;
@@ -334,7 +350,7 @@ button {
 /* A grading status as a badge. After .pill, so it wins where a pill carries a status. */
 .verdict {
   display: inline-block;
-  padding: 1px 9px;
+  padding: var(--space-0) var(--space-2);
   border-radius: var(--radius-pill);
   font-size: var(--text-meta);
   font-weight: 600;
@@ -431,7 +447,7 @@ button {
   font-size: var(--text-control);
 }
 .data-table th {
-  padding: 6px 10px;
+  padding: var(--space-2) var(--space-3);
   background: var(--table-head);
   color: var(--muted);
   font-size: var(--text-meta);
@@ -440,7 +456,7 @@ button {
 }
 .data-table td,
 .data-table tbody th {
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   border-top: 1px solid var(--line-faint);
   vertical-align: top;
 }
@@ -455,7 +471,7 @@ button {
 
 /* The hover box over the graph. */
 .tooltip {
-  padding: 6px 9px;
+  padding: var(--space-2) var(--space-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--tip-bg);
@@ -464,7 +480,7 @@ button {
 /* A link to a puzzle on the list: a light panel, since dark tiles on ivory made grey dots at the gaps' crossings. */
 .tile {
   display: block;
-  padding: 18px 12px;
+  padding: var(--space-4) var(--space-3);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-xl);
   background: var(--panel);

@@ -4,6 +4,7 @@ import appCss from "../app.css?raw";
 import { NAMED } from "./colours";
 import { tokenLines } from "../lib/tokens";
 import branches from "../components/Branches.svelte?raw";
+import board from "../components/Board.svelte?raw";
 
 // Every component and stylesheet, as design.test reads them, to check that none names a base token.
 const sources = import.meta.glob<string>("/src/**/*.{svelte,css}", { query: "?raw", import: "default", eager: true });
@@ -137,7 +138,7 @@ describe("palette", () => {
   });
 
   it("disabled controls use a colour, not opacity", () => {
-    for (const sel of [".btn:disabled", ".btn-group .btn:disabled"]) {
+    for (const sel of [".btn:disabled", ".btn.alt:disabled"]) {
       expect(ruleBody(appCss, sel), sel).toContain("--disabled-ink");
       expect(ruleBody(appCss, sel), sel).not.toContain("opacity");
     }
@@ -228,7 +229,7 @@ describe("palette", () => {
     for (const sel of [".btn", ".btn.quiet", ".pill", ".popover", ".popover-item:hover:not(:disabled)", ".text-note", ":focus-visible"]) {
       expect(rulesFor(`.table ${sel}`), `.table ${sel}`).toMatch(/var\(--board-/);
     }
-    expect(rulesFor(".table .btn")).toMatch(/color:\s*var\(--board-text\)/);
+    expect(rulesFor(".table .btn")).toMatch(/color:\s*var\(--board-quiet-ink\)/);
     expect(rulesFor(".table .popover")).toMatch(/background:\s*var\(--board-glass\)/);
     expect(rulesFor(".table :focus-visible")).toMatch(/var\(--board-focus\)/);
     expect(rulesFor(".table .btn.count.diff")).toMatch(/var\(--board-diff\)/);
@@ -262,5 +263,45 @@ describe("palette", () => {
         expect(rulesFor(`${scope}.btn.${k}`), `${scope}.btn.${k}`).toMatch(/(?<![-\w])color:/);
       }
     }
+  });
+
+  it("a plain button has no box", () => {
+    const rest = rulesFor(".btn");
+    expect(rest).toMatch(/border:\s*(0|none)\s*(;|$)/);
+    expect(rest).toMatch(/background:\s*none/);
+    expect(rest).toMatch(/color:\s*var\(--quiet-ink\)/);
+    expect(rulesFor(".btn:hover:not(:disabled)")).toMatch(/--raised-hover/);
+    expect(rulesFor(".table .btn")).toMatch(/background:\s*none/);
+    expect(rulesFor(".table .btn:hover:not(:disabled)")).toMatch(/--board-hover/);
+    // A count keeps the box a plain button no longer gives it, on the page's rule and the table's.
+    expect(rulesFor(".btn.count")).toMatch(/border:\s*1px solid/);
+    expect(rulesFor(".table .btn.count")).toMatch(/border-color:\s*var\(--board-quiet-line\)/);
+    expect(rulesFor(".table .btn.count")).toMatch(/background:\s*var\(--board-raised\)/);
+    // Speed is a select: no rule of its own, or Speed stays boxed.
+    expect(rulesFor(".btn-group select.btn")).toBe("");
+    // Underlined text still gets the 24px target: space-0 vertical padding left Lock in now 22px tall.
+    expect(rulesFor(".btn.quiet")).toMatch(/padding:\s*var\(--space-1\) var\(--space-0\)/);
+    expect(rulesFor(".btn.quiet:hover:not(:disabled)")).not.toMatch(/--raised-hover|--board-hover/);
+    for (const bg of ["--bg", "--panel"]) {
+      pair("--quiet-ink", bg, 4.5);
+      pair("--disabled-ink", bg, 3);
+    }
+    pair("--board-quiet-ink", "--board-felt", 4.5);
+    pair("--board-disabled-ink", "--board-felt", 3);
+  });
+
+  it("No attack is an outlined alternative", () => {
+    expect(rulesFor(".table .btn.alt")).toMatch(/border:\s*1px solid/);
+    expect(rulesFor(".table .btn.alt")).toMatch(/color:\s*var\(--board-text\)/);
+    expect(rulesFor(".table .btn.alt")).toMatch(/border-radius:\s*var\(--radius-pill\)/);
+    expect(rulesFor(".table .btn.alt:hover:not(:disabled)")).toMatch(/--board-hover/);
+    expect(rulesFor(".table .btn.alt:disabled")).toMatch(/--board-disabled-ink/);
+    // .table .btn.alt must follow .table .btn: the two tie on the properties they share.
+    expect(appCss.indexOf("\n.table .btn:disabled {")).toBeGreaterThan(-1);
+    expect(appCss.indexOf("\n.table .btn.alt {")).toBeGreaterThan(appCss.indexOf("\n.table .btn:disabled {"));
+    expect(board).toMatch(/class="sub btn alt"[^\n]*>No attack</);
+    expect(board).not.toMatch(/btn quiet"[^\n]*>No attack</);
+    pair("--board-text", "--board-felt", 4.5);
+    pair("--board-disabled-ink", "--board-felt", 3);
   });
 });

@@ -50,6 +50,25 @@ describe("design tokens", () => {
     expect(bad.map(([path]) => path)).toEqual([]);
   });
 
+  // Type sizes are roles too (--text-*), which read the base steps (--type-*) in tokens.css. `em` and calc(var(--w) …) sizes are
+  // card geometry: they scale with the card, so they stay. A custom property named *-text or *-size is a size in disguise.
+  const SIZE_DECL = /(?:^|[;{\s])(?:font-size|font|--[\w-]*-(?:text|size))\s*:\s*([^;}]*)/g;
+  const rawSizes = (path: string, text: string) =>
+    [...(path.endsWith(".svelte") ? styles(comments(text)) : comments(text)).matchAll(SIZE_DECL)].filter((m) => /[\d.](px|rem)\b/.test(m[1])).length;
+
+  it("counts raw font sizes and lets em, var() and calc(var(--w)) pass", () => {
+    expect(rawSizes("x.css", ".a { font: 700 17px/1.2 var(--display); --mark-text: 11px; font-size: 0.68rem; }")).toBe(3);
+    expect(rawSizes("x.css", ".a { font: 700 2em/1.15 var(--display); font-size: var(--text-meta); font-size: calc(var(--w) * 0.12); }")).toBe(0);
+  });
+
+  it("no raw font sizes outside tokens.css", () => {
+    expect(files.filter(([path, text]) => !path.endsWith("tokens.css") && rawSizes(path, text)).map(([path]) => path)).toEqual([]);
+  });
+
+  it("only roles read the type steps", () => {
+    expect(files.filter(([path, text]) => !path.endsWith("tokens.css") && text.includes("var(--type-")).map(([path]) => path)).toEqual([]);
+  });
+
   // Colours set from code (an Element.animate keyframe) never reach a stylesheet, so a palette swap would miss them.
   it("no raw colours in scripts", () => {
     const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, "$1");
@@ -132,26 +151,13 @@ describe("design tokens", () => {
     expect(files.filter(([, text]) => text.includes("play-max")).map(([path]) => path)).toEqual([]);
   });
 
-  // Spacing is a token too (--space-*), so one edit moves a gap everywhere. Counts only go down: a task that tokenises some
-  // lowers its file's number, and plan 5e empties the map. `em` is card geometry (it scales with the card's font), not spacing.
-  const SPACING_PENDING: Record<string, number> = {
-    "/src/App.svelte": 6,
-    "/src/app.css": 17,
-    "/components/Board.svelte": 36,
-    "/components/Branches.svelte": 4,
-    "/components/Card.svelte": 5,
-    "/components/Comparison.svelte": 3,
-    "/components/Credits.svelte": 3,
-    "/components/Reveal.svelte": 7,
-    "/style/StylePage.svelte": 5,
-  };
+  // Spacing is a token too (--space-*), so one edit moves a gap everywhere. `em` is card geometry (it scales with the card's font), not spacing.
   // A file's gap, margin and padding declarations with a px or rem length anywhere in the value, calc() included.
   const SPACING_DECL = /(?:^|[;{\s])(?:gap|row-gap|column-gap|margin[\w-]*|padding[\w-]*)\s*:\s*([^;}]*)/g;
   const rawSpacing = (path: string, text: string) =>
     [...(path.endsWith(".svelte") ? styles(comments(text)) : comments(text)).matchAll(SPACING_DECL)].filter((m) => /[\d.](px|rem)\b/.test(m[1])).length;
   const spacingCounts = () =>
     Object.fromEntries(files.flatMap(([path, text]) => (path.endsWith("tokens.css") ? [] : [[path, rawSpacing(path, text)] as const])).filter(([, n]) => n));
-  const pending = (path: string) => Object.entries(SPACING_PENDING).find(([suffix]) => path.endsWith(suffix))?.[1] ?? 0;
 
   it("counts raw spacing, calc() included, and lets em and var() pass", () => {
     expect(rawSpacing("x.css", ".a { gap: 12px; margin: 0 auto; padding: calc(var(--space-3) + 2px) 0; }")).toBe(2);
@@ -159,15 +165,33 @@ describe("design tokens", () => {
     expect(rawSpacing("x.svelte", '<p style:gap="4px"></p><style>\n.a { margin-top: 1rem }\n</style>')).toBe(1);
   });
 
-  it("raw spacing per file never exceeds SPACING_PENDING", () => {
-    expect(Object.entries(spacingCounts()).filter(([path, n]) => n > pending(path))).toEqual([]);
+  it("no raw spacing outside tokens.css", () => {
+    expect(spacingCounts()).toEqual({});
   });
 
-  it("SPACING_PENDING counts are exact", () => {
-    const counts = spacingCounts();
-    const count = (suffix: string) => Object.entries(counts).find(([path]) => path.endsWith(suffix))?.[1] ?? 0;
-    expect(Object.fromEntries(Object.keys(SPACING_PENDING).map((suffix) => [suffix, count(suffix)]))).toEqual(SPACING_PENDING);
-    expect(Object.values(SPACING_PENDING)).not.toContain(0);
+  // Form controls don't inherit the page's font; a .btn the reset misses draws in the browser's own face (the Speed select did).
+  it("every element wearing .btn inherits the page's font and ink", () => {
+    const app = files.find(([path]) => path.endsWith("/app.css"))![1];
+    const reset = comments(app).match(/(?:^|\})\s*([\w\s,]+)\{\s*font: inherit;\s*color: inherit;/)![1].split(",").map((s) => s.trim());
+    const tags = new Set(files.flatMap(([, text]) => [...strip(text).matchAll(/<(button|select|input|textarea)\b[^>]*\bclass="[^"]*\bbtn\b/g)].map((m) => m[1])));
+    expect([...tags].filter((t) => !reset.includes(t))).toEqual([]);
+  });
+
+  // The attack target chip is the one control under a card; its halves keep WCAG 2.5.8's 24px target whatever the scale's steps are.
+  it("the attack target chip's halves are 24px tall", () => {
+    const tokens = files.find(([path]) => path.endsWith("tokens.css"))![1];
+    const step = (name: string) => Number(tokens.match(new RegExp(String.raw`--${name}:\s*([\d.]+)px`))![1]);
+    const rule = styles(files.find(([path]) => path.endsWith("/Board.svelte"))![1]).match(/\.aim-pick \{[^}]*\}/)![0];
+    const terms = [...rule.match(/min-height:([^;]*);/)![1].matchAll(/var\(--(space-\d)\)/g)].map((m) => step(m[1]));
+    expect(terms.reduce((a, b) => a + b, 0)).toBe(24);
+  });
+
+  // Reveal's stacked-or-side-by-side choice mirrors Board's paddings and gaps; reading them from the tokens keeps the two in step.
+  it("Reveal's script holds no spacing numbers", () => {
+    const script = files.find(([path]) => path.endsWith("/Reveal.svelte"))![1].split("</script>")[0];
+    expect(script).toMatch(/GAP = px\("--space-\d"\);/);
+    expect(script).toMatch(/PLAY_PAD = 2 \* px\("--space-\d"\), SPLIT_PAD = 2 \* px\("--space-\d"\);/);
+    for (const fn of ["rail", "lane"]) expect(script).toMatch(new RegExp(String.raw`const ${fn} = .*\) \+ px\("--space-\d"\);`));
   });
 
   // A token's name says what it is; the comment says what it is for, so a later palette change knows what it touches.
@@ -198,5 +222,11 @@ describe("design tokens", () => {
       expect(rules).toContain(n);
       expect(used).toContain(n);
     }
+  });
+
+  it("the guide keeps no dated rulings", () => {
+    const guide = readFileSync("../docs/design-system.md", "utf8") as string;
+    expect(guide).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
+    expect(guide).not.toMatch(/plan 5e/i);
   });
 });

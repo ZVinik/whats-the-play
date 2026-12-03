@@ -16,7 +16,7 @@
 
   // Which CSS property a token's sample shows it through; colours and gradients are the default.
   const kindOf = (t: TokenLine) =>
-    t.name.startsWith("--text-") ? "text"
+    t.name.startsWith("--text-") || t.group === "Type scale" ? "text"
     : t.name.startsWith("--radius-") ? "radius"
     : t.name === "--font-ui" || t.name === "--display" ? "font"
     : t.name === "--card-max" ? "width"
@@ -99,6 +99,7 @@
       <button class="btn">Rest</button><button class="btn" disabled>Disabled</button>
       <button class="btn small">small</button><button class="btn small" disabled>small disabled</button>
       <button class="btn quiet">quiet</button><button class="btn quiet" disabled>quiet disabled</button>
+      <button class="btn alt">alt</button><button class="btn alt" disabled>alt disabled</button>
     </div>
 
     <h3 class="h-section">Secondary group (.btn-group)</h3>
@@ -166,6 +167,7 @@
       <div class="row">
         <button class="btn">Rest</button><button class="btn" disabled>Disabled</button>
         <button class="btn quiet">quiet</button><button class="btn quiet" disabled>quiet disabled</button>
+        <button class="btn alt">alt</button><button class="btn alt" disabled>alt disabled</button>
         <button class="btn count">Library<br />30</button><button class="btn count diff">Library<br />29</button><button class="btn count" disabled>Disabled<br />0</button>
       </div>
       <div class="row">
@@ -201,18 +203,18 @@
 </main>
 
 <style>
-  main { max-width: 64rem; margin: 0 auto; padding: 1rem; }
-  section { margin-bottom: 2.5rem; }
-  .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; padding: 0; list-style: none; }
-  .tokens { display: grid; grid-template-columns: auto auto 1fr; gap: 6px 12px; align-items: center; padding: 0; list-style: none; }
+  main { max-width: 64rem; margin: 0 auto; padding: var(--space-4); }
+  section { margin-bottom: var(--space-6); }
+  .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: 0; list-style: none; }
+  .tokens { display: grid; grid-template-columns: auto auto 1fr; gap: var(--space-2) var(--space-3); align-items: center; padding: 0; list-style: none; }
   .tokens li { display: contents; }
-  .palette-row { display: flex; flex-wrap: wrap; gap: var(--space-4); padding: 0; list-style: none; }
+  .palette-row { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: 0; list-style: none; }
   .palette-row li { display: flex; flex-direction: column; gap: var(--space-1); width: 9rem; }
   .sample { min-width: 2.5rem; }
   .swatch { display: inline-block; width: 2.5rem; height: 1.5rem; border: 1px solid var(--line-strong); }
   .narrow { width: 12rem; }
-  .board-sample { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5); border-radius: var(--radius-xl); background: var(--board-felt); color: var(--board-text); }
-  .pad { padding: 1rem; }
+  .board-sample { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); border-radius: var(--radius-xl); background: var(--board-felt); color: var(--board-text); }
+  .pad { padding: var(--space-4); }
   .card-sample { width: 9rem; margin: 0; }
   .frame { position: relative; height: 12.5rem; }
   .size { display: block; height: 0.75rem; border: 1px solid var(--muted); box-sizing: border-box; }

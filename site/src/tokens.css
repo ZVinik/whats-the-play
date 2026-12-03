@@ -184,19 +184,36 @@
   --card-hurt-fill: var(--base-red); /* damage badge */
   --card-hit: var(--base-red-bright); /* the red flash when a card takes a hit (Element.animate keyframes) */
 
+  /* Type scale */
+  --type-10: 10px; /* the 10px step: badges over card art and the name on a card back */
+  --type-11: 11px; /* the 11px step: fine print, labels, counts and the compact badge floor */
+  --type-12: 12px; /* the 12px step: pills and secondary lines */
+  --type-13: 13px; /* the 13px step: controls, the log, the credits and the card count pill */
+  --type-14: 14px; /* the 14px step: default page text */
+  --type-18: 18px; /* the 18px step: sub-headings and zone headings */
+  --type-20: 20px; /* the 20px step: the Matched n of m score */
+  --type-24: 24px; /* the 24px step: the site title and the primary action */
+  --type-32: 32px; /* the 32px step: the page heading and the board banner */
+
   /* Type */
   --font-ui: system-ui, sans-serif; /* every UI font stack except headings */
-  --text-badge: 10.5px; /* counters and tiny card badges */
-  --text-caption: 11px; /* fine print, labels under cards */
-  --text-meta: 12px; /* pills, secondary lines */
-  --text-legal: 12.5px; /* the footer credits */
-  --text-log: 12.5px; /* the "What happened" log */
-  --text-control: 13px; /* buttons, chips and captions */
-  --text-body: 14px; /* default page text */
-  --text-subhead: 18px; /* board headings in the Reveal */
-  --text-score: 20px; /* the Matched n of m heading */
-  --text-title: 24px; /* the site title */
-  --text-heading: 30px; /* the puzzle list heading */
+  --text-badge: var(--type-11); /* counters and tiny card badges */
+  --text-caption: var(--type-11); /* fine print, labels under cards */
+  --text-meta: var(--type-12); /* pills, secondary lines */
+  --text-legal: var(--type-13); /* the footer credits */
+  --text-log: var(--type-13); /* the "What happened" log */
+  --text-control: var(--type-13); /* buttons, chips and captions */
+  --text-body: var(--type-14); /* default page text */
+  --text-subhead: var(--type-18); /* board headings in the Reveal */
+  --text-score: var(--type-20); /* the Matched n of m heading */
+  --text-title: var(--type-24); /* the site title */
+  --text-heading: var(--type-32); /* the puzzle list heading */
+  --text-label: var(--type-11); /* pile and zone labels, graph notes */
+  --text-mark: var(--type-10); /* badges over card art */
+  --text-zone: var(--type-18); /* the zone heading's display face */
+  --text-action: var(--type-24); /* the primary action's display face */
+  --text-banner: var(--type-32); /* the board banner */
+  --text-count: var(--type-13); /* the card count pill's display face */
 
   /* Shape */
   --radius-sm: 6px; /* the 5-7px radii merge here */
@@ -206,13 +223,15 @@
   --radius-pill: 99px; /* pills and fully rounded chips */
 
   /* Spacing */
-  /* Plan 5e sets the real scale; these match today's common gaps, so adopting them moves nothing. Gap, margin and padding use
-     them (design.test.ts counts the raw ones still left), and a size that sums paddings reads them by name. */
-  --space-1: 4px; /* the tightest step: the secondary group's left margin and the confirm's paragraph gap */
-  --space-2: 6px; /* the table's top padding, the centre line's vertical padding and the rail's top padding (Board's size sums also read it), and the secondary group's gap */
-  --space-3: 8px; /* the table's bottom padding (Board's size sums also read it), and the top bar controls' gap and the confirm's gaps */
-  --space-4: 12px; /* the secondary group's divider padding, and the style page's sizing panel gap (its frame scale also reads it) */
-  --space-5: 16px; /* the largest step: the style page's board sample gap and padding */
+  /* Gap, margin and padding use these steps (design.test.ts forbids raw ones outside this file), and a size that sums paddings reads
+     them by name. A raw value goes to its nearest step. */
+  --space-0: 2px; /* the hairline step: the board's back-row paddings, card badge gaps and the thinnest chip padding */
+  --space-1: 4px; /* the tight step: small gaps between a label and its line, and a card's inner padding */
+  --space-2: 8px; /* the small step: pill and button padding, the table's bottom padding and the top bar controls' gap */
+  --space-3: 12px; /* the medium step: gaps between groups, wide pill padding and the style page's sizing panel gap (its frame scale also reads it) */
+  --space-4: 16px; /* the large step: panel padding and the gaps between blocks */
+  --space-5: 24px; /* the section step: page padding and the gaps between page sections */
+  --space-6: 32px; /* the largest step: the footer's top margin and the style page's section spacing */
 
   /* Board sizing */
   /* Every board and card size lives here; Reveal's TS reads these numbers (lib/tokens.ts) and the style page's sizing panel shows

@@ -4,10 +4,10 @@
   // are kept in step with Board's.
   // - GAP: .stage's and .boards' gap. SIDE: the side column (--side-col, as Board's log column in play). NARROW: the same column
   //   up to 1200px (--side-col-narrow; the legend, nowrap, needs ~210px).
-  // - rail: Board's play rail (.table's rail column and its --pile clamp, plus the 12px column gap), at a window `vh` px tall (capped at the board's maximum plus the top bar).
+  // - rail: Board's play rail (.table's rail column and its --pile clamp, plus its --space-3 column gap), at a window `vh` px tall (capped at the board's maximum plus the top bar).
   // - lane: Board's `.compact .table` lane (--lane: the wider of the stack card, 0.9 of its --pile clamp, and the count buttons,
-  //   COUNT_W, plus its 8px gap).
-  // - PLAY_PAD and SPLIT_PAD: the .table side padding of a play board (2 x 14px) and of a split one (2 x 6px).
+  //   COUNT_W, plus its --space-2 gap).
+  // - PLAY_PAD and SPLIT_PAD: the .table side padding of a play board (2 x --space-3) and of a split one (2 x --space-1).
   const REM = 16;
   // A token's px at a window `vh` px tall: the clamps' fill is a percent of the window's height (capped at the board's maximum plus the top bar), the rest are rem or px.
   // The height is capped here, once, as Board's --room caps it in CSS: the board is never taller than --board-max-h under the bar.
@@ -17,13 +17,13 @@
     return (Math.min(vh, px("--board-max-h") + px("--topbar")) * n) / 100;
   };
   const clamp = (lo: number, x: number, hi: number) => Math.min(hi, Math.max(lo, x));
-  export const GAP = 12;
+  export const GAP = px("--space-3");
   export const SIDE = px("--side-col");
   export const NARROW = px("--side-col-narrow");
-  const PLAY_PAD = 2 * 14, SPLIT_PAD = 2 * 6;
-  export const rail = (vh: number) => Math.max(px("--rail-min"), 3 * clamp(px("--pile-min"), px("--pile-fill", vh), px("--pile-max")) + 16) + 12;
+  const PLAY_PAD = 2 * px("--space-3"), SPLIT_PAD = 2 * px("--space-1");
+  export const rail = (vh: number) => Math.max(px("--rail-min"), 3 * clamp(px("--pile-min"), px("--pile-fill", vh), px("--pile-max")) + px("--space-4")) + px("--space-3");
   const COUNT_W = px("--count-w");
-  export const lane = (vh: number) => Math.max(0.9 * clamp(px("--split-pile-min"), px("--split-pile-fill", vh), px("--split-pile-max")), COUNT_W) + 8;
+  export const lane = (vh: number) => Math.max(0.9 * clamp(px("--split-pile-min"), px("--split-pile-fill", vh), px("--split-pile-max")), COUNT_W) + px("--space-2");
   // Side by side, a board's cards must be at least FLOOR times the width of a stacked board's (docs/workflow.md, "Card
   // size"): below that the boards stack and keep the play size. Both widths are caps from the window alone, measured on
   // .stage, so the choice never changes with a beat. `wide` is the window above 1200px; the side column sits right of the
@@ -214,11 +214,11 @@
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-auto-flow: column;
     align-items: center;
-    gap: var(--space-3) var(--space-4);
+    gap: var(--space-2) var(--space-3);
     height: calc(var(--topbar) - 12px);
     box-sizing: border-box;
     border-bottom: 1px solid var(--line);
-    margin-bottom: 4px;
+    margin-bottom: var(--space-1);
   }
   /* Layout rules: "The Reveal's score sits in its top bar." The score is the middle column, so it sits on the bar's centre line
      whatever the two sides hold; the title and crumb are the left column, the pill and the controls the right. The score and the
@@ -230,7 +230,7 @@
     display: flex;
     align-items: center;
     flex-wrap: nowrap;
-    column-gap: var(--space-4);
+    column-gap: var(--space-3);
     min-width: 0;
   }
   .lead {
@@ -264,14 +264,14 @@
   .controls {
     display: flex;
     flex: none;
-    gap: var(--space-3);
+    gap: var(--space-2);
   }
   /* Layout rules: "The Reveal's graph stays in that column, right of the boards, at every window size" The same
      two columns as Board's .arena: the boards, then the side column where play has its log. */
   .stage {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--side-col);
-    gap: 12px;
+    gap: var(--space-3);
     align-items: start;
     /* The head and the captions sit above a board, so its table fits the window under them: Board takes --chrome off the
        window's height (the table's min-height and the card width's height cap), so the hand row shows whole. The graph's
@@ -281,7 +281,7 @@
   .boards {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: var(--space-3);
     min-width: 0;
   }
   .boards.split:not(.stacked) {
@@ -294,9 +294,9 @@
   .board-head {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-2);
     height: 1.75rem;
-    margin-bottom: 4px;
+    margin-bottom: var(--space-1);
     overflow: hidden;
     white-space: nowrap;
   }
@@ -316,7 +316,7 @@
   /* Layout rules: "Layout holds still." Two lines, empty or not. */
   .captions {
     height: 34px;
-    margin: 0 0 4px;
+    margin: 0 0 var(--space-1);
     padding: 0;
     overflow: hidden;
     line-height: 17px;
@@ -334,7 +334,7 @@
     contain: size;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--space-3);
     min-width: 0;
   }
   /* The branch graph's box: the heading, then a panel holding the legend and the scroller; the box itself never scrolls or resizes. */

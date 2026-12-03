@@ -125,19 +125,19 @@
 
 <style>
   .comparison {
-    margin-top: 14px;
-    padding: 14px 16px;
+    margin-top: var(--space-4);
+    padding: var(--space-4) var(--space-4);
   }
   header {
     display: grid;
     gap: var(--space-2);
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--space-3);
   }
   header p {
     margin: 0;
   }
   h3 {
-    margin: 18px 0 6px;
+    margin: var(--space-4) 0 var(--space-2);
   }
   .comparison > :first-child {
     margin-top: 0;

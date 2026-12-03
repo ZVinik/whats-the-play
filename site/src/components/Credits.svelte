@@ -9,11 +9,11 @@
 <style>
   footer {
     max-width: 60rem;
-    margin-top: 28px;
-    padding-top: 12px;
+    margin-top: var(--space-6);
+    padding-top: var(--space-3);
     border-top: 1px solid var(--line);
   }
   p {
-    margin: 0 0 4px;
+    margin: 0 0 var(--space-1);
   }
 </style>

@@ -2082,7 +2082,7 @@ describe("Board in a Reveal's window", () => {
   // .stack-cards 192px, taller than the 177px of rail the table's chrome-reduced height left it, and an auto-height row
   // grows to its rail's content. The stack's width cap assumed a window-tall table, so it must take --chrome off too.
   it("the stack's card width takes --chrome off the window height, as the table does", () => {
-    expect(style).toMatch(/\.stack-cards\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\) - var\(--action-box\) - \(var\(--space-2\) \+ var\(--space-3\) \+ var\(--space-2\)\) - 7rem/);
+    expect(style).toMatch(/\.stack-cards\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\) - var\(--action-box\) - \(var\(--space-1\) \+ var\(--space-2\) \+ var\(--space-1\)\) - 7rem/);
   });
   it("a split board's table is as tall as its rows, and its stack is centred between the piles", () => {
     expect(style).toMatch(/\.compact \.table\s*\{[^}]*min-height:\s*0/);
@@ -2097,9 +2097,9 @@ describe("your hand's size", () => {
   const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
   it("is --hand whatever the count, and overlaps instead of shrinking", () => {
     expect(style).toMatch(/\.expert \.hand\s*\{[^}]*--w:\s*var\(--hand\);/);
-    expect(style).toMatch(/\.expert \.hand\s*\{[^}]*--m:\s*min\(8px, calc\(\(var\(--width\) - 0\.8rem - var\(--count\) \* var\(--hand\)\) \/ \(var\(--count\) - 1\)\)\)/);
+    expect(style).toMatch(/\.expert \.hand\s*\{[^}]*--m:\s*min\(8px, calc\(\(var\(--width\) - var\(--space-3\) - var\(--count\) \* var\(--hand\)\) \/ \(var\(--count\) - 1\)\)\)/);
     expect(style).toMatch(/\.hand \.fan \+ \.fan\s*\{[^}]*margin-left:\s*var\(--m\)/);
-    expect(style).toMatch(/\.hand \.fan \+ \.apart\s*\{[^}]*margin-left:\s*calc\(var\(--m\) \+ 0\.8rem\)/);
+    expect(style).toMatch(/\.hand \.fan \+ \.apart\s*\{[^}]*margin-left:\s*calc\(var\(--m\) \+ var\(--space-3\)\)/);
   });
 });
 

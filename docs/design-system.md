@@ -2,7 +2,7 @@
 
 How the site looks, and where to change it. Values (colours, sizes) live only in `site/src/tokens.css` and show on the style page, so this guide names things and never copies a value.
 
-This guide states the rules as they are now, each with a short reason where the reason stops someone undoing it. It keeps no dated rulings: how a rule came about lives in git, the plan and spec docs, and the PRs. The few dated rulings still below belong to plan 5e, which rewrites them into current rules; by the end of plan 5 none are left.
+This guide states the rules as they are now, each with a short reason where the reason stops someone undoing it. It keeps no dated rulings: how a rule came about lives in git, the plan and spec docs, and the PRs. Every ruling below is a current rule.
 
 ## How to change a thing
 
@@ -42,12 +42,12 @@ Each token's purpose is in its comment in `tokens.css`; the style page shows its
 | Primary actions on the board | `--action` `--action-edge` `--action-ring` `--action-glow` `--action-ink` `--attack` `--attack-edge` `--attack-ring` `--attack-ink` `--shade-soft` `--count-ink` `--count-hover` `--count-hover-line` `--hint-bg` `--hint-line` `--hint-ink` `--alert-ink` `--step-off` `--step-done` `--step-now` `--step-now-ink` | the phase, Lock in and Attack buttons, text-only buttons, lane pile buttons, the hint pill, the turn-step diamonds |
 | Board: the table and its game objects | `--board-felt` `--board-warmth` `--board-vignette` `--board-drop` `--board-inner-shade` `--board-rim` `--board-text` `--board-focus` `--board-highlight` `--board-raised` `--board-hover` `--board-glass` `--board-quiet-ink` `--board-quiet-line` `--board-note-ink` `--board-disabled-ink` `--board-disabled-fill` `--board-pay` `--board-mana` `--board-diff` `--board-who` `--board-label` `--board-seat-you` `--board-seat-opp` `--board-disc-shine` `--board-disc-rays` `--board-disc-edge` `--board-emblem-dark` `--board-emblem-halo` `--board-well` `--board-tgt-dark` `--board-atk-dark` `--board-badge-rim` `--board-badge-fill` `--board-badge-ink` `--board-chevron` `--board-library-back` `--board-library-edge` `--board-count-ink` `--board-shade` `--board-pile-empty` `--board-name-ink` `--board-stack-back` `--board-stack-ring` `--board-target-arrow` | the table, its text, focus and highlights, buttons and popovers on it, life emblems, piles, the stack, the targeting arrow |
 | Cards | `--card-hover-glow` `--card-playable-ring` `--card-bad` `--card-count-bg` `--card-count-ink` `--card-text-bg` `--card-text-edge` `--card-text-ink` `--card-mark-ink` `--card-pt-fill` `--card-hurt-fill` `--card-hit` | card states, count pill, text-only face, badges, the hit flash |
-| Type | `--font-ui` `--text-badge` `--text-caption` `--text-meta` `--text-legal` `--text-log` `--text-control` `--text-body` `--text-subhead` `--text-score` `--text-title` `--text-heading` | the UI font and the type scale |
+| Type | steps `--type-10` `--type-11` `--type-12` `--type-13` `--type-14` `--type-18` `--type-20` `--type-24` `--type-32` (named by px, in the Type scale group; only roles read them); roles `--font-ui` `--text-badge` `--text-caption` `--text-label` `--text-mark` `--text-meta` `--text-legal` `--text-log` `--text-control` `--text-count` `--text-body` `--text-subhead` `--text-zone` `--text-score` `--text-title` `--text-action` `--text-heading` `--text-banner` | the UI font and the type scale. Font sizes are roles, never raw px or rem; `em` sizes are card geometry (they scale with the card), as is `calc(var(--w) * 0.12)` |
 | Shape | `--radius-sm` `--radius-md` `--radius-lg` `--radius-xl` `--radius-pill` | corner radii, small to full |
-| Spacing | `--space-1` `--space-2` `--space-3` `--space-4` `--space-5` | gap, margin and padding. A starter scale (4, 6, 8, 12, 16px) matching today's common gaps; plan 5e sets the real one. A size that sums paddings (Board's `--w` terms) writes them as these tokens, so a padding change can't leave it stale. Some terms stay literal (below) |
+| Spacing | `--space-0` `--space-1` `--space-2` `--space-3` `--space-4` `--space-5` `--space-6` | gap, margin and padding, in 2, 4, 8, 12, 16, 24 and 32px steps; a raw value goes to its nearest step. A size that sums paddings (Board's `--w` terms) writes them as these tokens, so a padding change can't leave it stale. Some terms stay literal (below) |
 | Board sizing | `--card-max` `--card-min` `--hand-min` `--hand-fill` `--hand-max` `--pile-min` `--pile-fill` `--pile-max` `--rail-min` `--split-pile-min` `--split-pile-fill` `--split-pile-max` `--count-w` `--side-col` `--side-col-narrow` `--board-max-w` `--board-max-h` `--topbar` `--action-box` | every board and card size: cards, hand, piles, the rail, the side column, the top bar. A clamp is three tokens (min, fill, max) so Reveal's TS reads plain numbers. Proportions of a card inside Board's `fit` (`EDGE`, `BAND`, `680 / 488`, the `0.62` hand show) stay literal: they are shapes, not sizes |
 
-Spacing terms that stay literal, with their reasons: the `2px * 4` (the back rows' paddings; the scale has no 2px step yet), the 28.4px in `.side`'s `--w` (the centre hint's line plus 0.2px of slack) and the `7rem` in `.stack-cards`' `--w` (the rail's 10px gaps, the zones' 2px gaps and 10.5px labels and room for the stack's text, tuned as one). The last two are measured heights, not paddings.
+Spacing terms that stay literal, with their reasons: the 28.4px in `.side`'s `--w` (the centre hint's line plus 0.2px of slack) and the `7rem` in `.stack-cards`' `--w` (the rail's three `--space-2` gaps, the zones' `--space-0` gaps and 11px labels and room for the stack's text, tuned as one). Both are measured heights, not paddings.
 
 Browser floor: Board's `.side --w` uses CSS `round()`, which needs Chrome and Edge 125+, Firefox 118+, Safari 15.4+. `--w` is an unregistered custom property, so an older browser keeps the declaration and Card's `var(--w, 6rem)` substitutes an invalid value: the 6rem fallback is not used, and the card's width and `--h` become invalid. Battlefield cards lose their size.
 
@@ -59,8 +59,8 @@ Global classes in `app.css`. A modifier goes on the same element (`class="btn sm
 
 | Piece | Use it for | Modifiers and states |
 |---|---|---|
-| `.btn` | any ordinary button | `.small` for a popover header, `.quiet` text-only, `.count` a lane pile (`.diff` when its count differs); hover, disabled, focus |
-| `.btn-group` | a row of related secondary buttons, after the buttons they follow (the top bar's Reset, Skip, Speed, and Lock in now after its own divider) | its `.btn`s draw quieter; the divider and gap are tokens; hover, disabled |
+| `.btn` | any ordinary button: plain text with no box, its soft hover fill the only box it shows; the padding keeps the hit target at least 24px tall | `.small` for a popover header, `.quiet` underlined text with no hover fill, `.alt` an outlined pill for the alternative to the first option (No attack beside Attack, the confirm dialog's Go back), `.count` a lane pile that keeps its own border and fill (`.diff` when its count differs); hover, disabled, focus. A `select.btn` keeps its native arrow |
+| `.btn-group` | a row of related secondary buttons, after the buttons they follow (the top bar's Reset, Skip, Speed, and Lock in now after its own divider) | the divider and gap are tokens; its buttons are ordinary `.btn`s |
 | `.btn-go` | the one primary action: the phase button, end-of-turn Lock in | `.attack` red variant; hover, disabled |
 | `.crumb` | the puzzle's place in a top bar (`HOB-003 Â· Turn 5, your turn`), after the site title | muted plain text with a divider on its left; no modifiers |
 | `.pill` | a small tag | `.outline` beside a heading |
@@ -93,8 +93,6 @@ Design rules, for anyone changing the site's look.
 - Red means an error or a card that cannot be chosen (`--card-bad`), an attack or damage (`--atk`, `--card-hurt-fill`, `--card-hit`). Crimson (`--card-bad`) leans magenta and is never an attack red; the lighter coral tints (`--attack-ring`, `--board-chevron`) stay in the attacker family. Nothing else is red.
 - Every interactive piece has a visible focus ring.
 - No raw colours, inline styles or HTML sinks in components.
-
-Plan 5 (2026-11-10) is design only: no logic changes, nothing in `site/src/lib/`. That is a rule for that plan, not for the system.
 
 ### Layout rules
 
@@ -162,7 +160,8 @@ Each rule is the user's, with its reason; the CSS comments `/* Layout rules: "â€
 | Every button wears a piece, or is a listed game object | `design.test.ts`: "every button wears a piece or is a listed game object" |
 | Every token and every piece has a sample on the style page | `StylePage.test.ts`: "lists every token declared in tokens.css", "shows an element for every piece selector in app.css" |
 | The style page never ships | `check-release.test.mjs`: "refuses the dev-only style page" |
-| Raw gap, margin and padding (a px or rem length, calc() included; `em` is card geometry) never grow past each file's `SPACING_PENDING` count, and the counts are exact; 5e empties `SPACING_PENDING` | `design.test.ts`: "raw spacing per file never exceeds SPACING_PENDING", "SPACING_PENDING counts are exact" |
+| No raw font sizes (a px or rem length in `font-size`, `font` or a `*-text`/`*-size` custom property) outside `tokens.css`, and only roles read the `--type-*` steps | `design.test.ts`: "no raw font sizes outside tokens.css", "only roles read the type steps", "counts raw font sizes and lets em, var() and calc(var(--w)) pass" |
+| No raw gap, margin or padding (a px or rem length, calc() included; `em` is card geometry) outside `tokens.css`; Reveal's script holds no spacing numbers (it reads `px("--space-N")`) | `design.test.ts`: "no raw spacing outside tokens.css", "Reveal's script holds no spacing numbers" |
 | Every Layout rules comment in the CSS names a rule in this guide | `design.test.ts`: "every Layout rules comment names a rule in the guide" |
 | No inline styles or transitions, no HTML sinks | `safety.test.ts`: "no inline styles or transitions in components", "no HTML sinks in source" |
 
