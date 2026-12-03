@@ -35,7 +35,8 @@ a {
   color: var(--link);
 }
 
-button {
+button,
+select {
   font: inherit;
   color: inherit;
 }

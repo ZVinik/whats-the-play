@@ -169,6 +169,14 @@ describe("design tokens", () => {
     expect(spacingCounts()).toEqual({});
   });
 
+  // Form controls don't inherit the page's font; a .btn the reset misses draws in the browser's own face (the Speed select did).
+  it("every element wearing .btn inherits the page's font and ink", () => {
+    const app = files.find(([path]) => path.endsWith("/app.css"))![1];
+    const reset = comments(app).match(/(?:^|\})\s*([\w\s,]+)\{\s*font: inherit;\s*color: inherit;/)![1].split(",").map((s) => s.trim());
+    const tags = new Set(files.flatMap(([, text]) => [...strip(text).matchAll(/<(button|select|input|textarea)\b[^>]*\bclass="[^"]*\bbtn\b/g)].map((m) => m[1])));
+    expect([...tags].filter((t) => !reset.includes(t))).toEqual([]);
+  });
+
   // The attack target chip is the one control under a card; its halves keep WCAG 2.5.8's 24px target whatever the scale's steps are.
   it("the attack target chip's halves are 24px tall", () => {
     const tokens = files.find(([path]) => path.endsWith("tokens.css"))![1];
