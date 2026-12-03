@@ -169,6 +169,15 @@ describe("design tokens", () => {
     expect(spacingCounts()).toEqual({});
   });
 
+  // The attack target chip is the one control under a card; its halves keep WCAG 2.5.8's 24px target whatever the scale's steps are.
+  it("the attack target chip's halves are 24px tall", () => {
+    const tokens = files.find(([path]) => path.endsWith("tokens.css"))![1];
+    const step = (name: string) => Number(tokens.match(new RegExp(String.raw`--${name}:\s*([\d.]+)px`))![1]);
+    const rule = styles(files.find(([path]) => path.endsWith("/Board.svelte"))![1]).match(/\.aim-pick \{[^}]*\}/)![0];
+    const terms = [...rule.match(/min-height:([^;]*);/)![1].matchAll(/var\(--(space-\d)\)/g)].map((m) => step(m[1]));
+    expect(terms.reduce((a, b) => a + b, 0)).toBe(24);
+  });
+
   // Reveal's stacked-or-side-by-side choice mirrors Board's paddings and gaps; reading them from the tokens keeps the two in step.
   it("Reveal's script holds no spacing numbers", () => {
     const script = files.find(([path]) => path.endsWith("/Reveal.svelte"))![1].split("</script>")[0];

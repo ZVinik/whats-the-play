@@ -1386,9 +1386,9 @@
     all: unset;
     display: flex;
     align-items: center;
-    min-height: calc(var(--space-5) + var(--space-3));
+    min-height: calc(var(--space-4) + var(--space-2));
     cursor: pointer;
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-1);
   }
   .aim-pick:focus-visible {
     outline: 2px solid var(--board-focus);
@@ -1400,7 +1400,7 @@
     font-weight: 600;
   }
   .aim.fixed {
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-1);
   }
   .attachment {
     position: absolute;
