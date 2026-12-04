@@ -30,7 +30,7 @@ The project has run through a dozen plans and it shows in the cost of every sess
 
 ## Anti-goals (a failure even if it technically works)
 
-- A rule, user ruling or measured fact silently lost in the doc cleanup. Everything removed is either moved (with its new home named) or dropped with a reason the user saw.
+- A rule lost by accident in the doc cleanup. Dropping is encouraged (user, 2026-12-03: not every old rule is a good one; cut what is redundant, unneeded or no longer fits the project), but each drop is a choice with a one-line reason, never a slip.
 - Splits that move code around without making the next task cheaper: many tiny files an agent must open together cost as much as one big file.
 - A refactor whose "nothing changed" was asserted rather than shown.
 
@@ -84,7 +84,7 @@ Each doc gets:
 
 1. **Contradictions** found and resolved: rules a later ruling replaced without removing the old text. Each resolution the user hasn't already made goes to them.
 2. **One home per rule.** Duplicates merged, the other place points to the home. Homes: CLAUDE.md (hard rules), workflow.md (how Claude and the user work), roadmap.md (status and open items), pipeline-notes.md (card, data and ruling facts), design-system.md (UI rules), forge-helper/README.md (protocol), forge-helper/NOTES.md (Forge internals), compliance.md, deploying.md, puzzle-format.md.
-3. **Trimmed:** the rule and a one-line why stay; the story of how it came about goes (it lives in the plan, the PR comment or the archive).
+3. **Trimmed and culled:** rules that are redundant, unneeded or no longer fit the project are dropped, on Claude's judgment. A kept rule keeps a one-line why; the story goes (it lives in the plan, the PR comment or the archive). Exception: the third-party-terms hard rules in CLAUDE.md may be tightened but not dropped without asking the user.
 4. **Always-read vs on-demand:** the always-read core is CLAUDE.md, workflow.md and the lean roadmap. Everything else is reference, and CLAUDE.md says which doc to read for which kind of task.
 
 Specific changes:
@@ -94,9 +94,9 @@ Specific changes:
 - **forge-helper/NOTES.md** reorganized by topic (with a short index at the top) instead of by plan and task, so a task reads one section. workflow.md's "append findings headed Plan X Task N" becomes "add findings under the right topic".
 - **docs/UI_Plan/**: whatever still holds is merged into design-system.md; the rest is deleted, with the user's go-ahead on the list.
 
-**Proof nothing was lost:** a ledger table in `.superpowers/sdd/plan-8a/`. A section moved whole (most of NOTES.md's reorganization, the roadmap's history going to the archive) is one row naming its new home. A rule, ruling or fact that is reworded, merged into another, or dropped gets its own row: "merged into X" or "dropped: reason". The user reviews the dropped and changed rows; the PR comment lists the dropped ones so they outlive the ledger. Sizes before and after are reported per doc.
+**Drop list:** one line per dropped rule, ruling or fact, with a one-line reason, kept in the ledger folder. Moves, merges and rewordings need no entry. The PR comment carries the list for the user to skim afterwards; they don't approve each. Sizes before and after are reported per doc.
 
-**The user's stop points in 8a, two in all:** (1) the triage table; (2) after the docs are rewritten, one review of the contradictions that need a ruling, the dropped and changed ledger rows, and the list of docs/UI_Plan content to delete.
+**The user's stop points in 8a, two in all:** (1) the triage table; (2) after the docs are rewritten, one short review of the contradictions where Claude can't tell which side the user wants, and the list of docs/UI_Plan content to delete.
 
 ## Sub-plan 8b: site split
 
@@ -129,4 +129,4 @@ Goal: cheaper site tasks, and seams for a homepage/archive page list and for a r
 - Wording and layout of the trimmed docs, the archive and the NOTES.md topics.
 - The order of tasks within each sub-plan, and bundling per workflow.md.
 - Only 8a's detailed plan is written now; 8b and 8c are outlines in the roadmap until each starts (workflow.md).
-- **Claude's calls, for the user to check:** behaviour fixes found in triage go to Next, not into plan 8; the archive file is `docs/roadmap-archive.md`; plans and specs are left untouched; 8c stays in this pass, last; the ledger's granularity and the two stop points in 8a; 8b's tests may move to the component they exercise; 8b's gate is pixel-compared against a fresh "before" from main; 8c also diffs rebuilt HOB puzzle files.
+- **Claude's calls, for the user to check:** behaviour fixes found in triage go to Next, not into plan 8; the archive file is `docs/roadmap-archive.md`; plans and specs are left untouched; 8c stays in this pass, last; the drop list and the two stop points in 8a; 8b's tests may move to the component they exercise; 8b's gate is pixel-compared against a fresh "before" from main; 8c also diffs rebuilt HOB puzzle files.
