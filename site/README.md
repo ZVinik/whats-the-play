@@ -24,3 +24,7 @@ The display face (headings, life totals, the phase button) is **Grenze Bold** by
 - Pinned commit: `2af38b2f951f5d2d601825c896c2be9b8b282092`
 
 Body text uses the system sans stack.
+
+## Browser floor
+
+Board's `.side --w` uses CSS `round()`, which needs Chrome and Edge 125+, Firefox 118+, Safari 15.4+. `--w` is an unregistered custom property, so an older browser keeps the declaration and Card's `var(--w, 6rem)` substitutes an invalid value: the card's width and `--h` become invalid and battlefield cards lose their size.
