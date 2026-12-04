@@ -14,7 +14,7 @@ Read the others only when the task needs them.
 
 ## Code conventions
 
-- Comments explain architecture and implications: why the code has this shape, what depends on it, what breaks if it changes.
+- Comments explain architecture and implications: why the code has this shape, what depends on it, what breaks if it changes. Never restate what the code does.
 - Keep code short and efficient. Standard library and existing helpers first; no speculative options, abstractions, or layers. Delete dead code rather than commenting it out.
 - Tests are written with the code, test-first, never after. A change isn't done until a test pins it. Tests use small synthetic fixtures (fake set code `TST`) and never read files under `data/`.
 - The pipeline is set-agnostic: no set code (`HOB`, `FRA`, ...) appears in source code.
