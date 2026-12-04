@@ -24,8 +24,8 @@
   export const rail = (vh: number) => Math.max(px("--rail-min"), 3 * clamp(px("--pile-min"), px("--pile-fill", vh), px("--pile-max")) + px("--space-4")) + px("--space-3");
   const COUNT_W = px("--count-w");
   export const lane = (vh: number) => Math.max(0.9 * clamp(px("--split-pile-min"), px("--split-pile-fill", vh), px("--split-pile-max")), COUNT_W) + px("--space-2");
-  // Side by side, a board's cards must be at least FLOOR times the width of a stacked board's (docs/workflow.md, "Card
-  // size"): below that the boards stack and keep the play size. Both widths are caps from the window alone, measured on
+  // Side by side, a board's cards must be at least FLOOR times the width of a stacked board's (docs/design-system.md, Layout rules:
+  // "Cards stay as big as the play screen's"): below that the boards stack and keep the play size. Both widths are caps from the window alone, measured on
   // .stage, so the choice never changes with a beat. `wide` is the window above 1200px; the side column sits right of the
   // boards at every size (SIDE wide, NARROW otherwise) and both widths subtract it, except that play's own board (the
   // baseline) has its log below it up to 1200px and so the full width.
