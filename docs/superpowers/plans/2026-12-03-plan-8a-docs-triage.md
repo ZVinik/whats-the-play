@@ -57,7 +57,7 @@ Size targets (soft): roadmap.md ≤ 15 KB, workflow.md ≤ 8 KB, CLAUDE.md ≤ 6
 **Interfaces:**
 - Produces: `triage.md`, one table row per open item: `# | item (≤ 15 words) | source (file:line) | pile | tags | reason (≤ 20 words)`. Piles: **Do in 8b**, **Do in 8c**, **Next**, **Keep**, **Merge → #n**, **Drop**. Tags: `FRA deploy`, `others' choices`, `daily/archive`, or none. Below the table, the same rows grouped by pile, each pile in the order Claude would do them.
 
-- [ ] **Step 1:** Build the table. Rules: "Do in 8b/8c" only for tidy items with no behaviour change that fit the spec's 8b or 8c scope; any bug fix or grading change is Next or Keep. Already-done items are Drop with the commit or plan that did them. Magic judgment calls (is a grading quirk still wrong?) are marked `ask` in the reason instead of decided.
+- [ ] **Step 1:** Build the table. One row is already ruled (user, 2026-12-03): **Do in 8b**, trim `site/src/test/design.test.ts` to the check that CSS `Layout rules:` comments name a rule in the guide (drop the hard-coded 5b rule names and the no-dates check). Rules: "Do in 8b/8c" only for tidy items with no behaviour change that fit the spec's 8b or 8c scope; any bug fix or grading change is Next or Keep. Already-done items are Drop with the commit or plan that did them. Magic judgment calls (is a grading quirk still wrong?) are marked `ask` in the reason instead of decided.
 - [ ] **Step 2:** Check: row count equals the number of unchecked items found (print both); every item from roadmap "To do" appears once.
 - [ ] **Step 3:** STOP. Present the table to the user, grouped by pile, `ask` rows first. Record their rulings in `triage.md` and `progress.md`. No commit.
 
@@ -99,7 +99,7 @@ Size targets (soft): roadmap.md ≤ 15 KB, workflow.md ≤ 8 KB, CLAUDE.md ≤ 6
 - Modify: `ledger.md`
 
 **Interfaces:**
-- Produces: CLAUDE.md gains a short "Which doc for which task" list (e.g. helper or Java work: forge-helper/NOTES.md index, then the topic; UI work: docs/design-system.md; card or ruling questions: docs/pipeline-notes.md; deploying: docs/deploying.md) and says the reference docs are read only for their task. workflow.md: "append findings headed Plan X Task N" becomes "add findings under the right NOTES.md topic, tagged with the plan and task". Rules stated in both files keep one home and a pointer.
+- Produces: CLAUDE.md gains a short "Which doc for which task" list (e.g. helper or Java work: forge-helper/NOTES.md index, then the topic; UI work: docs/design-system.md; card or ruling questions: docs/pipeline-notes.md; deploying: docs/deploying.md) and says the reference docs are read only for their task. workflow.md gains the rule "reference docs hold current rules, not history: how a rule came about belongs in the plan, the PR comment or docs/roadmap-archive.md" (user, 2026-12-03). workflow.md: "append findings headed Plan X Task N" becomes "add findings under the right NOTES.md topic, tagged with the plan and task". Rules stated in both files keep one home and a pointer.
 
 - [ ] **Step 1:** Trim each habit to the rule plus a one-line why; the story goes (it lives in the plans and PR comments). Merge overlapping habits (the four on sample runs, targeted re-runs and refactor proofs are candidates). List each contradiction found, between these two files or with any other doc, in `review.md` with Claude's proposed resolution; resolve in place only ones a later user ruling already settles.
 - [ ] **Step 2:** Ledger rows for each reworded, merged or dropped rule.
