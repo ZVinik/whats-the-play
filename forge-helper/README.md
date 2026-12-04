@@ -65,7 +65,7 @@ Commands:
   `state` is the view at the block declaration (the assignments' IDs are its IDs) and `fingerprint` its
   fingerprint; `block_key` is the key a `block_overrides` entry uses (Block overrides, below). A path through a play Forge rolls back gets
   `not_at_blocks`. Assignments are deduplicated by card description (two identical blockers swapping is one assignment);
-  "no blocks" is `{"blocks":{}}`. `block_overrides` is optional.
+  `block_overrides` is optional.
 - `graph {"position":<position>,"seed":1,"max_nodes":5000,"block_overrides":{...}}` -> the expert's whole
   turn as a graph (below). `max_nodes` (default 5000) and `block_overrides` are optional.
 - `step {"position":<position>,"seed":1,"path":[...],"allow":{...},"no_mana":...,"held_up":true,"block_overrides":{...}}` -> where `path` (option
@@ -113,7 +113,7 @@ a `Wastes` placeholder is a basic land any basic-land search would take, leaving
 public. The caller names the card the record shows arriving instead; with none named, the search finds
 nothing that fits the record. Hidden hand cards stay choosable elsewhere (a discard). A search that picks
 nothing is never asked "cancel the search?", here or in a graph: the answer is always yes, so the search ends
-with what it picked. Continuing would only ask the same search again, a same-view cycle. A player's priority is a decision in every
+with what it picked. A player's priority is a decision in every
 step where it gets it (upkeep, draw, combat, ...), not only where the graph's are, since the record, not the
 puzzle's phase rules, says when a play happened; once its list is used up it is never one. The defending
 player's block declaration is a `blocks` choice with the `blocks` command's labels. Attack and block costs
@@ -194,8 +194,7 @@ match against that union, never edge by edge.
 A run whose firing can't be read rejects with reason `firing_unread`. A dropped firing would show a logged
 trigger as unfired.
 
-A firing is a trigger put on the stack (Forge's `GameEventSpellAbilityCast`). A "may" trigger goes on the
-stack before Forge asks it, so a declined one is still reported, as it has fired. Two kinds never reach the
+A firing is a trigger put on the stack; a declined "may" trigger still counts (forge-helper/NOTES.md, Triggers and the stack). Two kinds never reach the
 stack and are never reported:
 - `Static$ True` triggers, including optional ones.
 - A targeted trigger with no legal target (CR 603.3d).
@@ -256,12 +255,6 @@ to blocker IDs, the IDs of that position's view) are declared instead of the AI'
 unblocked. Blocks Forge doesn't allow there reject the run with reason `bad_block_override`. `blocks`, `graph`
 and `step` (without `allow`) all take `block_overrides`; replay mode (`allow`) takes none.
 
-### Choice overrides
-
-`choice_overrides` is `{"color":"White|Blue|Black|Red|Green"}` and fixes every `color` decision of the request to
-that color, which then is one option and so no node. Any other key or value is `bad_request`; a color the
-decision doesn't offer rejects as `color_override`. `blocks`, `graph`, `step` (both modes) and `export` take it.
-
 The `block_key` is the `fingerprint` with `tapped` removed from the active player's (the expert's) lands that
 are not creatures. Which of those lands the expert left untapped can't change how the real opponent blocked,
 since the opponent can't respond this turn, so paying a spell with either of two different lands reaches the
@@ -272,6 +265,12 @@ the plain fingerprint, so a position gets the same blocks whatever path reached 
 Override keys come only from `blocks` replies (`block_key`), never from a graph node: the key is the position at
 the block declaration itself (step `COMBAT_DECLARE_BLOCKERS`, after any plays in the declare-attackers step),
 which no graph node shows, since the expert gets no priority between that step starting and the blocks.
+
+### Choice overrides
+
+`choice_overrides` is `{"color":"White|Blue|Black|Red|Green"}` and fixes every `color` decision of the request to
+that color, which then is one option and so no node. Any other key or value is `bad_request`; a color the
+decision doesn't offer rejects as `color_override`. `blocks`, `graph`, `step` (both modes) and `export` take it.
 
 ### Combat choices
 
@@ -287,16 +286,13 @@ which no graph node shows, since the expert gets no priority between that step s
   an attacker's damage among its blockers. Forge 2.0.15 plays the current rules, with no damage assignment
   order: the damage may be divided in any way, and a trampler's excess reaches the player only once every
   blocker has lethal damage. A blocker (or attacker) at power 0 or less deals no damage and asks for no
-  assignment: Forge skips only attackers at power 0, so a blocker at -3 (Icy Reception's -5/-0) reaches the
-  controller, which returns an empty assignment instead of rejecting "no options for damage".
+  assignment.
 - `targets` on a spell target (Cancel, Countersculpt, Icy Reception's counter mode): the options are the spells on
   the stack that pass `canTargetSpellAbility`, each labelled by its card's ID like any other target
   (`{"targets":[20]}`, as a stack item's own `targets` name one). A slot that allows the stack beside other zones
   still rejects as `stack_targets`. A player holding a stack item gets no priority, so a spell has at most one
   rival on the stack and a stack-target choice is a single option, which is no node; "unless its controller pays
   {3}" is the other player's `confirm`.
-- A cast-time behold ("behold a Jace or pay {1}") rejects as `cost:hidden` when the payer's reveal-from zone holds an
-  unseen card, since the unseen card could be one that fits.
 - `exert`, label `{"cards":[ids]}`: which of the attackers able to pay that optional cost do. Enlist is not a
   choice: Forge's AI would pick the tapped creature, so with a creature able to enlist the run rejects as
   `cost:CostEnlist` (also from an unless or other resolve-time cost); with none it is no question.
@@ -403,15 +399,14 @@ from it, set `turn` to `turn + 1`, `active` to the other player and `phase` to `
 that cleanup. Marked `damage` is exported as Forge has it, which that cleanup has already cleared; history.py
 drops it anyway as a guard, since an UNTAP load skips the cleanup that would remove it. Cards come from Forge's own state saver (GameState): `id` (Forge's, which the
 `attached_to` and `extra` references use), `name` (the front face), `on_adventure` when an Adventure's cast permission
-remembers the card (not GameState's `OnAdventure`, which it writes for every exiled Adventure card), the modelled fields (written only when
+remembers the card, the modelled fields (written only when
 not empty, false or 0), and every other field GameState writes in `extra`, in its order. Every zone is
 listed, with no counts. The opponent's hand and library are all `hidden`, even a card the view named there
 (a bounce), and so is every card the run had as hidden; a hidden card loses only its `name` and flags, keeping its
 state (a tap, an `ExiledWith` link in `extra`). `sampled` cards keep their flag, and an exiled card waiting to
 return when its host leaves gets `until_leaves`, and a prepared creature `prepared` (its exiled spell copy and the
-effect that lets it be cast are left out: they are the flag). The name and any `Id:` in each card
-string are checked against the Forge card it is read for, so a misaligned string fails loudly. Tokens are exported
-by token script, since GameState's own token text keeps no abilities (a Treasure couldn't be sacrificed).
+effect that lets it be cast are left out: they are the flag). Tokens are exported
+by token script.
 
 State GameState doesn't save is refused as `export_unsupported:<what>`, `detail` saying where: `leaves_play`
 (a card with a command for when it leaves play other than a plain "exile from the battlefield until this leaves":
@@ -453,7 +448,7 @@ exiled card's host, O-Ring's return), `face_down`, `chosen_type`, `chosen_type2`
 and the card IDs or players it holds as `remembered`, `imprinted` and `chosen_cards`. So the fingerprint, the
 merge key and the export round trip all see them. A card on
 an Adventure in exile has `"on_adventure":true`, and the effect that lets its creature be cast is left out of
-`command`: casting the adventure and loading an `on_adventure` card make that permission with different wording.
+`command`.
 A prepared creature has `"prepared":true`, and its exiled spell copy and the effect that lets it be cast are left out of
 `exile` and `command`; the copy's cast is labelled with the creature's id and the spell's name as `face`.
 Each player also has `command`: Forge's effect cards, how it carries out rules such as "target creature

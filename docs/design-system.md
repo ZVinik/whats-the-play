@@ -87,6 +87,7 @@ Design rules, for anyone changing the site's look.
 - A verdict colour always comes with a text label.
 - Every interactive piece has a visible focus ring, and motion honours `prefers-reduced-motion`.
 - Goals, not yet met: operation from the keyboard (card inspection is hover-only; see docs/roadmap.md), a cue beyond colour for each card state (tapped, selected, targeted, unavailable), and reflow at 200% zoom without losing a card or control.
+- A changed power/toughness is badged only on the battlefield (anthems apply nowhere else), except a printed `*` P/T.
 - No raw colours, inline styles or HTML sinks in components.
 
 ### Layout rules
