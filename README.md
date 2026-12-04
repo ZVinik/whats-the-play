@@ -63,15 +63,15 @@ The pipeline is set-agnostic: no set code appears in the source. Adding a set me
 - **The site renders puzzle content as text only**: no `innerHTML` or similar with data. A strict Content-Security-Policy allows scripts only from the site itself (plus Cloudflare's cookieless analytics beacon) and images only from Scryfall's card-image hosts. Tests check both the policy and the absence of HTML injection points.
 - **No player can be identified.** Puzzle files carry no 17Lands draft IDs, match numbers or anything else that links a puzzle to a player. The publish step and a release check both enforce this before any upload.
 - **Deploys are gated.** A release check refuses to upload if the build holds a hidden puzzle, a source map, or any unexpected file. Deploy credentials are scoped to Cloudflare Pages only and never live in the repo.
-- **Dependencies are pinned.** Forge comes only from the official Card-Forge repository at a pinned release, built from source, with upstream fix commits kept as named patches.
+- **Dependencies are pinned.** Forge is built from source at a pinned official release, plus upstream fix commits kept as named patches.
 
 The full list of rules this project follows (Wizards' Fan Content Policy, Scryfall's and 17Lands' terms, Forge's GPL) is in [docs/compliance.md](docs/compliance.md).
 
 ## How it was built
 
-This project was built by one developer working with AI coding agents (Claude Code), with a deliberate process around them. That process is documented in the repo:
+One developer built this with AI coding agents (Claude Code) under a documented process:
 
-- **[docs/workflow.md](docs/workflow.md)**: how work runs. Each plan is written in detail just before it starts, then checked by two independent reviewers before any code: a technical one, and a Magic Limited specialist for the game-judgment calls. Implementation is test-first, with a review after every task. Gates measure the pipeline's yield on fixed, seeded samples. Every change ships as a pull request after a final review.
+- **[docs/workflow.md](docs/workflow.md)**: how work runs. Each plan is reviewed before any code by a technical reviewer and a Magic Limited specialist. Implementation is test-first, with a review after every task, and gates measure the pipeline's yield on fixed, seeded samples.
 - **[docs/superpowers/plans/](docs/superpowers/plans/)** and **[specs/](docs/superpowers/specs/)**: every plan and design doc, with the measurements and rulings made along the way.
 - **[docs/roadmap.md](docs/roadmap.md)**: what's built, the yield at each stage, and what's deferred.
 - **[CLAUDE.md](CLAUDE.md)**: the standing rules the agents work under (code conventions, security, third-party terms).

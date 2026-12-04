@@ -16,7 +16,7 @@ Needs JDK 21 and the repo's `.venv`. From the repo root:
     bash forge-helper/setup-forge.sh
 
 This installs a pinned Maven into `vendor/maven`, shallow-clones Forge `forge-2.0.15` (commit-checked)
-into `vendor/forge`, and builds it into `~/.m2`. It downloads several hundred MB and takes a while.
+into `vendor/forge`, and builds it into `~/.m2`. It downloads several hundred MB.
 The pinned release carries the official Card-Forge fix commits kept in `forge-helper/patches/`
 (card scripts, applied by the script; no rebuild needed). After pulling a new patch, re-run the script on
 every computer: the pipeline refuses to start the helper on a checkout missing one.
@@ -33,7 +33,7 @@ then deletes the build through the link.
 The working directory must be `vendor/forge/forge-gui`: Forge resolves its `res/` directory relative to it.
 The pipeline launches `forge-helper/target/forge-helper.jar` unless `WTP_HELPER_JAR` names another jar, so a sample
 run can use a copy while the real one is rebuilt.
-Forge's own console output is redirected to stderr; stdout carries only protocol lines.
+Forge's console output goes to stderr; stdout carries only protocol lines.
 
 ## Protocol
 
@@ -119,7 +119,7 @@ puzzle's phase rules, says when a play happened; once its list is used up it is 
 player's block declaration is a `blocks` choice with the `blocks` command's labels. Attack and block costs
 (a Propaganda tax) are enumerated for whichever player declares, as in a graph (Combat choices). Labels name players
 absolutely (`"expert"`, `"opponent"`), whoever decides. Neither player gets priority while their own spell or
-trigger is on the stack, so a recorded response to one's own spell or trigger is unreachable (docs/roadmap.md).
+trigger is on the stack, so a recorded response to one's own spell or trigger is unreachable. Open item in docs/roadmap.md.
 
 ### Graph
 
