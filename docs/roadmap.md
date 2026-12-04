@@ -25,7 +25,7 @@ whatstheplay.io serves 32 of 43 HOB puzzles (the 43 minus the 11 graded 1; not i
 | 5a-5e | UI/UX pass, design system | Done 2026-12-03 | [design-system.md](design-system.md) | [5a](superpowers/plans/2026-11-10-plan-5a-foundation.md), [5b](superpowers/plans/2026-11-10-plan-5b-play-screen.md), [5c](superpowers/plans/2026-11-11-plan-5c-results-replay.md), [5d](superpowers/plans/2026-11-11-plan-5d-palette.md), [5e](superpowers/plans/2026-11-11-plan-5e-type-spacing-buttons.md) | #19, #21, #22, #23, #28 |
 | 6 | FRA support | Done 2026-11-30 | FRA: 147 of 500 pinned (HOB 190) | [plan](superpowers/plans/2026-11-27-plan-6-fra-support.md) | #25 |
 | 7 | Planeswalker attack picker | Done in plan 6 (Task 15) | In plan 6 | (plan 6) | #25 |
-| 8 | Cleanup, triage and prep (8a docs, 8b site split, 8c pipeline split) | 8a executing (2026-12-03) | | [design](superpowers/specs/2026-12-03-plan-8-cleanup-design.md), [plan 8a](superpowers/plans/2026-12-03-plan-8a-docs-triage.md) | |
+| 8 | Cleanup, triage and prep (8a docs, 8b site split, 8c pipeline split) | 8a done, merged 2026-12-03 (PR #29); 8b next | Always-read docs 94 KB → 33 KB; 104 open items triaged; NOTES.md by topic; 61 rules cut (list in the PR comment) | [design](superpowers/specs/2026-12-03-plan-8-cleanup-design.md), [plan 8a](superpowers/plans/2026-12-03-plan-8a-docs-triage.md) | #29 |
 
 ## Next
 
