@@ -92,6 +92,7 @@ Small, rare or yield-only; fix when a puzzle shows it.
 - [ ] Land piles squeezed past reading in a narrow window (worst on the 43 HOB openings: 0.45 of a card). Fix when real boards show it (a minimum strip per extra pile); it shrinks cards, against the squeeze-instead-of-shrink rule (workflow.md), so check with the user (user, 2026-11-06).
 - [ ] A stack row hard to read under the preview (5d's mid-combat shot: "Triggered ability: Bilbo… (yours)" dark on dark); check on a live puzzle first.
 - [ ] Replay polish: neutral wording ("Large Bear attacks", not "Your Large Bear attacks"); "View in replay" per decision (needs a decision-to-beat map); the hover preview shows the text face while its image loads; keyboard inspection of cards, separate from casting.
+- [ ] Accessibility goals from docs/design-system.md (user, 2026-12-03): a cue beyond colour for each card state, and reflow at 200% zoom.
 - [ ] The opponent's untapped lands (and hand count) beside the top bar's notice, as in `docs/mockups/play-actions.html` state 1 (user, 2026-11-10); matters in phase 2.
 - [ ] `wtp puzzles` minors: string-sorted IDs (TST-1000 < TST-999); stale files unwarned; an all-skipped run exits 0; a non-atomic ID map write; a helper reply missing `fingerprint` or `held_up` raises a KeyError.
 - [ ] Helper test gaps (batch: every forge-helper commit runs the Maven hook): `blockKeyIgnoresWhichLandIsTapped` has no no-override control; `onCast` with a pending opponent trigger; `aCastWhoseTargetsWereAskedRecordsNone` passes with the feature absent; two block declarations.

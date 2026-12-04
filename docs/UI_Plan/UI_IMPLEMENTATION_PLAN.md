@@ -1,9 +1,0 @@
-# What's the Play? Desktop UI implementation plan
-
-Use [DESIGN.md](DESIGN.md) for the palette, dimensions and acceptance criteria. Reuse the existing components and handlers. Preserve gameplay, puzzle data, scoring, expert logic and replay behavior.
-
-1. **Capture the baseline.** At 1366 × 768, open HOB-001. Play Plains, attack with Attercop, advance through combat, cast Large Bear in Main 2 and lock in. Capture the board and replay, and record the score and decision grades. The audited result was “Matched 1 of 2”. If the puzzle fixture has changed, record its current result.
-2. **Fix the play layout.** Reserve room for the full hand and action controls before adjusting card sizes. Use the desktop sizing ranges in DESIGN.md and check actual card fit. Keep dense hands reachable with local scrolling. Put the phase and instruction beside the primary action, with early lock-in and utility controls still accessible.
-3. **Clarify results and replay.** Show the existing score once above the replay. Align the decision rows, connect timing differences and keep grading reasons, simulation notes and the end-state table. Put the legend by the timeline and show both actions for the selected beat. Preserve synchronized playback and graph jumps. Choose side-by-side or stacked boards based on actual card fit.
-4. **Apply the visual system.** Map the specified palette to shared CSS tokens. Apply the typography, spacing and corner radii from DESIGN.md. Use gold for the primary action, keep You blue and Expert gold, and pair verdict colors with text. Check contrast, visible focus and distinct combat states.
-5. **Verify and report.** Check 1440 × 900, 1366 × 768 and 1024 × 768. Verify card fit, controls, keyboard navigation, 200% zoom and reduced motion. Repeat the baseline and confirm the same score, grades and replay sequence. Run the existing checks, tests and build. Report measured card widths, before-and-after screenshots and any gaps.
