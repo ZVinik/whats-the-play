@@ -132,4 +132,4 @@ Size targets (soft): roadmap.md ≤ 15 KB, workflow.md ≤ 8 KB, CLAUDE.md ≤ 6
 
 ### Final
 
-Final whole-branch review per workflow.md: a senior review of the docs for clarity and remaining contradictions, and a Limited-specialist pass that every Magic ruling in pipeline-notes.md and the roadmap survived intact. Then the PR; its comment carries `drops.md` and the triage rulings. The roadmap's "merged" line is the PR's last commit once the user says it's ready; merging is asked separately.
+Final whole-branch review per workflow.md: a senior review of the docs for clarity and remaining contradictions, and a Limited-specialist pass that no Magic ruling still in force (pipeline-notes.md, the roadmap) was cut by accident or reworded into a different rule. Then the PR; its comment carries `drops.md` and the triage rulings. The roadmap's "merged" line is the PR's last commit once the user says it's ready; merging is asked separately.
