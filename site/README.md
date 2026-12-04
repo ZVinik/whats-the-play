@@ -2,7 +2,7 @@
 
 Svelte 5 + Vite + TypeScript. `npm run dev` to work on it, `npm run check` (svelte-check, then vitest) and `npm run build` before committing; `npm run preview` serves the build.
 
-The design system: every value is in `src/tokens.css`, the shared pieces in `src/app.css`, and `npm run dev` then `/style.html` shows them all (dev only). The guide is [docs/design-system.md](../docs/design-system.md).
+The design system (tokens, pieces, the dev-only `/style.html`) is in [docs/design-system.md](../docs/design-system.md).
 
 ## Running the site
 

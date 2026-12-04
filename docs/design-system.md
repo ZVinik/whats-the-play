@@ -91,7 +91,7 @@ Design rules, for anyone changing the site's look.
 - On the board, ivory is highlight and text (`--board-text`, `--board-highlight`); amber (`--board-pay`, `--board-mana`) is mana only, the lands a spell will tap and the mana pool; blue (`--glow`) is only "you can act on this", so the stack's ring is ivory. A card that cannot be chosen is crimson; a picked or attacking one is red-bright.
 - A verdict colour always comes with a text label.
 - Red means an error or a card that cannot be chosen (`--card-bad`), an attack or damage (`--atk`, `--card-hurt-fill`, `--card-hit`). Crimson (`--card-bad`) leans magenta and is never an attack red; the lighter coral tints (`--attack-ring`, `--board-chevron`) stay in the attacker family. Nothing else is red.
-- Every interactive piece has a visible focus ring.
+- Every interactive piece has a visible focus ring and works from the keyboard. A state (tapped, selected, targeted, unavailable) has a cue beyond colour, and motion honours `prefers-reduced-motion`. Layouts reflow at 200% zoom without losing a card or control.
 - No raw colours, inline styles or HTML sinks in components.
 
 ### Layout rules
