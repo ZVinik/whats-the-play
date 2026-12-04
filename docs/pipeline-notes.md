@@ -15,7 +15,7 @@ Rules and measured facts the pipeline relies on that aren't obvious from the cod
 
 ## User rulings on puzzle selection
 
-- Lands are proven tapped net of other mana. An empty-hand opponent with no use for open mana counts as tapped out; an empty-hand opponent with no use for open mana counts as tapped out, unless any of their cards mentions drawing (a possible draw); that clause stays (user, 2026-10-26; costs 0.8%: 194 of 24,423 HOB candidates, 1 simple).
+- Lands are proven tapped net of other mana. An empty-hand opponent with no use for open mana counts as tapped out, unless any of their cards mentions drawing (a possible draw); that clause stays (user, 2026-10-26; costs 0.8%: 194 of 24,423 HOB candidates, 1 simple).
 - Tap effects are assumed to hit the other player's creatures, pinned only with one creature held all turn. Crewable Vehicles are rejected. Conditional taplands count as untapped.
 - The expert's Treasures and mana filters are payment choices in the graph; a typed sacrifice is graded unless it takes a Treasure (user: Food gains life, so its sacrifice is graded). Signets and filters pay for held plays like any other source.
 - Drop turns from games the expert lost, and any where the expert loses within 3 turns of the puzzle turn.
