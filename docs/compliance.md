@@ -1,6 +1,6 @@
 # Third-party terms
 
-The hard rules in [CLAUDE.md](../CLAUDE.md) come from the terms below. Terms were read on **2026-10-23**. They can change, so re-read the source before any change that touches it. This is a working summary, not legal advice.
+The hard rules in [CLAUDE.md](../CLAUDE.md) come from the terms below. Terms were read on **2026-10-23**. They can change, so re-read the source before any change that touches it. A working summary, not legal advice.
 
 ## Wizards of the Coast: Fan Content Policy
 
@@ -56,6 +56,6 @@ Sources, read 2026-11-10: https://www.cloudflare.com/web-analytics/, https://dev
 
 ## Gray areas (not violations, but watch them)
 
-1. **Playable Magic.** A site that plays out a turn under real Magic rules isn't a different game, but the Fan Content Policy doesn't explicitly allow it either. Precedent: Possibility Storm puzzles (Patreon-funded fan content), Draftsim, Forge. The realistic worst case is a takedown request.
-2. **The Hobbit (HOB) is licensed IP.** Middle-earth belongs to Tolkien's estate and its licensees, not Wizards. Showing Universes Beyond cards as Magic cards is common (17Lands, Scryfall), but this is the most likely source of a takedown request. Sets built on Wizards' own IP don't have this issue.
-3. **Funding.** Currently free with no monetization. Ads or donations would be allowed. Paid tiers or gated features would not.
+1. **Playable Magic.** A site that plays out a turn under real Magic rules isn't a different game, but the Fan Content Policy doesn't explicitly allow it either. Precedent: Possibility Storm puzzles, Draftsim, Forge. Worst case: a takedown request.
+2. **The Hobbit (HOB) is licensed IP.** Middle-earth belongs to Tolkien's estate and its licensees, not Wizards. Showing Universes Beyond cards as Magic cards is common (17Lands, Scryfall), but this is the most likely source of a takedown request.
+3. **Funding.** Free, no monetization. Ads or donations would be allowed; paid tiers or gated features would not.

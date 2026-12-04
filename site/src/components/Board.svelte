@@ -456,7 +456,7 @@
   const dropText = (n: number) => (n ? `${n} land${n > 1 ? "s" : ""} played` : "No land played");
 
   // The fit: one card width for the whole battlefield, as big as the window allows without a play ever changing it
-  // (user, 2026-11-06; docs/workflow.md). Every row is as wide and as tall as it gets anywhere in the puzzle (`whole`,
+  // (user, 2026-11-06; docs/design-system.md, Layout rules: "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum"). Every row is as wide and as tall as it gets anywhere in the puzzle (`whole`,
   // over every board it can show), so nothing resizes on a play, and a row only takes room its board can use; the room
   // a board leaves shows between its lands and creatures, with at least ROW_GAP there. Land piles never widen the
   // board: they overlap in their half when it is full (Lands.svelte), so a half of lands counts only its widest pile.

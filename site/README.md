@@ -2,7 +2,7 @@
 
 Svelte 5 + Vite + TypeScript. `npm run dev` to work on it, `npm run check` (svelte-check, then vitest) and `npm run build` before committing; `npm run preview` serves the build.
 
-The design system: every value is in `src/tokens.css`, the shared pieces in `src/app.css`, and `npm run dev` then `/style.html` shows them all (dev only). The guide is [docs/design-system.md](../docs/design-system.md).
+The design system (tokens, pieces, the dev-only `/style.html`) is in [docs/design-system.md](../docs/design-system.md).
 
 ## Running the site
 
@@ -24,3 +24,7 @@ The display face (headings, life totals, the phase button) is **Grenze Bold** by
 - Pinned commit: `2af38b2f951f5d2d601825c896c2be9b8b282092`
 
 Body text uses the system sans stack.
+
+## Browser floor
+
+Board's `.side --w` uses CSS `round()`, which needs Chrome and Edge 125+, Firefox 118+, Safari 15.4+. `--w` is an unregistered custom property, so an older browser keeps the declaration and Card's `var(--w, 6rem)` substitutes an invalid value: the card's width and `--h` become invalid and battlefield cards lose their size.

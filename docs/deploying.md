@@ -18,7 +18,7 @@ Do this once per computer (desktop, laptop, ...).
    npx --prefix site wrangler login --scopes account:read user:read pages:write
    npx --prefix site wrangler telemetry disable
    ```
-   The browser asks you to approve three permissions (plus "offline access", which Wrangler adds so you stay logged in). Don't approve the default `wrangler login` without `--scopes`: it asks for about 30, including running code on your account. The login is stored in your user profile, never in the repo.
+   The browser asks you to approve three permissions (plus "offline access"). Don't approve the default `wrangler login` without `--scopes`: it asks for about 30, including running code on your account. The login is stored in your user profile, never in the repo.
 4. **Check it:**
    ```
    npx --prefix site wrangler whoami
@@ -101,6 +101,6 @@ Set up 2026-11-10, in the dashboard. You only need this if something breaks or y
 
 ## Wrangler and Workers
 
-Wrangler 4.160, when it sees it's being run by an AI agent and the Pages project doesn't exist yet, quietly turns "create a Pages project" into a deploy on Cloudflare Workers. On 2026-11-10 it generated a `wrangler.jsonc` that would have uploaded all of `site/` (source and every puzzle, hidden ones included); only the Pages-only login stopped it. The project was then created with `--force`, which opts out. Now that the project exists, Wrangler never redirects Pages commands, so normal deploys need no flag.
+Wrangler 4.160, run by an AI agent with no Pages project yet, turns "create a Pages project" into a Workers deploy. On 2026-11-10 it generated a `wrangler.jsonc` that would have uploaded all of `site/` (source and every hidden puzzle); only the Pages-only login stopped it. The project was then created with `--force`, which opts out. With the project existing, normal deploys need no flag.
 
 Moving the site to Workers is planned for the release that adds daily puzzles.
