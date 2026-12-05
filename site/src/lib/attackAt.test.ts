@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { attackPuzzle, walker } from "../test/attackAt";
 import { card } from "../test/fixture";
-import { compare, decisions, realBlocks } from "./compare";
+import { compare, realBlocks } from "./compare";
+import { decisions } from "./decisions";
 import type { Label, Puzzle } from "./puzzle";
 import { steps } from "./events";
 import { attackOption, walkersAt } from "./interact";

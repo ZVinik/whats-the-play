@@ -1,167 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { card, fixture, hidden, info, land, movedPlay, node, puzzle, view } from "../test/fixture";
-import { endKey, type Decision, type Row } from "./compare";
-import { logLines, type Diff, type RunStep } from "./play";
+import { bears, card, castShock, discarding, elk, fixture, info, item, lf, movedPlay, node, pup, puzzle, step, stepsPuzzle, swamp, view, wolf } from "../test/fixture";
+import { endKey, type Row } from "./compare";
+import type { Decision } from "./decisions";
+import { lineFrames, type LineFrame } from "./lineFrames";
 import { applyStep } from "./walk";
 import type { Option, Puzzle, View } from "./puzzle";
-import { AI_BLOCKS, AI_CHOICE, beatOf, columns, dropEmpty, frameOf, hoverOf, inStep, lineFrames, LOCKED, MATCHED, MERGED, rankStep, partsOf, rowSaid, saidText, seatless, SIMULATED, stepOf, timeline, UNTIMED, type Beat, type LineFrame, type Side, type Timeline } from "./reveal";
+import { AI_BLOCKS, AI_CHOICE, beatOf, columns, dropEmpty, hoverOf, LOCKED, MATCHED, MERGED, partsOf, rowSaid, saidText, SIMULATED, stepOf, timeline, UNTIMED, type Beat, type Side, type Timeline } from "./reveal";
 import { phaseStep, STEPS } from "./text";
 
 // The graded rows a beat carries (its columns' rows).
 const rowsOn = (x: Timeline, i: number) => x.beats[i].rows.map((c) => c.row);
-const step = (kind: RunStep["kind"], diff: Diff, extra: Partial<RunStep> = {}): RunStep => ({ kind, diff, ...extra });
-const item = (name: string, targets: (number | string)[] = [], controller: "expert" | "opponent" = "expert") => ({ name, controller, targets });
-
-// A pass edge from node 0 to node 1 carrying `steps`; the child is `end`, the board the last step reaches.
-function edge(start: View, steps: RunStep[], end: View, opt: Partial<Option> = {}, extra: Partial<Puzzle> = {}): Puzzle {
-  const p = puzzle([node(0, "priority", start, [[0, { action: "pass" }, 1]]), node(1, "priority", end)], extra);
-  p.nodes[0].options[0] = { ...p.nodes[0].options[0], steps, ...opt };
-  return p;
-}
-
-const bears = card(4, "Bears");
-const state = (id: number) => fixture.nodes.find((n) => n.id === id)!.state; // fixture.ts's `node` is a builder
-
-// root_start UPKEEP; root_steps: DRAW (draws Elk), MAIN1 (phase only). Node 0 (MAIN1, pass or activate) passes to the
-// end node 1 with steps MAIN2 (your life 19) and END_OF_TURN (life 18).
-const elk = card(7, "Elk");
-const stepsPuzzle: Puzzle = puzzle(
-  [
-    node(0, "priority", view({ phase: "MAIN1", expert: { hand: [elk] } }), [[0, { action: "pass" }, 1], [1, { action: "activate", card: 7, ability: "x" }, 1]]),
-    node(1, "end", view({ phase: "END_OF_TURN", expert: { life: 18, hand: [elk] } })),
-  ],
-  {
-    root_start: view({ phase: "UPKEEP" }),
-    root_steps: [step("phase", { phase: "DRAW", expert: { hand: [elk] } }, { phase: "DRAW" }), step("phase", { phase: "MAIN1" }, { phase: "MAIN1" })],
-  },
-);
-stepsPuzzle.nodes[0].options[0].steps = [step("phase", { phase: "MAIN2", expert: { life: 19 } }, { phase: "MAIN2" }), step("phase", { phase: "END_OF_TURN", expert: { life: 18 } }, { phase: "END_OF_TURN" })];
-
-// A pass that resolves Bears.
-const castPuzzle = edge(
-  view({ stack: [item("Bears")] }),
-  [step("resolve", { stack: [], expert: { battlefield: [bears] } }, { card: 4 })],
-  view({ expert: { battlefield: [bears] } }),
-);
-
-const lf = (phase: string, kind?: RunStep["kind"], extra: Partial<LineFrame> = {}): LineFrame => ({
-  view: view({ phase }),
-  edge: 0,
-  final: false,
-  ...(kind && { step: step(kind, {}) }),
-  pause: "step",
-  caption: [],
-  said: [],
-  ...extra,
-});
-
-// Forge announces a spell, takes its targets and costs, then stacks it: the nodes between have an empty stack and no
-// board of their own. Node 0 casts Shock at the Wolf (targets node 1, cost node 2); node 3, the stacked spell, is a lone pass.
-const wolf = card(20, "Wolf");
-const shock = card(3, "Shock", { power: 0, toughness: 0 });
-const castShock = () => {
-  const p = puzzle([
-    node(0, "priority", view({ expert: { hand: [shock] }, opponent: { battlefield: [wolf] } }), [[0, { action: "cast", card: 3 }, 1], [1, { action: "pass" }, 5]]),
-    node(1, "targets", view({ opponent: { battlefield: [wolf] } }), [[0, { targets: [20] }, 2]]),
-    node(2, "cost", view({ opponent: { battlefield: [wolf] } }), [[0, { action: "pay" }, 3]]),
-    node(3, "priority", view({ stack: [item("Shock", [20])], opponent: { battlefield: [wolf] } }), [[0, { action: "pass" }, 4]]),
-    node(4, "end", view({ opponent: { graveyard: [wolf] } })),
-    node(5, "end", view()),
-  ]);
-  p.nodes[2].options[0].steps = [step("cast", { stack: [item("Shock", [20])] }, { player: "expert", card: 3 })];
-  p.nodes[3].options[0].steps = [step("resolve", { stack: [] }, { card: 3 }), step("deaths", { opponent: { battlefield: [], graveyard: [wolf] } })];
-  return p;
-};
-
-describe("lineFrames", () => {
-  it("gives each decision node its own frame, at the position decided there, and each run its decision", () => {
-    const fs = lineFrames(fixture, fixture.expert_path);
-    expect(fs.map((f) => f.at)).toEqual([0, 1, 5, 9, 10, undefined]); // positions 2 and 7 are targets nodes: no frame
-    expect(fs.map((f) => f.decision)).toEqual([undefined, 0, 1, 5, 9, 10]);
-    expect(fs.at(-1)!.view).toBe(state(20));
-    expect(fs.map((f) => f.pause)).toEqual(Array(6).fill("stop"));
-  });
-
-  it("plays the steps before each decision board, pausing as play does, and holds in watched runs", () => {
-    const fs = lineFrames(stepsPuzzle, [0]);
-    expect(fs.map((f) => f.view.phase)).toEqual(["UPKEEP", "DRAW", "MAIN1", "MAIN2", "END_OF_TURN", "END_OF_TURN"]);
-    expect(fs.map((f) => f.at)).toEqual([undefined, undefined, 0, undefined, undefined, undefined]);
-    expect(fs.map((f) => f.pause)).toEqual(["step", "step", "stop", "hold", "step", "stop"]);
-  });
-
-  it("captions each frame with the log lines new at it, and all of them together are the whole log", () => {
-    const fs = lineFrames(castPuzzle, [0]);
-    expect(fs.flatMap((f) => f.caption)).toEqual(logLines(castPuzzle, [0]).filter((l) => !l.heading).map((l) => l.text));
-    expect(fs.find((f) => f.step?.kind === "resolve")!.caption).toContain("Bears resolves");
-  });
-
-  const cast = [0, 0, 0, 0];
-
-  it("gives a spell's target and cost nodes no frame: the cast frame answers them, and always stops", () => {
-    const fs = lineFrames(castShock(), cast);
-    expect(fs.map((f) => f.step?.kind)).toEqual([undefined, "cast", "deaths", undefined]);
-    expect(fs.map((f) => f.at)).toEqual([0, 2, undefined, undefined]);
-    expect(fs.map((f) => f.pause)).toEqual(["stop", "stop", "step", "stop"]);
-    expect(fs.map((f) => f.decision)).toEqual([undefined, 0, 0, 0]);
-    expect([1, 2].map((n) => frameOf(fs, n))).toEqual([1, 1]);
-  });
-
-  it("keeps a targets node whose stack isn't empty as a board of its own", () => {
-    const p = castShock();
-    p.nodes[1].state = view({ stack: [item("Shock")] });
-    expect(lineFrames(p, cast).map((f) => f.at)).toEqual([0, 1, 2, undefined, undefined]);
-  });
-
-  it("answers a trigger's target with the trigger's frame, which holds the cast it absorbed", () => {
-    const p = castShock();
-    p.nodes[2].options[0].steps = [step("cast", { stack: [item("Shock")] }, { player: "expert", card: 3 }), step("trigger", { stack: [item("Wolf")] }, { fired: { player: "expert", card: "Shock" } })];
-    const fs = lineFrames(p, cast);
-    expect(fs[1].step?.kind).toBe("trigger");
-    expect(fs[1].merged?.map((m) => m.kind)).toEqual(["cast"]);
-    expect([fs[1].at, fs[1].pause]).toEqual([2, "stop"]);
-  });
-});
-
-describe("inStep", () => {
-  it("pairs the lines by step: a combat only you had waits on the expert's board, and both meet at main 2", () => {
-    const you = [lf("MAIN1"), lf("MAIN1"), lf("BEGIN_COMBAT", "phase"), lf("DECLARE_ATTACKERS", "attackers"), lf("DECLARE_BLOCKERS", "blockers"), lf("COMBAT_DAMAGE", "damage"), lf("MAIN2", "phase"), lf("MAIN2")];
-    const expert = [lf("MAIN1"), lf("MAIN1"), lf("MAIN1"), lf("MAIN2", "phase"), lf("END_OF_TURN", "phase")];
-    const out = inStep(you, expert);
-    expect(out.map((x) => [x.you, x.expert])).toEqual([[0, 0], [1, 1], [1, 2], [2, 2], [3, 2], [4, 2], [5, 2], [6, 3], [7, 3], [7, 4]]);
-    expect(out.map((x) => x.end)).toEqual([false, false, true, true, true, true, true, false, true, true]);
-    expect(rankStep(out[4].rank)).toBe(phaseStep("DECLARE_ATTACKERS"));
-  });
-
-  it("moves a line's stop before a boundary to the end of the group, where both wait", () => {
-    const you = [lf("MAIN1"), lf("MAIN1", undefined, { pause: "stop" }), lf("MAIN2", "phase")];
-    const expert = [lf("MAIN1"), lf("MAIN1"), lf("MAIN1"), lf("MAIN2", "phase")];
-    expect(inStep(you, expert).map((x) => x.pause)).toEqual(["step", "step", "stop", "stop"]);
-  });
-
-  it("stops at a decision board mid-group", () => {
-    const you = [lf("MAIN1"), lf("MAIN1", undefined, { at: 3, pause: "stop" }), lf("MAIN1"), lf("MAIN2", "phase"), lf("MAIN2")];
-    const expert = [lf("MAIN1"), lf("MAIN1"), lf("MAIN1"), lf("MAIN2", "phase"), lf("MAIN2")];
-    expect(inStep(you, expert).map((x) => x.pause)).toEqual(["step", "stop", "step", "step", "stop"]);
-  });
-
-  // Frames of one step group, MAIN1 throughout: `d` is the decision whose run the frame plays.
-  const run = (d: number | undefined, ...extra: Partial<LineFrame>[]) => extra.map((e) => lf("MAIN1", undefined, { decision: d, ...e }));
-
-  it("pairs run by run: cast with cast, resolve with resolve, and the shorter run holds while the other plays on", () => {
-    const you = [...run(undefined, { at: 0, pause: "stop" }), ...run(0, {}, {}, { at: 1, pause: "stop" })];
-    const expert = [...run(undefined, { at: 0, pause: "stop" }), ...run(0, {}, { at: 1, pause: "stop" }), ...run(1, {}, { at: 2, pause: "stop" })];
-    const out = inStep(you, expert);
-    expect(out.map((x) => [x.you, x.expert])).toEqual([[0, 0], [1, 1], [2, 2], [3, 2], [3, 3], [3, 4]]);
-    expect(out.map((x) => x.pause)).toEqual(["stop", "step", "stop", "stop", "step", "stop"]);
-  });
-
-  it("doesn't stop every later rank for a line that finished early", () => {
-    const you = [lf("MAIN1"), lf("MAIN1", undefined, { pause: "stop" })]; // locked in: its last frame stops
-    const expert = [lf("MAIN1"), lf("MAIN1"), lf("BEGIN_COMBAT", "phase"), lf("MAIN2", "phase"), lf("MAIN2")];
-    expect(inStep(you, expert).map((x) => x.pause)).toEqual(["step", "stop", "step", "step", "stop"]);
-  });
-});
-
 // Node 0 (MAIN1, Bears in hand) casts Bears (steps: cast, resolve) or passes. The cast leads to a pass-only node, then the
 // end. Both lines then pass through MAIN2 and END_OF_TURN steps that each take 1 of the opponent's life, so each keeps its frame.
 const grizzly = card(4, "Grizzly Bears");
@@ -493,28 +341,6 @@ describe("the part of a beat with no row", () => {
   });
 });
 
-// Final review fixes. A trigger that draws, then stops for a discard; the discard's two choices end in the same turn.
-const swamp = card(5, "Swamp", { power: 0, toughness: 0 });
-const pup = card(6, "Wolf");
-function discarding(same = false, owner: "expert" | "opponent" = "expert") {
-  const p = puzzle(
-    [
-      node(0, "priority", view({ expert: { library_count: 31, hand: [pup] } }), [[0, { action: "pass" }, 1]]),
-      node(1, "discard", view({ stack: [item("Instructor", [], owner)], expert: { hand: [swamp, pup] } }), [[0, { cards: [6] }, 2], [1, { cards: [5] }, 3]]),
-      node(2, "end", view({ expert: { hand: [swamp], graveyard: [pup] } })),
-      node(3, "end", view({ expert: { hand: [pup], graveyard: [swamp] } })),
-    ],
-    { expert_path: [0, 0] },
-  );
-  p.nodes[0].options[0].steps = [step("trigger", { stack: [item("Instructor", [], owner)] }, { card: 9, fired: { player: owner, card: "Instructor" } })];
-  // `same`: a step both choices share runs first, so the decision's first run frame is the same on both lines.
-  const [a, b] = [{ expert: { hand: [swamp], graveyard: [pup] } }, { expert: { hand: [pup], graveyard: [swamp] } }];
-  const lead = same ? [step("phase", { stack: [] }, { phase: "MAIN1" })] : [];
-  p.nodes[1].options[0].steps = [...lead, step("resolve", { stack: [], ...a }, { card: 9, trigger: true })];
-  p.nodes[1].options[1].steps = [...lead, step("resolve", { stack: [], ...b }, { card: 9, trigger: true })];
-  return p;
-}
-
 describe("final fixes: captions", () => {
   it("a frame after a choice made mid-resolution captions the choice, not the lines the decision board showed", () => {
     const fs = lineFrames(discarding(), [0, 0]);
@@ -592,32 +418,6 @@ describe("final fixes: notes", () => {
       const shown = [...x.you[b.you].caption, ...b.captions.you];
       for (const l of x.expert[b.expert].caption) expect(shown).toContain(l);
     }
-  });
-});
-
-describe("final fixes: casting", () => {
-  it("answers a trigger's target chosen over another item on the stack, as it does over an empty one", () => {
-    const p = castShock();
-    for (const n of p.nodes.slice(0, 3)) n.state.stack = [item("Other")];
-    p.nodes[3].state.stack = [item("Other"), item("Shock", [20])];
-    expect(lineFrames(p, [0, 0, 0, 0]).map((f) => f.at)).toEqual([0, 2, undefined, undefined]);
-  });
-});
-
-// Amendment 12: what each side did, in the seatless past tense, as the table's chips and the graph's hover read it.
-describe("seatless", () => {
-  it("turns a leading You <verb> into what the side did, and leaves everything else alone", () => {
-    const said = ["You drew Elk", "You discarded Elk", "You milled Elk", "You cast Shock on Wolf", "You activate Axe's ability", "You play Island", "Your Axe attacks", "The opponent's Wolf died", "You: 20 → 18", "Life: 20 → 18"].map(seatless);
-    expect(said).toEqual(["Drew Elk", "Discarded Elk", "Milled Elk", "Cast Shock on Wolf", "Activated Axe's ability", "Played Island", "Your Axe attacks", "The opponent's Wolf died", "You: 20 → 18", "Life: 20 → 18"]);
-  });
-});
-
-describe("a frame's seatless lines", () => {
-  it("say the same lines as the caption with the player's cards plain and the leading You in the past tense", () => {
-    const fs = lineFrames(discarding(), [0, 0]);
-    expect(fs.map((f) => f.said.length)).toEqual(fs.map((f) => f.caption.length));
-    expect(fs.flatMap((f) => f.said)).toEqual(expect.arrayContaining(["Drew Swamp", "Instructor's trigger", "Instructor's trigger resolves", "Discarded Wolf"]));
-    expect(fs.flatMap((f) => f.caption)).toContain("You discarded Wolf"); // the play page's wording is untouched
   });
 });
 
