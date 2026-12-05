@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable, stackHost, walkersAt } from "../lib/interact";
-  import { autoPay, payable, payPreview, poolSymbol, spends, tappable } from "../lib/mana";
-  import { attachedTo, BACKS, byId, EDGE, fitOf, layout, spans, wholeOf } from "../lib/fit";
+  import { autoPay, payable, payPreview, spends, tappable } from "../lib/mana";
+  import { attachedTo, byId, fitOf, layout, spans, wholeOf } from "../lib/fit";
   import { glide, settle, slide, snap, type Snap } from "../lib/motion";
   import { boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
   import type { Option, View, ViewCard } from "../lib/puzzle";
@@ -12,7 +12,10 @@
   import Card from "./Card.svelte";
   import ChoicePanel from "./ChoicePanel.svelte";
   import Controls from "./Controls.svelte";
+  import Edge from "./Edge.svelte";
+  import Hand from "./Hand.svelte";
   import Lands, { type Extra } from "./Lands.svelte";
+  import Log from "./Log.svelte";
   import Piles from "./Piles.svelte";
   import Stack from "./Stack.svelte";
 
@@ -264,7 +267,6 @@
     move = null;
     slide(el, m.from, ms());
   }
-  const step = $derived(phaseStep(view.phase));
 
   // Mid-run the node's prompts would sit over an older board, so none of them show.
   const pass = $derived(busy ? undefined : passOption(node));
@@ -428,7 +430,6 @@
   ]);
 
   const lays = $derived({ expert: layout(puzzle, view.expert, view, pool), opponent: layout(puzzle, view.opponent, view, pool) });
-  const dropText = (n: number) => (n ? `${n} land${n > 1 ? "s" : ""} played` : "No land played");
 
   const fights = $derived(spans(view, pool));
   const whole = $derived(wholeOf(puzzle));
@@ -487,61 +488,9 @@
 
 {#snippet place(seat: Seat, c: ViewCard)}{@render host(seat, c)}{/snippet}
 
-{#snippet emblem(seat: Seat)}
-  {@const p = view[seat]}
-  {@const label = `${seat === "expert" ? "Your" : "The opponent's"} life: ${p.life}`}
-  {#if board && sel.has(seat)}
-    <button type="button" class="life tgt" class:selected={selected.includes(seat)} aria-label={label} onclick={() => choosePick([seat])}>
-      <span class="disc"></span><span class="num">{p.life}</span>
-    </button>
-  {:else}
-    <div class="life" class:dim={board} role="img" aria-label={label}><span class="disc"></span><span class="num">{p.life}</span></div>
-  {/if}
-{/snippet}
-
-<!-- The life emblem's column at the centre of each side's edge, in the back row between the lands and the other
-     permanents. The column's size is fixed by `fit` (--edge, --edge-h) and each slot in it has a fixed size, so nothing
-     that comes or goes here moves a card. The opponent's hand hangs from the table's top edge behind their emblem, as in
-     Arena; it is inert (hit-tested as pointer-events: none), so it never takes a click meant for the emblem. Your facts,
-     ladder and pool slot sit in the band below your back row's cards, beside your emblem. -->
+<!-- The emblem's column, which Lands draws at the centre of each back row. -->
 {#snippet edge(seat: Seat)}
-  {@const p = view[seat]}
-  {@const facts = [`${p.hand.length} in hand`, ...(seat === view.active ? [dropText(p.lands_played)] : [])]}
-  <div class="edge" style:--edge={EDGE} style:--edge-h={fit.edges[seat]} style:--backs={BACKS}>
-    {#if seat === "opponent"}
-      <div class="backs" data-zone="opponent-hand" inert style:--count={p.hand.length}>
-        {#each p.hand as c, i (c.id)}
-          <div class="fan" style:--o={i - (p.hand.length - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
-        {/each}
-      </div>
-      {@render emblem(seat)}
-      <div class="facts">{#each facts as f}<span class="who">{f}</span>{/each}</div>
-      {@render pills(seat)}
-    {:else}
-      {@render pills(seat)}
-      {@render emblem(seat)}
-      <div class="status">
-        <div class="facts">{#each facts as f}<span class="who">{f}</span>{/each}</div>
-        <ol class="phases ladder" aria-label="Steps of the turn">
-          {#each STEPS as s, i}<li class:now={i === step} class:done={i < step} title={s.bar}><span>{s.bar}</span></li>{/each}
-        </ol>
-      </div>
-      <!-- One slot for both: the notice explains lands that came untapped, so tapping one again retires it. -->
-      <div class="slot">
-        <div class="pool" aria-label="Mana pool">{#each pool as id}<span>{poolSymbol(puzzle, find(view, id)!.card)}</span>{/each}</div>
-        <span class="note text-note alert">{pool.length ? "" : note}</span>
-      </div>
-    {/if}
-  </div>
-{/snippet}
-
-{#snippet pills(seat: Seat)}
-  {@const p = view[seat]}
-  {#if p.pool.length}<span class="pill mana">Mana: {p.pool.join(" ")}</span>{/if}
-  {#each p.command as effect (effect.id)}
-    {@const text = effect.text.filter(Boolean).join(" ")}
-    <span class="pill" title={text}>{text}</span>
-  {/each}
+  <Edge {seat} {view} {puzzle} height={fit.edges[seat]} {pool} {note} target={board && sel.has(seat)} chosen={selected.includes(seat)} dim={board} onchoose={() => choosePick([seat])} {card} />
 {/snippet}
 
 {#snippet side(seat: Seat)}
@@ -566,19 +515,7 @@
         {#each lay.front as c (c.id)}{@render place(seat, c)}{/each}
       {/if}
     </div>
-    {#if seat === "expert"}
-      {@const n = p.hand.length + beside.length}
-      <div class="bottom">
-        <div class="hand" data-zone="expert-hand" style:--count={n}>
-          {#each p.hand as c, i (c.id)}
-            <div class="fan" style:--o={i - (n - 1) / 2}>{@render card(seat, c, { hand: true })}</div>
-          {/each}
-          {#each beside as { c, tag, via }, i (c.id)}
-            <div class="fan apart" style:--o={p.hand.length + i - (n - 1) / 2}>{@render card(seat, c, { hand: true, tag, via })}</div>
-          {/each}
-        </div>
-      </div>
-    {/if}
+    {#if seat === "expert"}<Hand cards={p.hand} {beside} {card} />{/if}
   </section>
 {/snippet}
 
@@ -656,17 +593,7 @@
   </div>
 
   {#if !show}
-  <section class="log panel" aria-label="What happened">
-    <h2 class="h-display board soft">What happened</h2>
-    {#if log.length}
-      <ol>{#each log as line, i}
-          <!-- An explicit number: the headings are list items too, and would otherwise take one. -->
-          <li class:heading={line.heading} value={log.slice(0, i + 1).filter((l) => !l.heading).length}>{line.text}</li>
-        {/each}</ol>
-    {:else}
-      <p class="none text-note">Nothing yet. Your plays show up here.</p>
-    {/if}
-  </section>
+  <Log {log} />
   {/if}
 </div>
 
@@ -807,224 +734,6 @@
   .expert.side {
     flex: 1 1 calc(var(--w) * var(--rows-you) + var(--hand-row));
   }
-  /* The hand runs off the table's bottom edge, as in Arena: .bottom reaches over the table's --space-2 padding to that edge
-     and clips what hangs below it, but nothing above, so a hovered card rises clear. */
-  .expert .bottom {
-    order: 3;
-    height: calc(var(--hand-row) + var(--space-2));
-    margin-bottom: calc(-1 * var(--space-2));
-    box-sizing: border-box;
-    clip-path: inset(-100vh -100vw 0 -100vw);
-  }
-
-  /* The emblem's column: fixed in card widths by `fit`, with everything in it in em of a font 0.12 card widths tall,
-     so its contents scale with the cards and always fit the space `fit` counted. Each slot has a fixed size. */
-  .edge {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.3em;
-    width: calc(var(--w) * var(--edge));
-    height: calc(var(--w) * var(--edge-h));
-    font-size: calc(var(--w) * 0.12);
-    line-height: 1.2;
-    text-align: center;
-  }
-  /* Your emblem at the column's bottom, so its badge rests on the hand row's top edge; pills above it. */
-  .expert .edge {
-    justify-content: flex-end;
-  }
-  .facts {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    height: 2.4em;
-  }
-  /* The band under your back row's cards (BAND in lib/fit.ts, 2.5em): the facts and ladder end 0.6em left of the emblem
-     (8.4em across) and the pool slot starts 0.6em right of it, out of the column's flow and fixed in size, so the pool
-     or the notice appearing moves nothing. BAND_W in lib/fit.ts is twice the left group's reach. */
-  .status,
-  .slot {
-    position: absolute;
-    bottom: 0;
-    height: 2.5em;
-  }
-  .status {
-    right: calc(50% + 4.8em);
-    display: flex;
-    align-items: flex-end;
-    gap: 0.8em;
-  }
-  .status .facts {
-    align-items: flex-end;
-    width: 8em;
-  }
-  .who {
-    color: var(--board-who);
-    font-size: 0.95em;
-    white-space: nowrap;
-  }
-  .mana {
-    color: var(--board-mana);
-  }
-  .edge .pill {
-    display: -webkit-box;
-    flex: none;
-    max-width: 100%;
-    padding: 0.15em 0.5em;
-    border-radius: 0.8em;
-    font-size: 0.85em;
-    white-space: normal;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-  }
-  /* A hovered hand card lifts over the slot and the emblem, as in Arena, so its name and cost stay readable. */
-  .slot {
-    left: calc(50% + 4.8em);
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    width: 9em;
-    text-align: left;
-  }
-  .pool {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 0.5em;
-    color: var(--board-mana);
-    font-weight: 700;
-  }
-  /* The opponent's hand: a fan of backs 0.7 card widths wide hanging from the table's top edge, only their lower
-     BACKS showing. Within the column's width, overlapping as they must, so the fan never covers a land's name. It
-     tilts and drops the other way from your hand's fan, since it hangs from the top. */
-  .backs {
-    --w: calc(var(--wfield) * 0.7);
-    flex: none;
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    width: 100%;
-    height: calc(var(--wfield) * var(--backs));
-    overflow: clip;
-  }
-  .backs .fan {
-    rotate: calc(var(--o) * -2deg);
-    translate: 0 calc(var(--o) * var(--o) * -1px);
-  }
-  .backs .fan + .fan {
-    margin-left: min(0.25em, calc((100% - var(--count) * var(--w)) / (var(--count) - 1)));
-  }
-
-  /* A round emblem in a gold rim, CSS only, with the life total on a dark badge across its lower edge. Its font is
-     1.5 of the column's, so it is 8.4em of the column (about 1 card width) across. */
-  .life {
-    --seat: var(--board-seat-you);
-    position: relative;
-    flex: none;
-    width: 5.6em;
-    height: 5.4em;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font-size: 1.5em;
-  }
-  /* Pulled up over the backs (OPP_EDGE in lib/fit.ts counts the overlap) and painted above them. */
-  .opponent .life {
-    --seat: var(--board-seat-opp);
-    z-index: 1;
-    margin-top: -2em;
-  }
-  button.life {
-    cursor: pointer;
-  }
-  .disc {
-    position: absolute;
-    left: 50%;
-    top: 0;
-    width: 4.6em;
-    height: 4.6em;
-    translate: -50% 0;
-    border-radius: 50%;
-    background:
-      radial-gradient(circle at 50% 36%, var(--board-disc-shine) 0, transparent 34%),
-      repeating-conic-gradient(var(--board-disc-rays) 0 6deg, transparent 6deg 12deg),
-      radial-gradient(circle at 50% 50%, var(--seat) 0%, var(--board-disc-edge) 74%);
-    box-shadow:
-      0 0 0 2px var(--board-emblem-dark),
-      0 0 0 4px var(--board-highlight),
-      0 0 0 5px var(--board-emblem-halo),
-      inset 0 0 0 5px var(--board-well),
-      inset 0 0 0 6px color-mix(in srgb, var(--board-highlight) 33.33%, transparent),
-      0 8px 20px var(--shadow);
-    transition: box-shadow 0.2s, filter 0.2s;
-  }
-  .num {
-    position: absolute;
-    left: 50%;
-    bottom: 0;
-    min-width: 1.85em;
-    padding: 0.03em 0.4em 0;
-    translate: -50% 0;
-    border: 0.06em solid var(--board-badge-rim);
-    border-radius: 99px;
-    background: var(--board-badge-fill);
-    box-shadow: 0 3px 10px var(--shadow);
-    color: var(--board-badge-ink);
-    font: 700 2em/1.15 var(--display);
-    text-align: center;
-  }
-  .life.tgt .disc {
-    box-shadow: 0 0 0 2px var(--board-tgt-dark), 0 0 0 4px var(--glow), 0 0 26px 4px var(--glow), inset 0 0 0 5px var(--board-well);
-  }
-  .life.selected .disc {
-    box-shadow: 0 0 0 2px var(--board-atk-dark), 0 0 0 4px var(--atk), 0 0 26px 4px var(--atk), inset 0 0 0 5px var(--board-well);
-  }
-  .life.dim {
-    filter: brightness(0.5);
-  }
-
-  /* The steps of the turn as a small ladder by your emblem: a diamond each, the current one lit and named above. */
-  .phases {
-    position: relative;
-    flex: none;
-    display: flex;
-    align-items: flex-end;
-    gap: 0.35em;
-    height: 2.1em;
-    margin: 0;
-    padding: 0 0 0.1em;
-    list-style: none;
-  }
-  .phases li::before {
-    content: "";
-    display: block;
-    width: 0.5em;
-    height: 0.5em;
-    rotate: 45deg;
-  }
-  .phases li span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .phases .now span {
-    top: 0;
-    left: 50%;
-    width: auto;
-    height: auto;
-    translate: -50% 0;
-    clip-path: none;
-    padding: 0.05em 0.7em 0;
-    white-space: nowrap;
-  }
-
   /* The rows: cards hang from each side's outer edge and step toward the centre line. */
   .back,
   .front {
@@ -1158,43 +867,6 @@
     rotate: 180deg;
   }
 
-  /* Your hand along the bottom, alone in its row (your piles are in the rail), so it centres on `.main` and so on your
-     emblem. */
-  .bottom {
-    display: flex;
-    justify-content: center;
-    padding-top: var(--space-1);
-  }
-  /* The hand keeps one card size whatever it holds, so it never resizes as it empties or the board splits (the Reveal's
-     half-width boards). What doesn't fit overlaps by a negative margin, as Arena fans a big hand and the opponent's backs
-     do: each card's left strip (its name) still shows and a hovered card rises whole. --m is that margin, 8px at most (--space-2); the
-     row is --width because 100% would be circular on this shrink-to-fit item, and --count includes the cards set apart. */
-  .expert .hand {
-    --w: var(--hand);
-    --m: min(8px, calc((var(--width) - var(--space-3) - var(--count) * var(--hand)) / (var(--count) - 1)));
-    display: flex;
-    justify-content: center;
-    padding: var(--space-2) 0 0;
-  }
-  .hand .fan + .fan {
-    margin-left: var(--m);
-  }
-  /* The fan: each card tilts by its distance from the middle and drops a little at the ends. */
-  .fan {
-    rotate: calc(var(--o) * 2deg);
-    translate: 0 calc(var(--o) * var(--o) * 1px);
-    transition: translate 0.2s;
-  }
-  /* Set slightly apart, so a card from another zone never reads as one in hand. */
-  .hand .fan + .apart {
-    margin-left: calc(var(--m) + var(--space-3));
-  }
-  /* A hovered hand card rises until all of it shows. */
-  .hand .fan:hover {
-    z-index: 5;
-    translate: 0 calc(var(--hand) * 680 / 488 * -0.38 - var(--space-2));
-  }
-
   /* The strip holds a one-line hint (28.2px) between --space-1 paddings, but the hint is empty at priority, at the end and mid-run.
      Without the reserved height the two halves would jump 28px whenever an attackers or choice prompt appeared. */
   .centre {
@@ -1326,31 +998,6 @@
   }
   .menu.above {
     translate: -50% calc(-100% - 6px);
-  }
-
-  .log {
-    max-height: 80vh;
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--text-log);
-    overflow-y: auto;
-  }
-  .log h2 {
-    margin: 0 0 var(--space-1);
-  }
-  .log ol {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    margin: 0;
-    padding-left: var(--space-4);
-  }
-  /* A phase line starts a turn step's run of events, so it reads as a heading, not an event. */
-  .log li.heading {
-    margin-top: var(--space-1);
-    color: var(--heading);
-    font-weight: 700;
-    list-style: none;
-    margin-left: calc(-1 * var(--space-4));
   }
 
   /* Upright and whole in the rail's middle, between the piles, as large as that space allows: beside the board, so it

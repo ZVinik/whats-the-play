@@ -107,7 +107,7 @@ describe("design tokens", () => {
   const GAME_OBJECTS = [
     "Card.svelte:face", // a card is a button, styled as a card
     "Piles.svelte:pile", // a zone's pile, styled as the card on top of it
-    "Board.svelte:life", // the life emblem when it is a target
+    "Edge.svelte:life", // the life emblem when it is a target
     "Board.svelte:aim-pick", // one half of the attack target chip, a segmented pill under its attacker
   ];
   const PIECES = ["btn", "btn-go", "popover-item"];
@@ -132,7 +132,7 @@ describe("design tokens", () => {
       return text.slice(text.indexOf("<style>"));
     };
     const script = files.find(([path]) => path.endsWith("/Reveal.svelte"))![1].split("</script>")[0];
-    for (const name of ["/Board.svelte", "/Piles.svelte", "/Stack.svelte", "/Reveal.svelte"])
+    for (const name of ["/Board.svelte", "/Piles.svelte", "/Stack.svelte", "/Edge.svelte", "/Hand.svelte", "/Log.svelte", "/Reveal.svelte"])
       for (const lit of ["18rem", "14rem", "9.5rem", "8.5rem", "4.6rem", "2.5rem", "20.25rem", "clamp(3.5rem", "clamp(3.1rem", "clamp(2.4rem"])
         expect(styles(name), `${name} has ${lit}`).not.toContain(lit);
     for (const lit of ["18 * REM", "14 * REM", "4.6 * REM", "3.1 * REM", "2.4 * REM"]) expect(script).not.toContain(lit);
@@ -144,7 +144,7 @@ describe("design tokens", () => {
       const text = files.find(([path]) => path.endsWith(name))![1];
       return text.slice(text.indexOf("<style>"));
     };
-    for (const name of ["/Board.svelte", "/Piles.svelte", "/Stack.svelte", "/Reveal.svelte"]) {
+    for (const name of ["/Board.svelte", "/Piles.svelte", "/Stack.svelte", "/Edge.svelte", "/Hand.svelte", "/Log.svelte", "/Reveal.svelte"]) {
       const lines = styles(name).split("\n").filter((l) => l.includes("100vh") && !l.includes("clip-path"));
       expect(lines.map((l) => l.trim()), name).toEqual(name === "/Board.svelte" ? [expect.stringMatching(/^--room: min\(100vh - var\(--topbar\), var\(--board-max-h\)\);/)] : []);
     }
