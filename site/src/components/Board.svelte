@@ -13,6 +13,8 @@
   import ChoicePanel from "./ChoicePanel.svelte";
   import Controls from "./Controls.svelte";
   import Lands, { type Extra } from "./Lands.svelte";
+  import Piles from "./Piles.svelte";
+  import Stack from "./Stack.svelte";
 
   // `children` is the page title: App passes it in so the top bar is one row.
   // `speed` is the session's pace, held by App so it outlives a puzzle.
@@ -272,6 +274,8 @@
   // A choice the board can show is answered by clicking cards and life circles; any other keeps the panel's list.
   const board = $derived(!busy && boardChoice(node));
   const sel = $derived(board ? selectable(puzzle, node) : new Set<Picked>());
+  // Which cards a pile glows for: undefined while the board is not the node's own.
+  const holds = $derived(busy ? undefined : (c: ViewCard) => (board ? sel.has(c.id) : cardOptions(puzzle, node, c.id).length > 0));
   const matches = $derived(board ? choiceOptions(puzzle, node, selected) : []);
   const items = $derived.by(() => {
     if (busy || ["priority", "attackers", "end", "payment"].includes(node.kind)) return [];
@@ -400,7 +404,6 @@
     onpreview?.(hovered?.src ?? null);
   }
 
-  const toggle = (key: string) => (open = open.includes(key) ? open.filter((k) => k !== key) : [key]);
   // A card of yours castable from exile, the graveyard or the library (an adventure, flashback, impulse draw, plot, escape, the
   // top of the library) also sits at the hand's right end, tagged by where it is. Read from the graph's options, not from
   // keywords; a graveyard activation is no cast, so it keeps only its pile's glow. The pile keeps the card too.
@@ -423,8 +426,6 @@
     ),
     ...spells,
   ]);
-  const exileTag = (c: ViewCard) =>
-    c.on_adventure ? "on an adventure" : c.until_leaves != null ? `until ${cardName(view, c.until_leaves)} leaves` : undefined;
 
   const lays = $derived({ expert: layout(puzzle, view.expert, view, pool), opponent: layout(puzzle, view.opponent, view, pool) });
   const dropText = (n: number) => (n ? `${n} land${n > 1 ? "s" : ""} played` : "No land played");
@@ -581,72 +582,6 @@
   </section>
 {/snippet}
 
-{#snippet list(seat: Seat, zone: "graveyard" | "exile", key: string)}
-  {@const p = view[seat]}
-  {@const who = seat === "expert" ? "Your" : "The opponent's"}
-    <div class="zone-list popover">
-      <div class="zone-head">
-        <strong>{who} {zone}</strong>
-        <button type="button" class="btn small" onclick={() => toggle(key)}>Close</button>
-      </div>
-      <div class="zone-cards">
-        {#each p[zone] as c (c.id)}{@render card(seat, c, { tag: zone === "exile" ? exileTag(c) : undefined })}{:else}<span class="none text-note">Empty</span>{/each}
-      </div>
-    </div>
-{/snippet}
-
-<!-- A split board's piles as buttons in its lane, with each pile's data-zone, so a draw or a death still glides to it
-     (data-count: to its centre, without scaling). A library has no list to open, so its button is disabled. -->
-{#snippet counts(seat: Seat)}
-  {@const p = view[seat]}
-  <div class="counts" data-seat={seat}>
-    {#each ["library", "graveyard", "exile"] as const as zone}
-      {@const key = `${seat}-${zone}`}
-      <button type="button" class="count btn" class:diff={differs.includes(key)} data-zone={key} data-count disabled={zone === "library"} aria-label="{seat === "expert" ? "Your" : "The opponent's"} {zone}: {zone === "library" ? p.library_count : p[zone].length}" aria-expanded={zone === "library" ? undefined : open.includes(key)} onclick={() => toggle(key)}>
-        <span>{zone === "library" ? "Library" : zone === "exile" ? "Exile" : "Graveyard"}</span> <span class="n">{zone === "library" ? p.library_count : p[zone].length}</span>
-      </button>
-    {/each}
-    {#each ["graveyard", "exile"] as const as zone}
-      {#if open.includes(`${seat}-${zone}`)}{@render list(seat, zone, `${seat}-${zone}`)}{/if}
-    {/each}
-  </div>
-{/snippet}
-
-{#snippet zones(seat: Seat)}
-  {@const p = view[seat]}
-  {@const who = seat === "expert" ? "Your" : "The opponent's"}
-  <div class="zones {seat}" inert={!!run}>
-    <div class="zone">
-      <div class="library" data-zone="{seat}-library"><img src={CARD_BACK} alt="" /><span>{p.library_count}</span></div>
-      <span class="label">Library</span>
-    </div>
-    {#each ["graveyard", "exile"] as const as zone}
-      {@const top = p[zone].at(-1)}
-      {@const key = `${seat}-${zone}`}
-      {@const holds = !busy && p[zone].some((c) => (board ? sel.has(c.id) : cardOptions(puzzle, node, c.id).length > 0))}
-      {@const shown = open.includes(key) || (board && holds)}
-      {@const img = top && imageFor(puzzle, top)}
-      <div class="zone">
-        <button
-          type="button"
-          class="pile"
-          data-zone={key}
-          class:empty={!top}
-          class:tgt={holds}
-          aria-label="{who} {zone}"
-          aria-expanded={shown}
-          onclick={() => toggle(key)}
-        >
-          {#if img}<img src={img.src} alt="" />{:else if top?.hidden}<img src={CARD_BACK} alt="" />{:else if top}<span class="name">{top.name}</span>{/if}
-          <span class="n">{p[zone].length}</span>
-        </button>
-        <span class="label">{zone === "exile" ? "Exile" : "Graveyard"}</span>
-      </div>
-      {#if shown}{@render list(seat, zone, key)}{/if}
-    {/each}
-  </div>
-{/snippet}
-
 {#if !show}
 <header class="topbar">
   {@render children?.()}
@@ -672,49 +607,19 @@
       <!-- Present whether or not the stack is empty, so the board's width never depends on it. Arrows reads the first
            .stack-card; the label says what the item targets. -->
       <aside class="lane" aria-label="The stack and piles" inert={!!run}>
-        {@render counts("opponent")}
-        <div class="lane-stack" aria-label="The stack">
-        {#each view.stack as item}
-          {@const img = imageFor(puzzle, { id: -1, name: item.name }, stackHost(puzzle, view, item.name))}
-          {@const label = item.targets.length ? `→ ${item.targets.map((t) => cardName(view, t).replace(/^(your|the opponent's) /, "")).join(", ")}` : ""}
-          {@const kind = stackKind(item)}
-          <div class="lane-item">
-            <div class="stack-card" data-name={item.name}>
-              {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
-            </div>
-            {#if kind}<span class="lane-kind" title={stackName(item)}>{kind.short}</span>{/if}
-            {#if label}<span class="lane-label" title="{stackName(item)}: {label}">{label}</span>{/if}
-          </div>
-        {/each}
-        </div>
-        {@render counts("expert")}
+        <Piles seat="opponent" {view} {puzzle} bind:open {card} compact inert={!!run} {holds} {board} {differs} />
+        <Stack {puzzle} {view} compact />
+        <Piles seat="expert" {view} {puzzle} bind:open {card} compact inert={!!run} {holds} {board} {differs} />
       </aside>
     {:else}
     <aside class="rail">
-      {@render zones("opponent")}
+      <Piles seat="opponent" {view} {puzzle} bind:open {card} compact={false} inert={!!run} {holds} {board} {differs} />
       <!-- The hover preview opens here, between the piles, over the stack while it shows: never over the board. -->
       <div class="middle" inert={!!run}>
         {#if preview && !onpreview}<img class="preview" src={preview.src} alt="" />{/if}
-        {#if view.stack.length}
-          <div class="stack" aria-label="The stack">
-            <div class="stack-cards" style:--n={view.stack.length - 1}>
-              {#each view.stack as item, i}
-                {@const img = imageFor(puzzle, { id: -1, name: item.name }, stackHost(puzzle, view, item.name))}
-                <div class="stack-card" data-name={item.name} style:--d={i}>
-                  {#if img}<img src={img.src} alt="" />{:else}<span class="name">{item.name}</span>{/if}
-                </div>
-              {/each}
-            </div>
-            <ol class="stack-text">
-              {#each view.stack as item}
-                {@const text = `${stackName(item)} (${item.controller === "expert" ? "yours" : "opponent's"})${item.targets.length ? ` targeting ${item.targets.map((t) => cardName(view, t)).join(", ")}` : ""}`}
-                <li title={text}>{text}</li>
-              {/each}
-            </ol>
-          </div>
-        {/if}
+      <Stack {puzzle} {view} compact={false} />
       </div>
-      {@render zones("expert")}
+      <Piles seat="expert" {view} {puzzle} bind:open {card} compact={false} inert={!!run} {holds} {board} {differs} />
       <div class="go">
         {#if !show}
           {#if others.length}
@@ -819,93 +724,12 @@
        over the puzzle, so it still holds still. */
     min-height: 0;
   }
-  .counts {
-    position: relative;
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-  }
-  /* The look is .btn.count; two lines, label over number, is the layout. */
-  .count {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-  }
-  .count .n {
-    font-weight: 700;
-  }
-  /* The list opens leftward over the board, from its seat's end of the lane. */
-  .counts .zone-list {
-    --w: 4.5rem;
-    left: auto;
-    right: calc(100% + 6px);
-    max-width: min(26rem, 60vw);
-  }
-  .counts[data-seat="opponent"] .zone-list {
-    top: 0;
-    bottom: auto;
-  }
-  .counts[data-seat="expert"] .zone-list {
-    top: auto;
-    bottom: 0;
-  }
   /* The row is the board's, not the lane's content: contain: size keeps a deep stack from making the board taller. */
   .lane {
     contain: size;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-  }
-  .lane-stack {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-  /* Centred between the two seats' piles, as play's rail centres the stack. The auto margins (not justify-content) keep a
-     deep stack scrollable from its top. */
-  .lane-stack > :first-child {
-    margin-top: auto;
-  }
-  .lane-stack > :last-child {
-    margin-bottom: auto;
-  }
-  .lane-item {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-0);
-  }
-  .lane .stack-card {
-    position: relative;
-    top: auto;
-    z-index: auto;
-    width: var(--stack-w);
-    height: calc(var(--stack-w) * 680 / 488);
-  }
-  .lane-kind {
-    font-size: var(--text-caption);
-    line-height: 13px;
-    font-weight: 600;
-    text-align: center;
-    max-width: 100%;
-  }
-  .lane-label {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    overflow: hidden;
-    max-width: 100%;
-    font-size: var(--text-caption);
-    line-height: 13px;
-    text-align: center;
-    overflow-wrap: anywhere;
   }
   @media (max-width: 1200px) {
     .arena {
@@ -1441,173 +1265,6 @@
     align-items: center;
     justify-content: center;
   }
-  .zones {
-    position: relative;
-    display: flex;
-    justify-content: flex-end;
-    gap: var(--space-2);
-  }
-  .zone {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-0);
-  }
-  .label {
-    color: var(--board-label);
-    font-size: var(--text-label);
-  }
-  .library,
-  .pile {
-    position: relative;
-    width: var(--pile);
-    height: calc(var(--pile) * 680 / 488);
-    border-radius: 5px;
-  }
-  /* The gradient shows until the back loads. */
-  .library {
-    overflow: hidden;
-    background: var(--board-library-back);
-    box-shadow: var(--board-library-edge);
-  }
-  .library span,
-  .pile .n {
-    position: absolute;
-    left: 50%;
-    bottom: 4px;
-    translate: -50% 0;
-    padding: 0 var(--space-1);
-    border-radius: 99px;
-    background: var(--shadow);
-    color: var(--board-count-ink);
-    font-size: var(--text-caption);
-  }
-  .pile {
-    display: block;
-    padding: 0;
-    border: 0;
-    background: var(--shadow-solid);
-    box-shadow: 0 0 0 1px var(--shadow-solid), 0 4px 10px var(--board-shade);
-    cursor: pointer;
-    overflow: hidden;
-  }
-  .pile.tgt {
-    box-shadow: 0 0 0 2px var(--glow), 0 0 16px var(--glow);
-  }
-  .pile.empty {
-    background: transparent;
-    box-shadow: none;
-    border: 1px dashed var(--board-pile-empty);
-  }
-  .pile:hover:not(:disabled) {
-    box-shadow: 0 0 0 2px var(--board-pay);
-  }
-  /* The count sits on the art; the card's bottom strip stays clear. */
-  .pile .n {
-    top: 30%;
-    bottom: auto;
-  }
-  .library img,
-  .pile img {
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-  .name {
-    display: block;
-    padding: var(--space-1);
-    color: var(--board-name-ink);
-    font-size: var(--text-mark);
-    text-align: left;
-  }
-  .zone-list {
-    --w: 6rem;
-    position: absolute;
-    z-index: 70;
-    width: max-content;
-    max-width: min(44rem, 80vw);
-  }
-  .opponent .zone-list {
-    top: calc(100% + 6px);
-    right: 0;
-  }
-  .expert .zone-list {
-    bottom: calc(100% + 6px);
-    right: 0;
-  }
-  .zone-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  .zone-head strong {
-    font: 700 var(--text-zone)/1.2 var(--display);
-  }
-  .zone-cards {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    max-height: 70vh;
-    padding: var(--space-1);
-    overflow-y: auto;
-  }
-
-  .stack {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-1);
-  }
-  /* The stack's top is index 0, first in the DOM, so z-index (not paint order) puts it in front; each card below it sits lower and behind, its bottom strip showing. */
-  /* Sized from the piles, as the rail is, so the stack fills most of the rail's width like the preview does, but no
-     wider than lets two items and their text (1.56 card widths and about 3.2rem) fit the rail's middle, which is the
-     board's height (capped) less a Reveal's --chrome, the paddings and gaps, the phase button and two zones (the action box, the table's
-     and the rail's top paddings, 7rem for the rest, and 2.79 piles). The 7rem stays literal: the rail's three --space-2 gaps, the zones' --space-0 gaps and
-     --text-label (11px) labels, and room for the stack's text, tuned together. Without --chrome a stack taller than the rail's room made a stacked Reveal board grow, since an auto-height row grows to the rail's content. */
-  .stack-cards {
-    --w: min(calc(var(--pile) * 2.4), calc((var(--room) - var(--chrome, 0px) - var(--action-box) - (var(--space-1) + var(--space-2) + var(--space-1)) - 7rem - var(--pile) * 2.79) / 1.56));
-    --h: calc(var(--w) * 680 / 488);
-    --step: calc(var(--w) * 0.165);
-    position: relative;
-    width: var(--w);
-    height: calc(var(--h) + var(--n) * var(--step));
-  }
-  .stack-card {
-    position: absolute;
-    left: 0;
-    top: calc(var(--d) * var(--step));
-    z-index: calc(var(--n) - var(--d));
-    width: 100%;
-    height: var(--h);
-    border-radius: 4.5% / 3.2%;
-    background: var(--board-stack-back);
-    box-shadow: 0 0 0 2px var(--board-stack-ring), 0 0 30px color-mix(in srgb, var(--board-highlight) 53.33%, transparent);
-    overflow: hidden;
-  }
-  .stack-card img {
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-  .stack-text {
-    margin: 0;
-    padding: var(--space-1) var(--space-2);
-    border-radius: 8px;
-    background: var(--board-shade);
-    font-size: var(--text-meta);
-    list-style: none;
-  }
-  /* A long trigger's text would wrap to a third line and grow the middle row between frames (a stacked split board at a
-     stop); two lines is the most the row is sized for. The title holds the full text. */
-  .stack-text li {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-  }
-
   /* Layout rules: "The play screen's actions have fixed places." The phase button: Arena's place at the bottom
      right, in the display face. */
   .go {

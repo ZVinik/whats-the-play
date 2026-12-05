@@ -5,6 +5,7 @@ import { card, info, land, node, puzzle, view } from "../test/fixture";
 import type { ViewCard } from "../lib/puzzle";
 import { app, cleanup, render, target } from "../test/board";
 import source from "./Board.svelte?raw";
+import stackSource from "./Stack.svelte?raw";
 
 afterEach(cleanup);
 
@@ -140,6 +141,7 @@ describe("Board edges", () => {
 // height and its card width's height cap take off (so the hand shows whole). Play sets none, so nothing changes there.
 describe("Board in a Reveal's window", () => {
   const style = source.match(/<style>([\s\S]*)<\/style>/)![1];
+  const stackStyle = stackSource.match(/<style>([\s\S]*)<\/style>/)![1];
   it("takes --chrome off the table's height and the card width's height cap, defaulting to none", () => {
     expect(style).toMatch(/\.table\s*\{[^}]*min-height:\s*calc\(var\(--room\) - var\(--chrome, 0px\)\)/);
     expect(style).toMatch(/\.side\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\)/);
@@ -148,12 +150,12 @@ describe("Board in a Reveal's window", () => {
   // .stack-cards 192px, taller than the 177px of rail the table's chrome-reduced height left it, and an auto-height row
   // grows to its rail's content. The stack's width cap assumed a window-tall table, so it must take --chrome off too.
   it("the stack's card width takes --chrome off the window height, as the table does", () => {
-    expect(style).toMatch(/\.stack-cards\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\) - var\(--action-box\) - \(var\(--space-1\) \+ var\(--space-2\) \+ var\(--space-1\)\) - 7rem/);
+    expect(stackStyle).toMatch(/\.stack-cards\s*\{[^}]*var\(--room\) - var\(--chrome, 0px\) - var\(--action-box\) - \(var\(--space-1\) \+ var\(--space-2\) \+ var\(--space-1\)\) - 7rem/);
   });
   it("a split board's table is as tall as its rows, and its stack is centred between the piles", () => {
     expect(style).toMatch(/\.compact \.table\s*\{[^}]*min-height:\s*0/);
-    expect(style).toMatch(/\.lane-stack > :first-child\s*\{[^}]*margin-top:\s*auto/);
-    expect(style).toMatch(/\.lane-stack > :last-child\s*\{[^}]*margin-bottom:\s*auto/);
+    expect(stackStyle).toMatch(/\.lane-stack > :first-child\s*\{[^}]*margin-top:\s*auto/);
+    expect(stackStyle).toMatch(/\.lane-stack > :last-child\s*\{[^}]*margin-bottom:\s*auto/);
   });
 });
 

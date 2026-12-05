@@ -2,7 +2,7 @@ import { flushSync, unmount } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import { card, fixture, hidden, info, land, node, puzzle, view } from "../test/fixture";
 import { CARD_BACK } from "../lib/interact";
-import { app, button, cardEl, cleanup, click, render, target } from "../test/board";
+import { app, button, cardEl, cleanup, click, compactBoard, render, target } from "../test/board";
 import source from "./Board.svelte?raw";
 import appCss from "../app.css?raw";
 
@@ -460,6 +460,27 @@ describe("Board", () => {
     render([], small({ expert: { battlefield: [land(1), land(2), land(3, "Mountain", { counters: { charge: 1 } })] } }));
     expect(target.querySelectorAll(".expert .lands [data-card]").length).toBe(2);
     expect(cardEl(3).textContent).toContain("charge counter");
+  });
+
+  it("one pile list is open at a time across both seats, in the rail and in the lane", () => {
+    const lists = () => [...target.querySelectorAll(".zone-head strong")].map((e) => e.textContent);
+    const open = (sel: string) => click(target.querySelector(sel));
+    const expanded = (sel: string) => target.querySelector(sel)!.getAttribute("aria-expanded");
+    render();
+    open('[data-zone="expert-exile"]');
+    expect(lists()).toEqual(["Your exile"]);
+    open('[data-zone="opponent-graveyard"]');
+    expect(lists()).toEqual(["The opponent's graveyard"]);
+    expect(expanded('[data-zone="expert-exile"]')).toBe("false");
+    expect(expanded('[data-zone="opponent-graveyard"]')).toBe("true");
+    cleanup();
+    compactBoard(fixture.nodes.find((n) => n.id === 9)!.state);
+    open('button.count[data-zone="expert-exile"]');
+    expect(lists()).toEqual(["Your exile"]);
+    open('button.count[data-zone="opponent-graveyard"]');
+    expect(lists()).toEqual(["The opponent's graveyard"]);
+    expect(expanded('button.count[data-zone="expert-exile"]')).toBe("false");
+    expect(expanded('button.count[data-zone="opponent-graveyard"]')).toBe("true");
   });
 });
 

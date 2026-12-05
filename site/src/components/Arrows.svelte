@@ -14,7 +14,7 @@
 
   function measure(): Line[] {
     const item = top(view);
-    const source = table?.querySelector(".stack-card"); // Board renders the stack top first, like the view
+    const source = table?.querySelector(".stack-card"); // Stack renders the stack top first, like the view
     if (!table || !item?.targets.length || !source) return [];
     const t = table.getBoundingClientRect();
     const centre = (el: Element) => {
