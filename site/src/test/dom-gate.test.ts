@@ -17,7 +17,8 @@ const DIR = "../../../.superpowers/sdd/2026-12-03-plan-8b-site-split/dom/";
 // elements moves pixels. `inert` is set as a property by Svelte and jsdom never reflects it.
 function serialise(n: Node, depth = 0): string {
   const pad = "  ".repeat(depth);
-  if (n.nodeType === Node.TEXT_NODE) return `${pad}${JSON.stringify(n.textContent)}\n`;
+  // An empty text node is a Svelte block anchor (an {#if} or {#each} branch ends in one), like the comments dropped below: it has no box.
+  if (n.nodeType === Node.TEXT_NODE) return n.textContent === "" ? "" : `${pad}${JSON.stringify(n.textContent)}\n`;
   if (!(n instanceof HTMLElement)) return "";
   const attrs = [...n.attributes].map((a): [string, string] => [a.name, a.name === "class" ? a.value.split(/\s+/).filter((c) => c && !c.startsWith("svelte-")).join(" ") : a.value]);
   if ((n as HTMLElement & { inert?: boolean }).inert) attrs.push(["inert", ""]);
