@@ -61,6 +61,30 @@ describe("Board", () => {
     expect(classes(target.querySelector(".expert .bottom")!)).toEqual(["hand"]);
   });
 
+  // Layout rules: "The play screen's actions have fixed places". The DOM places the actions; the CSS fixes the boxes.
+  it("the rail and the centre line hold the actions in fixed places", () => {
+    const within = (sel: string) => target.querySelector(sel)!;
+    render();
+    expect([...within(".rail").children].map((e) => [...e.classList].filter((c) => !c.startsWith("svelte-")).join(" "))).toEqual(["zones opponent", "middle", "zones expert", "go"]);
+    expect(within(".go").textContent).toContain("Go to combat");
+    cleanup();
+    render([4]); // the attackers node
+    expect([...target.querySelectorAll(".go button")].map((b) => b.textContent?.trim())).toEqual(["Attack", "No attack"]);
+    cleanup();
+    const hiddenTarget = puzzle([node(0, "targets", view({ opponent: { hand: [hidden(21)] } }), [[0, { targets: [21] }, 1]]), node(1, "priority", view({}))], { cards: {} });
+    render([], hiddenTarget);
+    expect(within(".centre .hint")).toBeTruthy();
+    expect(within(".centre .choice button").textContent).toContain("Target a hidden card");
+    cleanup();
+    render([], puzzle([node(0, "end", view({}))]));
+    expect([...target.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Lock in my play")).toEqual([within(".centre .lock-centre")]);
+    const rule = (sel: string) => { const at = source.indexOf(`
+  ${sel} {`); return source.slice(at, source.indexOf("}", at)); };
+    expect(rule(".go")).toMatch(/justify-content: flex-end/);
+    expect(rule(".go")).toMatch(/height: var\(--action-box\)/);
+    for (const d of ["position: absolute", "top: 50%", "left: 50%"]) expect(rule(".lock-centre")).toContain(d);
+  });
+
   it("lists the exiled Adventure card and a click on it casts it", () => {
     const r = render();
     click(target.querySelector('[aria-label="Your exile"]'));

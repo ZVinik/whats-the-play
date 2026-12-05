@@ -123,6 +123,48 @@ describe("App", () => {
   });
 });
 
+// The route switch: App keeps the speed, and each puzzle starts its own attempt.
+describe("App, moving between pages", () => {
+  const go = async (hash: string, seen: RegExp) => {
+    location.hash = hash;
+    dispatchEvent(new HashChangeEvent("hashchange"));
+    flushSync();
+    await vi.waitFor(() => expect(target.textContent).toMatch(seen));
+  };
+  const speed = () => target.querySelector('select[aria-label="Speed"]') as HTMLSelectElement;
+
+  it("a hash change from a puzzle back to the list shows the list", async () => {
+    await render("#/p/TST-001");
+    await go("#/", /Puzzles/);
+    await vi.waitFor(() => expect(target.querySelector("li a")).not.toBeNull());
+    expect(target.querySelector("li a")!.getAttribute("href")).toBe("#/p/TST-001");
+    expect(target.querySelector("main")!.classList.contains("puzzle")).toBe(false);
+  });
+
+  it("a hash change between two puzzles loads the second and drops the first's lock", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => (urls.push(url), { ok: true, json: async () => puzzle }));
+    await render("#/p/TST-001");
+    click(cardButton(4));
+    click(button("Attack"));
+    click(button("Lock in my play"));
+    expect(target.querySelector(".reveal")).not.toBeNull();
+    await go("#/p/TST-002", /Attack/);
+    expect(urls).toContain("puzzles/TST-002.json");
+    expect(target.querySelector(".reveal")).toBeNull();
+    expect(button("Attack")).not.toBeNull();
+  });
+
+  it("the speed chosen on one puzzle holds on the next", async () => {
+    await render("#/p/TST-001");
+    speed().value = "Fast";
+    speed().dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    await go("#/p/TST-002", /Attack/);
+    expect(speed().value).toBe("Fast");
+  });
+});
+
 describe("App choices on the board", () => {
   // Node 5 (Shock on the stack) offers a second option, or the site would pass it and Shock would never show.
   beforeEach(() => vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => withStops(fixture, 5) })));

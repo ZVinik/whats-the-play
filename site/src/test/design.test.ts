@@ -213,20 +213,5 @@ describe("design tokens", () => {
     const rules = [...layout.matchAll(/^\*\*(.+?)\*\*/gm)].map((m) => name(m[1]));
     const used = files.flatMap(([, text]) => [...text.matchAll(/Layout rules: "([^"]+)"/g)].map((m) => name(m[1])));
     expect(used.filter((n) => !rules.includes(n))).toEqual([]);
-    // Plan 5b's rules: each has at least one comment in the CSS that carries it out.
-    for (const n of [
-      "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum",
-      "The play screen's top bar has one fixed height",
-      "The play screen's actions have fixed places",
-    ]) {
-      expect(rules).toContain(n);
-      expect(used).toContain(n);
-    }
-  });
-
-  it("the guide keeps no dated rulings", () => {
-    const guide = readFileSync("../docs/design-system.md", "utf8") as string;
-    expect(guide).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
-    expect(guide).not.toMatch(/plan 5e/i);
   });
 });

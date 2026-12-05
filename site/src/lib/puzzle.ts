@@ -140,3 +140,10 @@ export function loadPuzzle(json: unknown): Puzzle {
   if ((json as { format?: unknown } | null)?.format !== 2) throw new Error("unsupported puzzle format");
   return json as Puzzle;
 }
+
+// Fetched files are untrusted: ids and puzzles are only ever rendered as text, and an id is checked before use.
+export async function getJson(url: string): Promise<unknown> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return r.json();
+}
