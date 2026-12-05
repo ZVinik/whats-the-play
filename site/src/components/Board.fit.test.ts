@@ -5,6 +5,7 @@ import { card, info, land, node, puzzle, view } from "../test/fixture";
 import type { ViewCard } from "../lib/puzzle";
 import { app, cleanup, render, target } from "../test/board";
 import source from "./Board.svelte?raw";
+import landsSource from "./Lands.svelte?raw";
 import stackSource from "./Stack.svelte?raw";
 
 afterEach(cleanup);
@@ -120,6 +121,14 @@ describe("Board edges", () => {
       const pack = (half: string) => target.querySelector(`.${seat} .back .${half}`)!.getAttribute("data-pack");
       expect([pack("lands"), pack("others")]).toEqual(["end", "start"]);
     }
+  });
+
+  it("Lands packs each half toward the emblem in CSS", () => {
+    render([], edges(1, 0)); // only so the file's afterEach has a board to unmount
+    // jsdom applies no stylesheet, so the attribute test above can't see a deleted rule: the rules are read from the source.
+    const rule = (pack: string) => new RegExp(String.raw`\[data-pack="${pack}"\]\s*\{([^}]*)\}`).exec(landsSource)?.[1] ?? "";
+    expect(rule("end")).toMatch(/justify-content:\s*flex-end;/);
+    expect(rule("start")).toMatch(/justify-content:\s*flex-start;/);
   });
 
   it("your facts band sits below your tallest back-row card, so a taller pile lowers the emblem and covers no strip", () => {

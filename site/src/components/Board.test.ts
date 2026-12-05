@@ -47,6 +47,19 @@ describe("Board", () => {
     expect(strip.hasAttribute("inert")).toBe(true);
   });
 
+  it("the opponent's hidden cards take no click", () => {
+    // jsdom has no `inert`, so this pins that the backs carry no handler; the attribute test above and stability.mjs in a real browser pin inertness.
+    const r = render();
+    const before = structuredClone({ path: r.walk.path, auto: r.walk.auto, explored: [...r.walk.explored] });
+    for (const id of [21, 22]) {
+      expect(cardEl(id).querySelector("button")).toBeNull();
+      click(cardEl(id));
+      click(cardEl(id).querySelector("img"));
+    }
+    expect({ path: r.walk.path, auto: r.walk.auto, explored: [...r.walk.explored] }).toEqual(before);
+    expect(target.querySelectorAll(".selected, .picked").length).toBe(0);
+  });
+
   it("shows the card back on both libraries and on a face-down graveyard top", () => {
     render([], puzzle([node(0, "end", view({ expert: { graveyard: [hidden(40)] } }))]));
     const backs = (sel: string) => [...target.querySelectorAll(`${sel} img`)].map((i) => [i.getAttribute("src"), i.getAttribute("alt")]);
@@ -207,6 +220,46 @@ describe("Board", () => {
     expect(cardEl(70).closest(".blocker")).not.toBeNull();
     click(cardEl(70).querySelector("button"));
     expect(r.walk.path).toEqual([0]);
+  });
+
+  it("an Aura tucked under its host shows below it, one strip per attachment", () => {
+    const p = small({ expert: { battlefield: [card(4, "Grizzly Bears"), card(70, "Aura", { power: 0, toughness: 0, attached_to: 4 }), card(71, "Aura", { power: 0, toughness: 0, attached_to: 4 })] } });
+    render([], p);
+    const host = cardEl(4).closest<HTMLElement>(".host")!;
+    // The host pads its bottom by --k strips and each attachment drops --j strips: the CSS reads these two numbers.
+    expect(host.style.getPropertyValue("--k")).toBe("2");
+    const [first, second] = [70, 71].map((id) => cardEl(id).closest<HTMLElement>(".attachment")!);
+    expect([first, second].every((a) => a.parentElement === host)).toBe(true);
+    expect([first, second].map((a) => a.style.getPropertyValue("--j")).sort()).toEqual(["1", "2"]);
+    expect(first.style.getPropertyValue("--j")).not.toBe(second.style.getPropertyValue("--j"));
+    expect(cardEl(4).closest(".top")!.parentElement).toBe(host); // the host itself is on top, not inside an attachment
+    expect(target.querySelectorAll(".expert .host").length).toBe(1); // attachments are not hosts of their own
+  });
+
+  it("the exile list tags a card on an adventure and one held until its source leaves", () => {
+    const p = small({
+      expert: { battlefield: [card(4, "Grizzly Bears")], exile: [card(32, "Aura", { on_adventure: true })] },
+      opponent: { exile: [card(33, "Aura", { until_leaves: 4 })] },
+    });
+    render([], p);
+    click(target.querySelector('[aria-label="Your exile"]'));
+    // The card capitalises its tag; the wording is the list's.
+    expect(cardEl(32).textContent).toMatch(/on an adventure/i);
+    click(target.querySelector(`[aria-label="The opponent's exile"]`));
+    expect(cardEl(33).textContent).toMatch(/until your Grizzly Bears leaves/i);
+  });
+
+  it("Other actions lists the node's other options and a click takes one", () => {
+    // Card 99 is on no zone a click reaches, so only the menu offers its activation.
+    const p = small({ expert: { battlefield: [card(4, "Grizzly Bears")] } }, [[0, { action: "pass" }, 1], [1, { action: "activate", card: 4, ability: "{T}: x" }, 1], [2, { action: "activate", card: 99, ability: "y" }, 1]]);
+    const r = render([], p);
+    const menu = target.querySelector("details.others")!; // Lands has an `.others` row of its own
+    const items = [...menu.querySelectorAll(".popover-item")].map((b) => b.textContent);
+    expect(menu.querySelector("summary")!.textContent).toBe("Other actions");
+    expect(items.length).toBe(1);
+    expect(items[0]).toContain("Activate");
+    click(menu.querySelector(".popover-item"));
+    expect(r.walk.path).toEqual([2]);
   });
 
   it("draws an animated land in combat with its fight, once", () => {

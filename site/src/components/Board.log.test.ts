@@ -2,7 +2,7 @@ import { unmount } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
 import { card, fixture, node, puzzle, view } from "../test/fixture";
 import type { Option, Puzzle, PuzzleNode } from "../lib/puzzle";
-import { app, cleanup, render, target } from "../test/board";
+import { app, cardEl, cleanup, click, render, target } from "../test/board";
 
 afterEach(cleanup);
 
@@ -57,6 +57,53 @@ describe("Board log, fired triggers", () => {
     expect(lines.some((l) => / taps$/.test(l) || l.includes(", taps"))).toBe(false);
     expect(lines.findIndex((l) => l.includes("blocked by"))).toBeGreaterThan(trigger);
     expect(lines.findIndex((l) => l.startsWith("Blocks simulated"))).toBeGreaterThan(trigger);
+  });
+});
+
+describe("Board log, several firings", () => {
+  const lines = () => [...target.querySelectorAll(".log li")].map((li) => li.textContent);
+  const fired = [{ player: "expert" as const, card: "Nighthowl Pursuer" }, { player: "opponent" as const, card: "Grizzly Bears" }];
+  const at = (phase: string) => view({ phase, expert: { hand: [card(3, "Shock")] } });
+
+  it("lists two triggers from one step in the order they fired", () => {
+    const p = puzzle([node(0, "priority", at("MAIN1"), [[0, { action: "pass" }, 1], [1, { action: "pass" }, 1]]), node(1, "end", at("MAIN2"))]);
+    p.nodes[0].options[0].fired = fired;
+    render([0], p);
+    expect(lines()).toEqual(["Your Nighthowl Pursuer's trigger", "The opponent's Grizzly Bears' trigger"]);
+    // Reversed in the data means reversed in the log: the order is the data's, not an alphabetical or per-seat one.
+    unmount(app);
+    target.remove();
+    p.nodes[0].options[0].fired = [...fired].reverse();
+    render([0], p);
+    expect(lines()).toEqual(["The opponent's Grizzly Bears' trigger", "Your Nighthowl Pursuer's trigger"]);
+  });
+
+  it("lists a trigger fired on an autoplayed step", () => {
+    // Node 1 has only a pass, so the walk takes it by itself (`auto`); the trigger it fired still reads in the log.
+    const p = puzzle([
+      node(0, "priority", at("MAIN1"), [[0, { action: "pass" }, 1], [1, { action: "activate", card: 3, ability: "x" }, 1]]),
+      node(1, "priority", at("MAIN2"), [[0, { action: "pass" }, 2]]),
+      node(2, "end", at("END_TURN")),
+    ]);
+    p.nodes[1].options[0].fired = [fired[0]];
+    const r = render([], p);
+    click(cardEl(3).querySelector("button"));
+    expect(r.walk.auto).toEqual([1]);
+    expect(lines()).toContain("Your Nighthowl Pursuer's trigger");
+  });
+});
+
+describe("Board log, a yes/no confirm choice", () => {
+  it("reads as what answering did, never as a bare Yes or No", () => {
+    const bears = card(4, "Grizzly Bears");
+    const p = puzzle([
+      node(0, "priority", view({ expert: { hand: [bears] } }), [[0, { action: "pass" }, 1]]),
+      node(1, "confirm", view({ expert: { hand: [bears] } }), [[0, { yes: true }, 2], [1, { yes: false }, 3]]),
+      node(2, "end", view({ expert: { battlefield: [bears] } })),
+      node(3, "end", view({ expert: { hand: [bears] } })),
+    ]);
+    render([0, 0], p);
+    expect([...target.querySelectorAll(".log li")].map((li) => li.textContent)).toEqual(["Your Grizzly Bears entered the battlefield"]);
   });
 });
 

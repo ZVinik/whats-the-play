@@ -176,6 +176,19 @@ describe("Board mana", () => {
     expect(cardEl(31).querySelector("button")).toBeNull();
   });
 
+  it("Undo after a cast paid from the pool finds the lands untapped", () => {
+    const r = render([], manaPuzzle);
+    click(cardEl(2).querySelector("button"));
+    expect(target.querySelectorAll(".expert .back .tapped").length).toBe(1);
+    click(cardEl(12).querySelector("button"));
+    expect(r.walk.path).not.toEqual([]);
+    click(button("Undo"));
+    expect(r.walk.path).toEqual([]);
+    // The pool was spent by the cast, so Undo must not tap the lands back into it.
+    expect(target.querySelectorAll(".expert .back .tapped").length).toBe(0);
+    expect(target.querySelector(".expert .pool")!.textContent).toBe("");
+  });
+
   // Mountain 2 is the top of the Mountains' pile; option 0 names Mountain 1, which it stands in for.
   it.each([[2, 0], [3, 1]])("tapping land %i then casting Cub records payment option %i as the auto step", (land, index) => {
     const r = render([], manaPuzzle);

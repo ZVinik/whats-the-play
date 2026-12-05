@@ -279,6 +279,20 @@ describe("Board playback", () => {
     expect(life()).toBe("18");
   });
 
+  it("Reset mid-turn asks first, and confirming returns to the root", () => {
+    // Past the blocks, so going back is a flagged attempt: the same guard Undo has, taken for the whole turn.
+    const r = render([1, 0, 2, 0, 0, 0, 0, 0, 0, 2]);
+    click(button("Reset"));
+    expect(target.textContent).toContain("You've seen the blocks. Going back will flag this attempt.");
+    click(button("Cancel"));
+    expect(r.walk.path.length).toBe(10);
+    click(button("Reset"));
+    click(button("Go back"));
+    expect(r.walk.path).toEqual([]);
+    expect([...r.walk.explored]).toEqual(["blocks"]);
+    expect(target.textContent).not.toContain("Going back will flag");
+  });
+
   it("an old run's timer does not fire early in the next run (Reset, confirmed)", () => {
     // A card was drawn, and the first frame shows it, so going back asks first.
     const p = run([step("resolve", 19, { card: 3, diff: { expert: { library_count: 29 } } }), resolves[1]]);
