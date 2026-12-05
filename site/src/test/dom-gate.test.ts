@@ -85,10 +85,27 @@ describe.runIf(!!import.meta.env.DOM_GATE)("DOM gate", () => {
     });
   }
 
+  // Opens a pile and checks it did open: a selector that matched nothing must fail here, not as a vague TypeError.
+  const openPile = (zone: string) => {
+    const pile = target.querySelector(`button.pile[data-zone="${zone}"]`);
+    expect(pile, zone).not.toBeNull();
+    click(pile);
+    expect(pile!.getAttribute("aria-expanded")).toBe("true");
+  };
+
   it("opponent graveyard list open", async () => {
     mountBoard(fixture, []);
-    click(target.querySelector('[aria-label*="pponent" i][aria-label*="graveyard" i]') ?? target.querySelector('[data-zone="opponent-graveyard"]'));
+    openPile("opponent-graveyard");
     await expect(serialise(target)).toMatchFileSnapshot(`${DIR}opp-graveyard.html`);
+  });
+
+  // The fixture's piles are empty at every node, so the card rows of an open list need a board of their own.
+  it("non-empty graveyard list open", async () => {
+    const v = view({ expert: { graveyard: [card(30, "Shock"), card(31, "Bears")] } });
+    mountBoard(puzzle([node(0, "end", v)], { cards: fixture.cards }), []);
+    openPile("expert-graveyard");
+    expect(target.querySelectorAll(".zone-cards [data-card]").length).toBe(2);
+    await expect(serialise(target)).toMatchFileSnapshot(`${DIR}graveyard-open.html`);
   });
 
   it("option menu open", async () => {
