@@ -454,7 +454,7 @@ public final class View {
     /**
      * The fingerprint with {@code tapped} cleared on the non-active player's lands that their next untap step
      * will untap. Those taps change nothing before then: that player gets no turn in between, and replay mode
-     * (history.py's {@code no_mana}) rejects any mana they would pay from such lands on the active player's turn.
+     * (turn_replay.py's {@code no_mana_request}) rejects any mana they would pay from such lands on the active player's turn.
      * <p>
      * The active player's lands keep their taps. The mana a player leaves up is a real choice that the other
      * player's turn can prove (an instant cast from the Island left untapped), so ends differing in it are
