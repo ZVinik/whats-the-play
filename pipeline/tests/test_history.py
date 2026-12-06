@@ -426,6 +426,57 @@ def test_failure_reason_names_the_turn(lk, tmp_path, columns, export_error, reas
     assert out[2].position is None
 
 
+def test_a_turn_with_no_record_ends_every_later_requested_turn(lk, tmp_path):
+    # Opponent turn 1 is missing: user turn 1 is replayed (one turn played), then both later
+    # requested turns get the same no_record, carrying the turns replayed so far.
+    eot = {"eot_user_cards_in_hand": OPENING, "eot_user_life": "20.0", "eot_oppo_life": "20.0",
+           "eot_oppo_cards_in_hand": "7.0"}  # fmt: skip
+    cols = {f"user_turn_{n}_{k}": v for n in (1, 2, 3) for k, v in eot.items()}
+    g = game(tmp_path, opening_hand=OPENING, **DECK, **cols)
+    out = rebuild_game(Forge(), g, [1, 2, 3], lk, 5, 100)
+    assert out[1].reason is None
+    for n in (2, 3):
+        assert (out[n].reason, out[n].position, out[n].histories) == ("no_record@oppo1", None, 0)
+        assert (out[n].turns, out[n].steps) == (1, 1)
+
+
+def test_a_fatal_replay_counts_the_turn_it_failed_on(lk, tmp_path):
+    g = quiet_game(tmp_path)
+    ok = rebuild_game(Forge(), g, [2], lk, 5, 100)[2]
+    bad = rebuild_game(Forge(export_error=lambda end: "export_mismatch"), g, [2], lk, 5, 100)[2]
+    assert (ok.reason, ok.turns) == (None, 2)
+    # Fails on its first turn: that turn is already in both counts.
+    assert (bad.reason, bad.turns) == ("export_mismatch@user1", 1)
+    assert bad.steps > 0
+
+
+def test_the_main_loop_never_replays_the_last_requested_turn(lk, tmp_path, monkeypatch):
+    real, replayed = history.replay_roots, []
+
+    def spy(helper, roots, game, side, n, *args, **kwargs):
+        replayed.append((side, n))
+        return real(helper, roots, game, side, n, *args, **kwargs)
+
+    monkeypatch.setattr(history, "replay_roots", spy)
+    r = rebuild_game(Forge(), quiet_game(tmp_path), [2], lk, 5, 100)[2]
+    assert r.reason is None
+    assert replayed == [("user", 1), ("oppo", 1)]
+
+
+def test_a_requested_turns_kills_include_the_earlier_turns_kills(lk, tmp_path, monkeypatch):
+    earlier = Kill("no_match", "oppo", 1, "oppo_life", False)
+    later = Kill("no_match", "user", 2, "oppo_life", False)
+    real = history.replay_roots
+
+    def replay(helper, roots, game, side, n, *args, **kwargs):
+        played = real(helper, roots, game, side, n, *args, **kwargs)
+        return played._replace(kills=(earlier,)) if (side, n) == ("oppo", 1) else played
+
+    monkeypatch.setattr(history, "replay_roots", replay)
+    r, _ = evidence(lk, tmp_path, monkeypatch, lambda c: _fit() if not c else _fit(False, [later]))
+    assert (r.reason, r.kills) == (None, (str(earlier), str(later)))
+
+
 def test_rebuild_drops_a_history_that_missed_a_logged_trigger(lk, tmp_path):
     # User turn 1 ends with a Pridemate with or without a counter, two histories. On user turn 2
     # only the one with the counter fires the logged trigger, so the other is killed there.
