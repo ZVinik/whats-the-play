@@ -1,4 +1,5 @@
-import { blocksStep, decisions, realBlocks } from "./compare";
+import { blocksStep, realBlocks } from "./compare";
+import { decisions } from "./decisions";
 import { steps as notes } from "./events";
 import type { Option, Puzzle, PuzzleNode, RunStep, StackItem, View, ViewCard } from "./puzzle";
 import { cap, cardName, find, firingText, loyaltyText, noToken, phaseStep, possessive, SEATS, STEPS, top, ZONES } from "./text";

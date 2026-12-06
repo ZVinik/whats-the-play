@@ -106,8 +106,8 @@ describe("design tokens", () => {
   // drawn as the thing itself (a card, a pile, a life total), not as a control.
   const GAME_OBJECTS = [
     "Card.svelte:face", // a card is a button, styled as a card
-    "Board.svelte:pile", // a land pile, styled as a stack of cards
-    "Board.svelte:life", // the life emblem when it is a target
+    "Piles.svelte:pile", // a zone's pile, styled as the card on top of it
+    "Edge.svelte:life", // the life emblem when it is a target
     "Board.svelte:aim-pick", // one half of the attack target chip, a segmented pill under its attacker
   ];
   const PIECES = ["btn", "btn-go", "popover-item"];
@@ -132,7 +132,7 @@ describe("design tokens", () => {
       return text.slice(text.indexOf("<style>"));
     };
     const script = files.find(([path]) => path.endsWith("/Reveal.svelte"))![1].split("</script>")[0];
-    for (const name of ["/Board.svelte", "/Reveal.svelte"])
+    for (const name of ["/Board.svelte", "/Piles.svelte", "/Stack.svelte", "/Edge.svelte", "/Hand.svelte", "/Log.svelte", "/Reveal.svelte"])
       for (const lit of ["18rem", "14rem", "9.5rem", "8.5rem", "4.6rem", "2.5rem", "20.25rem", "clamp(3.5rem", "clamp(3.1rem", "clamp(2.4rem"])
         expect(styles(name), `${name} has ${lit}`).not.toContain(lit);
     for (const lit of ["18 * REM", "14 * REM", "4.6 * REM", "3.1 * REM", "2.4 * REM"]) expect(script).not.toContain(lit);
@@ -144,7 +144,7 @@ describe("design tokens", () => {
       const text = files.find(([path]) => path.endsWith(name))![1];
       return text.slice(text.indexOf("<style>"));
     };
-    for (const name of ["/Board.svelte", "/Reveal.svelte"]) {
+    for (const name of ["/Board.svelte", "/Piles.svelte", "/Stack.svelte", "/Edge.svelte", "/Hand.svelte", "/Log.svelte", "/Reveal.svelte"]) {
       const lines = styles(name).split("\n").filter((l) => l.includes("100vh") && !l.includes("clip-path"));
       expect(lines.map((l) => l.trim()), name).toEqual(name === "/Board.svelte" ? [expect.stringMatching(/^--room: min\(100vh - var\(--topbar\), var\(--board-max-h\)\);/)] : []);
     }
@@ -213,20 +213,5 @@ describe("design tokens", () => {
     const rules = [...layout.matchAll(/^\*\*(.+?)\*\*/gm)].map((m) => name(m[1]));
     const used = files.flatMap(([, text]) => [...text.matchAll(/Layout rules: "([^"]+)"/g)].map((m) => name(m[1])));
     expect(used.filter((n) => !rules.includes(n))).toEqual([]);
-    // Plan 5b's rules: each has at least one comment in the CSS that carries it out.
-    for (const n of [
-      "Battlefield cards are as big as the window allows, without surprise resizes, up to a maximum",
-      "The play screen's top bar has one fixed height",
-      "The play screen's actions have fixed places",
-    ]) {
-      expect(rules).toContain(n);
-      expect(used).toContain(n);
-    }
-  });
-
-  it("the guide keeps no dated rulings", () => {
-    const guide = readFileSync("../docs/design-system.md", "utf8") as string;
-    expect(guide).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
-    expect(guide).not.toMatch(/plan 5e/i);
   });
 });

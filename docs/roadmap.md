@@ -25,25 +25,18 @@ whatstheplay.io serves 32 of 43 HOB puzzles (the 43 minus the 11 graded 1; not i
 | 5a-5e | UI/UX pass, design system | Done 2026-12-03 | [design-system.md](design-system.md) | [5a](superpowers/plans/2026-11-10-plan-5a-foundation.md), [5b](superpowers/plans/2026-11-10-plan-5b-play-screen.md), [5c](superpowers/plans/2026-11-11-plan-5c-results-replay.md), [5d](superpowers/plans/2026-11-11-plan-5d-palette.md), [5e](superpowers/plans/2026-11-11-plan-5e-type-spacing-buttons.md) | #19, #21, #22, #23, #28 |
 | 6 | FRA support | Done 2026-11-30 | FRA: 147 of 500 pinned (HOB 190) | [plan](superpowers/plans/2026-11-27-plan-6-fra-support.md) | #25 |
 | 7 | Planeswalker attack picker | Done in plan 6 (Task 15) | In plan 6 | (plan 6) | #25 |
-| 8 | Cleanup, triage and prep (8a docs, 8b site split, 8c pipeline split) | 8a done, merged 2026-12-03 (PR #29); 8b next | Always-read docs 94 KB → 33 KB; 104 open items triaged; NOTES.md by topic; 61 rules cut (list in the PR comment) | [design](superpowers/specs/2026-12-03-plan-8-cleanup-design.md), [plan 8a](superpowers/plans/2026-12-03-plan-8a-docs-triage.md) | #29 |
+| 8 | Cleanup, triage and prep (8a docs, 8b site split, 8c pipeline split) | 8a merged 2026-12-03 (PR #29); 8b merged 2026-12-05 (PR #30); 8c next | Always-read docs 94 KB → 33 KB; 104 open items triaged; NOTES.md by topic; 61 rules cut (list in the PR comment); Board.svelte 1,817 → 1,017 lines, a page seam | [design](superpowers/specs/2026-12-03-plan-8-cleanup-design.md), [plan 8a](superpowers/plans/2026-12-03-plan-8a-docs-triage.md), [plan 8b](superpowers/plans/2026-12-03-plan-8b-site-split.md) | #29, #30 |
 
 ## Next
 
-1. **Plan 8b, site split** ([design](superpowers/specs/2026-12-03-plan-8-cleanup-design.md)): `Board.svelte` split into components along its real parts, tests split with it; `reveal.ts` and `compare.ts` tidied where a seam exists; `design.test.ts` trimmed to the `Layout rules:` name check; a seam so a homepage or archive page is a route and a component, not a rewiring of App. No behaviour change: `npm run check` and one pixel-compared screenshot gate. Items: Open items, Do in 8b.
-2. **Plan 8c, pipeline split:** `history.py` split by part with its private helpers made public and `rebuild_game` rewritten per turn; `matching.py` and `cli.py` split only where the gain is real; `TypedDict`s for positions and views. No behaviour change: the pipeline tests, `expert-lines --sample 50 --seed 1` rows identical old versus new, rebuilt HOB puzzle files byte-identical. Items: Open items, Do in 8c.
-3. **FRA deploy.** Run order: automatic grade first (the FRA grade pass and the Next items tagged FRA deploy below), then show the user a sample to choose which FRA puzzles go live. HOB stays live as the first archive set (user, 2026-12-03).
-4. **What other players chose:** record each player's locked-in line and show, per decision, the percent who did what, beside the expert's. Needs a server and a decision in [compliance.md](compliance.md) first (tag: others' choices).
-5. **Daily puzzle, archive and saved progress** (tag: daily/archive): a homepage with today's puzzle, an archive of past ones, optional saved progress. Product decisions first (cadence, running out, which set).
+1. **Plan 8c, pipeline split:** `history.py` split by part with its private helpers made public and `rebuild_game` rewritten per turn; `matching.py` and `cli.py` split only where the gain is real; `TypedDict`s for positions and views. No behaviour change: the pipeline tests, `expert-lines --sample 50 --seed 1` rows identical old versus new, rebuilt HOB puzzle files byte-identical. Items: Open items, Do in 8c.
+2. **FRA deploy.** Run order: automatic grade first (the FRA grade pass and the Next items tagged FRA deploy below), then show the user a sample to choose which FRA puzzles go live. HOB stays live as the first archive set (user, 2026-12-03).
+3. **What other players chose:** record each player's locked-in line and show, per decision, the percent who did what, beside the expert's. Needs a server and a decision in [compliance.md](compliance.md) first (tag: others' choices).
+4. **Daily puzzle, archive and saved progress** (tag: daily/archive): a homepage with today's puzzle, an archive of past ones, optional saved progress. Product decisions first (cadence, running out, which set).
 
 ## Open items
 
 Tags: **FRA deploy** (settle before FRA puzzles go live), **others' choices**, **daily/archive**. Merged items cover everything they merged.
-
-### Do in 8b
-- [ ] Split `Board.svelte` into zones, stack and hand; split `Board.test.ts` with it.
-- [ ] Site test gaps, on the new components: several firings in order or on an auto step; the library confirm line, Reset, both lines, attachment overlap, exile tags, Other actions; Undo after a pool-paid cast; the fan's `inert` test checks only the attribute; jsdom can't catch a deleted packing CSS rule.
-- [ ] A test pins the play screen's rail and centre-line placements (today only fit, stability and the screenshots check them).
-- [ ] Trim `design.test.ts` to the `Layout rules:` name check (user, 2026-12-03).
 
 ### Do in 8c
 - [ ] `history.py`: make `_is_land`, `_front`, `_identities`, `_name` public, split it, and untangle `rebuild_game` (~120-line loop ending through a `dead` flag; a per-turn function that raises a private exception carrying the `Rebuilt`; design review, 2026-10-29).

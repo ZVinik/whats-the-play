@@ -10,7 +10,7 @@
   // One side's back row: land piles to the left, the life emblem (`edge`) at the centre of the side's edge, and the
   // other permanents that aren't creatures to its right, as in Arena. Board draws every card through its own snippets
   // (`card` for a pile, `place` for a permanent with its attachments), so clicks, drags, picks and glows stay in Board;
-  // this component only places them. Board's `fit` counts this row as the emblem's column between two halves as wide as
+  // this component only places them. `fit` in lib/fit.ts counts this row as the emblem's column between two halves as wide as
   // the wider of the lands and the rest, so the column always sits at the board's centre. The lands' half counts only
   // its widest pile: when its piles don't fit they overlap, as in Arena, rather than shrink every card on the board
   // (user, 2026-11-06). Only lands do: the other permanents are never covered.
@@ -36,7 +36,7 @@
   .row {
     flex: 1;
     display: grid;
-    /* Equal halves keep the emblem's column at the board's centre whatever they hold; `fit` makes both fit. */
+    /* Equal halves keep the emblem's column at the board's centre whatever they hold; `fitOf` makes both fit. */
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: inherit;
     gap: calc(var(--w) * 0.14);

@@ -134,7 +134,7 @@
 </div>
 
 <style>
-  /* --w (the card's width) comes from where the card sits: hand, battlefield, stack. Board's fit arithmetic
+  /* --w (the card's width) comes from where the card sits: hand, battlefield, stack. lib/fit.ts's arithmetic
      (FRAME, STRIP, SHIFT) mirrors --h, --step and --dx: change them together. */
   .card {
     --h: calc(var(--w, 6rem) * 680 / 488);
