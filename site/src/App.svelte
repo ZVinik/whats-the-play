@@ -31,7 +31,7 @@
 <style>
   /* On a puzzle the board's width is what lets its cards grow (Board's `fit`), so the cap is a token, not a literal.
      Board's `.main` and the Reveal's `.stage` both sit inside main, so one cap covers play and the Reveal. The puzzle
-     list keeps its own (.list). */
+     list keeps its own (PuzzleList.svelte's .list). */
   main {
     margin: 0 auto;
     padding: var(--space-2) var(--space-5) var(--space-5);
@@ -40,7 +40,8 @@
   main.puzzle {
     max-width: var(--board-max-w);
   }
-  /* The title is rendered here and, on a puzzle, inside Board's or the Reveal's top bar: :global reaches it in both. */
+  /* The title is defined here and rendered by PageHead or, on a puzzle, inside Board's or the Reveal's top bar: :global
+     reaches it in all three. */
   main :global(h1) {
     margin: 0 var(--space-3) 0 0;
   }

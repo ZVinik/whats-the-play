@@ -178,7 +178,7 @@
     height: calc(var(--wfield) * var(--backs));
     overflow: clip;
   }
-  /* Hand.svelte's .fan base also gives the backs their transition; its tilt and drop are overridden here, the other way. */
+  /* The backs' own fan: tilt and drop the other way from your hand's (Hand.svelte), with its transition. */
   .backs .fan {
     rotate: calc(var(--o) * -2deg);
     translate: 0 calc(var(--o) * var(--o) * -1px);

@@ -7,6 +7,7 @@
   import type { Speed } from "../lib/play";
   import { start, type Walk } from "../lib/walk";
 
+  // `id` has passed parseRoute's check: it goes into the fetch URL.
   let { id, speed = $bindable(), title }: { id: string; speed: Speed; title: Snippet } = $props();
 
   // Raw: a walk is never changed in place (every move makes a new one), and a deep proxy would put every read of the

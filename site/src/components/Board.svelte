@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onDestroy, tick, untrack, type Snippet } from "svelte";
-  import { attackOption, autoOption, boardChoice, CARD_BACK, cardOptions, castOptions, choiceOptions, imageFor, otherOptions, passOption, selectable, stackHost, walkersAt } from "../lib/interact";
+  import { attackOption, autoOption, boardChoice, cardOptions, castOptions, choiceOptions, otherOptions, passOption, selectable, walkersAt } from "../lib/interact";
   import { autoPay, payable, payPreview, spends, tappable } from "../lib/mana";
   import { attachedTo, byId, fitOf, layout, spans, wholeOf } from "../lib/fit";
   import { glide, settle, slide, snap, type Snap } from "../lib/motion";
   import { boundaryStep, frames, logLines, pausesAfter, SPEEDS, type Frame, type Speed } from "../lib/play";
   import type { Option, View, ViewCard } from "../lib/puzzle";
-  import { cardName, cardText, defenderName, describe, find, isCreature, phaseStep, planeswalkers, prompt, stackKind, stackName, STEPS, top, type Seat } from "../lib/text";
+  import { cardText, defenderName, describe, find, isCreature, phaseStep, planeswalkers, prompt, STEPS, top, type Seat } from "../lib/text";
   import { choose, chooseAuto, current, forced, nodesOf, type Walk } from "../lib/walk";
   import Arrows from "./Arrows.svelte";
   import Card from "./Card.svelte";
@@ -544,9 +544,9 @@
       <!-- Present whether or not the stack is empty, so the board's width never depends on it. Arrows reads the first
            .stack-card; the label says what the item targets. -->
       <aside class="lane" aria-label="The stack and piles" inert={!!run}>
-        <Piles seat="opponent" {view} {puzzle} bind:open {card} compact inert={!!run} {holds} {board} {differs} />
+        <Piles seat="opponent" {view} {puzzle} bind:open {card} compact {holds} {board} {differs} />
         <Stack {puzzle} {view} compact />
-        <Piles seat="expert" {view} {puzzle} bind:open {card} compact inert={!!run} {holds} {board} {differs} />
+        <Piles seat="expert" {view} {puzzle} bind:open {card} compact {holds} {board} {differs} />
       </aside>
     {:else}
     <aside class="rail">
@@ -697,7 +697,7 @@
      only stops a huge window from stretching cards past the sharpness of Scryfall's normal images (488px wide, so
      244px at 2x). Your hand's card width (--hand) comes from the window alone, as in Arena, and its row (--hand-row)
      is the 62% of the card that shows above the table's edge (name, art and type line; the hover preview shows the
-     rest), with .bottom's and .hand's padding. */
+     rest), with .bottom's padding and Hand.svelte's .hand padding. */
   .main {
     --hand: clamp(var(--hand-min), calc(var(--hand-fill) * (var(--room) + var(--topbar)) / 100), var(--hand-max));
     --hand-row: calc(var(--hand) * 680 / 488 * 0.62 + var(--space-2) + var(--space-1));

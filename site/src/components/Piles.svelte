@@ -16,7 +16,8 @@
     open: string[];
     card: Snippet<[Seat, ViewCard, Extra?]>;
     compact: boolean;
-    inert: boolean;
+    // The rail's piles only: the lane's count buttons sit in Board's .lane, which is inert as a whole.
+    inert?: boolean;
     holds?: (c: ViewCard) => boolean;
     board: boolean;
     differs: string[];

@@ -434,7 +434,7 @@ export function movedPlay({ mid = {}, last = 0, cross = false }: { mid?: Paramet
 }
 
 // The expert's line: Mountain A, Shock at Bears C (pay Mountain 11), Fae Adventurer and its trigger at Bears C,
-// attack with Bears A and Giant, Giant's damage to Bears C, end turn. Variants below change single steps.
+// attack with Bears A and Giant, Giant's damage to Bears C, end turn. Tests vary single steps with `copy`.
 export const EXPERT = fixture.expert_path;
 
 export const copy = (edit: (p: Puzzle, at: (id: number) => PuzzleNode) => void = () => {}) => {
