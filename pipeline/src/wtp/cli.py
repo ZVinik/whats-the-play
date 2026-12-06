@@ -7,53 +7,31 @@ particular set."""
 import argparse
 import io
 import json
-import random
 import re
 import shutil
 import statistics
 import sys
-import threading
-import time
 from collections import Counter
-from collections.abc import Iterator
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import closing
-from dataclasses import asdict, replace
 from itertools import islice
 from pathlib import Path
-from types import SimpleNamespace
 
 from wtp import paths
-from wtp.candidates import Funnel, find_candidates, write_candidates
-from wtp.cards import AbilityDb, CardDb
+from wtp.candidates import find_candidates, write_candidates
+from wtp.cards import CardDb
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
-from wtp.filters import Lookups
 from wtp.forge import (
     ForgeHelper,
     HelperError,
-    TooSlow,
     build_graph,
-    deadline,
     missing_cards,
-    without_envelope,
 )
 from wtp.grade import Grade, grade_puzzle, with_grade
-from wtp.history import (
-    PICKED,
-    Held,
-    Rebuilt,
-    _play_text,
-    deck_cards,
-    rebuild_game,
-    settle_mana,
-    settle_outcomes,
-)
-from wtp.lines import expert_line
-from wtp.matching import recorded_turn
+from wtp.held import play_text
 from wtp.oracle import OracleDb
-from wtp.position import VERIFIED_LAYOUTS, rebuilt_gaps
+from wtp.position import VERIFIED_LAYOUTS
 from wtp.puzzle import PuzzleError, add_held, build_puzzle
-from wtp.replay import Game, iter_games, previous_turn
+from wtp.runs import expert_lines_command, history_command, lookups
 from wtp.viewer import describe, sample_turns
 from wtp.worktree import remove_worktree
 
@@ -68,20 +46,10 @@ def _fetch(args: argparse.Namespace) -> int:
     return 0
 
 
-def _lookups(args: argparse.Namespace) -> Lookups:
-    d = args.data_dir
-    return Lookups.load(
-        args.set,
-        CardDb.from_csv(paths.cards_csv(d)),
-        AbilityDb.from_csv(paths.abilities_csv(d)),
-        OracleDb.from_jsonl_gz(paths.oracle_file(d)),
-    )
-
-
 def _show(args: argparse.Namespace) -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")  # card names like Fíli on Windows consoles
-    lk = _lookups(args)
+    lk = lookups(args)
     seen, sample = sample_turns(
         paths.replay_file(args.set, args.data_dir),
         args.set,
@@ -100,12 +68,12 @@ def _show(args: argparse.Namespace) -> int:
 
 def _candidates(args: argparse.Namespace) -> int:
     d = args.data_dir
-    lk = _lookups(args)
-    funnel = Funnel(Counter())
+    lk = lookups(args)
+    funnel: Counter[str] = Counter()
     out_dir = paths.candidates_dir(d)
     with closing(find_candidates(paths.replay_file(args.set, d), args.set, lk, funnel)) as cands:
         write_candidates(islice(cands, args.limit), out_dir / f"{args.set}.jsonl")
-    report = json.dumps(funnel.as_dict(), indent=2, sort_keys=True)
+    report = json.dumps(dict(funnel), indent=2, sort_keys=True)
     (out_dir / f"{args.set}-funnel.json").write_text(report + "\n", encoding="utf-8")
     print(report)
     return 0
@@ -132,395 +100,6 @@ def _forge_coverage(args: argparse.Namespace) -> int:
         flag = "" if layout in VERIFIED_LAYOUTS else " (unverified)"
         print(f"{layout}{flag}: {', '.join(sorted(cards_of))}")
     return 1 if missing else 0
-
-
-def _blank_row(key: str, n: int, seed: int) -> dict:
-    """An expert-lines row for a turn that never reached Forge; the caller adds the reason."""
-    row = {"game_key": key, "turn": n, "seed": seed, "position": None, "block_overrides": {}}
-    row |= {
-        "choice_overrides": {},
-        "color_given": [],
-        "gaps": [],
-        "histories": 0,
-        "history_turns": 0,
-        "history_steps": 0,
-    }
-    row |= {
-        "history_kills": [],
-        "trigger_pruned": False,
-        "detail": None,
-        "differs": [],
-        "kills": [],
-        "held_up": None,
-        "held_unpriced": [],
-        "held_detail": None,
-        "history_detail": None,
-        "timing": {},
-        "timing_conflicts": [],
-        "order_narrowed": [],
-    }
-    return row | {"end": None, "path": [], "uncompared": [], "nodes": 0, "root_options": 0,
-                  "seconds": 0.0}  # fmt: skip
-
-
-def _expert_turn(
-    helper: ForgeHelper, game: Game, n: int, r: Rebuilt, lk: Lookups, args: argparse.Namespace
-) -> dict:
-    """One expert-lines row from turn `n`'s rebuild, less its seconds. A helper error is the
-    turn's reason; the caller restarts a dead helper."""
-    row = _blank_row(game.meta.key, n, args.seed)
-    row |= {"histories": r.histories, "history_turns": r.turns, "history_steps": r.steps}
-    # The rebuild's own detail stays apart from the verdict's, so a history settled by later turns
-    # and then pinned is still visible to the audit.
-    row |= {"history_kills": list(r.kills), "history_detail": r.detail}
-    if r.position is None:
-        if r.reason == "too_slow":
-            row |= _board(game, n)
-        return row | {"reason": r.reason, "detail": r.detail, "differs": list(r.differs or ())}
-    position = r.position
-    # The position is kept even when a gap rejects it, so a reject can be opened and looked at.
-    gaps = rebuilt_gaps(game, n, position, lk, picked=r.detail == PICKED)
-    row |= {"position": position, "gaps": list(gaps)}
-    if gaps:
-        return row | {"reason": gaps[0]}
-    settled: list[tuple[dict, frozenset, tuple]] = []
-    # The stubs of the fresh-helper checks ask for the color only when one was fixed.
-    asked = lambda c: {"choice": c} if c else {}  # noqa: E731
-
-    def settle(at: dict, outcomes: frozenset, choice: dict | None = None) -> tuple:
-        result = settle_outcomes(
-            helper, game, n, at, outcomes, lk, args.seed, args.max_steps, **asked(choice)
-        )
-        settled.append((at, outcomes, result))
-        return result
-
-    try:
-        v = expert_line(
-            helper, position, recorded_turn(game, n, lk), lk, args.seed, args.max_nodes, settle,
-            color_roots=r.color_roots, deck=deck_cards(game, lk),
-        )  # fmt: skip
-    except HelperError as e:
-        return row | {"reason": e.code}
-    # A Room in play pins the start of the color whose line fit; the checks below replay from it.
-    position = v.position or position
-    reason = v.reason
-    if reason == "pinned":
-        # The long-lived helper has played many games; a puzzle must replay from a cold start.
-        # No overrides means the graph was asked for without any, so ask the same way again.
-        try:
-            again = build_graph(
-                position,
-                args.seed,
-                args.max_nodes,
-                block_overrides=v.block_overrides or None,
-                choice_overrides=v.choice_overrides or None,
-                verify=False,
-                helper_factory=ForgeHelper,
-            )
-            reason = "pinned" if again == without_envelope(v.graph) else "nondeterministic"
-            if reason == "pinned" and (v.detail or "").split(":")[0] in (
-                "later_turns",
-                "counter_fallback",
-            ):
-                # A settled turn, or a counter fallback after a `several`, rests on replay-mode
-                # replays too, which the graph check above doesn't cover.
-                _, outcomes, result = next(s for s in reversed(settled) if s[0] is position)
-                with ForgeHelper() as fresh:
-                    args_ = (fresh, game, n, position, outcomes, lk, args.seed, args.max_steps)
-                    redone = settle_outcomes(*args_, **asked(v.choice_overrides))
-                    reason = "pinned" if redone == result else "nondeterministic"
-            if reason == "pinned" and r.detail in ("later_turns", PICKED):
-                # The rebuild settled the history (or the pick among placements) by replaying
-                # later turns, which the checks above don't cover.
-                with ForgeHelper() as fresh:
-                    again_ = rebuild_game(fresh, game, [n], lk, args.seed, args.max_steps)[n]
-                if (again_.reason, again_.position, again_.color_roots) != (
-                    r.reason,
-                    r.position,
-                    r.color_roots,
-                ):
-                    reason = "nondeterministic"
-            if reason == "pinned" and (pinned := v.outcome):
-                try:
-                    mana = settle_mana(
-                        helper, game, n, position, pinned, lk, args.seed, args.max_steps,
-                        **asked(v.choice_overrides),
-                    )  # fmt: skip
-                except HelperError as e:
-                    # The game's long-lived helper died, so `_play_game` must see a bare
-                    # `helper_died` to restart it; the fresh-helper checks keep `verify:`.
-                    reason, mana = e.code, Held(None, (), None)
-                v = replace(
-                    v, held_up=mana.plays, held_unpriced=mana.unpriced, held_detail=mana.detail
-                )
-                if mana.plays is not None and (mana.plays or mana.detail != "determined"):
-                    # The proof rests on replay-mode replays that the checks above don't cover.
-                    # An empty determined set is skipped: nearly every pinned turn lands there,
-                    # each re-run costs 10-20 s, and the fresh-helper pin checks above already
-                    # replayed the turn. Given up: a nondeterministic replay of an empty
-                    # determined set goes unnoticed.
-                    with ForgeHelper() as fresh:
-                        args_ = (fresh, game, n, position, pinned, lk, args.seed, args.max_steps)
-                        redone = settle_mana(*args_, **asked(v.choice_overrides))
-                        reason = "pinned" if redone == mana else "nondeterministic"
-        except HelperError as e:
-            reason = f"verify:{e.code}"
-    return row | {
-        "reason": reason,
-        "position": position,
-        "block_overrides": v.block_overrides,
-        "choice_overrides": v.choice_overrides,
-        "color_given": list(v.color_given),
-        "end": asdict(v.outcome) if v.outcome else None,
-        "path": list(v.path),
-        "uncompared": list(v.uncompared),
-        "timing": {str(i): list(slots) for i, slots in v.timing},
-        "timing_conflicts": list(v.timing_conflicts),
-        "order_narrowed": list(v.order_narrowed),
-        "trigger_pruned": v.trigger_pruned,
-        "detail": v.detail,
-        "differs": [] if v.differs is None else list(v.differs),
-        "kills": list(v.kills),
-        "held_up": None if v.held_up is None else list(v.held_up),
-        "held_unpriced": list(v.held_unpriced),
-        "held_detail": v.held_detail,
-        "nodes": v.nodes,
-        "root_options": v.root_options,
-        **({"attack_at": list(v.attack_at)} if v.attack_at else {}),
-    }
-
-
-def _board(game: Game, n: int) -> dict:
-    """What a dropped turn's size was, for judging whether the budget drops big boards. `board` is
-    [expert, opponent] creature counts at the end of user turn `n`, which an alpha strike shrinks.
-    `attackers` is the expert's count at the end of the opponent's turn before it: the creatures
-    that begin the turn under their control, so the able attackers apart from haste, and what
-    the declaration's cost grows with. It is None when that turn isn't in the record (turn 1 on
-    the play)."""
-    t = game.turns.get(("user", n))
-    before = previous_turn(game.meta, "user", n)
-    p = game.turns.get(before) if before else None
-    return {
-        "board": None
-        if t is None
-        else [len(t.eot_user_creatures_in_play), len(t.eot_oppo_creatures_in_play)],
-        "attackers": None if p is None else len(p.eot_user_creatures_in_play),
-    }
-
-
-def _too_slow_row(game: Game, n: int, seed: int) -> dict:
-    return _blank_row(game.meta.key, n, seed) | {"reason": "too_slow"} | _board(game, n)
-
-
-def _rebuild(
-    helper: ForgeHelper, game: Game, ns: list[int], lk: Lookups, args: argparse.Namespace
-) -> tuple[ForgeHelper, dict[int, Rebuilt]]:
-    """`rebuild_game` for a batch: a helper that dies is replaced, and the game's turns say so."""
-    try:
-        return helper, rebuild_game(helper, game, ns, lk, args.seed, args.max_steps)
-    except (HelperError, TooSlow) as e:
-        if isinstance(e, HelperError) and e.code != "helper_died":
-            raise
-        reason = "too_slow" if isinstance(e, TooSlow) else "helper_died"
-        helper.__exit__()
-        return ForgeHelper().__enter__(), {n: Rebuilt(reason, None, 0, 0, 0) for n in ns}
-
-
-def _sample_turns(args: argparse.Namespace, simple_only: bool) -> dict[str, list[int]]:
-    """The sampled candidate turns by game. `expert-lines` and `history` must draw the same sample
-    from the same seed and `--simple-only`, so both go through here."""
-    with (paths.candidates_dir(args.data_dir) / f"{args.set}.jsonl").open(encoding="utf-8") as f:
-        cands = [json.loads(line) for line in f]
-    pool = sorted(
-        (c["game_key"], c["turn"]) for c in cands if not (simple_only and c["rebuild_notes"])
-    )
-    picked = random.Random(args.seed).sample(pool, min(args.sample, len(pool)))
-    wanted: dict[str, list[int]] = {}
-    for key, n in sorted(picked):
-        wanted.setdefault(key, []).append(n)
-    return wanted
-
-
-def _finish(rows: list[dict], out: Path, set_code: str, wall: float) -> int:
-    """Rewrites a run's rows in key order, then writes and prints the funnel by reason. It reads
-    only `reason` and `seconds`, so every command whose rows carry both can share it. `seconds`
-    sums the rows' own time, which parallel games overlap, so `wall` is the run's elapsed time."""
-    rows.sort(key=lambda r: (r["game_key"], r["turn"]))
-    out.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
-    # A rebuild reason ends `@<side><n>`, the turn it failed on; the rows keep it, but one cause
-    # must be one funnel bucket.
-    funnel = Counter(r["reason"].split("@")[0] for r in rows)
-    report = json.dumps(
-        {**funnel, "seconds": round(sum(r["seconds"] for r in rows), 1),
-         "wall_seconds": round(wall, 1)}, indent=2, sort_keys=True
-    )  # fmt: skip
-    (out.parent / f"{set_code}-funnel.json").write_text(report + "\n", encoding="utf-8")
-    print(report)
-    return 0
-
-
-def _play_game(
-    slot: SimpleNamespace, game: Game, ns: list[int], lk: Lookups, args: argparse.Namespace
-) -> Iterator[dict]:
-    """One game's rows: its rebuild, then its turns. `slot.helper` is the caller's helper and is
-    replaced in place when one dies, so a restart stays with whoever owns the slot."""
-    start = time.monotonic()
-    # The user chose a wall-clock budget per game (2026-11-01) over a step count: a hung or
-    # pathological game must cost a bounded time. The trade-off is that a slower machine or a
-    # busier `--jobs` run drops games a faster one would finish, so a `too_slow` count is only
-    # comparable between runs on the same load. The `with` blocks never span a `yield`, so nothing
-    # outside a call runs under the budget.
-    end = start + args.game_seconds
-    with deadline(end):
-        slot.helper, rebuilt = _rebuild(slot.helper, game, ns, lk, args)
-    # The game's one rebuild is shared evenly by its turns, as in `history`.
-    each = (time.monotonic() - start) / len(ns)
-    for i, n in enumerate(ns):
-        start = time.monotonic()
-        try:
-            with deadline(end):
-                row = _expert_turn(slot.helper, game, n, rebuilt[n], lk, args)
-        except TooSlow:
-            # The turns that finished keep their rows. This one spent the budget, so it keeps its
-            # own time; the rest never ran and are marked so, since their `each` is only a share.
-            slot.helper.__exit__()
-            slot.helper = ForgeHelper().__enter__()
-            ran = round(each + time.monotonic() - start, 2)
-            yield _too_slow_row(game, n, args.seed) | {"seconds": ran}
-            for m in ns[i + 1 :]:
-                skipped = {"seconds": round(each, 2), "detail": "skipped"}
-                yield _too_slow_row(game, m, args.seed) | skipped
-            return
-        yield row | {"seconds": round(each + time.monotonic() - start, 2)}
-        # A rebuild's death was `_rebuild`'s to restart, and its rows carry no position.
-        if row["reason"] == "helper_died" and rebuilt[n].position is not None:
-            slot.helper.__exit__()
-            slot.helper = ForgeHelper().__enter__()
-
-
-def _expert_lines(args: argparse.Namespace) -> int:
-    d = args.data_dir
-    lk = _lookups(args)
-    if args.turns:
-        with args.turns.open(encoding="utf-8") as f:
-            wanted = {key: list(ns) for key, ns in json.load(f).items()}
-    else:
-        wanted = _sample_turns(args, args.simple_only)
-    # A chosen list of turns is a re-check of a change, so its rows go where `--out` says and
-    # never over the sample's.
-    out = args.out or paths.expert_lines_dir(d) / f"{args.set}.jsonl"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    rows = []
-    run_start = time.monotonic()
-    # A run takes hours, so each row goes to disk as soon as it exists: a crash or Ctrl-C keeps
-    # the turns already run. The file is rewritten in key order once the run completes.
-    with out.open("w", encoding="utf-8") as f:
-
-        def add(row: dict) -> None:
-            rows.append(row)
-            f.write(json.dumps(row) + "\n")
-            f.flush()
-
-        def games() -> Iterator[tuple[Game, list[int]]]:
-            # Popping the game's turns means a game repeated in the file is run once.
-            for game in iter_games(paths.replay_file(args.set, d), keep=lambda m: m.key in wanted):
-                yield game, wanted.pop(game.meta.key)
-
-        if args.jobs == 1:
-            slot = SimpleNamespace(helper=ForgeHelper().__enter__())
-            try:
-                for game, ns in games():
-                    for row in _play_game(slot, game, ns, lk, args):
-                        add(row)
-            finally:
-                slot.helper.__exit__()
-        else:
-            # Threads, not processes: a worker mostly waits on its helper's pipe, and nothing is
-            # pickled. A game is the unit of work, and rows are keyed by game and turn, so the
-            # order games finish in can't change a result; `_finish` restores key order.
-            local, slots = threading.local(), []
-
-            def work(game: Game, ns: list[int]) -> list[dict]:
-                if not hasattr(local, "slot"):
-                    local.slot = SimpleNamespace(helper=ForgeHelper().__enter__())
-                    slots.append(local.slot)
-                return list(_play_game(local.slot, game, ns, lk, args))
-
-            pool = ThreadPoolExecutor(args.jobs)
-            pending: set[Future] = set()
-
-            def drain(room: int) -> None:
-                # Finished games hit disk while the scan goes on, and at most `jobs` games are in
-                # flight, so the replay is never held whole in memory.
-                while len(pending) > room:
-                    done, _ = wait(pending, return_when=FIRST_COMPLETED)
-                    pending.difference_update(done)
-                    for fut in done:
-                        for row in fut.result():
-                            add(row)
-
-            try:
-                for game, ns in games():
-                    pending.add(pool.submit(work, game, ns))
-                    drain(args.jobs - 1)
-                drain(0)
-            finally:
-                pool.shutdown(cancel_futures=True)
-                for slot in slots:
-                    slot.helper.__exit__()
-        # Every sampled turn gets a row, so the funnel adds up to the sample.
-        for key, ns in wanted.items():
-            for n in ns:
-                add(_blank_row(key, n, args.seed) | {"reason": "not_in_replay"})
-    return _finish(rows, out, args.set, time.monotonic() - run_start)
-
-
-def _history(args: argparse.Namespace) -> int:
-    lk = _lookups(args)
-    wanted = _sample_turns(args, args.simple_only)
-    out_dir = paths.history_dir(args.data_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{args.set}.jsonl"
-    rows = []
-    run_start = time.monotonic()
-
-    def row_for(key: str, n: int, r: Rebuilt, seconds: float, game: Game | None = None) -> dict:
-        row = {"game_key": key, "turn": n, "seed": args.seed, "reason": r.reason or "ok"}
-        if game and r.reason == "too_slow":
-            row |= _board(game, n)
-        row |= {"histories": r.histories, "turns": r.turns, "steps": r.steps}
-        row["differs"] = None if r.differs is None else list(r.differs)
-        row |= {"detail": r.detail, "kills": list(r.kills)}
-        return row | {"seconds": seconds}
-
-    # Rows go to disk as each game finishes, as in expert-lines: a run takes hours.
-    with out.open("w", encoding="utf-8") as f:
-
-        def add(new: list[dict]) -> None:
-            rows.extend(new)
-            f.writelines(json.dumps(r) + "\n" for r in new)
-            f.flush()
-
-        helper = ForgeHelper().__enter__()
-        try:
-            for game in iter_games(
-                paths.replay_file(args.set, args.data_dir), keep=lambda m: m.key in wanted
-            ):
-                key, ns = game.meta.key, wanted.pop(game.meta.key)
-                start = time.monotonic()
-                # the same per-game budget as expert-lines
-                with deadline(start + args.game_seconds):
-                    helper, results = _rebuild(helper, game, ns, lk, args)
-                # A game's wall time is split evenly over its rows, so the sum of a game's rows is
-                # its time and the sum of all rows is the run's.
-                each = round((time.monotonic() - start) / len(ns), 2)
-                add([row_for(key, n, results[n], each, game) for n in ns])
-        finally:
-            helper.__exit__()
-        # Every sampled turn gets a row, so the funnel adds up to the sample.
-        gone = Rebuilt("not_in_replay", None, 0, 0, 0)
-        add([row_for(k, n, gone, 0.0) for k, ns in wanted.items() for n in ns])
-    return _finish(rows, out, args.set, time.monotonic() - run_start)
 
 
 def _graph(args: argparse.Namespace) -> int:
@@ -574,8 +153,8 @@ def _price_ends(helper, row: dict, graph: dict) -> dict[int, tuple[list[str], li
             held[end["id"]] = None
         else:
             held[end["id"]] = (
-                sorted(_play_text(p) for p in h["plays"]),
-                sorted(_play_text(p) for p in h["unpriced"]),
+                sorted(play_text(p) for p in h["plays"]),
+                sorted(play_text(p) for p in h["unpriced"]),
             )
     return held
 
@@ -764,13 +343,13 @@ def main(argv: list[str] | None = None) -> int:
         "--turns", type=Path, help='run these turns, a JSON file {"game_key": [turn, ...]}'
     )
     lines.add_argument("--out", type=Path, help="write the rows here, not to the data dir")
-    lines.set_defaults(run=_expert_lines)
+    lines.set_defaults(run=expert_lines_command)
     hist = sub.add_parser("history", help="rebuild sampled candidates' game histories via Forge")
     hist.add_argument("--sample", type=int, default=50, help="how many candidate turns to run")
     hist.add_argument("--seed", type=int, default=1, help="seeds the sample and the libraries")
     hist.add_argument("--simple-only", action="store_true", help="sample only simple candidates")
     hist.add_argument("--max-steps", type=int, default=3000, help="give up a turn past N steps")
-    hist.set_defaults(run=_history)
+    hist.set_defaults(run=history_command)
     for p in (lines, hist):
         p.add_argument(
             "--game-seconds",

@@ -98,7 +98,7 @@ class OracleDb:
         return self._by_name.get(name)
 
 
-_REMINDER = re.compile(r"\([^)]*\)")
+REMINDER = re.compile(r"\([^)]*\)")
 _SYMBOL = re.compile(r"\{([^}]*)\}")
 _LOYALTY = re.compile(r"[+−-]?\d+")
 
@@ -110,7 +110,7 @@ def _activated(card: OracleCard) -> list[tuple[str, str]]:
     """(cost, effect) for each activated ability, including ones the card grants in quotes
     ('Elves you control have "{T}: Add {G}."'): the opponent can use those too."""
     out = []
-    text = _REMINDER.sub("", card.oracle_text)
+    text = REMINDER.sub("", card.oracle_text)
     for line in text.splitlines() + _QUOTED.findall(text):
         cost, colon, effect = line.partition(":")
         cost = cost.strip()
@@ -254,7 +254,7 @@ def grants_mana_ability(card: OracleCard) -> bool:
         # Reminder text is dropped: a Treasure's "(It's an artifact with "{T}, ...: Add ...")"
         # describes the token, not an ability given to anything.
         for _, colon, effect in (
-            q.partition(":") for q in _QUOTED.findall(_REMINDER.sub("", card.oracle_text))
+            q.partition(":") for q in _QUOTED.findall(REMINDER.sub("", card.oracle_text))
         )
         if colon
     )

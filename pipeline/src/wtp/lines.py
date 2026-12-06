@@ -16,7 +16,6 @@ from typing import Any
 from wtp.filters import Lookups
 from wtp.forge import Helper, HelperError
 from wtp.matching import (
-    SLOT_ORDER,
     Line,
     Outcome,
     Recorded,
@@ -25,11 +24,10 @@ from wtp.matching import (
     chosen_colors,
     match_lines,
     outcome_differs,
-    path_plays,
-    play_slots,
     varying_colors,
 )
 from wtp.oracle import OracleCard, color_order
+from wtp.slots import SLOT_ORDER, path_plays, play_slots
 
 # Each hypothesis is one more graph; past this many the turn costs more than it is likely worth.
 MAX_HYPOTHESES = 16
@@ -69,7 +67,7 @@ class Verdict:
     held_unpriced: tuple[str, ...] = ()
     held_detail: str | None = None
     # Per position in `path` of a cast or activation, the timing slots it fits on any line that
-    # fits the record (matching.play_slots), in SLOT_ORDER; only where that includes the pinned
+    # fits the record (slots.play_slots), in SLOT_ORDER; only where that includes the pinned
     # line's own slot. `timing_conflicts` are the positions whose set lacks it (the log's order
     # filter cut the pinned line's own slot): left out of `timing`, listed for the audit.
     # `order_narrowed` are the positions the order filter made smaller; it hasn't been measured,

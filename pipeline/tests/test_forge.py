@@ -20,7 +20,7 @@ from wtp.cards import AbilityDb, CardDb
 from wtp.filters import Lookups
 from wtp.forge import ForgeHelper, HelperError, TooSlow, build_graph, deadline, missing_cards
 from wtp.history import rebuild_game
-from wtp.matching import _abilities, normalise
+from wtp.matching import card_abilities, normalise
 from wtp.oracle import OracleDb
 from wtp.replay import iter_games
 
@@ -430,7 +430,7 @@ def test_real_label_ability_normalises_to_the_oracle_text(tmp_path):
         for o in n["options"]
         if o["label"].get("action") == "activate"
     }
-    assert normalise(ability, "Frozen Shade") in _abilities("Frozen Shade", lk)[0]
+    assert normalise(ability, "Frozen Shade") in card_abilities("Frozen Shade", lk)[0]
 
 
 @pytest.mark.skipif(os.environ.get("WTP_FORGE") != "1", reason="needs the built helper")

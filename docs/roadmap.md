@@ -25,24 +25,17 @@ whatstheplay.io serves 32 of 43 HOB puzzles (the 43 minus the 11 graded 1; not i
 | 5a-5e | UI/UX pass, design system | Done 2026-12-03 | [design-system.md](design-system.md) | [5a](superpowers/plans/2026-11-10-plan-5a-foundation.md), [5b](superpowers/plans/2026-11-10-plan-5b-play-screen.md), [5c](superpowers/plans/2026-11-11-plan-5c-results-replay.md), [5d](superpowers/plans/2026-11-11-plan-5d-palette.md), [5e](superpowers/plans/2026-11-11-plan-5e-type-spacing-buttons.md) | #19, #21, #22, #23, #28 |
 | 6 | FRA support | Done 2026-11-30 | FRA: 147 of 500 pinned (HOB 190) | [plan](superpowers/plans/2026-11-27-plan-6-fra-support.md) | #25 |
 | 7 | Planeswalker attack picker | Done in plan 6 (Task 15) | In plan 6 | (plan 6) | #25 |
-| 8 | Cleanup, triage and prep (8a docs, 8b site split, 8c pipeline split) | 8a merged 2026-12-03 (PR #29); 8b merged 2026-12-05 (PR #30); 8c next | Always-read docs 94 KB → 33 KB; 104 open items triaged; NOTES.md by topic; 61 rules cut (list in the PR comment); Board.svelte 1,817 → 1,017 lines, a page seam | [design](superpowers/specs/2026-12-03-plan-8-cleanup-design.md), [plan 8a](superpowers/plans/2026-12-03-plan-8a-docs-triage.md), [plan 8b](superpowers/plans/2026-12-03-plan-8b-site-split.md) | #29, #30 |
+| 8 | Cleanup, triage and prep (8a docs, 8b site split, 8c pipeline split) | Done 2026-12-06: 8a merged 2026-12-03 (PR #29); 8b merged 2026-12-05 (PR #30); 8c merged 2026-12-06 (PR #32) | Always-read docs 94 KB → 33 KB; 104 open items triaged; NOTES.md by topic; 61 rules cut (list in the PR comment); Board.svelte 1,817 → 1,017 lines, a page seam; history.py 1,425 lines → five modules, rebuild_game per turn | [design](superpowers/specs/2026-12-03-plan-8-cleanup-design.md), [plan 8a](superpowers/plans/2026-12-03-plan-8a-docs-triage.md), [plan 8b](superpowers/plans/2026-12-03-plan-8b-site-split.md), [plan 8c](superpowers/plans/2026-12-05-plan-8c-pipeline-split.md) | #29, #30, #32 |
 
 ## Next
 
-1. **Plan 8c, pipeline split:** `history.py` split by part with its private helpers made public and `rebuild_game` rewritten per turn; `matching.py` and `cli.py` split only where the gain is real; `TypedDict`s for positions and views. No behaviour change: the pipeline tests, `expert-lines --sample 50 --seed 1` rows identical old versus new, rebuilt HOB puzzle files byte-identical. Items: Open items, Do in 8c.
-2. **FRA deploy.** Run order: automatic grade first (the FRA grade pass and the Next items tagged FRA deploy below), then show the user a sample to choose which FRA puzzles go live. HOB stays live as the first archive set (user, 2026-12-03).
-3. **What other players chose:** record each player's locked-in line and show, per decision, the percent who did what, beside the expert's. Needs a server and a decision in [compliance.md](compliance.md) first (tag: others' choices).
-4. **Daily puzzle, archive and saved progress** (tag: daily/archive): a homepage with today's puzzle, an archive of past ones, optional saved progress. Product decisions first (cadence, running out, which set).
+1. **FRA deploy.** Run order: automatic grade first (the FRA grade pass and the Next items tagged FRA deploy below), then show the user a sample to choose which FRA puzzles go live. HOB stays live as the first archive set (user, 2026-12-03).
+2. **What other players chose:** record each player's locked-in line and show, per decision, the percent who did what, beside the expert's. Needs a server and a decision in [compliance.md](compliance.md) first (tag: others' choices).
+3. **Daily puzzle, archive and saved progress** (tag: daily/archive): a homepage with today's puzzle, an archive of past ones, optional saved progress. Product decisions first (cadence, running out, which set).
 
 ## Open items
 
 Tags: **FRA deploy** (settle before FRA puzzles go live), **others' choices**, **daily/archive**. Merged items cover everything they merged.
-
-### Do in 8c
-- [ ] `history.py`: make `_is_land`, `_front`, `_identities`, `_name` public, split it, and untangle `rebuild_game` (~120-line loop ending through a `dead` flag; a per-turn function that raises a private exception carrying the `Rebuilt`; design review, 2026-10-29).
-- [ ] `cli` stops importing the private `history._play_text`.
-- [ ] `TypedDict`s for the top-level position and view (players, zones, a card), adopted where touched (design review, 2026-10-29).
-- [ ] Tidy: the `Funnel` wrapper, `_REMINDER` defined three times, the unpinned `setuptools` build requirement.
 
 ### Next
 - [ ] Run the pipeline on FRA: under way (plan 6 pinned 147 of 500; HOB 190). [FRA deploy]
@@ -90,6 +83,7 @@ Small, rare or yield-only; fix when a puzzle shows it.
 - [ ] `wtp puzzles` minors: string-sorted IDs (TST-1000 < TST-999); stale files unwarned; an all-skipped run exits 0; a non-atomic ID map write; a helper reply missing `fingerprint` or `held_up` raises a KeyError.
 - [ ] Helper test gaps (batch: every forge-helper commit runs the Maven hook): `blockKeyIgnoresWhichLandIsTapped` has no no-override control; `onCast` with a pending opponent trigger; `aCastWhoseTargetsWereAskedRecordsNone` passes with the feature absent; two block declarations.
 - [ ] Known Forge limits (turn-only haste and the opponent's cast lock over-credit; scaled reductions, crew pumps, other hosts' reducers; M2-M6, incl. the `own_side` comma): documented in [forge-helper/NOTES.md](../forge-helper/NOTES.md); all fail safe.
+- [ ] TypedDicts for positions and views: measured in plan 8c, adoption at even one read-only boundary gives 18-53 pyright errors (item access on partial dicts, test fixtures built as plain dicts); needs fixture and caller changes, so adopt when a task touches those anyway.
 
 ## After phase 1
 

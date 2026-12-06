@@ -18,7 +18,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 from wtp.filters import Lookups
-from wtp.oracle import _REMINDER
+from wtp.oracle import REMINDER
 from wtp.replay import Game, Ids, turn_order
 
 # A layout joins only when a test pins its Forge side and real data confirms its 17Lands naming.
@@ -114,12 +114,12 @@ def card_identity(name: str, lk: Lookups) -> str:
     return o.name if o is not None else name
 
 
-def _name(arena_id: int, lk: Lookups) -> str:
+def arena_name(arena_id: int, lk: Lookups) -> str:
     # An ID 17Lands doesn't know names no deck card, so counting it can only fail the deck check.
     return lk.cards.name(arena_id) or f"arena:{arena_id}"
 
 
-def _front(name: str, lk: Lookups) -> str:
+def front_face(name: str, lk: Lookups) -> str:
     return card_identity(name, lk).split(" // ")[0]
 
 
@@ -130,7 +130,7 @@ def _text(name: str, lk: Lookups) -> str:
 
 def acts_from_graveyard(name: str, lk: Lookups) -> bool:
     """Whether a card can be cast, activated or trigger while in a graveyard."""
-    text = _REMINDER.sub("", _text(name, lk))
+    text = REMINDER.sub("", _text(name, lk))
     return any(r.search(text) for r in (_ACTS_FROM_GRAVEYARD, _SELF_GRAVEYARD, _IN_GRAVEYARD))
 
 
@@ -138,14 +138,14 @@ def _usable_text(text: str) -> str:
     """The part of a card's text that can act while it is in hand, on the battlefield or on an
     adventure, without reminder text. Every Saga chapter counts: a rebuilt position starts at
     UNTAP, so a Saga in play can reach any of them this turn."""
-    text = _REMINDER.sub("", text)
+    text = REMINDER.sub("", text)
     return ".".join(s for s in re.split(r"[.\n]", text) if not _SELF_GRAVEYARD.search(s))
 
 
-def _identities(ids: Ids, lk: Lookups) -> Counter[str]:
+def identities(ids: Ids, lk: Lookups) -> Counter[str]:
     # Tokens never were in the library.
     return Counter(
-        card_identity(_name(i, lk), lk)
+        card_identity(arena_name(i, lk), lk)
         for i in ids
         if (c := lk.cards.get(i)) is None or not c.is_token
     )
@@ -161,7 +161,7 @@ def _layouts(game: Game, n: int, lk: Lookups) -> Iterator[str]:
         for f in _CARD_FIELDS
         for i in getattr(t, f)
     )
-    for name in [*game.meta.deck, *(_name(i, lk) for i in seen)]:
+    for name in [*game.meta.deck, *(arena_name(i, lk) for i in seen)]:
         o = lk.oracle.get(name)
         if o is not None and len(o.faces) > 1 and o.layout not in VERIFIED_LAYOUTS:
             yield f"layout:{o.layout}"
@@ -189,12 +189,12 @@ def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups, picked: bool)
         return [c["name"] for c in cards if "name" in c]
 
     theirs = texts(named(o["battlefield"]))
-    recorded = [_name(i, lk) for i in turn.cards_drawn + turn.cards_tutored]
+    recorded = [arena_name(i, lk) for i in turn.cards_drawn + turn.cards_tutored]
     # Either player's flashback cards: the opponent's instants can be cast on the expert's turn.
     castable = [
         m
         for m in named(e["graveyard"] + o["graveyard"])
-        if _ACTS_FROM_GRAVEYARD.search(_REMINDER.sub("", _text(m, lk)))
+        if _ACTS_FROM_GRAVEYARD.search(REMINDER.sub("", _text(m, lk)))
     ]
     # A hidden exiled card has no text to read; one the record names may be playable (an exile
     # link). A card drawn from the sampled library is no fact, so only recorded draws count.
@@ -203,7 +203,7 @@ def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups, picked: bool)
     usable = (
         theirs
         + texts(named(e["hand"] + e["battlefield"] + e["exile"]) + recorded)
-        + [_REMINDER.sub("", _text(m, lk)) for m in castable]
+        + [REMINDER.sub("", _text(m, lk)) for m in castable]
     )
     # This turn's recorded draws are on top of the library, known, so they are accounted for.
     shown = Counter(
@@ -235,7 +235,7 @@ def _rebuilt_gaps(game: Game, n: int, position: dict, lk: Lookups, picked: bool)
         or (
             # A pick may have put the missing card in the graveyard without showing a hidden one.
             (picked or any(c.get("hidden") for c in e["graveyard"]))
-            and any(_FROM_GRAVEYARD.search(_REMINDER.sub("", _text(c, lk))) for c in missing)
+            and any(_FROM_GRAVEYARD.search(REMINDER.sub("", _text(c, lk))) for c in missing)
         )
     ):
         yield "hidden_zone"
@@ -245,8 +245,8 @@ def _opponent_discards(text: str, sick: bool) -> bool:
     """Whether the opponent's permanent could make them discard from their hidden hand. A sick
     creature can't pay a {T} cost; `sick` is a creature's flag only, so a noncreature's or a hasty
     creature's {T} ability still counts. A quoted ability is granted to other creatures, whose
-    sickness this flag doesn't know (the same guard as `matching._abilities`)."""
-    for ability in _REMINDER.sub("", text).split("\n"):
+    sickness this flag doesn't know (the same guard as `matching.card_abilities`)."""
+    for ability in REMINDER.sub("", text).split("\n"):
         cost, colon, _ = ability.partition(":")
         if colon and sick and "{T}" in cost and '"' not in cost:
             continue

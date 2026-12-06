@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The export command: a replayed turn's end as a Position, which history.py turns into the next turn's start.
+ * The export command: a replayed turn's end as a Position, which carry.py turns into the next turn's start.
  * The cards come from GameState's own card strings, so every field Forge's state saver writes is carried, the
  * ones the Position doesn't model verbatim in {@code extra}. What GameState can't save is rejected by name first,
  * and the reload round trip catches the rest: anything lost shows as a view difference.
@@ -360,7 +360,7 @@ final class Export {
     }
 
     /**
-     * Reloads the export as history.py will (the next turn's UNTAP start, which loads this cleanup) and compares
+     * Reloads the export as carry.py will (the next turn's UNTAP start, which loads this cleanup) and compares
      * views, with the export's hiding applied to the live one. Phase and active are left out, since the
      * reload is not stepped.
      */

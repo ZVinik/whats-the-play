@@ -43,14 +43,6 @@ class Candidate:
     rebuild_notes: tuple[str, ...]
 
 
-@dataclass
-class Funnel:
-    counts: Counter[str]
-
-    def as_dict(self) -> dict[str, int]:
-        return dict(self.counts)
-
-
 @dataclass(frozen=True)
 class Verdict:
     """One examined turn: "ok" or the first filter that rejected it, with what was proven."""
@@ -87,33 +79,35 @@ def examine(game: Game, n: int, lk: Lookups) -> Verdict:
     return Verdict("ok", tapped, user_tapped, decisions)
 
 
-def find_candidates(path: Path, set_code: str, lk: Lookups, funnel: Funnel) -> Generator[Candidate]:
-    counts, stats = funnel.counts, ReadStats()
+def find_candidates(
+    path: Path, set_code: str, lk: Lookups, funnel: Counter[str]
+) -> Generator[Candidate]:
+    stats = ReadStats()
 
     def keep(meta: GameMeta) -> bool:
         if meta.expansion != set_code:
-            counts["other_set"] += 1
+            funnel["other_set"] += 1
             return False
-        counts["games"] += 1
+        funnel["games"] += 1
         return is_expert(meta)
 
     try:
         for game in iter_games(path, keep=keep, stats=stats):
-            counts["expert_games"] += 1
+            funnel["expert_games"] += 1
             meta = game.meta
             assert meta.win_rate_bucket is not None and meta.n_games_bucket is not None
             for n in examinable_turns(game):
-                counts["turns_examined"] += 1
+                funnel["turns_examined"] += 1
                 v = examine(game, n, lk)
                 if v.reason != "ok":
-                    counts[f"reject:{v.reason}"] += 1
+                    funnel[f"reject:{v.reason}"] += 1
                     continue
                 start = start_board(game, n)
                 assert start is not None
                 recorded = game.turns[("user", n)]
                 notes = rebuild_notes(game, n, lk)
-                counts["candidates"] += 1
-                counts["candidates_simple"] += not notes
+                funnel["candidates"] += 1
+                funnel["candidates_simple"] += not notes
                 yield Candidate(
                     set_code=set_code,
                     game_key=meta.key,
@@ -133,8 +127,8 @@ def find_candidates(path: Path, set_code: str, lk: Lookups, funnel: Funnel) -> G
                 )
     finally:
         # In `finally` so a caller that stops early (--limit) still gets the rows read so far.
-        counts["rows"] = stats.rows
-        counts["malformed_rows"] = stats.malformed_rows
+        funnel["rows"] = stats.rows
+        funnel["malformed_rows"] = stats.malformed_rows
 
 
 def candidate_to_json(c: Candidate) -> dict:

@@ -95,7 +95,7 @@ Commands:
   `no_mana` (`"expert"` or `"opponent"`, optional, replay mode only) rejects the run with reason
   `land_profile_payment` when that player pays any mana, and when an optional or combat cost with a mana or
   tap-type part is put to them, affordable or not (whether they could pay depends on the merged land taps).
-  history.py sends it on a turn whose roots it merged over that player's land taps.
+  evidence.py and history.py (through carry.py) send it on a turn whose roots they merged over that player's land taps.
 - `export {"position","seed","path","allow","no_mana"}` -> `{"position":<position>,"fingerprint":<hex>}`: the game at the
   `end` the path reaches (`step`'s fields, `allow` and `no_mana` optional), as a position with the same `turn` and `active`,
   for the next turn to start from (below). `fingerprint` is that end's, as `step` gives it. A path that stops
@@ -396,7 +396,7 @@ cards at load by their place in each zone, and then follow the card wherever it 
 
 The exported position is the active player's cleanup, after its turn-based actions. To start the next turn
 from it, set `turn` to `turn + 1`, `active` to the other player and `phase` to `"UNTAP"`, which loads exactly
-that cleanup. Marked `damage` is exported as Forge has it, which that cleanup has already cleared; history.py
+that cleanup. Marked `damage` is exported as Forge has it, which that cleanup has already cleared; carry.py
 drops it anyway as a guard, since an UNTAP load skips the cleanup that would remove it. Cards come from Forge's own state saver (GameState): `id` (Forge's, which the
 `attached_to` and `extra` references use), `name` (the front face), `on_adventure` when an Adventure's cast permission
 remembers the card, the modelled fields (written only when

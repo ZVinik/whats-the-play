@@ -9,7 +9,7 @@ from copy import deepcopy
 from wtp.grade import alike_groups
 from wtp.lines import label_ids
 from wtp.matching import view_name
-from wtp.oracle import _REMINDER, OracleDb
+from wtp.oracle import REMINDER, OracleDb
 
 # Graph bookkeeping that would identify a position in the pipeline's data, not the puzzle.
 _DROPPED_NODE_KEYS = ("path", "fingerprint")
@@ -61,7 +61,7 @@ def _mana_lines(text: str) -> list[str]:
     lines = [
         line[1:-1]
         if line.startswith("(") and line.endswith(")")
-        else _REMINDER.sub("", line).strip()
+        else REMINDER.sub("", line).strip()
         for line in text.splitlines()
     ]
     return [line for line in lines if _MANA_ABILITY.match(line)]

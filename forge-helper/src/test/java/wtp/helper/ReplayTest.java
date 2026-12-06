@@ -322,7 +322,7 @@ public class ReplayTest extends ForgeTest {
                 quietEnd(String.format(board, false)).get("merge_key").getAsString());
     }
 
-    /** A root decision carries the key too: history.py merges the next turn's roots by it. */
+    /** A root decision carries the key too: evidence.py merges the next turn's roots by it. */
     @Test
     public void decisionRepliesCarryMergeKey() {
         String board = "{\"turn\":4,\"active\":\"opponent\",\"expert\":{\"battlefield\":[{\"id\":1,\"name\":\"Forest\","

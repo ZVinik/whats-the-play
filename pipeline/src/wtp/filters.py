@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from wtp.board import Board, board_at_end, start_board
 from wtp.cards import AbilityDb, CardDb
 from wtp.oracle import (
+    REMINDER,
     OracleCard,
     OracleDb,
     enters_tapped,
@@ -129,7 +130,7 @@ def opponent_provably_tapped_out(game: Game, n: int, lk: Lookups) -> Check:
         return _reject("spent_during_turn")
     during = [lk.abilities.text(i) for i in turn.oppo_abilities]
     if turn.oppo_instants_sorceries_cast or any(
-        t is None or mana_produced(t) != 0 or treasures_created(t) != 0 or _UNTAPS.search(t)
+        t is None or mana_produced(t) != 0 or treasures_created(t) != 0 or UNTAPS.search(t)
         for t in during
     ):
         return _reject("acted_during_turn")  # including triggers that gave them mana
@@ -151,7 +152,7 @@ def opponent_provably_tapped_out(game: Game, n: int, lk: Lookups) -> Check:
 
 _EMPTY_BOARD = Board((), (), (), (), (), (), (), 0, 20, 20)
 # An effect that untaps a land or permanent lets it make mana twice in a turn.
-_UNTAPS = re.compile(r"(?<!doesn't )(?<!don't )\buntap\b[^.]*\b(?:lands?|permanents?)\b", re.I)
+UNTAPS = re.compile(r"(?<!doesn't )(?<!don't )\buntap\b[^.]*\b(?:lands?|permanents?)\b", re.I)
 
 
 def _blinks(text: str) -> bool:
@@ -169,8 +170,7 @@ def _texts_of(cards: list[OracleCard | None]) -> list[str]:
     return [o.oracle_text for o in cards if o is not None]
 
 
-_REMINDER = re.compile(r"\([^)]*\)")
-_TAP_MANA_ABILITY = re.compile(r"[^:]*\{[TQ]\}[^:]*:\s*Add\b")
+TAP_MANA_ABILITY = re.compile(r"[^:]*\{[TQ]\}[^:]*:\s*Add\b")
 # Ways a card outside the hand can be cast; reminder text is stripped first, since every
 # Adventure's reminder mentions casting from exile and only Flash ones matter (checked apart).
 _OUTSIDE_HAND = re.compile(
@@ -219,7 +219,7 @@ def _treasure_clauses(text: str) -> list[str]:
     """Each Treasure-making clause, from "create" to the end of its sentence. Self-references
     differ between sources (17Lands logs CARDNAME, Scryfall writes "Dori" or "this creature"),
     so the clause is what a logged ability and its card's text share."""
-    sentences = re.split(r"[.\n]", _REMINDER.sub("", text).lower())
+    sentences = re.split(r"[.\n]", REMINDER.sub("", text).lower())
     found = (re.search(r"\bcreate\b.*treasure", s) for s in sentences)
     return [m.string[m.start() :].strip() for m in found if m]
 
@@ -250,7 +250,7 @@ def _other_mana(game: Game, prev_key: tuple[Side, int], lk: Lookups) -> int | No
         return None  # an unknown ability or card could have made mana
     # A logged {T} mana ability is a land's (17Lands logs even basics' as abilities 1001-1005)
     # or a permanent's, and both are already counted, so only the rest is other mana.
-    logged = [t for t in texts if t is not None and not _TAP_MANA_ABILITY.match(t)]
+    logged = [t for t in texts if t is not None and not TAP_MANA_ABILITY.match(t)]
     cards = [o.oracle_text for o in cast + spells if o is not None]
     made = [mana_produced(t) for t in logged] + [
         mana_produced(o.oracle_text) for o in spells if o is not None
@@ -260,12 +260,12 @@ def _other_mana(game: Game, prev_key: tuple[Side, int], lk: Lookups) -> int | No
         return None
     # A land untapped, or blinked back untapped, can make mana twice. Only what happened
     # counts: spells resolved and abilities logged, not abilities printed on a cast permanent.
-    if any(_UNTAPS.search(t) or _blinks(t) for t in logged + _texts_of(spells)):
+    if any(UNTAPS.search(t) or _blinks(t) for t in logged + _texts_of(spells)):
         return None
     end = board_at_end(prev)
     around = [lk.oracle_of(i) for i in before.oppo_other + before.oppo_creatures]
     around += [lk.oracle_of(i) for i in end.oppo_other + end.oppo_creatures]
-    if any(o is None or _UNTAPS.search(o.oracle_text) or grants_mana_ability(o) for o in around):
+    if any(o is None or UNTAPS.search(o.oracle_text) or grants_mana_ability(o) for o in around):
         return None
     haste = any(o is not None and grants_haste(o) for o in around)
     treasures_used = max(
@@ -349,7 +349,7 @@ def _could_use_mana(game: Game, n: int, board: Board, lk: Lookups) -> bool:
         o = lk.oracle_of(i)
         if o is None or _GRAVEYARD_KEYWORDS & set(o.keywords):
             return True
-        if _OUTSIDE_HAND.search(_REMINDER.sub("", o.oracle_text)):
+        if _OUTSIDE_HAND.search(REMINDER.sub("", o.oracle_text)):
             return True
         if "Adventure" in o.type_line and "Flash" in o.keywords:
             return True
@@ -386,7 +386,7 @@ def _named(lk: Lookups, cards: tuple[int, ...], abilities: tuple[int, ...]) -> N
 
 
 def _taps_as_effect(text: str) -> bool:
-    return bool(_TAP.search(_ABILITY_TAP_COST.sub("", _REMINDER.sub("", text))))
+    return bool(_TAP.search(_ABILITY_TAP_COST.sub("", REMINDER.sub("", text))))
 
 
 def _lock(name: str, text: str) -> str | None:
@@ -394,7 +394,7 @@ def _lock(name: str, text: str) -> str | None:
     targets or enchants ("one"), or more ("many"); None if the text has no such clause."""
     kinds = set()
     own = {name.lower(), name.split(" // ")[0].split(",")[0].lower(), "this creature", "cardname"}
-    for sentence in re.split(r"[.\n]", _REMINDER.sub("", text)):
+    for sentence in re.split(r"[.\n]", REMINDER.sub("", text)):
         m = _LOCK.search(sentence)
         if m is None:
             continue
@@ -427,7 +427,7 @@ def _ever_tapped(game: Game, n: int, side: Side, creature: int, lk: Lookups) -> 
         if own is None or theirs is None:
             return True
         if any(_taps_as_effect(text) for _, text in theirs) or any(
-            _ABILITY_TAP_COST.search(_REMINDER.sub("", text)) for _, text in own
+            _ABILITY_TAP_COST.search(REMINDER.sub("", text)) for _, text in own
         ):
             return True
     return False
@@ -493,7 +493,7 @@ def _side_tapped(
         if spells is None or logged is None or user_effects is None:
             return None
         if any(re.search(_SPELL_TAP_COST, t, re.I) for _, t in spells) or any(
-            _ABILITY_TAP_COST.search(_REMINDER.sub("", t)) for _, t in logged
+            _ABILITY_TAP_COST.search(REMINDER.sub("", t)) for _, t in logged
         ):
             return None
         # Attackers that kept or regained their untapped state: vigilance from anything but
