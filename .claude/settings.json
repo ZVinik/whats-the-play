@@ -1,6 +1,34 @@
 {
   "enabledPlugins": {
     "superpowers@superpowers-marketplace": true,
-    "frontend-design@anthropic-plugin-directory": true
+    "frontend-design@anthropic-plugin-directory": true,
+    "cloudflare@anthropic-plugin-directory": false,
+    "claude-security@anthropic-plugin-directory": false
+  },
+  "permissions": {
+    "ask": [
+      "Bash(gh pr merge*)",
+      "PowerShell(gh pr merge*)",
+      "Bash(git push *--force*)",
+      "PowerShell(git push *--force*)",
+      "Bash(git push *-f*)",
+      "PowerShell(git push *-f*)",
+      "Bash(git push *--delete*)",
+      "PowerShell(git push *--delete*)",
+      "Bash(git branch -D*)",
+      "PowerShell(git branch -D*)",
+      "Bash(git branch -d*)",
+      "PowerShell(git branch -d*)",
+      "Bash(gh repo edit*)",
+      "PowerShell(gh repo edit*)",
+      "Bash(npm --prefix site run deploy*)",
+      "PowerShell(npm --prefix site run deploy*)",
+      "Bash(npm run deploy*)",
+      "PowerShell(npm run deploy*)"
+    ],
+    "deny": [
+      "Bash(*wrangler pages deploy*)",
+      "PowerShell(*wrangler pages deploy*)"
+    ]
   }
 }
