@@ -245,7 +245,7 @@ def _opponent_discards(text: str, sick: bool) -> bool:
     """Whether the opponent's permanent could make them discard from their hidden hand. A sick
     creature can't pay a {T} cost; `sick` is a creature's flag only, so a noncreature's or a hasty
     creature's {T} ability still counts. A quoted ability is granted to other creatures, whose
-    sickness this flag doesn't know (the same guard as `matching._abilities`)."""
+    sickness this flag doesn't know (the same guard as `matching.card_abilities`)."""
     for ability in REMINDER.sub("", text).split("\n"):
         cost, colon, _ = ability.partition(":")
         if colon and sick and "{T}" in cost and '"' not in cost:
