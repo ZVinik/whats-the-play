@@ -36,7 +36,7 @@ from itertools import count
 from typing import Any, NamedTuple
 
 from wtp.board import Board, board_at_end
-from wtp.filters import _TAP_MANA_ABILITY, _UNTAPS, Lookups
+from wtp.filters import TAP_MANA_ABILITY, UNTAPS, Lookups
 from wtp.forge import Helper, HelperError
 from wtp.matching import (
     FIELDS,
@@ -44,13 +44,13 @@ from wtp.matching import (
     Outcome,
     Progress,
     Recorded,
-    _activated,
-    _is_land,
+    activated_texts,
     card_names,
     chosen_colors,
     end_failure,
     end_matches,
     fired_progress,
+    is_land,
     logged_activations,
     normalise_face,
     option_progress,
@@ -69,7 +69,7 @@ from wtp.oracle import (
     mana_produced,
     treasures_created,
 )
-from wtp.position import _front, _identities, _name, acts_from_graveyard, card_identity
+from wtp.position import acts_from_graveyard, arena_name, card_identity, front_face, identities
 from wtp.replay import Game, Side, TurnSummary, next_turn, previous_turn, turn_order
 
 # The kinds whose fingerprint fixes the future given the progress. Decisions inside a cast or
@@ -259,13 +259,13 @@ def kept_hand(game: Game, lk: Lookups) -> Counter[str] | None:
     t = game.turns.get(("user" if on_play else "oppo", 1))
     if t is None:
         return None
-    hand = _identities(t.eot_user_cards_in_hand, lk)
+    hand = identities(t.eot_user_cards_in_hand, lk)
     if on_play:
         # Turn 1 on the play has no draw step, so undoing its own record gives the kept hand.
         used = t.lands_played + t.creatures_cast + t.non_creatures_cast
-        hand.update(_identities(used + t.user_instants_sorceries_cast + t.cards_discarded, lk))
-        hand.subtract(_identities(t.cards_drawn, lk))
-    consistent = all(k >= 0 for k in hand.values()) and hand <= _identities(game.opening_hand, lk)
+        hand.update(identities(used + t.user_instants_sorceries_cast + t.cards_discarded, lk))
+        hand.subtract(identities(t.cards_drawn, lk))
+    consistent = all(k >= 0 for k in hand.values()) and hand <= identities(game.opening_hand, lk)
     return hand if consistent and hand.total() == 7 - game.meta.mulligans else None
 
 
@@ -273,7 +273,7 @@ def opening_position(game: Game, lk: Lookups, seed: int) -> dict | str:
     kept = kept_hand(game, lk)
     if kept is None:
         return "mulligan_unknown"
-    opening = _identities(game.opening_hand, lk)
+    opening = identities(game.opening_hand, lk)
     deck = Counter[str]()
     for name, k in game.meta.deck.items():
         deck[card_identity(name, lk)] += k
@@ -288,7 +288,7 @@ def opening_position(game: Game, lk: Lookups, seed: int) -> dict | str:
     ids = count(1)
 
     def card(name: str, **flags: bool) -> dict:
-        return {"id": next(ids), "name": _front(name, lk), **flags}
+        return {"id": next(ids), "name": front_face(name, lk), **flags}
 
     def hidden(k: int) -> list[dict]:
         return [{"id": next(ids), "hidden": True} for _ in range(k)]
@@ -370,8 +370,8 @@ def _for_turn(p: dict, game: Game, side: Side, n: int, lk: Lookups) -> dict | st
     e = p["expert"]
     drawn, tutored = (t.cards_drawn, t.cards_tutored) if mine else ((), ())
     explained = _explained(e["hand"], t, mine, lk)
-    arrived = _identities(t.eot_user_cards_in_hand, lk) - explained
-    discarded = _identities(t.cards_discarded, lk) - explained
+    arrived = identities(t.eot_user_cards_in_hand, lk) - explained
+    discarded = identities(t.cards_discarded, lk) - explained
     library, top = list(e["library"]), []
 
     def take(name: str, known: bool) -> bool:
@@ -383,23 +383,23 @@ def _for_turn(p: dict, game: Game, side: Side, n: int, lk: Lookups) -> dict | st
         top.append({k: v for k, v in c.items() if k != "sampled"} if known else c)
         return True
 
-    if not all(take(_name(i, lk), True) for i in drawn):
+    if not all(take(arena_name(i, lk), True) for i in drawn):
         return "library_mismatch"
     # The record proves these reached the hand, not that they came from the library (a return
     # from the graveyard, a bounce), so they stay sampled. A wrong guess fails a later check.
-    later = [*(_name(i, lk) for i in tutored), *sorted(arrived.elements())]
+    later = [*(arena_name(i, lk) for i in tutored), *sorted(arrived.elements())]
     for name in later + sorted(discarded.elements()):
         take(name, False)
     e["library"] = top + library
     # On the expert's turn, a discard the expert's hand can't explain is the opponent's.
-    theirs = discarded if mine else _identities(t.cards_discarded, lk)
+    theirs = discarded if mine else identities(t.cards_discarded, lk)
     return p if _reveal(p["opponent"], t, not mine, theirs, lk) else "reveal_mismatch"
 
 
 def _explained(hand: list[dict], t: TurnSummary, mine: bool, lk: Lookups) -> Counter[str]:
     """The expert's cards a turn's record can account for: the hand it starts with, and on the
     expert's own turn its recorded draws and tutors."""
-    return _named(hand, lk) + _identities(t.cards_drawn + t.cards_tutored if mine else (), lk)
+    return _named(hand, lk) + identities(t.cards_drawn + t.cards_tutored if mine else (), lk)
 
 
 def _identity(c: dict, lk: Lookups) -> str | None:
@@ -421,11 +421,11 @@ def _reveal(
     known = Counter(c["name"] for c in o["exile"] if c.get("on_adventure")) + Counter(
         c["name"] for c in o["graveyard"] if "name" in c and _flashback(c["name"], lk)
     )
-    from_hand = [_name(i, lk) for i in (t.lands_played if their_turn else ())]
+    from_hand = [arena_name(i, lk) for i in (t.lands_played if their_turn else ())]
     casts = (t.creatures_cast + t.non_creatures_cast if their_turn else ()) + (
         t.oppo_instants_sorceries_cast
     )
-    for face in (_name(i, lk) for i in casts):
+    for face in (arena_name(i, lk) for i in casts):
         if known[face] > 0:
             known[face] -= 1
         else:
@@ -439,8 +439,8 @@ def _reveal(
     tutored = t.cards_tutored if their_turn else ()
     end = t.eot_oppo_lands_in_play + t.eot_oppo_creatures_in_play + t.eot_oppo_non_creatures_in_play
     start = _named([c for c in o["battlefield"] if not c.get("token")], lk)
-    entered = _identities(end, lk) - start - _identities(own + tutored, lk)
-    from_library = [*(_name(i, lk) for i in tutored), *sorted(entered.elements())]
+    entered = identities(end, lk) - start - identities(own + tutored, lk)
+    from_library = [*(arena_name(i, lk) for i in tutored), *sorted(entered.elements())]
     hand = [c for c in o["hand"] if c.get("hidden")]
     library = [c for c in o["library"] if c.get("hidden")]
     # A search looks through the whole library but a draw takes the top, so searched-for cards
@@ -451,7 +451,7 @@ def _reveal(
             if c is None:
                 return False
             del c["hidden"]
-            c["name"] = _front(name, lk)
+            c["name"] = front_face(name, lk)
     return True
 
 
@@ -504,7 +504,7 @@ def _lands_tapped(p: dict, lk: Lookups) -> dict:
     """`opponent_provably_tapped_out` proved every opponent land tapped at a candidate turn, but
     a history the replay kept can show one untapped: the record never says which lands paid."""
     battlefield = [
-        {**c, "tapped": True} if "name" in c and _is_land(c["name"], lk) else c
+        {**c, "tapped": True} if "name" in c and is_land(c["name"], lk) else c
         for c in p["opponent"]["battlefield"]
     ]
     return {**p, "opponent": {**p["opponent"], "battlefield": battlefield}}
@@ -1027,7 +1027,7 @@ class Held(NamedTuple):
     detail: str | None
 
 
-def _play_text(p: dict) -> str:
+def play_text(p: dict) -> str:
     x = f" (X={p['x']})" if p["x"] is not None else ""
     return f"{p['name']}: {p['ability']}{x}" if p["ability"] is not None else f"{p['name']}{x}"
 
@@ -1065,7 +1065,7 @@ def _gains_mana(text: str, name: str = "", reuse: bool = False) -> bool:
     return (
         mana_produced(text) != 0
         or treasures_created(text) != 0
-        or bool(_UNTAPS.search(text) or (reuse and _UNTAP_ANY.search(text)) or _LESS.search(own))
+        or bool(UNTAPS.search(text) or (reuse and _UNTAP_ANY.search(text)) or _LESS.search(own))
     )
 
 
@@ -1090,7 +1090,7 @@ def _their_turn_gain(o: OracleCard) -> bool:
         if (
             treasures_created(s) != 0
             or makes_mana_on_trigger(replace(o, oracle_text=s))
-            or (triggered and _UNTAPS.search(s))
+            or (triggered and UNTAPS.search(s))
         ) and not own_side.match(s):
             return True
     return False
@@ -1148,7 +1148,7 @@ def _mana_gained(
             texts.append((o.oracle_text, o.name))
     for x in logged:
         # A tapped land's or permanent's own mana ability is logged too, and is already priced.
-        if x is None or _TAP_MANA_ABILITY.match(x):
+        if x is None or TAP_MANA_ABILITY.match(x):
             continue
         if own and own[1] is not None and _shows(own[0], own[1], Counter(), (x,), lk):
             continue
@@ -1174,7 +1174,7 @@ def _shows(
         )
         return spells[name] > 0 and not flexible
     lines = (normalise_face(x, name, o) for x in o.oracle_text.splitlines()) if o else ()
-    abilities = [a for line in lines if (a := _activated(line))]
+    abilities = [a for line in lines if (a := activated_texts(line))]
     text = normalise_face(ability, name, o)
     mine = [a for a in abilities if a & {text, text.partition(":")[2].strip()}]
     # With several abilities, wording that names none of them can't say which was activated.
@@ -1217,7 +1217,7 @@ def settle_mana(
         return Held(None, (), f"ungraded:{named}")
     if any(end.get("game_over") for end in kept):
         return Held(None, (), f"ungraded:{_game_over('user', n)}")
-    unpriced = tuple(sorted({_play_text(p) for e in kept for p in e["held_up"]["unpriced"]}))
+    unpriced = tuple(sorted({play_text(p) for e in kept for p in e["held_up"]["unpriced"]}))
     groups: dict[frozenset[tuple], set[tuple]] = {}
     for end in kept:
         key = frozenset((p["name"], p["ability"], p["x"]) for p in end["held_up"]["plays"])
@@ -1227,7 +1227,7 @@ def settle_mana(
 
     def graded(key: frozenset[tuple], how: str) -> Held:
         plays = (dict(zip(("name", "ability", "x"), p, strict=True)) for p in key)
-        return Held(tuple(sorted(_play_text(p) for p in plays)), unpriced, how)
+        return Held(tuple(sorted(play_text(p) for p in plays)), unpriced, how)
 
     if len(groups) == 1:
         return graded(next(iter(groups)), "determined")
@@ -1397,7 +1397,7 @@ def rebuild_game(
                 start = color_roots[0][1] if color_roots else alive[0][0]
                 # A discard the expert's cards can't explain was revealed into the opponent's
                 # hand, and no export hides it again before the puzzle shows it.
-                if _identities(t.cards_discarded, lk) - _explained(
+                if identities(t.cards_discarded, lk) - _explained(
                     start["expert"]["hand"], t, True, lk
                 ):
                     r = Rebuilt("discard_unattributed", None, 1, played, steps)

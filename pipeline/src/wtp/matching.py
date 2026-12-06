@@ -26,7 +26,7 @@ from typing import Any, NamedTuple
 
 from wtp.board import board_at_end
 from wtp.filters import Lookups
-from wtp.oracle import OracleCard
+from wtp.oracle import REMINDER, OracleCard
 from wtp.replay import Game, Ids, Side, turn_order
 
 Names = tuple[str, ...]
@@ -149,7 +149,6 @@ def _names(ids: Ids, lk: Lookups) -> Names:
     return tuple(lk.cards.name(i) or f"arena:{i}" for i in ids)
 
 
-_REMINDER = re.compile(r"\([^)]*\)")
 _SELF = r"cardname|this (?:creature|artifact|enchantment|land|permanent)"
 # Keyword abilities that are activated, so their whole line is the logged text ("Crew 1"). Typed
 # cycling ("Halflingcycling {2}", "Basic landcycling {1}{G}") is cycling too.
@@ -191,7 +190,7 @@ def short_names(face: str, type_line: str) -> tuple[str, ...]:
 
 def card_short_names(o: OracleCard | None, face: str) -> tuple[str, ...]:
     """`short_names` of one face of an oracle entry. A multi-face type line lists the faces' types
-    in face order, as `_is_land` reads it."""
+    in face order, as `is_land` reads it."""
     if o is None:
         return ()
     types = dict(zip(o.faces, o.type_line.split(" // "), strict=False))
@@ -208,7 +207,7 @@ def normalise(text: str, card_name: str, short: tuple[str, ...] = ()) -> str:
     Sword" is one self-reference even when "Bilbo" is a short name. Short names match
     case-sensitively, before lower-casing: "Lord" is a card, "lord" is a word. `short` is the
     owner's own, so a card is never normalised with another card's."""
-    t = re.sub(rf"(?<!\w){re.escape(card_name)}(?!\w)", "~", _REMINDER.sub("", text), flags=re.I)
+    t = re.sub(rf"(?<!\w){re.escape(card_name)}(?!\w)", "~", REMINDER.sub("", text), flags=re.I)
     for name in sorted(short, key=len, reverse=True):
         t = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "~", t)
     t = re.sub(rf"(?<!\w)(?:{_SELF})(?!\w)", "~", t.lower())
@@ -239,7 +238,7 @@ _NO_TAILS = re.compile(
 )
 
 
-def _activated(whole: str) -> set[str]:
+def activated_texts(whole: str) -> set[str]:
     """The texts 17Lands may log for a non-mana activated ability line, empty for any other."""
     cost, colon, effect = whole.partition(":")
     if colon and cost and '"' not in cost and not effect.strip().startswith("add"):
@@ -255,7 +254,7 @@ def _trigger_lines(name: str, lk: Lookups) -> list[tuple[str, set[str]]]:
     out = []
     for line in o.oracle_text.splitlines() if o else ():
         whole = normalise_face(line, name, o)
-        if not _activated(whole) and _TRIGGER.match(whole):
+        if not activated_texts(whole) and _TRIGGER.match(whole):
             chapter = _CHAPTER.match(whole)
             tails = _tails(whole) | (_tails(whole[chapter.end() :]) if chapter else set())
             if _NO_TAILS.search(whole) and not _SUB_ABILITY.search(whole):
@@ -274,7 +273,7 @@ def _abilities(name: str, lk: Lookups) -> tuple[set[str], set[str]]:
     `_NO_TAILS` names. Extra tails can only reject a turn, never keep one."""
     o = lk.oracle.get(name)
     lines = (normalise_face(line, name, o) for line in o.oracle_text.splitlines()) if o else ()
-    activated = set().union(*map(_activated, lines))
+    activated = set().union(*map(activated_texts, lines))
     triggered = set().union(*(texts for _, texts in _trigger_lines(name, lk)))
     return activated, triggered
 
@@ -480,7 +479,7 @@ def end_state(view: dict) -> EndState:
     )
 
 
-def _is_land(face: str, lk: Lookups) -> bool:
+def is_land(face: str, lk: Lookups) -> bool:
     # A multi-face type line lists the faces' types in face order; a face is a land only if its
     # own types say so (a modal card's spell side is not).
     o = lk.oracle.get(face)
@@ -502,7 +501,7 @@ def outcome(view: dict, lk: Lookups) -> Outcome:
             sorted(
                 Permanent(
                     view_name(c),
-                    c["tapped"] and not _is_land(c["name"], lk),
+                    c["tapped"] and not is_land(c["name"], lk),
                     tuple(sorted(c["counters"].items())),
                     names.get(c.get("attached_to"), ""),
                     c["power"],

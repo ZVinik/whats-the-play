@@ -24,7 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from wtp import paths
-from wtp.candidates import Funnel, find_candidates, write_candidates
+from wtp.candidates import find_candidates, write_candidates
 from wtp.cards import AbilityDb, CardDb
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
 from wtp.filters import Lookups
@@ -42,8 +42,8 @@ from wtp.history import (
     PICKED,
     Held,
     Rebuilt,
-    _play_text,
     deck_cards,
+    play_text,
     rebuild_game,
     settle_mana,
     settle_outcomes,
@@ -101,11 +101,11 @@ def _show(args: argparse.Namespace) -> int:
 def _candidates(args: argparse.Namespace) -> int:
     d = args.data_dir
     lk = _lookups(args)
-    funnel = Funnel(Counter())
+    funnel: Counter[str] = Counter()
     out_dir = paths.candidates_dir(d)
     with closing(find_candidates(paths.replay_file(args.set, d), args.set, lk, funnel)) as cands:
         write_candidates(islice(cands, args.limit), out_dir / f"{args.set}.jsonl")
-    report = json.dumps(funnel.as_dict(), indent=2, sort_keys=True)
+    report = json.dumps(dict(funnel), indent=2, sort_keys=True)
     (out_dir / f"{args.set}-funnel.json").write_text(report + "\n", encoding="utf-8")
     print(report)
     return 0
@@ -574,8 +574,8 @@ def _price_ends(helper, row: dict, graph: dict) -> dict[int, tuple[list[str], li
             held[end["id"]] = None
         else:
             held[end["id"]] = (
-                sorted(_play_text(p) for p in h["plays"]),
-                sorted(_play_text(p) for p in h["unpriced"]),
+                sorted(play_text(p) for p in h["plays"]),
+                sorted(play_text(p) for p in h["unpriced"]),
             )
     return held
 
