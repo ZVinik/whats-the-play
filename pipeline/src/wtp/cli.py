@@ -26,6 +26,7 @@ from types import SimpleNamespace
 from wtp import paths
 from wtp.candidates import find_candidates, write_candidates
 from wtp.cards import AbilityDb, CardDb
+from wtp.evidence import deck_cards, settle_outcomes
 from wtp.fetch import NotPublished, fetch_17lands, fetch_scryfall
 from wtp.filters import Lookups
 from wtp.forge import (
@@ -38,16 +39,8 @@ from wtp.forge import (
     without_envelope,
 )
 from wtp.grade import Grade, grade_puzzle, with_grade
-from wtp.history import (
-    PICKED,
-    Held,
-    Rebuilt,
-    deck_cards,
-    play_text,
-    rebuild_game,
-    settle_mana,
-    settle_outcomes,
-)
+from wtp.held import Held, play_text, settle_mana
+from wtp.history import PICKED, Rebuilt, rebuild_game
 from wtp.lines import expert_line
 from wtp.matching import recorded_turn
 from wtp.oracle import OracleDb

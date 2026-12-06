@@ -7,37 +7,24 @@ from itertools import count
 import pytest
 from conftest import game_row, write_replay
 from test_lines import Helper
-from test_matching import GAIN, PASS, START, Graph, activate, attack, card, cast, firing, rec, view
+from test_matching import GAIN, PASS, START, Graph, activate, card, cast, firing, rec, view
 from wtp import history
-from wtp.forge import HelperError
-from wtp.history import (
+from wtp.carry import export_end, next_position, opening_position
+from wtp.evidence import (
+    HORIZON,
+    MAX_COLOR_VARIANTS,
     MAX_HISTORIES,
-    OPPONENT_LIBRARY,
     Fit,
     Kill,
-    TurnReplay,
-    _choose,
-    _differs,
-    allow_lists,
     fits_later,
-    kept_hand,
-    next_position,
-    opening_position,
-    rebuild_game,
-    replay_turn,
+    settle_outcomes,
 )
+from wtp.forge import HelperError
+from wtp.held import Held, settle_mana
+from wtp.history import rebuild_game
 from wtp.lines import expert_line
-from wtp.matching import (
-    Progress,
-    Recorded,
-    match_lines,
-    normalise,
-    option_progress,
-    outcome,
-    recorded_turn,
-)
-from wtp.oracle import OracleCard
-from wtp.replay import Side, iter_games
+from wtp.matching import Progress, match_lines, normalise, option_progress, outcome, recorded_turn
+from wtp.replay import Side, iter_games, turn_order
 
 PUMP = normalise("CARDNAME gets +1/+1 until end of turn.", "Pump Bear")
 PUMP_BEAR = card(12, "Pump Bear", power=2)
@@ -58,32 +45,7 @@ def end(state: dict, merge_key: str, fp: str | None = None, fired=()) -> dict:
             "fired": list(fired)}  # fmt: skip
 
 
-class Stub:
-    """`step` replies by path; records every path asked for."""
-
-    def __init__(self, replies: dict[tuple[int, ...], dict | HelperError]):
-        self.replies, self.paths = replies, []
-
-    def request(self, cmd: str, **fields) -> dict:
-        assert cmd == "step" and fields["allow"] == ALLOW
-        path = tuple(fields["path"])
-        self.paths.append(path)
-        reply = self.replies[path]
-        if isinstance(reply, HelperError):
-            raise reply
-        return reply
-
-
 ALLOW = {"expert": [], "opponent": []}
-OPPONENT_TURN = {"stub": True, "active": "opponent"}
-
-
-def replay(stub: Stub, r, lk, position=None, max_steps=100) -> TurnReplay:
-    return replay_turn(stub, position or {"stub": True}, r, ALLOW, lk, 7, max_steps)
-
-
-def pairs(t: TurnReplay) -> tuple[tuple[str, tuple[int, ...]], ...]:
-    return tuple((key, path) for key, path, _ in t.ends)
 
 
 def game(tmp_path, **columns: str):
@@ -119,65 +81,6 @@ def test_recorded_opponent_turn_swaps_the_lists(lk, tmp_path):
     assert (u.spells, u.other_spells) == (("Bounce",), ("Tapper",))
 
 
-def test_other_players_cast_advances_other_spells(lk):
-    r = rec(START, other_spells=("Bounce",))
-    bounce = cast(7, "Bounce")
-    begin = Progress()
-    assert option_progress(bounce, "expert", "opponent", {}, begin, r, lk) == Progress(
-        (0, 0, 0, 0, 1)
-    )
-    assert option_progress(bounce, "opponent", "opponent", {}, begin, r, lk) is None
-    stub = Stub(
-        {
-            (): decision(bounce, PASS, player="opponent"),
-            (1,): decision(bounce, PASS),
-            (1, 0): end(START, "cast"),
-            (1, 1): end(START, "passed"),
-        }
-    )
-    assert pairs(replay(stub, r, lk, OPPONENT_TURN)) == (("cast", (1, 0)),)
-    assert (0,) not in stub.paths
-
-
-def test_allow_lists_take_casts_lands_and_logged_activations(lk, tmp_path):
-    columns = dict(
-        oppo_turn_2_eot_user_life="20.0",
-        oppo_turn_2_eot_oppo_life="20.0",
-        oppo_turn_2_eot_user_lands_in_play="2",
-        oppo_turn_2_eot_user_creatures_in_play="21|19|13",
-        user_turn_3_lands_played="1",
-        user_turn_3_creatures_cast="10",
-        user_turn_3_user_instants_sorceries_cast="15",
-        user_turn_3_oppo_instants_sorceries_cast="37",
-        user_turn_3_eot_user_life="20.0",
-        user_turn_3_eot_oppo_life="20.0",
-    )
-    # 1003 is the Swamp's mana ability, 302 Treasure Maker's trigger: neither is an option.
-    logged = game(tmp_path, **columns, user_turn_3_user_abilities="310|1003|302")
-    allow = allow_lists(logged, "user", 3, lk)
-    assert sorted(allow["expert"]) == ["Bear", "Forest", "Pump Bear", "Tapper"]
-    assert allow["opponent"] == ["Bounce"]
-    assert recorded_turn(logged, 3, lk).activations == (PUMP,)
-    unlogged = game(tmp_path, **columns, user_turn_3_user_abilities="1003|302")
-    assert sorted(allow_lists(unlogged, "user", 3, lk)["expert"]) == ["Bear", "Forest", "Tapper"]
-    assert recorded_turn(unlogged, 3, lk).activations == ()
-
-
-def test_activations_are_counted(lk):
-    stub = Stub(
-        {
-            (): decision(activate(12), PASS, state=PUMPS),
-            (0,): decision(activate(12), PASS, state=PUMPS),
-            (0, 0): end(PUMPS, "two"),
-            (0, 1): end(PUMPS, "one"),
-            (1,): end(PUMPS, "zero"),
-        }
-    )
-    t = replay_turn(stub, {}, rec(PUMPS, activations=(PUMP,)), ALLOW, lk, 7, 100)
-    assert pairs(t) == (("one", (0, 1)),) and t.steps == 4
-    assert (0, 0) not in stub.paths
-
-
 def test_uncounted_activations_are_free_but_counted_ones_prune(lk):
     # 3a's hand-built records leave activations uncounted (None); recorded_turn always counts.
     g = Graph(PUMPS)
@@ -189,158 +92,6 @@ def test_uncounted_activations_are_free_but_counted_ones_prune(lk):
     g = Graph(PUMPS)
     g.opt(0, PASS, g.end(PUMPS))
     assert match_lines(g.dict(), rec(PUMPS, activations=(PUMP,)), lk).lines == ()
-
-
-def test_ends_differing_in_graveyard_stay_apart(lk):
-    milled = {**START, "expert": {**START["expert"], "graveyard": [card(8, "Bear")]}}
-    kept = {**START, "expert": {**START["expert"], "graveyard": []}}
-    assert outcome(milled, lk) == outcome(kept, lk)
-    stub = Stub({(): decision(PASS, PASS), (0,): end(milled, "m"), (1,): end(kept, "k")})
-    assert pairs(replay(stub, rec(START), lk)) == (("m", (0,)), ("k", (1,)))
-
-
-def test_replay_turn_follows_only_consistent_options(lk):
-    stub = Stub(
-        {
-            (): decision(attack(5), attack(), kind="attackers"),
-            (0,): end(START, "attacked"),
-        }
-    )
-    assert pairs(replay(stub, rec(START, attackers=("Hawk",)), lk)) == (("attacked", (0,)),)
-    assert stub.paths == [(), (0,)]
-
-
-def test_payment_variants_are_one_end(lk):
-    bear = view(bf=(card(2, "Bear", power=2),))
-    stub = Stub(
-        {
-            (): decision(cast(2, "Bear"), state=view(hand=[card(2, "Bear")])),
-            (0,): decision({"pay": [3, 4]}, {"pay": [3, 9]}, kind="payment"),
-            (0, 0): end(bear, "bear", fp="tapped 3 4"),
-            (0, 1): end(bear, "bear", fp="tapped 3 9"),
-        }
-    )
-    t = replay(stub, rec(bear, creatures=("Bear",)), lk)
-    assert pairs(t) == (("bear", (0, 0)),) and t.steps == 4
-
-
-def test_blocks_node_filtered_by_record(lk):
-    blocks = ({"blocks": {}}, {"blocks": {"21": [5]}}, {"blocks": {"21": [5, 3]}})
-    stub = Stub({(): decision(*blocks, kind="blocks"), (1,): end(START, "blocked")})
-    r = rec(START, blocked=("Bear",), blocking=("Hawk",))
-    assert pairs(replay(stub, r, lk, OPPONENT_TURN)) == (("blocked", (1,)),)
-    assert stub.paths == [(), (1,)]
-
-
-@pytest.mark.parametrize(
-    "replies, max_steps, reason",
-    [
-        ({(): decision(PASS), (0,): end(view(olife=19), "x")}, 100, "no_match"),
-        ({(): decision(PASS), (0,): {"kind": "rolled_back"}}, 100, "no_match"),
-        ({(): decision(PASS), (0,): end(START, "x")}, 1, "too_large"),
-        ({(): decision(PASS), (0,): {"kind": "rejected", "reason": "x"}}, 100, "unsupported:x"),
-        ({(): HelperError("forge_exception", "boom")}, 100, "step:forge_exception"),
-    ],
-)
-def test_replay_turn_reasons(lk, replies, max_steps, reason):
-    t = replay(Stub(replies), rec(START), lk, max_steps=max_steps)
-    assert (t.reason, t.ends) == (reason, ())
-
-
-def test_dead_helper_propagates(lk):
-    with pytest.raises(HelperError):
-        replay(Stub({(): HelperError("helper_died")}), rec(START), lk)
-
-
-def test_same_view_confirms_on_one_path_are_each_walked(lk):
-    # An optional effect asks once per target, and "no" on the first changes nothing: the second
-    # confirm has the first one's view and options, but ("no", "yes") is its own line.
-    yes_no = ({"yes": True}, {"yes": False})
-    stub = Stub(
-        {
-            (): decision(*yes_no, kind="confirm", fp="may"),
-            (0,): decision(*yes_no, kind="confirm", fp="first"),
-            (0, 0): end(START, "both"),
-            (0, 1): end(START, "first"),
-            (1,): decision(*yes_no, kind="confirm", fp="may"),
-            (1, 0): end(START, "second"),
-            (1, 1): end(START, "neither"),
-        }
-    )
-    assert [k for k, *_ in replay(stub, rec(START), lk).ends] == [
-        "both",
-        "first",
-        "second",
-        "neither",
-    ]
-
-
-def test_a_search_repeated_with_fewer_options_is_walked(lk):
-    # Forge's two-card search asks once per card, and the first pick moves nothing yet.
-    stub = Stub(
-        {
-            (): decision({"cards": [5]}, {"cards": [6]}, kind="cards", fp="search"),
-            (0,): decision({"cards": [6]}, kind="cards", fp="search"),
-            (0, 0): end(START, "both"),
-            (1,): decision({"cards": [5]}, kind="cards", fp="search"),
-            (1, 0): end(START, "both"),
-        }
-    )
-    assert pairs(replay(stub, rec(START), lk)) == (("both", (0, 0)),)
-
-
-def test_one_view_on_two_branches_is_two_searches(lk):
-    # Targets chosen before a sacrifice cost aren't in the view, so the two sacrifice choices
-    # share a fingerprint but not a future.
-    sac = ({"cards": [5]}, {"cards": [6]})
-    stub = Stub(
-        {
-            (): decision({"targets": [5]}, {"targets": [6]}, kind="targets"),
-            (0,): decision(*sac, kind="cards", fp="sacrifice"),
-            (0, 0): end(START, "a"),
-            (0, 1): end(START, "a"),
-            (1,): decision(*sac, kind="cards", fp="sacrifice"),
-            (1, 0): end(START, "b"),
-            (1, 1): end(START, "b"),
-        }
-    )
-    assert [k for k, *_ in replay(stub, rec(START), lk).ends] == ["a", "b"]
-
-
-def test_both_players_priority_on_one_view_are_two_decisions(lk):
-    # The view has no priority holder, so the opponent's pass leaves the expert a node with the
-    # opponent's fingerprint; it must still be walked.
-    r = rec(START, other_spells=("Bounce",))
-    stub = Stub(
-        {
-            (): decision(PASS, player="opponent", fp="same"),
-            (0,): decision(cast(7, "Bounce"), PASS, fp="same"),
-            (0, 0): end(START, "cast"),
-            (0, 1): end(START, "passed"),
-        }
-    )
-    assert pairs(replay(stub, r, lk, OPPONENT_TURN)) == (("cast", (0, 0)),)
-
-
-def test_logged_text_that_is_also_a_trigger_rejects_the_turn(lk, tmp_path):
-    def logged(creature: str, ability: str) -> Recorded:
-        g = game(
-            tmp_path,
-            oppo_turn_2_eot_user_life="20.0",
-            oppo_turn_2_eot_oppo_life="20.0",
-            oppo_turn_2_eot_user_creatures_in_play=creature,
-            user_turn_3_user_abilities=ability,
-            user_turn_3_eot_user_life="20.0",
-            user_turn_3_eot_oppo_life="20.0",
-        )
-        return recorded_turn(g, 3, lk)
-
-    r = logged("78", "311")  # Counter Elf: its ability and its reflexive trigger read the same
-    assert r.rejected == "ambiguous_activation"
-    stub = Stub({})
-    assert replay(stub, r, lk) == TurnReplay("ambiguous_activation", (), 0)
-    assert stub.paths == []
-    assert logged("21", "310").rejected is None
 
 
 def test_a_trigger_containing_the_logged_text_spends_no_activation(lk):
@@ -368,73 +119,6 @@ def test_logged_trigger_texts_are_recorded(lk, tmp_path):
     assert (r.other_triggers, r.rejected) == ((), None)
 
 
-def test_replay_turn_reason_trigger_unfired(lk):
-    def stub(fired: list[dict]) -> Stub:
-        return Stub({(): decision(PASS), (0,): end(START, "x", fired=fired)})
-
-    r = rec(START, triggers=(GAIN,))
-    assert replay(stub([]), r, lk) == TurnReplay("trigger_unfired", (), 2, "triggers")
-    assert pairs(replay(stub([firing()]), r, lk)) == (("x", (0,)),)
-    # A firing reported at the root counts for every line.
-    root = Stub({(): decision(PASS, fired=[firing()]), (0,): end(START, "x")})
-    assert pairs(replay(root, r, lk)) == (("x", (0,)),)
-    # An end that fails on more than the triggers is still no_match.
-    off = Stub({(): decision(PASS), (0,): end(view(olife=19), "x")})
-    assert replay(off, r, lk).reason == "no_match"
-
-
-def test_replay_turn_counts_a_trigger(lk):
-    def stub(n: int) -> Stub:
-        fired = [firing()] * n
-        return Stub({(): decision(PASS), (0,): end(START, "x", fired=fired)})
-
-    r = rec(START, triggers=(GAIN, GAIN))
-    assert replay(stub(1), r, lk) == TurnReplay("trigger_unfired", (), 2, "triggers")
-    assert pairs(replay(stub(2), r, lk)) == (("x", (0,)),)
-
-
-def test_on_the_opponents_turn_the_active_players_firing_satisfies_triggers(lk):
-    def stub(player: str) -> Stub:
-        fired = [firing(player=player)]
-        return Stub({(): decision(PASS, player="opponent"), (0,): end(START, "x", fired=fired)})
-
-    r = rec(START, triggers=(GAIN,))
-    assert pairs(replay(stub("opponent"), r, lk, OPPONENT_TURN)) == (("x", (0,)),)
-    assert replay(stub("expert"), r, lk, OPPONENT_TURN).reason == "trigger_unfired"
-    other = rec(START, other_triggers=(GAIN,))
-    assert pairs(replay(stub("expert"), other, lk, OPPONENT_TURN)) == (("x", (0,)),)
-    assert replay(stub("opponent"), other, lk, OPPONENT_TURN).reason == "trigger_unfired"
-
-
-def test_failed_ignores_pruned_blocks_when_an_end_was_reached(lk):
-    # The real line prunes the other block declarations too, so they can't be what failed.
-    blocks = ({"blocks": {}}, {"blocks": {"21": [5]}})
-    stub = Stub({(): decision(*blocks, kind="blocks"), (1,): end(START, "x")})
-    r = rec(START, blocked=("Bear",), blocking=("Hawk",), other_spells=("Bounce",))
-    t = replay(stub, r, lk, OPPONENT_TURN)
-    assert (t.reason, t.failed) == ("no_match", "other_spells")
-
-
-def test_failed_takes_the_latest_end_failure(lk):
-    drained = {**START, "opponent": {**START["opponent"], "life": 19}}
-    stub = Stub(
-        {
-            (): decision(PASS, cast(7, "Bounce")),
-            (0,): end(START, "uncast"),
-            (1,): end(drained, "cast"),
-        }
-    )
-    t = replay(stub, rec(START, other_spells=("Bounce",)), lk, OPPONENT_TURN)
-    assert (t.reason, t.failed) == ("no_match", "oppo_life")
-
-
-def test_failed_uses_a_dead_branch_when_no_end_was_reached(lk):
-    blocks = ({"blocks": {}}, {"blocks": {"21": [5]}})
-    stub = Stub({(): decision(*blocks, kind="blocks")})
-    t = replay(stub, rec(START, blocked=("Bear",)), lk, OPPONENT_TURN)
-    assert (t.reason, t.ends, t.failed) == ("no_match", (), "blocks")
-
-
 def test_expert_line_rejects_an_ambiguous_record_before_any_graph(lk):
 
     h = Helper(ai={})
@@ -445,12 +129,6 @@ def test_expert_line_rejects_an_ambiguous_record_before_any_graph(lk):
 # Forest x3, Bear x2, Hawk, Swamp.
 OPENING = "1|1|1|10|10|11|2"
 DECK = {"deck_Forest": "9", "deck_Bear": "4", "deck_Hawk": "2", "deck_Swamp": "3"}
-
-
-def at(tmp_path, side: str, n: int, **columns: str):
-    """A game with one turn record, `(side, n)`, from its column suffixes."""
-    cols = {"eot_user_life": "20.0", "eot_oppo_life": "20.0"} | columns
-    return game(tmp_path, **{f"{side}_turn_{n}_{k}": v for k, v in cols.items()})
 
 
 def export(hand=(), library=(), ohand=1, olibrary=3) -> dict:
@@ -471,213 +149,6 @@ def export(hand=(), library=(), ohand=1, olibrary=3) -> dict:
     expert = player(cards(hand), cards(library, sampled=True))
     return {"turn": 2, "active": "opponent", "expert": expert,
             "opponent": player(hidden(ohand), hidden(olibrary))}  # fmt: skip
-
-
-def named(cards: list[dict]) -> list[tuple[str | None, bool]]:
-    return [(c.get("name"), bool(c.get("sampled"))) for c in cards]
-
-
-def test_kept_hand_on_the_play_and_on_the_draw(lk, tmp_path):
-    # One mulligan; turn 1 plays a Forest and draws a Mana Elf, which stays in hand.
-    play = game(
-        tmp_path,
-        opening_hand=OPENING,
-        num_mulligans="1",
-        user_turn_1_lands_played="1",
-        user_turn_1_cards_drawn="13",
-        user_turn_1_eot_user_cards_in_hand="1|1|10|11|13|2",
-        user_turn_1_eot_user_life="20.0",
-    )
-    assert kept_hand(play, lk) == Counter(Forest=3, Bear=1, Hawk=1, Swamp=1)
-    draw = game(
-        tmp_path,
-        on_play="False",
-        opening_hand=OPENING,
-        oppo_turn_1_eot_user_cards_in_hand=OPENING,
-        oppo_turn_1_eot_user_life="20.0",
-    )
-    assert kept_hand(draw, lk) == Counter(Forest=3, Bear=2, Hawk=1, Swamp=1)
-
-
-TURN_1 = {"user_turn_1_eot_user_life": "20.0"}
-
-
-@pytest.mark.parametrize(
-    "columns",
-    [
-        TURN_1 | {"user_turn_1_eot_user_cards_in_hand": "1|1|1|10|10|11|13"},  # an Elf from nowhere
-        TURN_1 | {"user_turn_1_eot_user_cards_in_hand": OPENING, "num_mulligans": "1"},  # 7 kept
-        # A recorded draw the hand doesn't hold.
-        TURN_1
-        | {"user_turn_1_eot_user_cards_in_hand": "1|1|1|10|10|11", "user_turn_1_cards_drawn": "2"},
-        {"user_turn_2_eot_user_cards_in_hand": OPENING, "user_turn_2_eot_user_life": "20.0"},
-    ],
-)
-def test_kept_hand_unknown_rejects(lk, tmp_path, columns):
-    g = game(tmp_path, opening_hand=OPENING, **columns)
-    assert kept_hand(g, lk) is None
-    assert opening_position(g, lk, 1) == "mulligan_unknown"
-
-
-def test_opening_library_puts_bottomed_cards_last(lk, tmp_path):
-    g = game(
-        tmp_path,
-        opening_hand=OPENING,
-        num_mulligans="1",
-        opp_num_mulligans="1",
-        user_turn_1_eot_user_cards_in_hand="1|1|1|10|11|2",
-        user_turn_1_eot_user_life="20.0",
-        **DECK,
-    )
-    p = opening_position(g, lk, 3)
-    assert isinstance(p, dict) and p == opening_position(g, lk, 3)
-    assert (p["turn"], p["active"], p["phase"]) == (1, "expert", "UNTAP")
-    assert p["expert"]["life"] == p["opponent"]["life"] == 20
-    hand = ["Bear", "Forest", "Forest", "Forest", "Hawk", "Swamp"]
-    assert named(p["expert"]["hand"]) == [(n, False) for n in hand]
-    library = p["expert"]["library"]
-    assert all(c["sampled"] for c in library)
-    # The bottomed Bear goes under the deck's other eleven cards.
-    assert library[-1]["name"] == "Bear"
-    assert Counter(c["name"] for c in library[:-1]) == Counter(Forest=6, Bear=2, Hawk=1, Swamp=2)
-    o = p["opponent"]
-    assert len(o["hand"]) == 6 and len(o["library"]) == OPPONENT_LIBRARY + 1
-    assert all(c == {"id": c["id"], "hidden": True} for c in o["hand"] + o["library"])
-    ids = [
-        c["id"] for who in ("expert", "opponent") for z in ("hand", "library") for c in p[who][z]
-    ]
-    assert len(set(ids)) == len(ids)
-
-
-def test_known_draws_move_to_the_top_in_order(lk, tmp_path):
-    e = export(hand=["Forest"], library=["Forest", "Bear", "Hawk", "Bear"])
-    e["expert"]["battlefield"] = [{"id": 1, "name": "Bear", "tapped": True, "damage": 1}]
-    g = at(tmp_path, "user", 2, cards_drawn="10|11", eot_user_cards_in_hand="1|10|11")
-    p = next_position(e, g, "user", 2, lk, 7)
-    assert isinstance(p, dict)
-    assert (p["turn"], p["active"], p["phase"]) == (3, "expert", "UNTAP")
-    assert p["expert"]["lands_played"] == p["opponent"]["lands_played"] == 0
-    # An UNTAP load skips the cleanup that would remove marked damage.
-    assert p["expert"]["battlefield"] == [{"id": 1, "name": "Bear", "tapped": True}]
-    library = p["expert"]["library"]
-    assert named(library[:2]) == [("Bear", False), ("Hawk", False)]
-    assert sorted(named(library[2:])) == [("Bear", True), ("Forest", True)]
-    missing = at(tmp_path, "user", 2, cards_drawn="13", eot_user_cards_in_hand="1|13")
-    assert next_position(e, missing, "user", 2, lk, 7) == "library_mismatch"
-
-
-def test_unrecorded_hand_arrival_goes_on_top_still_sampled(lk, tmp_path):
-    # The expert drew on the opponent's turn, which records no card: the Bear in hand at its end
-    # is guessed to be the draw, and stays a guess.
-    e = export(hand=["Forest"], library=["Forest", "Hawk", "Bear"])
-    g = at(tmp_path, "oppo", 2, eot_user_cards_in_hand="1|10")
-    p = next_position(e, g, "oppo", 2, lk, 7)
-    assert isinstance(p, dict) and named(p["expert"]["library"][:1]) == [("Bear", True)]
-
-
-def test_tutored_and_unexplained_hand_cards_go_on_top_still_sampled(lk, tmp_path):
-    e = export(hand=["Forest"], library=["Bear", "Hawk", "Forest", "Swamp"])
-    g = at(tmp_path, "user", 2, cards_drawn="1", cards_tutored="11",
-           eot_user_cards_in_hand="1|1|11|10")  # fmt: skip
-    p = next_position(e, g, "user", 2, lk, 7)
-    assert isinstance(p, dict)
-    assert named(p["expert"]["library"]) == [
-        ("Forest", False), ("Hawk", True), ("Bear", True), ("Swamp", True),
-    ]  # fmt: skip
-
-
-def test_recruit_draw_then_discard_goes_on_top(lk, tmp_path):
-    e = export(hand=["Forest"], library=["Bear", "Forest", "Hawk"])
-    g = at(tmp_path, "oppo", 2, cards_discarded="11", eot_user_cards_in_hand="1")
-    p = next_position(e, g, "oppo", 2, lk, 7)
-    assert isinstance(p, dict) and named(p["expert"]["library"][:1]) == [("Hawk", True)]
-
-
-def test_opponent_reveals_replace_hidden_hand_then_library(lk, tmp_path):
-    e = export(ohand=2, olibrary=3)
-    g = at(tmp_path, "oppo", 2, lands_played="2", creatures_cast="10|10")
-    p = next_position(e, g, "oppo", 2, lk, 7)
-    assert isinstance(p, dict)
-    o = p["opponent"]
-    assert o["hand"] == [{"id": 100, "name": "Swamp"}, {"id": 101, "name": "Bear"}]
-    assert o["library"] == [{"id": 102, "name": "Bear"}, {"id": 103, "hidden": True},
-                            {"id": 104, "hidden": True}]  # fmt: skip
-    assert next_position(export(ohand=0, olibrary=2), g, "oppo", 2, lk, 7) == "reveal_mismatch"
-
-
-def test_opponent_fetched_land_is_revealed_from_the_library(lk, tmp_path):
-    e = export(ohand=1, olibrary=3)
-    e["opponent"]["battlefield"] = [{"id": 1, "name": "Swamp"}]
-    # A Swamp played, a Forest searched for, and a Treasure token, which no library holds.
-    g = at(tmp_path, "oppo", 2, lands_played="2", eot_oppo_lands_in_play="2|2|1",
-           eot_oppo_non_creatures_in_play="20")  # fmt: skip
-    p = next_position(e, g, "oppo", 2, lk, 7)
-    assert isinstance(p, dict)
-    o = p["opponent"]
-    assert o["hand"] == [{"id": 100, "name": "Swamp"}]
-    # From the bottom: the draw step takes the top, and the search still finds the card.
-    assert o["library"] == [{"id": 101, "hidden": True}, {"id": 102, "hidden": True},
-                            {"id": 103, "name": "Forest"}]  # fmt: skip
-
-
-def test_opponent_discard_on_the_experts_turn_is_revealed(lk, tmp_path):
-    # The expert discards their own Forest; the Bear can only be the opponent's.
-    e = export(hand=["Forest"], ohand=3)
-    g = at(tmp_path, "user", 2, cards_discarded="1|10", oppo_instants_sorceries_cast="15")
-    p = next_position(e, g, "user", 2, lk, 7)
-    assert isinstance(p, dict)
-    assert named(p["opponent"]["hand"]) == [("Tapper", False), ("Bear", False), (None, False)]
-
-
-def test_opponent_flashback_from_graveyard_reveals_nothing(lk, tmp_path):
-    e = export(ohand=2)
-    e["opponent"]["graveyard"] = [{"id": 1, "name": "Echo Bolt"}]
-    e["opponent"]["exile"] = [{"id": 2, "name": "Hero", "on_adventure": True}]
-    g = at(tmp_path, "oppo", 2, creatures_cast="47", oppo_instants_sorceries_cast="22")
-    p = next_position(e, g, "oppo", 2, lk, 7)
-    assert isinstance(p, dict) and named(p["opponent"]["hand"]) == [(None, False)] * 2
-    # Only one copy is known: a second cast came from their hand.
-    twice = at(tmp_path, "oppo", 2, oppo_instants_sorceries_cast="22|22")
-    p = next_position(e, twice, "oppo", 2, lk, 7)
-    assert isinstance(p, dict) and named(p["opponent"]["hand"]) == [("Echo Bolt", False),
-                                                                    (None, False)]  # fmt: skip
-
-
-def test_sampled_card_in_graveyard_becomes_hidden(lk, tmp_path):
-    e = export()
-    e["expert"]["graveyard"] = [
-        {"id": 1, "name": "Bear", "sampled": True},
-        {"id": 2, "name": "Hawk"},
-    ]
-    e["expert"]["exile"] = [{"id": 3, "name": "Forest", "sampled": True, "extra": "|ExiledWith:9"}]
-    p = next_position(e, at(tmp_path, "oppo", 2), "oppo", 2, lk, 7)
-    assert isinstance(p, dict)
-    assert p["expert"]["graveyard"] == [{"id": 1, "hidden": True}, {"id": 2, "name": "Hawk"}]
-    assert p["expert"]["exile"] == [{"id": 3, "extra": "|ExiledWith:9", "hidden": True}]
-
-
-def test_hidden_exile_card_with_until_leaves_rejects(lk, tmp_path):
-    # Hidden, it would reload as a placeholder, which the host's leaving would put onto the
-    # battlefield in its place.
-    e = export()
-    e["expert"]["exile"] = [{"id": 3, "name": "Bear", "sampled": True, "until_leaves": True,
-                             "extra": "|ExiledWith:9"}]  # fmt: skip
-    assert next_position(e, at(tmp_path, "oppo", 2), "oppo", 2, lk, 7) == "hidden_until_leaves"
-    e["expert"]["exile"][0].pop("sampled")
-    p = next_position(e, at(tmp_path, "oppo", 2), "oppo", 2, lk, 7)
-    assert isinstance(p, dict) and p["expert"]["exile"][0]["until_leaves"] is True
-
-
-def test_unknown_library_is_redrawn_from_the_seed(lk, tmp_path):
-    a = export(library=["Bear", "Hawk", "Forest", "Swamp", "Forest"])
-    a["expert"]["library"].insert(0, {"id": 1, "name": "Hawk"})  # a known top card stays first
-    b = copy.deepcopy(a)
-    b["expert"]["library"][1:] = b["expert"]["library"][:0:-1]
-    assert a != b
-    g = at(tmp_path, "oppo", 2)
-    p = next_position(a, g, "oppo", 2, lk, 7)
-    assert p == next_position(b, g, "oppo", 2, lk, 7)
-    assert isinstance(p, dict) and p["expert"]["library"][0] == {"id": 1, "name": "Hawk"}
 
 
 def _view(p: dict) -> dict:
@@ -751,7 +222,6 @@ class Forge:
 
 
 BASICS = ("Forest", "Swamp")
-
 
 QUIET = (("user", 1), ("oppo", 1), ("user", 2))
 
@@ -904,6 +374,7 @@ def evidence(lk, tmp_path, monkeypatch, fits, roots=2):
         return fits(counters[0])
 
     monkeypatch.setattr(history, "fits_later", fake)
+    monkeypatch.setattr("wtp.evidence.fits_later", fake)
     bears = {f"{s}_turn_{n}_eot_user_creatures_in_play": "10" for s, n in QUIET}
     forge = Forge(on_turn(1, *map(_bear, range(roots))))
     r = rebuild_game(forge, quiet_game(tmp_path, **bears), [2], lk, 5, 100)[2]
@@ -915,7 +386,7 @@ def test_later_turns_settle_ambiguous_history(lk, tmp_path, monkeypatch):
     r, calls = evidence(
         lk, tmp_path, monkeypatch, lambda c: _fit() if not c else _fit(False, [killed])
     )
-    h = 1 + history.HORIZON
+    h = 1 + HORIZON
     assert calls == [(("user", 2), h, [{}], True), (("user", 2), h, [{"P1P1": 1}], True)]
     assert (r.reason, r.histories, r.differs, r.detail) == (None, 1, ("counters",), "later_turns")
     assert r.position is not None and r.position["expert"]["battlefield"][0]["counters"] == {}
@@ -1015,36 +486,6 @@ def test_unexplained_discard_on_the_puzzle_turn_rejects_it(lk, tmp_path, discard
     # position, which no export hides again; a Forest from the expert's hand is theirs.
     g = quiet_game(tmp_path, user_turn_2_cards_discarded=discarded)
     assert rebuild_game(Forge(), g, [2], lk, 5, 100)[2].reason == reason
-
-
-def test_proven_hand_card_loses_sampled(lk, tmp_path):
-    # The Bear and the Hawk reached hand and battlefield unrecorded, so they were sampled; the
-    # end-of-turn check compared both zones by name, which proves them.
-    e = export(hand=["Forest"])
-    e["expert"]["hand"].append({"id": 1, "name": "Bear", "sampled": True})
-    e["expert"]["battlefield"] = [{"id": 2, "name": "Hawk", "sampled": True}]
-    p = next_position(e, at(tmp_path, "user", 2, cards_discarded="10"), "user", 2, lk, 7)
-    assert isinstance(p, dict)
-    assert {"id": 1, "name": "Bear"} in p["expert"]["hand"]
-    assert p["expert"]["battlefield"] == [{"id": 2, "name": "Hawk"}]
-    # Discarded on that turn, it stays named in the graveyard.
-    p["expert"]["graveyard"] = [p["expert"]["hand"].pop()]
-    q = next_position(p, at(tmp_path, "oppo", 2), "oppo", 2, lk, 7)
-    assert isinstance(q, dict) and q["expert"]["graveyard"] == [{"id": 1, "name": "Bear"}]
-
-
-def _board(*cards: dict) -> dict:
-    side = {"battlefield": list(cards), "graveyard": [], "exile": []}
-    return {"expert": side, "opponent": {"battlefield": [], "graveyard": [], "exile": []}}
-
-
-def test_differs_returns_every_differing_aspect():
-    bear = {"id": 1, "name": "Bear"}
-    sword = {"id": 2, "name": "Short Sword"}
-    a = _board(bear | {"counters": {"P1P1": 1}}, sword | {"attached_to": 1})
-    b = _board(bear, sword)
-    assert _differs(a, b) == {"counters", "attachments"}
-    assert _differs(a, a) == {"other"}
 
 
 # The turns fits_later replays after a puzzle turn; the export it starts from is user 3's.
@@ -1164,7 +605,7 @@ def test_fits_later_over_needs_every_fitting_end_game_over(lk, tmp_path):
     assert [cmd for cmd, *_ in both.calls if cmd == "export"] == []
 
 
-_REAL_NEXT_POSITION = history.next_position
+_REAL_NEXT_POSITION = next_position
 
 
 def _library_at(monkeypatch, *failures: tuple[int, int]):
@@ -1172,11 +613,11 @@ def _library_at(monkeypatch, *failures: tuple[int, int]):
     real = _REAL_NEXT_POSITION
 
     def fake(export, game, side, n, lk, seed):
-        if (seed, history.turn_order(game.meta, side, n)) in failures:
+        if (seed, turn_order(game.meta, side, n)) in failures:
             return "library_mismatch"
         return real(export, game, side, n, lk, seed)
 
-    monkeypatch.setattr(history, "next_position", fake)
+    monkeypatch.setattr("wtp.evidence.next_position", fake)
 
 
 def test_library_kill_must_reproduce_under_a_second_seed(lk, tmp_path, monkeypatch):
@@ -1193,43 +634,6 @@ def test_library_kill_must_reproduce_under_a_second_seed(lk, tmp_path, monkeypat
 
 def _fit(fits: bool | None = True, kills=(), over=True, why=None) -> Fit:
     return Fit(fits, tuple(kills), why, over)
-
-
-def _kill(field: str, final=False) -> Kill:
-    return Kill("no_match", "user", 4, field, final)
-
-
-def _aspects(*names: str):
-    return lambda killed, survivor: frozenset(names)
-
-
-def test_choose_picks_the_one_survivor():
-    fits = [_fit(False, [_kill("oppo_life")]), _fit()]
-    assert _choose(fits, _aspects("counters")) == 1
-
-
-def test_choose_unions_the_aspects():
-    fits = [_fit(), _fit(False, [_kill("other_activations")])]
-    assert _choose(fits, _aspects("power", "attachments")) == 0
-
-
-def test_choose_rejects_an_unattributed_kill():
-    fits = [_fit(False, [_kill("user_hand")]), _fit()]
-    assert _choose(fits, _aspects("power")) == "unattributed:killed:no_match@user4:user_hand"
-
-
-def test_kill_on_the_final_turn_needs_a_game_over_survivor():
-    kill = _kill("oppo_life", final=True)
-    assert _choose([_fit(False, [kill]), _fit(over=False)], _aspects("power")) == "final_turn@user4"
-    assert _choose([_fit(False, [kill]), _fit(over=True)], _aspects("power")) == 1
-
-
-def test_choose_reports_none_and_several():
-    assert _choose([_fit(False, [_kill("oppo_life")])] * 2, _aspects("power")) == "none"
-    assert _choose([_fit(), _fit()], _aspects("power")) == "several"
-    assert (
-        _choose([_fit(), _fit(None, why="too_large@oppo4")], _aspects("power")) == "too_large@oppo4"
-    )
 
 
 def test_a_fitting_game_over_end_stops_the_rebuild_by_name(lk, tmp_path):
@@ -1275,7 +679,7 @@ def settle(lk, tmp_path, monkeypatch, fits, only=None, extra=(), turns=None, for
         calls.append(((side, n), horizon, counters))
         return fits(counters[0])
 
-    monkeypatch.setattr(history, "fits_later", fake)
+    monkeypatch.setattr("wtp.evidence.fits_later", fake)
     turns = turns or (("user", 3), ("oppo", 3), ("user", 4))
     g = later_game(tmp_path, turns=turns, user_turn_3_eot_user_creatures_in_play="10")
     position = opening(g, lk) | {"turn": 5}
@@ -1284,7 +688,7 @@ def settle(lk, tmp_path, monkeypatch, fits, only=None, extra=(), turns=None, for
     )
     outcomes = frozenset(only(counter, plain) if only else (counter, plain)) | frozenset(extra)
     forge = forge or Forge(on_turn(5, COUNTER, PLAIN))
-    result = history.settle_outcomes(forge, g, 3, position, outcomes, lk, 5, 100)
+    result = settle_outcomes(forge, g, 3, position, outcomes, lk, 5, 100)
     return result, calls, counter, plain
 
 
@@ -1296,8 +700,8 @@ def test_one_surviving_outcome_settles(lk, tmp_path, monkeypatch):
     result, calls, counter, _ = settle(lk, tmp_path, monkeypatch, counter_survives)
     assert result == (counter, (str(KILLED),))
     assert calls == [
-        (("oppo", 3), history.HORIZON, [{"P1P1": 1}]),
-        (("oppo", 3), history.HORIZON, [{}]),
+        (("oppo", 3), HORIZON, [{"P1P1": 1}]),
+        (("oppo", 3), HORIZON, [{}]),
     ]
 
 
@@ -1323,7 +727,7 @@ def test_mode_mismatch_rejects(lk, tmp_path, monkeypatch):
 
 
 def test_too_many_outcomes_skip_later_turns(lk, tmp_path, monkeypatch):
-    monkeypatch.setattr(history, "MAX_HISTORIES", 1)
+    monkeypatch.setattr("wtp.evidence.MAX_HISTORIES", 1)
     result, calls, *_ = settle(lk, tmp_path, monkeypatch, counter_survives)
     assert result == ("too_many_outcomes", ()) and calls == []
 
@@ -1360,7 +764,7 @@ def test_game_over_is_judged_after_several_and_before_too_many_outcomes(lk, tmp_
         lk, tmp_path, monkeypatch, counter_survives, forge=forge, turns=(("user", 3),)
     )
     assert result == ("several", ())
-    monkeypatch.setattr(history, "MAX_HISTORIES", 1)
+    monkeypatch.setattr("wtp.evidence.MAX_HISTORIES", 1)
     result, *_ = settle(lk, tmp_path, monkeypatch, counter_survives, forge=forge)
     assert result == ("game_over@user3", ())
 
@@ -1426,7 +830,7 @@ def settle_held(
     branches = on_turn(5, *ends)
     forge = forge or Forge(branches, held=lambda p: by_land[_tapped(p)])
     pinned = pinned or outcome(_view(branches(position)[0]), lk)
-    return history.settle_mana(forge, g, 3, position, pinned, lk, 5, 100)
+    return settle_mana(forge, g, 3, position, pinned, lk, 5, 100)
 
 
 BOUNCE = held(play("Bounce"))
@@ -1437,7 +841,7 @@ NO_CAST = {"oppo_turn_3_user_instants_sorceries_cast": ""}
 
 def test_held_up_is_determined_when_every_payment_agrees(lk, tmp_path):
     result = settle_held(lk, tmp_path, {"Swamp": BOUNCE, "Forest": BOUNCE}, **NO_CAST)
-    assert result == history.Held(("Bounce",), (), "determined")
+    assert result == Held(("Bounce",), (), "determined")
 
 
 def test_held_up_is_proven_by_a_held_play_on_the_next_turn(lk, tmp_path):
@@ -1448,7 +852,7 @@ def test_held_up_is_proven_by_a_held_play_on_the_next_turn(lk, tmp_path):
         lk, tmp_path, {"Swamp": end, "Forest": NOTHING}, hand=("Magnificent End",),
         oppo_turn_3_user_instants_sorceries_cast="88",
     )  # fmt: skip
-    assert result == history.Held(("Magnificent End",), (), "proven"), result
+    assert result == Held(("Magnificent End",), (), "proven"), result
 
 
 def test_an_activation_is_evidence(lk, tmp_path):
@@ -1458,7 +862,7 @@ def test_an_activation_is_evidence(lk, tmp_path):
         oppo_turn_3_user_instants_sorceries_cast="", oppo_turn_3_user_abilities="300",
         oppo_turn_3_eot_user_creatures_in_play="14", user_turn_3_eot_user_creatures_in_play="10|14",
     )  # fmt: skip
-    assert result == history.Held((f"Pinger: {PINGER}",), (), "proven")
+    assert result == Held((f"Pinger: {PINGER}",), (), "proven")
 
 
 def test_a_play_drawn_on_the_next_turn_is_not_evidence(lk, tmp_path):
@@ -1467,23 +871,23 @@ def test_a_play_drawn_on_the_next_turn_is_not_evidence(lk, tmp_path):
     result = settle_held(
         lk, tmp_path, by_land, hand=("Peek",), oppo_turn_3_user_instants_sorceries_cast="63|37"
     )
-    assert result == history.Held(("Peek",), (), "proven")
+    assert result == Held(("Peek",), (), "proven")
 
 
 def test_evidence_is_void_when_a_permanent_with_mana_entered(lk, tmp_path):
     # A Treasure made on the opponent's turn could have paid for the cast, so it proves no price.
     result = settle_held(lk, tmp_path, ONLY_SWAMP, oppo_turn_3_eot_user_non_creatures_in_play="20")
-    assert result == history.Held(None, (), "ungraded:mana_gained")
+    assert result == Held(None, (), "ungraded:mana_gained")
 
 
 def test_evidence_is_void_when_a_play_that_turn_adds_mana(lk, tmp_path):
     result = settle_held(lk, tmp_path, ONLY_SWAMP, oppo_turn_3_user_abilities="304")
-    assert result == history.Held(None, (), "ungraded:mana_gained")
+    assert result == Held(None, (), "ungraded:mana_gained")
 
 
 def test_a_treasure_made_by_a_play_voids_evidence(lk, tmp_path):
     result = settle_held(lk, tmp_path, ONLY_SWAMP, oppo_turn_3_user_abilities="302")
-    assert result == history.Held(None, (), "ungraded:mana_gained")
+    assert result == Held(None, (), "ungraded:mana_gained")
 
 
 # Untapping a creature makes no mana unless the expert has a mana ability for it to use.
@@ -1495,7 +899,7 @@ def test_untapping_a_creature_voids_evidence_when_the_expert_has_a_mana_source(l
     result = settle_held(
         lk, tmp_path, ONLY_SWAMP, board=(card(505, "Mana Elf"),), **UNTAP_IT, **elf
     )
-    assert result == history.Held(None, (), "ungraded:mana_gained")
+    assert result == Held(None, (), "ungraded:mana_gained")
 
 
 def test_untapping_a_creature_voids_evidence_when_the_expert_has_a_granter(lk, tmp_path):
@@ -1503,31 +907,29 @@ def test_untapping_a_creature_voids_evidence_when_the_expert_has_a_granter(lk, t
     result = settle_held(
         lk, tmp_path, ONLY_SWAMP, board=(card(505, "Elf Lord"),), **UNTAP_IT, **lord
     )
-    assert result == history.Held(None, (), "ungraded:mana_gained")
+    assert result == Held(None, (), "ungraded:mana_gained")
 
 
 def test_untapping_a_creature_stays_gradeable_with_no_mana_source(lk, tmp_path):
-    assert settle_held(lk, tmp_path, ONLY_SWAMP, **UNTAP_IT) == history.Held(
-        ("Bounce",), (), "proven"
-    )
+    assert settle_held(lk, tmp_path, ONLY_SWAMP, **UNTAP_IT) == Held(("Bounce",), (), "proven")
 
 
 def test_a_permanent_whose_treasure_trigger_can_fire_on_their_turn_voids_evidence(lk, tmp_path):
     cols = {"user_turn_3_eot_user_non_creatures_in_play": "27"}  # Splendor, on an opponent's draw
     result = settle_held(lk, tmp_path, ONLY_SWAMP, board=(card(505, "Splendor"),), **cols)
-    assert result == history.Held(None, (), "ungraded:mana_gained")
+    assert result == Held(None, (), "ungraded:mana_gained")
 
 
 def test_an_enters_trigger_already_spent_voids_nothing(lk, tmp_path):
     cols = {"user_turn_3_eot_user_creatures_in_play": "10|19"}  # Treasure Maker, on entering
     result = settle_held(lk, tmp_path, ONLY_SWAMP, board=(card(505, "Treasure Maker"),), **cols)
-    assert result == history.Held(("Bounce",), (), "proven")
+    assert result == Held(("Bounce",), (), "proven")
 
 
 def test_a_permanent_that_untaps_on_a_trigger_voids_evidence(lk, tmp_path):
     cols = {"user_turn_3_eot_user_creatures_in_play": "10|94"}  # Untapper
     result = settle_held(lk, tmp_path, ONLY_SWAMP, board=(card(505, "Untapper"),), **cols)
-    assert result == history.Held(None, (), "ungraded:mana_gained")
+    assert result == Held(None, (), "ungraded:mana_gained")
 
 
 def test_a_plays_own_untap_does_not_void_its_own_evidence(lk, tmp_path):
@@ -1537,7 +939,7 @@ def test_a_plays_own_untap_does_not_void_its_own_evidence(lk, tmp_path):
         board=(card(505, "Mana Elf"),), user_turn_3_eot_user_creatures_in_play="10|13",
         oppo_turn_3_user_instants_sorceries_cast="92",
     )  # fmt: skip
-    assert result == history.Held(("Shore Up",), (), "proven")
+    assert result == Held(("Shore Up",), (), "proven")
 
 
 def test_a_plays_untap_still_voids_another_plays_evidence(lk, tmp_path):
@@ -1546,7 +948,7 @@ def test_a_plays_untap_still_voids_another_plays_evidence(lk, tmp_path):
         board=(card(505, "Mana Elf"),), user_turn_3_eot_user_creatures_in_play="10|13",
         oppo_turn_3_user_instants_sorceries_cast="37|92",
     )  # fmt: skip
-    assert result == history.Held(None, (), "ungraded:mana_gained")
+    assert result == Held(None, (), "ungraded:mana_gained")
 
 
 @pytest.mark.parametrize("name", ["Convoker", "Delver"])
@@ -1556,7 +958,7 @@ def test_a_convoke_or_delve_cast_is_no_evidence(lk, tmp_path, name):
         lk, tmp_path, {"Swamp": held(play(name)), "Forest": NOTHING}, hand=(name,),
         oppo_turn_3_user_instants_sorceries_cast=str(IDS[name]),
     )  # fmt: skip
-    assert result == history.Held(None, (), "ungraded:several")
+    assert result == Held(None, (), "ungraded:several")
 
 
 KNIFE = {
@@ -1572,7 +974,7 @@ def test_an_unmatched_activation_is_no_evidence_for_a_card_with_two_abilities(lk
     result = settle_held(
         lk, tmp_path, by_land, hand=(), board=(card(504, "Knife", power=1),), **KNIFE
     )
-    assert result == history.Held(None, (), "ungraded:several")
+    assert result == Held(None, (), "ungraded:several")
 
 
 def test_an_unmatched_activation_is_evidence_for_a_card_with_one_ability(lk, tmp_path):
@@ -1582,34 +984,34 @@ def test_an_unmatched_activation_is_evidence_for_a_card_with_one_ability(lk, tmp
     result = settle_held(
         lk, tmp_path, by_land, hand=(), board=(card(504, "Pinger", power=1),), **cols
     )
-    assert result == history.Held(("Pinger: Forge's own wording",), (), "proven")
+    assert result == Held(("Pinger: Forge's own wording",), (), "proven")
 
 
 def test_an_end_that_leaves_the_evidence_play_unpriced_may_have_held_it(lk, tmp_path):
     # The Forest end couldn't price Bounce, so it may hold it: the cast can't rule that end out.
     by_land = {"Swamp": BOUNCE, "Forest": held(unpriced=["Bounce"])}
-    assert settle_held(lk, tmp_path, by_land) == history.Held(None, ("Bounce",), "ungraded:several")
+    assert settle_held(lk, tmp_path, by_land) == Held(None, ("Bounce",), "ungraded:several")
 
 
 def test_a_graveyard_only_name_is_not_evidence(lk, tmp_path):
     # A copy drawn on the opponent's turn could have cost less than the graveyard one.
     result = settle_held(lk, tmp_path, ONLY_SWAMP, hand=(), graveyard=("Bounce",))
-    assert result == history.Held(None, (), "ungraded:several")
+    assert result == Held(None, (), "ungraded:several")
 
 
 def test_held_up_ungraded_when_groups_disagree_without_evidence(lk, tmp_path):
     result = settle_held(lk, tmp_path, ONLY_SWAMP, **NO_CAST)
-    assert result == history.Held(None, (), "ungraded:several")
+    assert result == Held(None, (), "ungraded:several")
 
 
 def test_held_up_ungraded_when_groups_disagree_on_x_alone(lk, tmp_path):
     by_land = {"Swamp": held(play("Bounce", x=1)), "Forest": held(play("Bounce", x=2))}
-    assert settle_held(lk, tmp_path, by_land) == history.Held(None, (), "ungraded:several")
+    assert settle_held(lk, tmp_path, by_land) == Held(None, (), "ungraded:several")
 
 
 def test_held_up_ungraded_without_a_next_turn_record(lk, tmp_path):
     result = settle_held(lk, tmp_path, ONLY_SWAMP, turns=(("user", 3),))
-    assert result == history.Held(None, (), "ungraded:several")
+    assert result == Held(None, (), "ungraded:several")
 
 
 def test_held_up_ungraded_when_evidence_kills_every_group(lk, tmp_path):
@@ -1618,7 +1020,7 @@ def test_held_up_ungraded_when_evidence_kills_every_group(lk, tmp_path):
         lk, tmp_path, by_land, hand=("Bounce", "Peek"),
         oppo_turn_3_user_instants_sorceries_cast="37|63",
     )  # fmt: skip
-    assert result == history.Held(None, (), "ungraded:none")
+    assert result == Held(None, (), "ungraded:none")
 
 
 def test_ends_differing_only_in_unpriced_plays_are_one_group(lk, tmp_path):
@@ -1627,25 +1029,25 @@ def test_ends_differing_only_in_unpriced_plays_are_one_group(lk, tmp_path):
         "Forest": held(play("Bounce"), unpriced=["Tax"]),
     }
     result = settle_held(lk, tmp_path, by_land)
-    assert result == history.Held(("Bounce",), ("Peek", "Tax"), "determined")
+    assert result == Held(("Bounce",), ("Peek", "Tax"), "determined")
 
 
 def test_held_plays_are_written_with_their_ability_and_x(lk, tmp_path):
     h = held(play("Stroke of Genius", x=3), play("Pinger", PINGER))
     result = settle_held(lk, tmp_path, {"Swamp": h, "Forest": h})
-    assert result == history.Held((f"Pinger: {PINGER}", "Stroke of Genius (X=3)"), (), "determined")
+    assert result == Held((f"Pinger: {PINGER}", "Stroke of Genius (X=3)"), (), "determined")
 
 
 def test_held_up_ungraded_with_a_named_unsupported_source(lk, tmp_path):
     by_land = {"Swamp": "unsupported_source", "Forest": NOTHING}
     result = settle_held(lk, tmp_path, by_land)
-    assert result == history.Held(None, (), "ungraded:unsupported_source")
+    assert result == Held(None, (), "ungraded:unsupported_source")
 
 
 def test_held_up_ungraded_with_a_pricing_error(lk, tmp_path):
     by_land = {"Swamp": "held_up_error:IllegalStateException", "Forest": NOTHING}
     result = settle_held(lk, tmp_path, by_land)
-    assert result == history.Held(None, (), "ungraded:held_up_error:IllegalStateException")
+    assert result == Held(None, (), "ungraded:held_up_error:IllegalStateException")
 
 
 def test_only_settle_mana_asks_for_held_up(lk, tmp_path):
@@ -1672,85 +1074,19 @@ def test_only_settle_mana_asks_for_held_up(lk, tmp_path):
 def test_held_up_ungraded_when_no_end_has_the_pinned_outcome(lk, tmp_path):
     other = outcome(view(bf=(card(1, "Hawk", power=2),)), lk)
     result = settle_held(lk, tmp_path, ONLY_SWAMP, pinned=other)
-    assert result == history.Held(None, (), "ungraded:mode_mismatch")
+    assert result == Held(None, (), "ungraded:mode_mismatch")
 
 
 def test_held_up_ungraded_when_a_kept_end_is_game_over(lk, tmp_path):
     branches = on_turn(5, _lands_end("Swamp", ("Bounce",)), _lands_end("Forest", ("Bounce",)))
     forge = GameOver(EVERY, branches=branches, held=lambda p: BOUNCE)
     result = settle_held(lk, tmp_path, ONLY_SWAMP, forge=forge)
-    assert result == history.Held(None, (), "ungraded:game_over@user3")
+    assert result == Held(None, (), "ungraded:game_over@user3")
 
 
 def test_held_up_ungraded_when_the_puzzle_turn_fails_to_replay(lk, tmp_path):
     result = settle_held(lk, tmp_path, ONLY_SWAMP, forge=Rejecting())
-    assert result == history.Held(None, (), "ungraded:unsupported:x@user3")
-
-
-@pytest.mark.parametrize(
-    ("text", "gains"),
-    [
-        ("Target creature gets +1/+1 and gains hexproof until end of turn. Untap it.", False),
-        ("Untap target land.", True),
-        ("Add {R}{R}.", True),
-        ("Spells you cast cost {1} less to cast.", True),
-        ("Return target creature to its owner's hand.", False),
-        ("Create a Treasure token.", True),
-        ("This spell costs {3} less to cast if it targets a tapped creature.", False),
-        ("CARDNAME costs {1} less to cast.", False),
-        ("Magnificent End costs {3} less to cast. Spells you cast cost {1} less.", True),
-        # "this turn costs" is another spell's reduction, not a card's own.
-        ("The next instant or sorcery spell you cast this turn costs {1} less to cast.", True),
-        ("This spell costs {1} less to cast for each attacking creature.", False),
-        ("This land costs {1} less to cast.", False),
-    ],
-)
-def test_what_counts_as_gaining_mana(text, gains):
-    assert history._gains_mana(text, "Magnificent End") is gains
-
-
-def test_a_count_scaled_cast_is_no_evidence(lk):
-    # How far its own cost fell is the opponent's turn's to say, so a cast shows nothing.
-    cast = Counter({"Scaled Bolt": 1, "Bounce": 1})
-    assert history._shows("Scaled Bolt", None, cast, (), lk) is False
-    assert history._shows("Bounce", None, cast, (), lk) is True
-
-
-def test_shows_matches_an_ability_written_with_the_short_name(lk):
-    # The oracle says "Tstbo gets"; 17Lands logs CARDNAME, which normalises to the same "~".
-    logged = ("~ gets +1/+0 until end of turn.",)
-    assert history._shows("Tstbo, Luckwearer", "{1}: CARDNAME gets +1/+0", Counter(), logged, lk)
-
-
-def test_a_doesnt_untap_clause_is_no_untap():
-    text = "Tap target creature. It doesn't untap during its controller's next untap step."
-    assert history._gains_mana(text, reuse=True) is False
-
-
-def test_untapping_anything_gains_mana_only_where_it_can_be_reused():
-    assert history._gains_mana("Untap target creature.") is False
-    assert history._gains_mana("Untap target creature.", reuse=True) is True
-
-
-def _perm(name: str, text: str) -> OracleCard:
-    return OracleCard(name, "{2}", "Creature", text, (), "normal", (name,))
-
-
-@pytest.mark.parametrize(
-    ("text", "gain"),
-    [
-        ("When this creature enters or dies, create a Treasure token.", True),
-        ("Whenever this creature attacks or blocks, add {R}.", True),
-        ("Whenever this creature or another creature enters, create a Treasure token.", True),
-        ("When this creature enters, create a Treasure token.", False),
-        ("Whenever this creature attacks, add {R}.", False),
-        # An untap trigger in a modal bullet is still a trigger.
-        ("Choose one — • When this creature dies, untap target land.", True),
-        ("Choose one --\n• Whenever an opponent draws, untap all lands you control.", True),
-    ],
-)
-def test_their_turn_gain_reads_whole_trigger_conditions(text, gain):
-    assert history._their_turn_gain(_perm("Noggle Robber", text)) is gain
+    assert result == Held(None, (), "ungraded:unsupported:x@user3")
 
 
 COLORS = ("White", "Blue", "Black", "Red", "Green")
@@ -1786,6 +1122,7 @@ def color_run(lk, tmp_path, monkeypatch, fits, colors=COLORS, bears=(0,)):
         return fits(*key)
 
     monkeypatch.setattr(history, "fits_later", fake)
+    monkeypatch.setattr("wtp.evidence.fits_later", fake)
     cols = {f"{s}_turn_{n}_eot_user_creatures_in_play": "10" for s, n in QUIET}
     cols |= {f"{s}_turn_{n}_eot_user_lands_in_play": "1" for s, n in QUIET}
     forge = Forge(on_turn(1, *[_both(_bear(k), _room(c)) for k in bears for c in colors]))
@@ -1813,7 +1150,7 @@ def test_more_roots_than_the_color_cap_are_too_many(lk, tmp_path, monkeypatch):
     # Six distinct histories pass the cap on histories, but 30 roots are past MAX_COLOR_VARIANTS.
     r, _ = color_run(lk, tmp_path, monkeypatch, lambda b, c: _fit(), bears=range(6))
     assert (r.reason, r.histories, r.position) == ("too_many_histories", 30, None)
-    assert history.MAX_COLOR_VARIANTS == 25 and r.differs == ("counters",)
+    assert MAX_COLOR_VARIANTS == 25 and r.differs == ("counters",)
 
 
 def test_later_turns_still_narrow_the_color(lk, tmp_path, monkeypatch):
@@ -1837,7 +1174,7 @@ def test_color_roots_in_color_order(lk, tmp_path, monkeypatch):
         asked.append((set(colors), Counter(c.name for c in cards)))
         return sorted(colors, reverse=True)
 
-    monkeypatch.setattr(history, "color_order", order)
+    monkeypatch.setattr("wtp.evidence.color_order", order)
     r, _ = color_run(
         lk, tmp_path, monkeypatch, lambda b, c: _fit(), colors=("Blue", "Red", "Green")
     )
@@ -1851,37 +1188,6 @@ def test_color_roots_in_color_order(lk, tmp_path, monkeypatch):
 def test_a_room_that_never_varied_has_no_color_roots(lk, tmp_path, monkeypatch):
     r, _ = color_run(lk, tmp_path, monkeypatch, lambda b, c: _fit(), colors=("Green",))
     assert (r.reason, r.color_roots) == (None, ())
-
-
-def test_an_opponents_room_uses_the_cards_seen_of_theirs(lk, tmp_path):
-    life = {f"{t}_eot_{who}_life": "20.0" for t in ("oppo_turn_1", "user_turn_2", "oppo_turn_2")
-            for who in ("user", "oppo")}  # fmt: skip
-    g = game(
-        tmp_path,
-        **life,
-        oppo_turn_1_lands_played="2",
-        oppo_turn_1_creatures_cast="10",
-        oppo_turn_1_oppo_instants_sorceries_cast="15",
-        oppo_turn_1_eot_oppo_lands_in_play="2|2",
-        oppo_turn_1_eot_oppo_creatures_in_play="10",
-        user_turn_2_eot_oppo_lands_in_play="2|2",
-        user_turn_2_eot_oppo_creatures_in_play="10",
-        # After puzzle turn 2: not yet seen.
-        oppo_turn_2_creatures_cast="11",
-        oppo_turn_2_eot_oppo_creatures_in_play="10|11",
-    )
-    names = Counter(c.name for c in history.seen_cards(g, 2, lk))
-    assert names == Counter(Swamp=2, Bear=1, Tapper=1)
-
-
-def test_roots_group_only_when_a_color_tells_them_apart():
-    def root(color: str | None) -> tuple[dict, dict, list[int]]:
-        land = {"id": 1, "name": "Forest", **({"chosen_colors": [color]} if color else {})}
-        return {}, {"expert": {"battlefield": [land]}, "opponent": {"battlefield": []}}, []
-
-    roots = {"a": root("Green"), "b": root("Black"), "c": root("Green"), "d": root(None)}
-    # The second Green has a view the first one's group already holds: its own group.
-    assert history._groups(roots) == [[0, 1, 3], [2]]
 
 
 def _surveiled(q: dict) -> None:
@@ -1927,21 +1233,6 @@ def test_a_placed_card_that_could_act_from_the_graveyard_refuses_the_pick(lk, tm
                                                ("graveyard",))  # fmt: skip
 
 
-def test_a_placed_card_acts_by_its_players_cards(lk, tmp_path):
-    def view(expert: int, opponent: int) -> dict:
-        def player(hidden: int) -> dict:
-            return {"graveyard": [{"id": 1, "hidden": True}] * hidden,
-                    "library": [{"id": 2, "name": "Bear", "sampled": True}]}  # fmt: skip
-
-        return {"expert": player(expert), "opponent": player(opponent)}
-
-    # The opponent cast an Echo Bolt, so their unseen card may be another.
-    g = quiet_game(tmp_path, oppo_turn_1_oppo_instants_sorceries_cast="22")
-    assert history._placed_can_act(g, 2, [view(0, 0), view(0, 1)], lk)
-    assert not history._placed_can_act(g, 2, [view(0, 0), view(1, 0)], lk)
-    assert not history._placed_can_act(quiet_game(tmp_path), 2, [view(0, 0), view(0, 1)], lk)
-
-
 @pytest.mark.parametrize("killed", [{True}, {True, False}])
 def test_a_history_the_later_turns_killed_is_never_the_pick(lk, tmp_path, monkeypatch, killed):
     def fake(helper, game, exports, side, n, horizon, lk, seed, max_steps, tap_opponent=False):
@@ -1975,46 +1266,10 @@ def test_a_kill_must_be_attributable_whichever_placement_is_real(
         )
 
     monkeypatch.setattr(history, "fits_later", fake)
+    monkeypatch.setattr("wtp.evidence.fits_later", fake)
     first = _both(_surveiled, _bear(0))
     r = picked_run(lk, tmp_path, first, _bear(0), _bear(1), **BEARS)
     assert (r.reason, r.detail) == (reason, detail)
-
-
-def test_roots_whose_colors_and_placements_vary_together_group_by_what_they_show():
-    def root(color: str, hidden: int = 0, known: int = 0) -> tuple[dict, dict, list[int]]:
-        land = {"id": 1, "name": "Forest", "chosen_colors": [color]}
-        grave = [{"id": 90 + k, "hidden": True} for k in range(hidden)]
-        grave += [{"id": 80 + k, "name": "Hawk"} for k in range(known)]
-        expert = {"battlefield": [land], "graveyard": grave}
-        return {}, {"expert": expert, "opponent": {"battlefield": []}}, []
-
-    roots = {
-        "a": root("Green"),
-        "b": root("Black"),
-        "c": root("Green", hidden=1),
-        "d": root("Black", hidden=1),
-        # The same view as "a": its own group, as with colors alone.
-        "e": root("Green"),
-        # A known graveyard card is a fact, never an unseen placement.
-        "f": root("Green", known=1),
-    }
-    assert history._groups(roots) == [[0, 1, 2, 3], [4], [5]]
-    # Without placements only colors group: the hidden card tells "c" and "d" from "a" and "b".
-    assert history._groups(roots, placed=False) == [[0, 1], [4], [2, 3], [5]]
-
-
-def test_an_unseen_placement_that_shifts_known_cards_ids_still_groups():
-    # Forge numbers cards in zone order, so an unseen card milled into the graveyard in one root
-    # gives the known Hawk after it another ID than the root that left the card in the library.
-    def root(grave: list[dict], library: list[dict]) -> tuple[dict, dict, list[int]]:
-        expert = {"battlefield": [], "graveyard": grave, "library": library}
-        return {}, {"expert": expert, "opponent": {"battlefield": []}}, []
-
-    roots = {
-        "kept": root([{"id": 80, "name": "Hawk"}], [{"id": 81, "hidden": True}]),
-        "milled": root([{"id": 80, "hidden": True}, {"id": 81, "name": "Hawk"}], []),
-    }
-    assert history._groups(roots) == [[0, 1]]
 
 
 class Recorder:
@@ -2033,8 +1288,8 @@ def test_the_fixed_color_rides_the_settling_replays(lk, tmp_path):
     color = {"color": "Green"}
     pinned = outcome(START, lk)
     for run in (
-        lambda h, c: history.settle_outcomes(h, g, 2, {}, frozenset({pinned}), lk, 7, 10, c),
-        lambda h, c: history.settle_mana(h, g, 2, {}, pinned, lk, 7, 10, c),
+        lambda h, c: settle_outcomes(h, g, 2, {}, frozenset({pinned}), lk, 7, 10, c),
+        lambda h, c: settle_mana(h, g, 2, {}, pinned, lk, 7, 10, c),
     ):
         h = Recorder()
         run(h, color)
@@ -2043,25 +1298,8 @@ def test_the_fixed_color_rides_the_settling_replays(lk, tmp_path):
         run(h, None)
         assert all("choice_overrides" not in f for _, f in h.asked)
     h = Recorder()
-    history._export(h, {}, 7, (0,), ALLOW, None, color)
+    export_end(h, {}, 7, (0,), ALLOW, None, color)
     assert h.asked[0][1]["choice_overrides"] == color
-
-
-def test_only_the_first_varying_land_is_the_room(lk, tmp_path):
-    def root(a: str, b: str) -> tuple[dict, dict]:
-        bf = [
-            {"id": 1, "name": "Forest", "chosen_colors": [a.lower()]},
-            {"id": 2, "name": "Forest", "chosen_colors": [b.lower()]},
-        ]
-        view = {"expert": {"battlefield": bf}, "opponent": {"battlefield": []}}
-        return {"start": (a, b)}, view
-
-    roots = [root("Green", "White"), root("Black", "White"), root("Black", "Blue")]
-    found = history._color_roots(quiet_game(tmp_path), 2, roots, [0, 1, 2], lk)
-    # Land 1 decides the colors, and each color keeps the first start that has it.
-    assert sorted((c, p["start"]) for c, p in found) == [
-        ("Black", ("Black", "White")), ("Green", ("Green", "White")),
-    ]  # fmt: skip
 
 
 # Prepare: a prepared instant's spell is cast from its creature, so the helper prices it by the
@@ -2077,7 +1315,7 @@ def test_prepared_instant_is_held_up(lk, tmp_path):
         lk, tmp_path, {"Swamp": TRICK, "Forest": TRICK}, hand=(), board=(card(504, "Tst Hasty"),),
         **NO_CAST, **HASTY,
     )  # fmt: skip
-    assert result == history.Held(("Tst Trick",), (), "determined")
+    assert result == Held(("Tst Trick",), (), "determined")
 
 
 def test_held_up_instant_cast_next_turn_is_proven(lk, tmp_path):
@@ -2085,4 +1323,4 @@ def test_held_up_instant_cast_next_turn_is_proven(lk, tmp_path):
         lk, tmp_path, {"Swamp": TRICK, "Forest": NOTHING}, hand=(), board=(card(504, "Tst Hasty"),),
         **HASTY | {"oppo_turn_3_user_instants_sorceries_cast": "101"},
     )  # fmt: skip
-    assert result == history.Held(("Tst Trick",), (), "proven")
+    assert result == Held(("Tst Trick",), (), "proven")

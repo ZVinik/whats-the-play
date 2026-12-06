@@ -50,7 +50,7 @@ public final class TurnRunner {
 
     /**
      * {@code path} is the prefix indices actually consumed, i.e. this node's path in the graph. {@code mergeKey} is
-     * View.mergeKey there: history.py merges a turn's roots by it. {@code blockKey}: View.blockKey, set only
+     * View.mergeKey there: evidence.py merges a turn's roots by it. {@code blockKey}: View.blockKey, set only
      * for a blocks choice (null elsewhere). {@code fired}: the triggers that fired after the
      * path's last choice (Firings). {@code steps} and {@code start}: the StepLog's record of the run after the
      * path's last choice, null unless asked for.
@@ -76,7 +76,7 @@ public final class TurnRunner {
     /**
      * The triggers put on the stack during a run, each tagged with how many path choices had been applied, in the
      * order they fired. They are evidence about the line, not state: they stay out of the view, so out of the
-     * fingerprint and merge_key, and two lines that reach one position are still one node. history.py requires
+     * fingerprint and merge_key, and two lines that reach one position are still one node. turn_replay.py requires
      * every trigger 17Lands logged to be among a line's firings.
      *
      * A "may" trigger goes on the stack before it is asked (WrappedAbility.resolve calls confirmTrigger), so

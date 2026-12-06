@@ -8,9 +8,10 @@ its current face), so an Adventure's two halves never stand in for each other, a
 since two Bears are two cards.
 
 One rule drives both walkers: `match_lines` over a 3a graph (the expert's turn, nodes without a
-`player`) and `history.replay_turn` over `step` replies on either player's turn. `option_progress`
-is that rule, so a change to what counts as consistent changes both. Logged triggers prune lines as
-logged activations do (`fired_progress`, `end_matches`), and both walkers share that rule too.
+`player`) and `turn_replay.replay_turn` over `step` replies on either player's turn.
+`option_progress` is that rule, so a change to what counts as consistent changes both. Logged
+triggers prune lines as logged activations do (`fired_progress`, `end_matches`), and both walkers
+share that rule too.
 
 Task 4 asks Forge for the real blocks at each line's checkpoint and rebuilds the graph with them,
 so a line's checkpoint is part of its identity here: two lines with one outcome but different
@@ -515,7 +516,7 @@ def outcome(view: dict, lk: Lookups) -> Outcome:
 
 
 def outcome_differs(a: Outcome, b: Outcome) -> frozenset[str]:
-    """The aspects of two Outcomes' permanents that differ, in the names `history._RELEVANT` keys
+    """The aspects of two Outcomes' permanents that differ, in the names `evidence._RELEVANT` keys
     on, or `other` when none do (the Outcomes then differ only in `end`)."""
     fields = {"tapped": 1, "counters": 2, "attachments": 3, "power": 4}
 

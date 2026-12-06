@@ -537,7 +537,7 @@ public class EnumeratingController extends RefusingController {
     /**
      * Replay mode: a search never finds a hidden library card. The opponent's unseen library is Wastes
      * placeholders, a basic land any basic-land search would take, leaving a nameless permanent. Python names
-     * the card the record shows arriving at the library bottom (history._reveal), so the search finds that one;
+     * the card the record shows arriving at the library bottom (carry._reveal), so the search finds that one;
      * where nothing named it, no option matches the record and the game drops. Only library cards: a hidden
      * hand card is a real unknown card, which an effect may still move (a discard, a put-back).
      */
@@ -557,7 +557,7 @@ public class EnumeratingController extends RefusingController {
         // "Cancel the search?" (ChangeZoneEffect asks it when a search picks nothing) is answered yes, never a
         // node. Yes ends the search with the cards picked so far; no only re-asks the identical search, whose
         // outcomes this ask already covers, so branching on it is an endless cycle of same-view decisions that
-        // no memo can cut safely: the graph merges only settled kinds, and history.replay_turn's memo leaves
+        // no memo can cut safely: the graph merges only settled kinds, and turn_replay.replay_turn's memo leaves
         // resolutions alone. In the graph that cycle made every basic landcycler's turn too_large.
         if (mode == PlayerActionConfirmMode.ChangeZoneGeneral && isCancelSearch(message)) {
             return true;

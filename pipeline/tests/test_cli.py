@@ -23,7 +23,8 @@ from wtp import cli, forge, paths
 from wtp.cli import main
 from wtp.fetch import NotPublished
 from wtp.forge import ForgeHelper, HelperError, TooSlow
-from wtp.history import PICKED, Held, Rebuilt
+from wtp.held import Held
+from wtp.history import PICKED, Rebuilt
 from wtp.lines import Verdict
 from wtp.matching import EndState, Outcome
 from wtp.puzzle import build_puzzle
